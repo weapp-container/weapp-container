@@ -4584,7 +4584,21 @@ impl<'a> WxmlParser<'a> {
                     .into_iter()
                     .collect();
                 let directives = WxmlDirectives::from_attrs(&attrs);
-                let children = if self_closing || is_void_wxml_tag(&tag) {
+                let children = if self_closing {
+                    Vec::new()
+                } else if is_void_wxml_tag(&tag) {
+                    // WeChat accepts paired forms for native controls even
+                    // though their contents are ignored by the renderer.
+                    if self.source[self.pos..].starts_with(&format!("</{tag}")) {
+                        let (close, close_end) = self.parse_close_tag()?;
+                        if close != tag {
+                            return Err(MarkupError::MismatchedClosing {
+                                expected: tag.clone(),
+                                actual: close,
+                            });
+                        }
+                        self.pos = close_end;
+                    }
                     Vec::new()
                 } else if tag == "wxs" {
                     self.parse_raw_text(&tag)?
@@ -6231,6 +6245,15 @@ mod tests {
             parse_wxml("<view><text></view>"),
             Err(MarkupError::MismatchedClosing { .. })
         ));
+    }
+
+    #[test]
+    fn accepts_paired_native_control_tags() {
+        let ast = parse_wxml("<view><image></image><icon></icon></view>").unwrap();
+        let WxmlNode::Element { children, .. } = &ast.nodes[0] else {
+            panic!("expected view element")
+        };
+        assert_eq!(children.len(), 2);
     }
 
     #[test]

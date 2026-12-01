@@ -15,6 +15,7 @@ const GAME_JSON: &str = r#"{"deviceOrientation":"portrait"}"#;
 const GAME_JS: &str = r#"
 GameGlobal.gameLoaded = true;
 const canvas = wx.createCanvas();
+canvas.__proto__.__proto__ = { adapterMarker: 7 };
 const context = canvas.getContext('2d');
 let touches = 0;
 let ended = 0;
@@ -69,8 +70,8 @@ exports.scheduleCancelledFrame = function() {
   cancelAnimationFrame(id);
 };
 exports.state = function() {
-  return {value: {
-    loaded: GameGlobal.gameLoaded, touches, ended, cancelled, moved, shown, scene, hidden, keys, keyUps,
+    return {value: {
+    loaded: GameGlobal.gameLoaded, globalAlias: GameGlobal === globalThis, adapterMarker: canvas.adapterMarker, touches, ended, cancelled, moved, shown, scene, hidden, keys, keyUps,
     motion, acceleration, keyboardHeight, audioInterruptions, memoryLevel, resize,
     frames, cancelledFrames
   }};
@@ -204,6 +205,10 @@ fn schema_v4_game_starts_canvas_and_dispatches_touch() {
     );
     assert_eq!(
         state.messages[0].payload["result"][0]["value"]["loaded"],
+        true
+    );
+    assert_eq!(
+        state.messages[0].payload["result"][0]["value"]["globalAlias"],
         true
     );
     assert_eq!(state.messages[0].payload["result"][0]["value"]["touches"], 0);

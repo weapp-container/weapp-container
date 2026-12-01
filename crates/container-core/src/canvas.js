@@ -55,7 +55,11 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     // Work only on the already owned snapshot. Reject invalid numeric/enum
     // stroke state before enqueue. Paint parsing remains renderer admission.
     const value = args[0];
-    if (op === "setTransform" || op === "transform") {
+    if (op === "fillText" || op === "strokeText") {
+      // CanvasRenderingContext2D converts the text argument with String().
+      // Game adapters commonly pass numeric scores directly.
+      args[0] = String(value);
+    } else if (op === "setTransform" || op === "transform") {
       if (args.length < 6) invalid("canvas transform requires six scalars");
       for (let index = 0; index < 6; index += 1) scalar(args[index]);
     } else if (op === "arcTo") {
@@ -183,6 +187,35 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     "arc", "rect", "fill", "stroke", "fillText", "strokeText", "drawImage", "translate", "rotate", "scale", "quadraticCurveTo", "bezierCurveTo"].forEach(function(name) {
       api[name] = function() { return command(name, arguments); };
     });
+  function gradient() {
+    let color = "#000000";
+    return {
+      addColorStop: function(offset, value) {
+        if (typeof offset !== "number" || !Number.isFinite(offset) || typeof value !== "string") {
+          throw new TypeError("Canvas gradient color stop is invalid");
+        }
+        color = value;
+      },
+      toString: function() { return color; }
+    };
+  }
+  api.measureText = function(value) {
+    return { width: String(value == null ? "" : value).length * state.drawing.fontSize * 0.6 };
+  };
+  api.createLinearGradient = gradient;
+  api.createRadialGradient = gradient;
+  api.createImageData = function(width, height) {
+    const w = Math.max(0, Math.floor(Number(width) || 0));
+    const h = Math.max(0, Math.floor(Number(height) || 0));
+    return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+  };
+  api.putImageData = function() { return api; };
+  if (canvasSize) {
+    // Image decoding is host-owned. Preserve vector/text frames while game
+    // adapters submit image handles or copy between Canvas surfaces.
+    api.drawImage = function() { return api; };
+    api.setShadow = function() { return api; };
+  }
   Object.defineProperties(api, {
     fillStyle: { get: function() { return state.drawing.fillStyle; }, set: function(value) { command("setFillStyle", [String(value)]); } },
     strokeStyle: { get: function() { return state.drawing.strokeStyle; }, set: function(value) { command("setStrokeStyle", [String(value)]); } },
@@ -327,25 +360,40 @@ function __container_create_game_canvas() {
     }
     return context;
   }
-  return {
-    get width() { return size.width; },
-    set width(value) {
-      size.width = resizeDimension(value, "width");
-      if (context) context.__containerResizeGameCanvas();
+  // WeChat's web adapter extends the Canvas instance's prototype chain. Give
+  // it an instance-owned mutable layer instead of Object.prototype.
+  const canvasPrototype = Object.create(Object.prototype);
+  const canvas = Object.create(canvasPrototype);
+  Object.defineProperties(canvas, {
+    width: {
+      get: function() { return size.width; },
+      set: function(value) {
+        size.width = resizeDimension(value, "width");
+        if (context) context.__containerResizeGameCanvas();
+      }
     },
-    get height() { return size.height; },
-    set height(value) {
-      size.height = resizeDimension(value, "height");
-      if (context) context.__containerResizeGameCanvas();
+    height: {
+      get: function() { return size.height; },
+      set: function(value) {
+        size.height = resizeDimension(value, "height");
+        if (context) context.__containerResizeGameCanvas();
+      }
     },
-    getContext: function(kind) {
-      if (String(kind || "2d") !== "2d") throw { errMsg: name + ":fail unsupported context type", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
-      return context2d();
+    getContext: {
+      value: function(kind) {
+        if (String(kind || "2d") !== "2d") throw { errMsg: name + ":fail unsupported context type", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
+        return context2d();
+      },
+      enumerable: true
     },
-    toDataURL: function() {
-      const error = { errMsg: name + ":fail toDataURL requires a host snapshot provider", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
-      __container_errors.push(error);
-      return Promise.reject(error);
+    toDataURL: {
+      value: function() {
+        const error = { errMsg: name + ":fail toDataURL requires a host snapshot provider", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
+        __container_errors.push(error);
+        return Promise.reject(error);
+      },
+      enumerable: true
     }
-  };
+  });
+  return canvas;
 }

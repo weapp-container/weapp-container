@@ -2110,7 +2110,7 @@ globalThis.wx = {
 };
 [
   "saveFile", "removeSavedFile", "getFileInfo", "getSavedFileInfo", "getSavedFileList", "getSystemInfo", "getSystemInfoAsync", "getBatteryInfo", "getScreenBrightness", "setScreenBrightness", "getExtConfig", "getNetworkType", "setClipboardData", "getClipboardData",
-  "showToast", "hideToast", "showLoading", "hideLoading", "showModal", "showActionSheet", "pageScrollTo", "setNavigationBarColor",
+  "showToast", "hideToast", "showLoading", "hideLoading", "showModal", "showActionSheet", "showShareMenu", "hideShareMenu", "pageScrollTo", "setNavigationBarColor",
   "setKeepScreenOn", "vibrateShort", "vibrateLong", "chooseMedia", "chooseImage", "getLocation", "startLocationUpdate", "stopLocationUpdate", "scanCode",
   "login", "checkSession", "getUserProfile", "authorize", "openSetting", "getSetting", "redirectToMiniProgram"
 ].forEach(function(name) {

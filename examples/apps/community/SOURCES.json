@@ -63,6 +63,41 @@
         "Removed Taro-generated page and subpackage routes that are not included in this snapshot.",
         "Replaced the upstream profile/navigation flow with a local counter interaction and centered the standalone layout."
       ]
+    },
+    {
+      "id": "github-stack-tower",
+      "directory": "github-stack-tower",
+      "repository": "https://github.com/dionesean901-sketch/wechat-minigames",
+      "commit": "56a6b8550593a2a2046a2b1ed3d71b771232a25f",
+      "sourcePaths": [
+        "games/stack-tower/game.js",
+        "games/stack-tower/game.json",
+        "games/stack-tower/project.config.json"
+      ],
+      "licenseFile": "LICENSE.upstream",
+      "adaptations": [
+        "Kept the standalone stack-tower game directory unchanged apart from the local snapshot license filename.",
+        "Validated as a schema-v4 portable game pack with the QuickJS simulator."
+      ]
+    },
+    {
+      "id": "github-restart-life",
+      "directory": "github-restart-life",
+      "repository": "https://github.com/LAQKing/restart-life",
+      "commit": "d431c166786c2413cd4f1d9a6c2a4412716a7318",
+      "sourcePaths": [
+        "app.js",
+        "app.json",
+        "pages",
+        "utils/liferestart",
+        "utils/util.js"
+      ],
+      "licenseFile": "LICENSE.upstream",
+      "adaptations": [
+        "Kept the multi-page source snapshot and its local data modules.",
+        "The container packer excludes the upstream cloud-function and private local metadata paths.",
+        "Validated startup on the QuickJS simulator after adding compact default-export and multiline-import compatibility."
+      ]
     }
   ]
 }

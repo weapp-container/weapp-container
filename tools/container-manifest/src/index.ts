@@ -24,9 +24,12 @@ export const GAME_MANIFEST_SCHEMA_VERSION = 4;
 export const MANIFEST_PROTOCOL_VERSION = '1.0';
 const GAME_CAPABILITIES = Object.freeze([
   'wx.createCanvas',
+  'wx.createImage',
   'wx.createCanvasContext',
   'wx.canvas.draw',
   'wx.getWindowInfo',
+  'wx.createInnerAudioContext',
+  'wx.vibrateShort',
   'wx.onTouchStart', 'wx.offTouchStart',
   'wx.onTouchMove', 'wx.offTouchMove',
   'wx.onTouchEnd', 'wx.offTouchEnd',
@@ -590,6 +593,10 @@ async function walk(root: string, current = ''): Promise<string[]> {
   return result.sort(compareUtf8);
 }
 
+function isClientExcludedGamePath(file: string, gameMode: boolean) {
+  return gameMode && (file === 'cloudfunctions' || file.startsWith('cloudfunctions/'));
+}
+
 async function readJson(file: string, relative: string, diagnostics: Diagnostic[]): Promise<{ value: JsonObject | null; source: string }> {
   try {
     const source = await fs.readFile(file, 'utf8');
@@ -837,8 +844,18 @@ class WxmlParser {
       this.pos = open.end;
       const values = Object.values(open.attrs).flatMap((value) => bindingsIn(value));
       const bindings = [...new Set(values)].sort(compareUtf8);
-      const children = open.selfClosing || isVoidWxmlTag(open.tag) ? []
-        : open.tag === 'wxs' ? this.parseRawText(open.tag) : this.parseNodes(open.tag);
+      let children: WxmlNode[];
+      if (open.selfClosing) children = [];
+      else if (isVoidWxmlTag(open.tag)) {
+        // WeChat accepts paired forms for native controls even when their
+        // contents are ignored by the renderer.
+        if (this.source.startsWith(`</${open.tag}`, this.pos)) {
+          const close = this.parseCloseTag();
+          if (close.name !== open.tag) throw new Error(`mismatched closing tag: expected </${open.tag}>, got </${close.name}>`);
+          this.pos = close.end;
+        }
+        children = [];
+      } else children = open.tag === 'wxs' ? this.parseRawText(open.tag) : this.parseNodes(open.tag);
       const directives = wxmlDirectives(open.attrs);
       nodes.push({ kind: 'element', tag: open.tag, attrs: open.attrs, bindings,
         ...(Object.keys(directives).length ? { directives } : {}), children });
@@ -1258,7 +1275,10 @@ export async function buildManifest(inputRoot: string, options: PackOptions = {}
   const forbiddenGameViewFiles = gameMode
     ? files.filter((file) => ['.wxml', '.wxss', '.wxs'].includes(path.posix.extname(file).toLowerCase()))
     : [];
-  const classified = classifyFiles(gameMode ? files.filter((file) => !forbiddenGameViewFiles.includes(file)) : files, gameMode);
+  const clientFiles = gameMode
+    ? files.filter((file) => !forbiddenGameViewFiles.includes(file) && !isClientExcludedGamePath(file, true))
+    : files;
+  const classified = classifyFiles(clientFiles, gameMode);
   if (forbiddenGameViewFiles.length) {
     diagnostics.push(diagnostic(
       'error',

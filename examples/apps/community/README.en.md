@@ -9,6 +9,8 @@ This directory contains runnable snapshots curated from upstream open-source rep
 | `miniprogram-demo-text` | Upstream `miniprogram-demo` snapshot | Text list, scroll view, and add/remove interaction |
 | `ant-design-button` | Ant Design Mini `3.4.3` | Button variants, disabled/loading states, and container component |
 | `taro-blended` | Taro `examples/blended-basic` | Mini-program page and custom component from a blended Taro project |
+| `github-stack-tower` | `dionesean901-sketch/wechat-minigames` | Standalone Canvas mini-game, animation frames, and touch input |
+| `github-restart-life` | `LAQKing/restart-life` | Multi-page ESM mini-program, lifecycle, and navigation |
 
 Run these commands from the repository root to build and run one sample. Replace `<name>` with a directory name from the table.
 

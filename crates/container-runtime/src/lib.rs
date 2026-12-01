@@ -7861,6 +7861,21 @@ impl Session {
                 "public API request cannot use a private selector identity",
             ));
         }
+        if name == "wx.canvas.draw" {
+            // Canvas commits are runtime-owned. They must remain synchronous
+            // even when a host service registry happens to include the API.
+            let context = self.provider_context(&options, 60_000)?;
+            let result = provider::validate_canvas_draw_payload(&options, &context)
+                .map_err(provider_bridge_error)
+                .and_then(|mut value| {
+                    let surface = self.commit_canvas_draw(&options)?;
+                    if let Some(object) = value.as_object_mut() {
+                        object.insert("surface".into(), surface);
+                    }
+                    Ok(value)
+                });
+            return self.resolve_engine_api(id, name, result);
+        }
         if name == random_values::API {
             let result = self.random_values_api_result(&options, None, None);
             return self.resolve_engine_api(id, name, result);
@@ -10843,10 +10858,15 @@ where
         if !pending_statement.is_empty() {
             pending_statement.push('\n');
             pending_statement.push_str(trimmed);
-            if pending_statement.contains(';')
-                || parse_esm_import_statement(&pending_statement, module_id).is_ok()
-                || parse_esm_export_from_statement(&pending_statement, module_id).is_ok()
-            {
+            let complete_import = matches!(
+                parse_esm_import_statement(&pending_statement, module_id),
+                Ok(Some(_))
+            );
+            let complete_re_export = matches!(
+                parse_esm_export_from_statement(&pending_statement, module_id),
+                Ok(Some(_))
+            );
+            if pending_statement.contains(';') || complete_import || complete_re_export {
                 let handled = process_statement(
                     &pending_statement,
                     &mut output,
@@ -10881,7 +10901,10 @@ where
                 }
             }
         }
-        if let Some(rest) = trimmed.strip_prefix("export default ") {
+        if let Some(rest) = trimmed
+            .strip_prefix("export default")
+            .map(str::trim_start)
+        {
             if let Some(named) = rest
                 .strip_prefix("function ")
                 .or_else(|| rest.strip_prefix("class "))
@@ -10896,9 +10919,10 @@ where
                 output.push_str(indent);
                 output.push_str(rest);
                 output.push('\n');
-                output.push_str("module.exports.default = ");
-                output.push_str(named);
-                output.push_str(";\n");
+                // A default class/function can span several lines. Keep the
+                // export assignment outside its declaration so the generated
+                // CommonJS source remains syntactically valid.
+                exports.push(("default".into(), named.to_owned()));
             } else {
                 output.push_str("module.exports.default = ");
                 output.push_str(rest);
@@ -12946,6 +12970,50 @@ mod tests {
     }
 
     #[test]
+    fn esm_multiline_named_import_parser_accepts_portable_game_style() {
+        let parsed = parse_esm_import_statement(
+            "import {\n  computeTalentsStatus,\n  computeUseableProp,\n  randomProp\n} from '../../utils/liferestart/data/dataUtils.js';",
+            "module:test.js",
+        )
+        .expect("parser should not reject multiline import")
+        .expect("import declaration");
+        assert_eq!(parsed.named.len(), 3);
+        assert_eq!(parsed.specifier, "../../utils/liferestart/data/dataUtils.js");
+    }
+
+    #[test]
+    fn esm_multiline_import_is_not_flushed_on_ok_none_continuation_lines() {
+        let source = br#"import {
+  computeTalentsStatus,
+  computeUseableProp,
+  randomProp
+} from './data.js';
+export const answer = () => randomProp(computeUseableProp(computeTalentsStatus()));"#;
+        let output = transpile_esm_to_commonjs(source, "module:property.js", |specifier| {
+            assert_eq!(specifier, "./data.js");
+            Ok("module:data.js".into())
+        })
+        .expect("multiline import should transpile");
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("const computeTalentsStatus ="));
+        assert!(output.contains("const computeUseableProp ="));
+        assert!(output.contains("const randomProp ="));
+        assert!(!output.contains("import {"));
+    }
+
+    #[test]
+    fn esm_default_export_accepts_compact_array_expression() {
+        let output = transpile_esm_to_commonjs(
+            b"export default[{\"value\":1}]",
+            "module:data.js",
+            |_| Err(BridgeError::invalid("unexpected dependency")),
+        )
+        .expect("compact default export should transpile");
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("module.exports.default = [{\"value\":1}]"));
+    }
+
+    #[test]
     fn canvas_lifetime_survives_presentation_reload_and_resets_with_a_new_session(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let config = SessionConfig {
@@ -13094,6 +13162,35 @@ mod tests {
         assert_eq!(init.messages[0].payload["ok"], true);
         let call = session.dispatch(request(
             "esm-default-call",
+            op::MODULE_CALL,
+            json!({"moduleId":"module:app.js","export":"answer","args":[]}),
+        ));
+        assert_eq!(call.messages[0].payload["result"], json!([42]));
+    }
+
+    #[cfg(feature = "quickjs-native")]
+    #[test]
+    fn esm_multiline_default_class_export_is_evaluated_outside_declaration() {
+        let dep = br#"export default class Ready {
+  value() { return 42; }
+}"#;
+        let app = br#"import Ready from './dep.js';
+export const answer = () => new Ready().value();"#;
+        let mut session =
+            Session::new(esm_dependency_manifest(app, dep), SessionConfig::default()).unwrap();
+        let init = session.dispatch(request(
+            "esm-default-class-init",
+            op::APP_INIT,
+            json!({
+                "modules": [
+                    {"id":"module:app.js", "source":String::from_utf8_lossy(app)},
+                    {"id":"module:dep.js", "source":String::from_utf8_lossy(dep)}
+                ]
+            }),
+        ));
+        assert_eq!(init.messages[0].payload["ok"], true);
+        let call = session.dispatch(request(
+            "esm-default-class-call",
             op::MODULE_CALL,
             json!({"moduleId":"module:app.js","export":"answer","args":[]}),
         ));
