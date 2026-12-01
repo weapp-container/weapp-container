@@ -217,7 +217,7 @@ async function auditPnpm(project, options, ranges, run) {
   const data = parseJsonOutput(outdated.stdout)
   const issues = []; const dependencies = parsePnpmOutdated(data, ranges, project)
   if (outdated.error || (outdated.status !== 0 && !data && outdated.stderr.trim())) issues.push(makeIssue('error', 'scanner-failure', outdated.error || outdated.stderr.trim(), project))
-  const lockCheck = run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], project.path)
+  const lockCheck = run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], project.path)
   if (lockCheck.status !== 0 && !/Unsupported platform|already up to date/i.test(lockCheck.stderr + lockCheck.stdout)) issues.push(makeIssue('error', 'lockfile-drift', 'pnpm frozen install could not validate the lockfile.', project))
   // The release gate covers packages that ship to consumers. Development
   // tooling is reported by the package manager but cannot block a runtime
