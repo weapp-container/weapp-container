@@ -819,7 +819,7 @@ export async function buildProject(projectRoot, options = {}) {
     }
     const commit = compiler?.commit ?? (SOURCE_ENTRY && wv.startsWith(join(REPOSITORY_ROOT, 'vendor/weapp-vite') + sep) ? await compilerCommit() : 'unknown')
     staging = await mkdtemp(join(packParent, '.weapp-pack-'))
-    const packContainer = options.packContainer ?? (await import('@sonofmagic/container-manifest')).packContainer
+    const packContainer = options.packContainer ?? (await import('@weapp-container/container-manifest')).packContainer
     const pack = await packContainer(output, staging, { compilerCommit: commit, project: root, resolveRoot: root, platform }).catch(error => {
       const details = error.diagnostics?.filter(diagnostic => diagnostic.severity === 'error')
         .map(diagnostic => [diagnostic.path, diagnostic.message].filter(Boolean).join(' ')).join('\n')

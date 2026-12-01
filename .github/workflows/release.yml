@@ -64,8 +64,94 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  runtime-package-build:
+    name: Build npm runtime (${{ matrix.target }})
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            package: darwin-arm64
+            binary: weapp-test-host
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            package: darwin-x64
+            binary: weapp-test-host
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            package: linux-x64
+            binary: weapp-test-host
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            package: linux-x64-musl
+            binary: weapp-test-host
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            package: linux-arm64
+            binary: weapp-test-host
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            package: linux-arm64-musl
+            binary: weapp-test-host
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            package: win32-x64
+            binary: weapp-test-host.exe
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            package: win32-arm64
+            binary: weapp-test-host.exe
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout runtime source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux runtime build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-dev cmake pkg-config musl-tools
+
+      - name: Build runtime package
+        run: pnpm testing:package --target ${{ matrix.target }}
+
+      - name: Verify runtime package
+        run: node packages/runtime/${{ matrix.package }}/check.mjs
+
+      - name: Archive runtime package with executable metadata
+        shell: bash
+        env:
+          RUNTIME_PACKAGE_DIR: packages/runtime/${{ matrix.package }}
+        run: tar -czf "$RUNNER_TEMP/runtime-package.tar.gz" -C "$RUNTIME_PACKAGE_DIR" bin runtime.json RUNTIME-LICENSE THIRD_PARTY_NOTICES
+
+      - name: Preserve runtime package files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-runtime-${{ matrix.package }}
+          path: ${{ runner.temp }}/runtime-package.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     if: ${{ github.event_name != 'schedule' && inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' }}
+    needs: runtime-package-build
     name: Release
     runs-on: ubuntu-latest
     outputs:
@@ -112,6 +198,70 @@ jobs:
 
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Restore macOS arm64 runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-runtime-darwin-arm64
+          path: ${{ runner.temp }}/runtime-packages/darwin-arm64
+      - name: Extract macOS arm64 runtime package
+        run: tar -xzf "$RUNNER_TEMP/runtime-packages/darwin-arm64/runtime-package.tar.gz" -C packages/runtime/darwin-arm64
+
+      - name: Restore macOS x64 runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-runtime-darwin-x64
+          path: ${{ runner.temp }}/runtime-packages/darwin-x64
+      - name: Extract macOS x64 runtime package
+        run: tar -xzf "$RUNNER_TEMP/runtime-packages/darwin-x64/runtime-package.tar.gz" -C packages/runtime/darwin-x64
+
+      - name: Restore Linux x64 runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-runtime-linux-x64
+          path: ${{ runner.temp }}/runtime-packages/linux-x64
+      - name: Extract Linux x64 runtime package
+        run: tar -xzf "$RUNNER_TEMP/runtime-packages/linux-x64/runtime-package.tar.gz" -C packages/runtime/linux-x64
+
+      - name: Restore Linux x64 musl runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-runtime-linux-x64-musl
+          path: ${{ runner.temp }}/runtime-packages/linux-x64-musl
+      - name: Extract Linux x64 musl runtime package
+        run: tar -xzf "$RUNNER_TEMP/runtime-packages/linux-x64-musl/runtime-package.tar.gz" -C packages/runtime/linux-x64-musl
+
+      - name: Restore Linux arm64 runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-runtime-linux-arm64
+          path: ${{ runner.temp }}/runtime-packages/linux-arm64
+      - name: Extract Linux arm64 runtime package
+        run: tar -xzf "$RUNNER_TEMP/runtime-packages/linux-arm64/runtime-package.tar.gz" -C packages/runtime/linux-arm64
+
+      - name: Restore Linux arm64 musl runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-runtime-linux-arm64-musl
+          path: ${{ runner.temp }}/runtime-packages/linux-arm64-musl
+      - name: Extract Linux arm64 musl runtime package
+        run: tar -xzf "$RUNNER_TEMP/runtime-packages/linux-arm64-musl/runtime-package.tar.gz" -C packages/runtime/linux-arm64-musl
+
+      - name: Restore Windows x64 runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-runtime-win32-x64
+          path: ${{ runner.temp }}/runtime-packages/win32-x64
+      - name: Extract Windows x64 runtime package
+        run: tar -xzf "$RUNNER_TEMP/runtime-packages/win32-x64/runtime-package.tar.gz" -C packages/runtime/win32-x64
+
+      - name: Restore Windows arm64 runtime package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-runtime-win32-arm64
+          path: ${{ runner.temp }}/runtime-packages/win32-arm64
+      - name: Extract Windows arm64 runtime package
+        run: tar -xzf "$RUNNER_TEMP/runtime-packages/win32-arm64/runtime-package.tar.gz" -C packages/runtime/win32-arm64
 
       - name: Release plan
         id: release-plan
@@ -319,7 +469,7 @@ jobs:
   bootstrap-prepare:
     name: Prepare bootstrap package
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'bootstrap' && inputs.verify-run-id == '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.package == '@weapp-container/runtime-darwin-arm64' && 'macos-15' || inputs.package == '@weapp-container/runtime-darwin-x64' && 'macos-15-intel' || inputs.package == '@weapp-container/runtime-linux-arm64' && 'ubuntu-24.04-arm' || inputs.package == '@weapp-container/runtime-linux-arm64-musl' && 'ubuntu-24.04-arm' || inputs.package == '@weapp-container/runtime-win32-arm64' && 'windows-11-arm' || inputs.package == '@weapp-container/runtime-win32-x64' && 'windows-2022' || 'ubuntu-24.04' }}
     permissions:
       contents: read
     steps:
@@ -332,6 +482,10 @@ jobs:
 
       - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.package == '@weapp-container/runtime-darwin-arm64' && 'aarch64-apple-darwin' || inputs.package == '@weapp-container/runtime-darwin-x64' && 'x86_64-apple-darwin' || inputs.package == '@weapp-container/runtime-linux-arm64' && 'aarch64-unknown-linux-gnu' || inputs.package == '@weapp-container/runtime-linux-arm64-musl' && 'aarch64-unknown-linux-musl' || inputs.package == '@weapp-container/runtime-linux-x64-musl' && 'x86_64-unknown-linux-musl' || inputs.package == '@weapp-container/runtime-win32-arm64' && 'aarch64-pc-windows-msvc' || inputs.package == '@weapp-container/runtime-win32-x64' && 'x86_64-pc-windows-msvc' || 'x86_64-unknown-linux-gnu' }}
+
       - name: Setup Node.js environment
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -341,6 +495,29 @@ jobs:
       - name: Install Dependencies without lifecycle scripts
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Install Linux runtime build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-dev cmake pkg-config musl-tools
+
+      - name: Build selected native runtime package
+        if: startsWith(inputs.package, '@weapp-container/runtime-')
+        shell: bash
+        env:
+          BOOTSTRAP_PACKAGE: ${{ inputs.package }}
+        run: |
+          case "$BOOTSTRAP_PACKAGE" in
+            @weapp-container/runtime-darwin-arm64) target=aarch64-apple-darwin ;;
+            @weapp-container/runtime-darwin-x64) target=x86_64-apple-darwin ;;
+            @weapp-container/runtime-linux-arm64) target=aarch64-unknown-linux-gnu ;;
+            @weapp-container/runtime-linux-arm64-musl) target=aarch64-unknown-linux-musl ;;
+            @weapp-container/runtime-linux-x64) target=x86_64-unknown-linux-gnu ;;
+            @weapp-container/runtime-linux-x64-musl) target=x86_64-unknown-linux-musl ;;
+            @weapp-container/runtime-win32-arm64) target=aarch64-pc-windows-msvc ;;
+            @weapp-container/runtime-win32-x64) target=x86_64-pc-windows-msvc ;;
+            *) echo "Unsupported runtime package $BOOTSTRAP_PACKAGE" >&2; exit 1 ;;
+          esac
+          pnpm testing:package --target "$target"
+
       - name: Prepare bootstrap package
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -349,6 +526,7 @@ jobs:
           BOOTSTRAP_TAG: ${{ inputs.tag || 'alpha' }}
           BOOTSTRAP_DRY_RUN: ${{ inputs.dry-run }}
           BOOTSTRAP_SOURCE_SHA: ${{ inputs.source-sha }}
+        shell: bash
         run: |
           if [ -n "$BOOTSTRAP_SOURCE_SHA" ]; then
             echo 'Bootstrap does not accept source-sha recovery.' >&2

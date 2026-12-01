@@ -29,7 +29,7 @@ async function generation() {
 /** Snapshot compiled output before packing; published generations never mutate. */
 export async function packArtifact(artifact: CompiledArtifact, options: Record<string, unknown> = {}): Promise<ContainerArtifact> {
   // The packer is ESM; keep it asynchronous for both SDK export formats.
-  const { packContainer } = await import('@sonofmagic/container-manifest');
+  const { packContainer } = await import('@weapp-container/container-manifest');
   const root = await generation();
   try {
     let input = artifact.miniprogramRootPath;
@@ -49,7 +49,7 @@ export async function packArtifact(artifact: CompiledArtifact, options: Record<s
 }
 
 export async function componentArtifact(artifact: ContainerArtifact, componentPath: string, options: ComponentOptions = {}): Promise<ContainerArtifact> {
-  const { packContainer } = await import('@sonofmagic/container-manifest');
+  const { packContainer } = await import('@weapp-container/container-manifest');
   if (typeof componentPath !== 'string' || !componentPath.trim() || componentPath.split('/').includes('..')) throw new TypeError('component path must be project-relative');
   const root = await generation();
   try {

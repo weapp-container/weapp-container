@@ -64,6 +64,6 @@ Default turn execution budget is 1000 ms, guest bootstrap budget 5000 ms, test-h
 
 ## Binaries
 
-Optional npm platform packages provide macOS arm64 and Linux x64 glibc binaries without requiring Rust. Override with `binaryPath` or `WEAPP_CONTAINER_TEST_BINARY`. Source checkouts use `pnpm testing:build`; the SDK never invokes Cargo implicitly.
+Optional npm platform packages provide macOS arm64/x64, Linux x64/arm64 glibc and musl, and Windows x64/arm64 binaries without requiring Rust. Linux selects the package for the libc used by the current Node process. Override with `binaryPath` or `WEAPP_CONTAINER_TEST_BINARY`. Source checkouts use `pnpm testing:build`; the SDK never invokes Cargo implicitly.
 
 Tests validate container logic and the logical tree. They do not certify external platforms or device capabilities. Node `vi.mock`, `vi.useFakeTimers` and default coverage do not automatically affect QuickJS business artifacts.

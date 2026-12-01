@@ -6,8 +6,8 @@ import test from 'node:test'
 import { auditProductNaming } from './check-product-naming.mjs'
 
 const fixtures = {
-  'package.json': JSON.stringify({ name: '@sonofmagic/weapp-container' }),
-  'tools/container-manifest/package.json': JSON.stringify({ name: '@sonofmagic/container-manifest', bin: { 'container-pack': './dist/cli.mjs' } }),
+  'package.json': JSON.stringify({ name: '@weapp-container/weapp-container' }),
+  'tools/container-manifest/package.json': JSON.stringify({ name: '@weapp-container/container-manifest', bin: { 'container-pack': './dist/cli.mjs' } }),
   'crates/container-simulator/Cargo.toml': '[package]\nname = "container-simulator"\n[[bin]]\nname = "weapp-simulator"\npath = "src/main.rs"\n[[bin]]\nname = "weapp-devtools-native"\npath = "src/devtools_native.rs"\n',
   'crates/container-sdk-ffi/Cargo.toml': '[package]\nname = "container-sdk-ffi"\n[lib]\nname = "weapp_container_sdk"\n',
   'crates/container-sdk-ffi/src/lib.rs': '#[no_mangle]\npub extern "C" fn weapp_container_sdk_abi_version() -> u32 { 1 }\n',
@@ -38,7 +38,7 @@ test('accepts the package, executable and C ABI used by an embedding consumer', 
 test('rejects mismatched package, CLI, library, title and export declarations', async () => {
   const changes = [
     ['package.json', JSON.stringify({ name: '@example/other-container' })],
-    ['tools/container-manifest/package.json', JSON.stringify({ name: '@sonofmagic/container-manifest', bin: { 'sample-pack': 'bin/container-pack.mjs' } })],
+    ['tools/container-manifest/package.json', JSON.stringify({ name: '@weapp-container/container-manifest', bin: { 'sample-pack': 'bin/container-pack.mjs' } })],
     ['crates/container-simulator/Cargo.toml', fixtures['crates/container-simulator/Cargo.toml'].replace('weapp-simulator', 'sample-simulator')],
     ['crates/container-sdk-ffi/Cargo.toml', fixtures['crates/container-sdk-ffi/Cargo.toml'].replace('weapp_container_sdk', 'sample_container_sdk')],
     ['README.md', '# Sample Container\n'],

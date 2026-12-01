@@ -1,5 +1,5 @@
 {
-  "name": "@sonofmagic/container-manifest",
+  "name": "@weapp-container/container-manifest",
   "type": "module",
   "description": "Deterministic portable manifest and content-addressed blob packer",
   "bin": {

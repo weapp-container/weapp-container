@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { runtimePackageName } from './runtime-package.ts';
 
 const packageRequire = createRequire(import.meta.url);
 const MAX_MESSAGE = 8 * 1024 * 1024;
@@ -34,7 +35,9 @@ export function resolveTestBinary(explicit?: string): string {
   // An installed optional runtime package may be older than the workspace
   // protocol and would otherwise mask stale generated artifacts.
   if (existsSync(local)) return local;
-  try { return packageRequire.resolve(`@weapp-container/runtime-${process.platform}-${process.arch}`); }
+  const report = process.report?.getReport?.() as { header?: { glibcVersionRuntime?: string } } | undefined;
+  const libc = process.platform === 'linux' && report?.header?.glibcVersionRuntime ? 'glibc' : 'musl';
+  try { return packageRequire.resolve(runtimePackageName(process.platform, process.arch, libc)); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') throw error;
     if (existsSync(local)) return local;

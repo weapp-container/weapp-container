@@ -51,8 +51,8 @@ export async function auditProductNaming({ root = ROOT } = {}) {
     check(path, 'package.name', value.name ?? null, expectedName)
     if (expectedBin) check(path, 'package.bin', value.bin ?? null, expectedBin)
   }
-  await packageJson('package.json', '@sonofmagic/weapp-container')
-  await packageJson('tools/container-manifest/package.json', '@sonofmagic/container-manifest', { 'container-pack': './dist/cli.mjs' })
+  await packageJson('package.json', '@weapp-container/weapp-container')
+  await packageJson('tools/container-manifest/package.json', '@weapp-container/container-manifest', { 'container-pack': './dist/cli.mjs' })
   for (const [path, names] of [
     ['crates/container-simulator/Cargo.toml', { package: 'container-simulator', bin: ['weapp-simulator', 'weapp-devtools-native'] }],
     ['crates/container-sdk-ffi/Cargo.toml', { package: 'container-sdk-ffi', lib: 'weapp_container_sdk' }],

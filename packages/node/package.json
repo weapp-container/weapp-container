@@ -36,11 +36,17 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@sonofmagic/container-manifest": "workspace:*"
+    "@weapp-container/container-manifest": "workspace:*"
   },
   "optionalDependencies": {
     "@weapp-container/runtime-darwin-arm64": "workspace:*",
-    "@weapp-container/runtime-linux-x64": "workspace:*"
+    "@weapp-container/runtime-darwin-x64": "workspace:*",
+    "@weapp-container/runtime-linux-arm64": "workspace:*",
+    "@weapp-container/runtime-linux-arm64-musl": "workspace:*",
+    "@weapp-container/runtime-linux-x64": "workspace:*",
+    "@weapp-container/runtime-linux-x64-musl": "workspace:*",
+    "@weapp-container/runtime-win32-arm64": "workspace:*",
+    "@weapp-container/runtime-win32-x64": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

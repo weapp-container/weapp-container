@@ -64,6 +64,6 @@ host handler 在业务执行前安装，覆盖 App 启动期请求。同步 API 
 
 ## 二进制
 
-npm 可选平台包提供 macOS arm64、Linux x64 glibc 二进制，安装不需要 Rust。可通过 `binaryPath` 或 `WEAPP_CONTAINER_TEST_BINARY` 指定二进制。源码 checkout 使用 `pnpm testing:build`；SDK 不会隐式调用 Cargo。
+npm 可选平台包提供 macOS arm64/x64、Linux x64/arm64 glibc/musl 和 Windows x64/arm64 二进制，安装不需要 Rust。Linux 会按当前 Node 进程使用的 libc 选择对应包。可通过 `binaryPath` 或 `WEAPP_CONTAINER_TEST_BINARY` 指定二进制。源码 checkout 使用 `pnpm testing:build`；SDK 不会隐式调用 Cargo。
 
 测试验证容器中的逻辑行为与逻辑树，不对外部平台或设备能力作认证。Node 的 `vi.mock`、`vi.useFakeTimers`、默认覆盖率不会自动作用于 QuickJS 业务产物。

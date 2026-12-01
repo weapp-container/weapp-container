@@ -208,16 +208,34 @@ importers:
 
   packages/node:
     dependencies:
-      '@sonofmagic/container-manifest':
+      '@weapp-container/container-manifest':
         specifier: workspace:*
         version: link:../../tools/container-manifest
     optionalDependencies:
       '@weapp-container/runtime-darwin-arm64':
         specifier: workspace:*
         version: link:../runtime/darwin-arm64
+      '@weapp-container/runtime-darwin-x64':
+        specifier: workspace:*
+        version: link:../runtime/darwin-x64
+      '@weapp-container/runtime-linux-arm64':
+        specifier: workspace:*
+        version: link:../runtime/linux-arm64
+      '@weapp-container/runtime-linux-arm64-musl':
+        specifier: workspace:*
+        version: link:../runtime/linux-arm64-musl
       '@weapp-container/runtime-linux-x64':
         specifier: workspace:*
         version: link:../runtime/linux-x64
+      '@weapp-container/runtime-linux-x64-musl':
+        specifier: workspace:*
+        version: link:../runtime/linux-x64-musl
+      '@weapp-container/runtime-win32-arm64':
+        specifier: workspace:*
+        version: link:../runtime/win32-arm64
+      '@weapp-container/runtime-win32-x64':
+        specifier: workspace:*
+        version: link:../runtime/win32-x64
 
   packages/plugin-contract:
     devDependencies:
@@ -227,7 +245,19 @@ importers:
 
   packages/runtime/darwin-arm64: {}
 
+  packages/runtime/darwin-x64: {}
+
+  packages/runtime/linux-arm64: {}
+
+  packages/runtime/linux-arm64-musl: {}
+
   packages/runtime/linux-x64: {}
+
+  packages/runtime/linux-x64-musl: {}
+
+  packages/runtime/win32-arm64: {}
+
+  packages/runtime/win32-x64: {}
 
   packages/vite:
     dependencies:
@@ -263,7 +293,7 @@ importers:
 
   tools/container-agent:
     dependencies:
-      '@sonofmagic/container-manifest':
+      '@weapp-container/container-manifest':
         specifier: workspace:*
         version: link:../container-manifest
       playwright:
