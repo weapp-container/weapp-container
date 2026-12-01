@@ -14724,6 +14724,11 @@ mod tests {
             manifest,
             SessionConfig {
                 engine,
+                // This integration path validates style, layout, selector,
+                // and event behavior rather than the production View budget.
+                view_execution: ViewExecutionPolicy {
+                    batch_timeout_ms: 2_000,
+                },
                 ..SessionConfig::default()
             },
         )

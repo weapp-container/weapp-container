@@ -1,8 +1,8 @@
 // Realm-owned performance timeline. The temporary native clock is captured
 // before application code and then removed; guest Date/Promise replacements
 // cannot forge elapsed time or change observer checkpoint scheduling.
-// Only executed script evaluation and the actual appLaunch lifecycle are
-// instrumented. Route, render, resource and package-download entries require
+// Executed script evaluation, appLaunch and committed route transactions are
+// instrumented. Render, resource and package-download entries still require
 // their corresponding runtime/presenter instrumentation and are not advertised.
 const __container_performance = (function() {
   "use strict";
@@ -14,6 +14,7 @@ const __container_performance = (function() {
   const apply = Function.call.bind(Function.prototype.apply);
   const array = Array.isArray;
   const integer = Number.isSafeInteger;
+  const ownKeys = Object.keys;
   const define = Object.defineProperty;
   const create = Object.create;
   const own = Object.getOwnPropertyDescriptor;
@@ -48,6 +49,7 @@ const __container_performance = (function() {
   let retired = false;
   let generation = 0;
   let policy = create(null);
+  const navigationStarts = create(null);
   const members = ["wx.getPerformance", "object:Performance.getEntries", "object:Performance.getEntriesByName",
     "object:Performance.getEntriesByType", "object:EntryList.getEntries", "object:EntryList.getEntriesByName",
     "object:EntryList.getEntriesByType"];
@@ -72,6 +74,8 @@ const __container_performance = (function() {
     if (retired) return;
     retired = true; generation++;
     entries = privateArray();
+    const pending = ownKeys(navigationStarts);
+    for (let index = 0; index < pending.length; index++) delete navigationStarts[pending[index]];
     for (let index = 0; index < observers.length; index++) {
       observers[index].active = false; observers[index].pending = privateArray(); observers[index].generation++;
     }
@@ -94,10 +98,18 @@ const __container_performance = (function() {
       data(copy, "fileList", files);
     }
     if (entry.moduleName !== undefined) data(copy, "moduleName", entry.moduleName);
-    if (entry.pageId !== undefined) data(copy, "pageId", entry.pageId);
     if (entry.navigationStart !== undefined) data(copy, "navigationStart", entry.navigationStart);
     if (entry.navigationType !== undefined) data(copy, "navigationType", entry.navigationType);
     if (entry.path !== undefined) data(copy, "path", entry.path);
+    if (entry.query !== undefined) {
+      const query = {};
+      const source = entry.query;
+      const keys = ownKeys(source);
+      for (let index = 0; index < keys.length; index++) data(query, keys[index], source[keys[index]]);
+      data(copy, "query", query);
+    }
+    if (entry.routeEventId !== undefined) data(copy, "routeEventId", entry.routeEventId);
+    if (entry.pageId !== undefined) data(copy, "pageId", entry.pageId);
     return copy;
   }
   function filtered(source, name, type) {
@@ -252,6 +264,68 @@ const __container_performance = (function() {
     files[0] = replace(string(moduleId), /^module:/, ""); entry.fileList = files;
     return entry;
   }
+  function ownString(source, key) {
+    const value = ownData(source, key);
+    return typeof value === "string" ? value : undefined;
+  }
+  function copyQuery(source) {
+    const query = create(null);
+    if (!source || typeof source !== "object" || array(source)) return query;
+    const keys = ownKeys(source);
+    for (let index = 0; index < keys.length; index++) {
+      const value = ownData(source, keys[index]);
+      if (value !== undefined) data(query, keys[index], string(value));
+    }
+    return query;
+  }
+  function navigationId(source) {
+    return ownString(source, "routeEventId") || ownString(source, "id");
+  }
+  // Route timing is opened and closed by the native transaction owner. The
+  // retained installer is the only caller, so guest aliases cannot forge a
+  // completed navigation entry or make a failed transaction visible.
+  function beginNavigation(source) {
+    if (!live()) { retire(); return false; }
+    if (policy["wx.getPerformance"] !== true) return true;
+    const id = navigationId(source);
+    if (!id || navigationStarts[id] !== undefined) return false;
+    const start = now();
+    navigationStarts[id] = {
+      start: start,
+      name: ownString(source, "openType") || ownString(source, "navigationType") || "navigation",
+      path: ownString(source, "path") || "",
+      query: copyQuery(ownData(source, "query")),
+      routeEventId: id
+    };
+    return true;
+  }
+  function finishNavigation(source) {
+    if (!live()) { retire(); return false; }
+    if (policy["wx.getPerformance"] !== true) return true;
+    const id = navigationId(source), pending = id && navigationStarts[id];
+    if (!pending) return false;
+    delete navigationStarts[id];
+    const end = now();
+    const entry = create(null);
+    entry.entryType = "navigation";
+    entry.name = pending.name;
+    entry.startTime = pending.start;
+    entry.duration = end >= pending.start ? end - pending.start : 0;
+    entry.navigationStart = pending.start;
+    entry.navigationType = pending.name;
+    entry.path = ownString(source, "path") || pending.path;
+    entry.query = copyQuery(ownData(source, "query"));
+    entry.routeEventId = pending.routeEventId;
+    const pageId = ownData(source, "pageId");
+    if (pageId !== undefined) entry.pageId = pageId;
+    append(entry);
+    return true;
+  }
+  function cancelNavigation(source) {
+    const id = navigationId(source);
+    if (id !== undefined) delete navigationStarts[id];
+    return true;
+  }
   // Only the private registered loader/eager native command can call this.
   // Public evaluator aliases keep their compatibility behavior without sample
   // authority. A real trusted record, not its public name, grants provenance.
@@ -290,5 +364,6 @@ const __container_performance = (function() {
     return result;
   }
   install(__container_capabilities);
-  return { install:install, retire:retire, measureScript:measureScript, invokeApp:invokeTrustedApp };
+  return { install:install, retire:retire, measureScript:measureScript, invokeApp:invokeTrustedApp,
+    beginNavigation:beginNavigation, finishNavigation:finishNavigation, cancelNavigation:cancelNavigation };
 })();

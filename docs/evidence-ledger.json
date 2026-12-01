@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "purpose": "Current production-readiness evidence boundaries for Weapp Container",
-  "generatedAt": "2026-11-22",
+  "generatedAt": "2026-11-26",
   "entries": [
     {
       "id": "platform-matrix-2026-11-21",
@@ -632,6 +632,15 @@
       "scope": "Host-service task factories for wx.request, wx.downloadFile and wx.uploadFile, including ChunkReceived, HeadersReceived and ProgressUpdate subscriptions, ArrayBuffer decoding, unsubscribe and stale-event rejection",
       "conclusion": "Passed 46 selected host-service engine tests, including the new symmetric task-event regression for QuickJS and V8",
       "limitations": "This is auxiliary source/runtime evidence. It does not establish official WeChat DevTools behavior, Android/iOS/Harmony/Desktop provider execution, physical-device behavior or performance parity"
+    },
+    {
+      "id": "performance-navigation-entries-2026-11-26",
+      "tool": "cargo test -p container-runtime --features quickjs-native,v8-native --test performance_owner --test route_transactions --test navigation_completion",
+      "version": "current working tree; QuickJS and V8 native providers",
+      "analysisTime": "2026-11-26",
+      "scope": "Trusted runtime performance timeline across appLaunch and committed page.push, page.replace and page.pop route transactions, with final path/query/pageId snapshots and failed-route suppression",
+      "conclusion": "Passed 28 selected runtime tests, including the new cross-engine navigation-entry regression",
+      "limitations": "This is auxiliary source/runtime evidence. It does not establish official WeChat Performance behavior, render/resource/package-download entries, Android/iOS/Harmony/Desktop provider execution, physical-device behavior or statistically significant performance leadership"
     }
   ]
 }

@@ -2,12 +2,12 @@
 
 [简体中文](public-sdk-release.md) · **English**
 
-Checked on 2026-11-25. Every currently visible release is a prerelease. There is no stable version. Source availability, anonymous registry downloads, successful builds, and device acceptance are separate states.
+Checked on 2026-11-27. Every currently visible release is a prerelease. There is no stable version. Source availability, anonymous registry downloads, successful builds, and device acceptance are separate states.
 
 | SDK / artifact | `0.1.0-preview.7.1` status | Current limitation |
 | --- | --- | --- |
 | Core runtime | GitHub prerelease `runtime-v0.1.0-preview.7.1` is anonymously downloadable | Prerelease only |
-| DevTools | GitHub prerelease `devtools-v0.1.0-preview.7.3` is anonymously downloadable | macOS provides arm64 and x86_64 DMGs; macOS and Windows packages are unsigned; prerelease only |
+| DevTools | GitHub prerelease `devtools-v0.1.0-preview.7.4` is anonymously downloadable | macOS provides arm64 and x86_64 DMGs; macOS and Windows packages are unsigned; prerelease only |
 | Android | Maven Central coordinate `io.github.weapp-container:weapp-container-android:0.1.0-preview.7.1` resolves | Prerelease only |
 | Contract | npm `@weapp-container/sdk-contract@0.1.0-preview.7.1` installs, and its `preview` dist-tag points to that version | `latest` still points to historical `0.1.0-preview.7.0`, which is not stable |
 | React Native | npm package `@weapp-container/react-native@0.1.0-preview.7.1` installs, its `preview` dist-tag points to that version, and its Android dependency resolves | `latest` also points to a prerelease; the pinned iOS native archive URL is unavailable |
@@ -38,7 +38,7 @@ Android, Flutter, Contract, and React Native package versions were checked throu
 
 ## Unsigned DevTools prerelease installation
 
-The current `devtools-v0.1.0-preview.7.3` macOS and Windows installers are not platform-signed, so the first launch may show an operating-system warning. Choose the macOS DMG that matches the processor architecture, either arm64 or x86_64. Download only from the matching GitHub Release and compare the downloaded file's SHA-256 with the `SHA256SUMS` entry published there before removing its download marker.
+The current `devtools-v0.1.0-preview.7.4` macOS and Windows installers are not platform-signed, so the first launch may show an operating-system warning. Choose the macOS DMG that matches the processor architecture, either arm64 or x86_64. Download only from the matching GitHub Release and compare the downloaded file's SHA-256 with the `SHA256SUMS` entry published there before removing its download marker.
 
 Maintainers can run `pnpm devtools:loop:smoke` to exercise the local Web Player launcher, project preflight, first-screen rendering and interaction, in-place WXSS reload, JS restart, failed-build retention and recovery with the repository's minimal project. Pass `--project <dir>` to preflight, launch and inspect the first screen of another supported project. The JSON report defaults to `~/.codex/private-validation/weapp-container/devtools-loop/report.json`. This check uses the locally built simulator and headless Chromium. It does not establish conformance for official WeChat DevTools, GPU rendering, emulators or physical devices.
 
@@ -157,7 +157,7 @@ Keep an encrypted backup and use the same key pair throughout the stable update 
 
 Add secrets under each repository's **Settings > Secrets and variables > Actions**. Add the public update key as a repository variable. Set the Base64 contents of `.p12`, `.p8`, and `.pfx` as `WEAPP_DEVTOOLS_MACOS_CERTIFICATE_BASE64`, `WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_BASE64`, and `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_BASE64`, respectively. Put the certificate export passwords in their matching `*_PASSWORD` secrets, the Mac identity in `WEAPP_DEVTOOLS_MACOS_SIGNING_IDENTITY`, and the API Key ID and Issuer ID in their matching secrets. Generate a separate strong password for `WEAPP_DEVTOOLS_MACOS_KEYCHAIN_PASSWORD` and keep it in a password manager. Encode files as single-line Base64 values. The workflow restores them on ephemeral runners. Never commit certificates, `.netrc`, GPG private keys, or key files.
 
-As of 2026-11-25, the core repository still needs the DevTools secrets `WEAPP_DEVTOOLS_MACOS_CERTIFICATE_BASE64`, `WEAPP_DEVTOOLS_MACOS_CERTIFICATE_PASSWORD`, `WEAPP_DEVTOOLS_MACOS_KEYCHAIN_PASSWORD`, `WEAPP_DEVTOOLS_MACOS_SIGNING_IDENTITY`, `WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_BASE64`, `WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_ID`, `WEAPP_DEVTOOLS_MACOS_NOTARY_ISSUER`, `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_BASE64`, and `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_PASSWORD`. The DevTools update key `WEAPP_DEVTOOLS_UPDATE_PRIVATE_KEY` and variable `WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY` are configured. Android Maven secrets are configured; `sdk-ios` and `sdk-desktop` do not yet have `COCOAPODS_TRUNK_TOKEN` configured. npm and pub.dev workflows use GitHub OIDC and need no long-lived publication token.
+As of 2026-11-27, GitHub secret-name queries show that the core repository still lacks the DevTools secrets `WEAPP_DEVTOOLS_MACOS_CERTIFICATE_BASE64`, `WEAPP_DEVTOOLS_MACOS_CERTIFICATE_PASSWORD`, `WEAPP_DEVTOOLS_MACOS_KEYCHAIN_PASSWORD`, `WEAPP_DEVTOOLS_MACOS_SIGNING_IDENTITY`, `WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_BASE64`, `WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_ID`, `WEAPP_DEVTOOLS_MACOS_NOTARY_ISSUER`, `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_BASE64`, and `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_PASSWORD`. The DevTools update private-key secret and public-key variable names are present. The `sdk-android` repository lists Maven username, password, and GPG signing-key secret names. Neither `sdk-ios` nor `sdk-desktop` lists `COCOAPODS_TRUNK_TOKEN`. These queries confirm secret names only. They do not verify the values, usability, or permissions. npm and pub.dev workflows use GitHub OIDC and need no long-lived publication token.
 
 GitHub CLI can write a secret from a protected local file without putting its value in command arguments or terminal output. Sign in as a GitHub account with repository administration access and set `SECURE_DIR` to a directory readable only by the maintainer, then run the commands for the relevant repository:
 

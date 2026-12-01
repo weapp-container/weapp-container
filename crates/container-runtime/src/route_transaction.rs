@@ -369,15 +369,39 @@ impl Session {
                 "route source changed before commit",
             ));
         }
-        let result = self.with_route_event_id(id, |session| action(session, &payload))?;
-        self.sync_current_pages()?;
-        if let Some(page) = self.app_service.pages().current() {
-            event["path"] = json!(page.path);
-            event["query"] = json!(page.query);
-            event["webviewId"] = json!(page.id.0);
+        // The performance timeline is opened only after before-route
+        // validation and closed only after the stack and after-route effects
+        // have committed. A failed action therefore cannot publish a route
+        // entry, while the entry itself uses the final page/query snapshot.
+        let performance_started = self.performance_navigation("begin", &event).is_ok();
+        let mut performance_finished = false;
+        let result = (|| {
+            let result = self.with_route_event_id(id, |session| action(session, &payload))?;
+            self.sync_current_pages()?;
+            if let Some(page) = self.app_service.pages().current() {
+                event["path"] = json!(page.path);
+                event["query"] = json!(page.query);
+                event["webviewId"] = json!(page.id.0);
+                event["pageId"] = json!(page.id.0);
+            }
+            // Publish the committed route before user after-route listeners
+            // run. A listener may inspect the timeline, and a later listener
+            // failure must not erase a route that already changed the stack.
+            if performance_started {
+                performance_finished = self.performance_navigation("finish", &event).is_ok();
+            }
+            self.dispatch_route_notification("after", &event, None)?;
+            Ok(result)
+        })();
+        match result {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                if performance_started && !performance_finished {
+                    let _ = self.performance_navigation("cancel", &event);
+                }
+                Err(error)
+            }
         }
-        self.dispatch_route_notification("after", &event, None)?;
-        Ok(result)
     }
 
     fn dispatch_route_notification(

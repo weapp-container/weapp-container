@@ -158,7 +158,7 @@
         "v8": "partial"
       },
       "permission": "none",
-      "difference": "Page stack, query serialization and per-page navigation-bar title state are portable. Both engine facades settle navigation callbacks and Promises after the shared runtime commits and synchronizes the page stack; handled rejection, same-turn cancellation and bounded continuation have local regression coverage. Native transition animation and title presentation are host-defined; official and seven-host equivalence remain unverified.",
+      "difference": "Page stack, query serialization and per-page navigation-bar title state are portable. Both engine facades settle navigation callbacks and Promises after the shared runtime commits and synchronizes the page stack; committed appLaunch and route transactions are also exposed through the retained wx.getPerformance navigation timeline before onAppRoute listeners run. Handled rejection, same-turn cancellation and bounded continuation have local regression coverage. Native transition animation and title presentation are host-defined; official and seven-host equivalence remain unverified.",
       "conformance": [
         "nav-001",
         "nav-002",

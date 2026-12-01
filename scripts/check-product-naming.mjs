@@ -54,12 +54,14 @@ export async function auditProductNaming({ root = ROOT } = {}) {
   await packageJson('package.json', '@sonofmagic/weapp-container')
   await packageJson('tools/container-manifest/package.json', '@sonofmagic/container-manifest', { 'container-pack': './dist/cli.mjs' })
   for (const [path, names] of [
-    ['crates/container-simulator/Cargo.toml', { package: 'container-simulator', bin: 'weapp-simulator' }],
+    ['crates/container-simulator/Cargo.toml', { package: 'container-simulator', bin: ['weapp-simulator', 'weapp-devtools-native'] }],
     ['crates/container-sdk-ffi/Cargo.toml', { package: 'container-sdk-ffi', lib: 'weapp_container_sdk' }],
   ]) {
     const text = await source(path)
     if (text === null) continue
-    for (const [section, expected] of Object.entries(names)) check(path, section + '.name', tomlNames(text, section), [expected])
+    for (const [section, expected] of Object.entries(names)) {
+      check(path, section + '.name', tomlNames(text, section), Array.isArray(expected) ? expected : [expected])
+    }
   }
   const readme = await source('README.md')
   if (readme !== null) check('README.md', 'product title', readme.match(/^#\s+(.+)$/m)?.[1] ?? null, 'Weapp Container')
