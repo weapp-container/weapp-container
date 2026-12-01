@@ -4,6 +4,11 @@
   "type": "module",
   "description": "Real QuickJS test host for Weapp Container on Windows arm64",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weapp-container/weapp-container.git",
+    "directory": "packages/runtime/win32-arm64"
+  },
   "os": [
     "win32"
   ],

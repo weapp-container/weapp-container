@@ -4,6 +4,11 @@
   "type": "module",
   "description": "Real QuickJS test host for Weapp Container on Linux x64 musl",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weapp-container/weapp-container.git",
+    "directory": "packages/runtime/linux-x64-musl"
+  },
   "os": [
     "linux"
   ],
