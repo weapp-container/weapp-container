@@ -37,20 +37,6 @@ impl TestOptions {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::TestOptions;
-
-    #[test]
-    fn test_host_has_a_separate_view_startup_allowance() {
-        assert_eq!(TestOptions::default().view_timeout_ms, 2_000);
-        assert_eq!(
-            container_runtime::ViewExecutionPolicy::default().batch_timeout_ms,
-            50
-        );
-    }
-}
-
 pub struct TestSession {
     sdk: ContainerSession,
     now_ms: u64,
@@ -382,4 +368,18 @@ fn node_text(node: &RenderNode) -> String {
         text.push_str(&node_text(child));
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TestOptions;
+
+    #[test]
+    fn test_host_has_a_separate_view_startup_allowance() {
+        assert_eq!(TestOptions::default().view_timeout_ms, 2_000);
+        assert_eq!(
+            container_runtime::ViewExecutionPolicy::default().batch_timeout_ms,
+            50
+        );
+    }
 }
