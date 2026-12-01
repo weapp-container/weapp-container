@@ -844,7 +844,7 @@ class WxmlParser {
       this.pos = open.end;
       const values = Object.values(open.attrs).flatMap((value) => bindingsIn(value));
       const bindings = [...new Set(values)].sort(compareUtf8);
-      let children;
+      let children: WxmlNode[];
       if (open.selfClosing) children = [];
       else if (isVoidWxmlTag(open.tag)) {
         // WeChat accepts paired forms for native controls even when their
