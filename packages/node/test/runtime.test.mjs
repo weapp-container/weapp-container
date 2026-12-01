@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { createContainer } from '@weapp-container/node';
 import { packArtifact, disposeArtifact } from '@weapp-container/node/artifact';
 
 let artifact;
-before(async () => { artifact = await packArtifact({ projectPath: new URL('./fixture/', import.meta.url).pathname }); });
+before(async () => { artifact = await packArtifact({ projectPath: fileURLToPath(new URL('./fixture/', import.meta.url)) }); });
 after(async () => { if (artifact) await disposeArtifact(artifact); });
 async function launch(t, options = {}) {
   const container = await createContainer({ pack: artifact.packPath, artifact, ...options });
