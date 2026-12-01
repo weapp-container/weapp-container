@@ -73,7 +73,7 @@ test('requires both published Cargo executables to retain their public names', a
     assert.ok(report.findings.some(item => item.path === 'crates/container-simulator/Cargo.toml' && item.declaration === 'bin.name'))
   })
   await withSource({
-    'crates/container-simulator/Cargo.toml': manifest.replace(/\[\[bin\]\]\nname = "weapp-devtools-native"[^]*$/, ''),
+    'crates/container-simulator/Cargo.toml': manifest.replace(/\[\[bin\]\]\nname = "weapp-devtools-native"[\s\S]*$/, ''),
   }, async root => {
     const report = await auditProductNaming({ root })
     assert.equal(report.status, 'failed')
