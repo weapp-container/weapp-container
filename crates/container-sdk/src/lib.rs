@@ -498,7 +498,7 @@ impl ContainerSession {
     fn test_view_execution_policy(&self) -> container_runtime::ViewExecutionPolicy {
         self.test_view_execution
             .clone()
-            .or_else(|| {
+            .or({
                 #[cfg(feature = "testing")]
                 {
                     self.test_options.as_ref().map(|options| {
