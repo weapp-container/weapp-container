@@ -2,15 +2,7 @@
   "name": "@sonofmagic/weapp-container",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.15.1",
-  "pnpm": {
-    "overrides": {
-      "katex@<0.18.2": "0.18.2",
-      "glob@<14.0.2": "14.0.6",
-      "minimatch@<11.0.1": "11.0.8",
-      "tinypool@<2.1.2": "2.2.0"
-    }
-  },
+  "packageManager": "pnpm@12.11.2",
   "scripts": {
     "demo:shop:pack": "node scripts/package-shop-demo.mjs --platform web-wasm",
     "demo:shop:browser": "node scripts/shop-demo-browser-smoke.mjs",
@@ -125,7 +117,7 @@
     "@types/node": "^24.19.2",
     "eslint": "10.15.0",
     "qrcode": "1.5.4",
-    "repoctl": "6.6.2",
+    "repoctl": "6.6.12",
     "tsd": "0.33.0",
     "tsdown": "0.23.7",
     "turbo": "2.11.11",

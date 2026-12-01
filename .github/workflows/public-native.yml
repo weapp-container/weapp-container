@@ -86,7 +86,7 @@ jobs:
           node-version: 24.22.2
       - uses: pnpm/action-setup@v4
         with:
-          version: 10.15.1
+          version: 12.11.2
       - run: pnpm install --frozen-lockfile
       - name: Linux native renderer prerequisites
         if: runner.os == 'Linux'

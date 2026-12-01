@@ -2,3 +2,13 @@ packages:
   - tools/*
   - packages/*
   - packages/runtime/*
+allowBuilds:
+  esbuild: true
+overrides:
+  katex@<0.18.2: 0.18.2
+  glob@<14.0.2: 14.0.6
+  minimatch@<11.0.1: 11.0.8
+  tinypool@<2.1.2: 2.2.0
+minimumReleaseAgeExclude:
+  - '@icebreakers/monorepo@6.6.12'
+  - repoctl@6.6.12
