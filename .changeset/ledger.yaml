@@ -1,0 +1,44 @@
+"@weapp-container/agent@0.1.1":
+  dir: tools/container-agent
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/container-manifest@0.2.0":
+  dir: tools/container-manifest
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/node@0.2.0":
+  dir: packages/node
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/runtime-darwin-arm64@0.1.1":
+  dir: packages/runtime/darwin-arm64
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/runtime-darwin-x64@0.1.1":
+  dir: packages/runtime/darwin-x64
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/runtime-linux-arm64-musl@0.1.1":
+  dir: packages/runtime/linux-arm64-musl
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/runtime-linux-arm64@0.1.1":
+  dir: packages/runtime/linux-arm64
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/runtime-linux-x64-musl@0.1.1":
+  dir: packages/runtime/linux-x64-musl
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/runtime-linux-x64@0.1.1":
+  dir: packages/runtime/linux-x64
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/runtime-win32-arm64@0.1.1":
+  dir: packages/runtime/win32-arm64
+  intents:
+    - unified-runtime-platforms
+"@weapp-container/runtime-win32-x64@0.1.1":
+  dir: packages/runtime/win32-x64
+  intents:
+    - unified-runtime-platforms
