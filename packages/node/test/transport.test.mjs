@@ -8,7 +8,7 @@ import { createContainer } from '@weapp-container/node';
 async function host(t, source) {
   const root = await mkdtemp(join(tmpdir(), 'weapp-test-transport-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const path = join(root, 'host');
+  const path = join(root, process.platform === 'win32' ? 'host.cjs' : 'host');
   await writeFile(path, '#!/usr/bin/env node\n' + source);
   await chmod(path, 0o755);
   return path;

@@ -68,7 +68,11 @@ export class Container implements AsyncDisposable {
     }
     if (options.nowMs !== undefined && (!Number.isSafeInteger(options.nowMs) || options.nowMs < 0)) throw new TypeError('nowMs must be a nonnegative safe integer');
     this.#handlers = new Map(Object.entries(options.host ?? {}));
-    this.#child = spawn(resolveTestBinary(options.binaryPath), [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const binary = resolveTestBinary(options.binaryPath);
+    const launch = process.platform === 'win32' && /\.(?:c?js)$/i.test(binary)
+      ? { command: process.execPath, args: [binary] }
+      : { command: binary, args: [] };
+    this.#child = spawn(launch.command, launch.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     // Every rejection is also consumed by startup, RPC callers or dispose.
     this.#ready.promise.catch(() => {});
     this.#child.stdout.on('data', chunk => this.#receive(chunk));
