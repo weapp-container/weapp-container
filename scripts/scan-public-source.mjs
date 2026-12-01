@@ -13,7 +13,43 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const localPath = /(?<![\w/])(?:\/Users\/|\/home\/)[A-Za-z0-9_.<>-]+(?:\/[^\s"'`<>]*)?/g;
 // The reviewed compressed conformance fixture expands to 17 MiB.
 const limit = 32 * 1024 * 1024;
+const blobBatchLimit = 16 * 1024 * 1024;
 const run = (root, args, options = {}) => execFileSync('git', args, { cwd: root, maxBuffer: 128 * 1024 * 1024, ...options });
+
+export function parseBlobBatch(output, blobs) {
+  let offset = 0;
+  const contents = [];
+  for (const blob of blobs) {
+    const headerEnd = output.indexOf(0x0a, offset);
+    if (headerEnd < 0) throw Error('Git blob batch returned a truncated header');
+    const header = output.toString('ascii', offset, headerEnd).split(' ');
+    if (header.length !== 3 || header[0] !== blob.oid || header[1] !== 'blob' || Number(header[2]) !== blob.size) {
+      throw Error('Git blob batch returned unexpected object metadata');
+    }
+    const contentStart = headerEnd + 1;
+    const contentEnd = contentStart + blob.size;
+    if (contentEnd >= output.length || output[contentEnd] !== 0x0a) {
+      throw Error('Git blob batch returned truncated content');
+    }
+    contents.push(output.subarray(contentStart, contentEnd));
+    offset = contentEnd + 1;
+  }
+  if (offset !== output.length) throw Error('Git blob batch returned trailing data');
+  return contents;
+}
+
+function scanBlobBatch(root, blobs, policy, findings) {
+  if (blobs.length === 0) return 0;
+  const output = run(root, ['cat-file', '--batch'], {
+    input: `${blobs.map(blob => blob.oid).join('\n')}\n`,
+    maxBuffer: limit * 2,
+  });
+  const contents = parseBlobBatch(output, blobs);
+  for (let i = 0; i < blobs.length; i++) {
+    findings.push(...metadataFindings(blobs[i].path, contents[i], policy));
+  }
+  return blobs.length;
+}
 
 export function reviewSecretFindings(findings, policy) {
   return findings.map(item => {
@@ -82,14 +118,25 @@ export function scanRepository({ root, policyPath = resolve(root, '.public-sourc
       const objects = run(root, ['rev-list', '--objects', '--all'], { encoding: 'utf8' }).split('\n');
       const input = objects.map(row => row.split(' ', 1)[0]).filter(Boolean).join('\n') + '\n';
       const metadata = run(root, ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'], { input, encoding: 'utf8' }).trim().split('\n');
+      let batch = [];
+      let batchBytes = 0;
+      const flushBatch = () => {
+        checked += scanBlobBatch(root, batch, policy, findings);
+        batch = [];
+        batchBytes = 0;
+      };
       for (let i = 0; i < objects.length && i < metadata.length; i++) {
         const [oid, type, size] = metadata[i].split(' ');
         const path = objects[i].slice(oid.length + 1);
         if (type !== 'blob') continue;
         if (+size > limit) { findings.push({ path, rule: 'oversize-source', status: 'unreviewed' }); continue; }
-        findings.push(...metadataFindings(path, run(root, ['cat-file', 'blob', oid]), policy));
-        checked++;
+        const blobSize = Number(size);
+        if (!Number.isSafeInteger(blobSize) || blobSize < 0) throw Error('Git returned an invalid blob size');
+        if (batch.length > 0 && batchBytes + blobSize > blobBatchLimit) flushBatch();
+        batch.push({ oid, path, size: blobSize });
+        batchBytes += blobSize;
       }
+      flushBatch();
     } else {
       const paths = run(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' }).split('\0').filter(Boolean);
       for (const path of new Set(paths)) {

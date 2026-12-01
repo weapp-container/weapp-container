@@ -3830,6 +3830,18 @@ impl QuickJsEngine {
     }
 
     #[cfg(feature = "quickjs-native")]
+    pub fn performance_navigation(
+        &mut self,
+        phase: &str,
+        entry: &serde_json::Value,
+    ) -> Result<(), EngineError> {
+        self.install_host_environment_payload(serde_json::json!({
+            "kind": format!("performance-navigation-{phase}"),
+            "entry": entry,
+        }))
+    }
+
+    #[cfg(feature = "quickjs-native")]
     fn install_host_environment_payload(
         &mut self,
         payload: serde_json::Value,

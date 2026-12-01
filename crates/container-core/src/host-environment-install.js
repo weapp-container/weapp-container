@@ -48,6 +48,9 @@ return function(snapshot) {
   const kind = __host_value(snapshot, "kind");
   if (kind === "module-command") return __container_module_owner.command(snapshot);
   if (kind === "performance-retire") { __container_performance.retire(); return true; }
+  if (kind === "performance-navigation-begin") return __container_performance.beginNavigation(__host_value(snapshot, "entry"));
+  if (kind === "performance-navigation-finish") return __container_performance.finishNavigation(__host_value(snapshot, "entry"));
+  if (kind === "performance-navigation-cancel") return __container_performance.cancelNavigation(__host_value(snapshot, "entry"));
   if (kind === "pages-prepare") return __host_prepare_pages(snapshot);
   if (kind === "pages-commit") return __host_commit_pages(__host_value(snapshot, "token"));
   if (kind === "pages-cancel") { delete __host_page_prepared[__host_value(snapshot, "token")]; return true; }

@@ -130,7 +130,11 @@ jobs:
       - name: Verify dependency and source policies
         run: |
           pnpm deps:check:strict
+          pnpm licenses:check
+          pnpm audit --prod
           pnpm opensource:check
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit --file Cargo.lock
 
       - name: Build and check TypeScript packages
         run: |

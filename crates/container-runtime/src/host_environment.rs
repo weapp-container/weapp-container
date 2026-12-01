@@ -263,6 +263,60 @@ impl Session {
         self.ensure_engine_environment_current()
     }
 
+    /// Record a navigation timing interval through the retained performance
+    /// transport. This path never resolves a guest global and becomes a
+    /// no-op when the session does not advertise wx.getPerformance.
+    pub(super) fn performance_navigation(
+        &mut self,
+        phase: &str,
+        entry: &Value,
+    ) -> Result<(), BridgeError> {
+        if !matches!(phase, "begin" | "finish" | "cancel")
+            || self.effective_capability("wx.getPerformance") == CapabilitySupport::Unsupported
+            || !self.selected_environment_provider_compiled()
+        {
+            return Ok(());
+        }
+        self.ensure_engine_environment_current()?;
+        match self.config.engine {
+            EngineKind::Quickjs => {
+                #[cfg(feature = "quickjs-native")]
+                {
+                    self.quickjs_engine
+                        .as_mut()
+                        .ok_or_else(|| {
+                            BridgeError::new(
+                                BridgeErrorCode::Engine,
+                                "QuickJS native provider is unavailable",
+                            )
+                        })?
+                        .performance_navigation(phase, entry)
+                        .map_err(|error| {
+                            engine_bridge_error(error.into_core_error(), BridgeErrorCode::Engine)
+                        })?;
+                }
+            }
+            EngineKind::V8 => {
+                #[cfg(feature = "v8-native")]
+                {
+                    self.v8_engine
+                        .as_mut()
+                        .ok_or_else(|| {
+                            BridgeError::new(
+                                BridgeErrorCode::Engine,
+                                "V8 native provider is unavailable",
+                            )
+                        })?
+                        .performance_navigation(phase, entry)
+                        .map_err(|error| {
+                            engine_bridge_error(error.into_core_error(), BridgeErrorCode::Engine)
+                        })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
     fn collect_engine_host_values(&mut self) -> HostEnvironmentValues {
         const SYNC_APIS: [&str; 12] = [

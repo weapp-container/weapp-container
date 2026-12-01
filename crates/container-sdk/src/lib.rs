@@ -437,7 +437,7 @@ impl Active {
 /// A thread-affine application session, independent from a particular UI
 /// toolkit. It is deliberately !Send/!Sync. All callbacks are queued events.
 pub struct ContainerSession {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     test_view_execution: Option<container_runtime::ViewExecutionPolicy>,
     #[cfg(feature = "testing")]
     test_options: Option<testing::TestOptions>,
@@ -494,6 +494,27 @@ fn pin_compatibility_snapshots(version: &str, values: &mut BTreeMap<String, Valu
 }
 
 impl ContainerSession {
+    #[cfg(any(test, feature = "testing"))]
+    fn test_view_execution_policy(&self) -> container_runtime::ViewExecutionPolicy {
+        self.test_view_execution
+            .clone()
+            .or_else(|| {
+                #[cfg(feature = "testing")]
+                {
+                    self.test_options.as_ref().map(|options| {
+                        container_runtime::ViewExecutionPolicy {
+                            batch_timeout_ms: options.view_timeout_ms,
+                        }
+                    })
+                }
+                #[cfg(not(feature = "testing"))]
+                {
+                    None
+                }
+            })
+            .unwrap_or_default()
+    }
+
     fn pin_compatibility_version(&self, values: &mut BTreeMap<String, Value>) {
         pin_compatibility_snapshots(&self.config.compatibility_version, values);
     }
@@ -628,6 +649,10 @@ impl ContainerSession {
             .unwrap_or_default();
         Ok(Self {
             #[cfg(test)]
+            test_view_execution: Some(container_runtime::ViewExecutionPolicy {
+                batch_timeout_ms: 2_000,
+            }),
+            #[cfg(all(feature = "testing", not(test)))]
             test_view_execution: None,
             #[cfg(feature = "testing")]
             test_options: None,
@@ -779,8 +804,8 @@ impl ContainerSession {
         let mut session = Session::new(
             pack.manifest.clone(),
             SessionConfig {
-                #[cfg(test)]
-                view_execution: self.test_view_execution.clone().unwrap_or_default(),
+                #[cfg(any(test, feature = "testing"))]
+                view_execution: self.test_view_execution_policy(),
                 session_id: format!("{}-{generation}", self.base_id),
                 engine: self.config.engine,
                 compatibility_version: self.config.compatibility_version.clone(),

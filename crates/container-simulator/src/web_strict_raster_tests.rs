@@ -343,6 +343,12 @@ mod native {
                     width: 24.0,
                     height: 12.0,
                 },
+                // Strict-raster tests exercise authenticated presentation and
+                // reload behavior, not the production View deadline. Give
+                // cold QuickJS preparation a deterministic test allowance.
+                view_execution: container_runtime::ViewExecutionPolicy {
+                    batch_timeout_ms: 2_000,
+                },
                 ..Default::default()
             },
             IpAddr::V4(Ipv4Addr::LOCALHOST),

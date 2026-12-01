@@ -9,7 +9,7 @@ use container_ir::{
     hex_digest, parse_wxml, AppInfo, CapabilitySupport, CompilerInfo, Component,
     ContainerManifestV1, Module, ModuleFormat, ModuleScope, Route, RouteKind, Template,
 };
-use container_runtime::{Session, SessionConfig};
+use container_runtime::{Session, SessionConfig, ViewExecutionPolicy};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -184,6 +184,12 @@ impl Fixture {
                 manifest,
                 SessionConfig {
                     engine,
+                    // This fixture verifies lifecycle ordering, not the
+                    // production View deadline. Leave room for cold QuickJS
+                    // startup when the Rust integration suite is under load.
+                    view_execution: ViewExecutionPolicy {
+                        batch_timeout_ms: 2_000,
+                    },
                     ..SessionConfig::default()
                 },
             )

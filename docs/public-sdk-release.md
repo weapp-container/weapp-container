@@ -2,12 +2,12 @@
 
 **简体中文** · [English](public-sdk-release.en.md)
 
-核验日期：2026-11-25。当前可见发行均为预览版，没有正式稳定版本。源代码公开、注册源可下载、构建通过和设备验收是不同状态。
+核验日期：2026-11-27。当前可见发行均为预览版，没有正式稳定版本。源代码公开、注册源可下载、构建通过和设备验收是不同状态。
 
 | SDK / 发行物 | `0.1.0-preview.7.1` 状态 | 当前限制 |
 | --- | --- | --- |
 | 核心运行库 | GitHub `runtime-v0.1.0-preview.7.1` prerelease 可匿名下载 | 不是稳定版 |
-| DevTools | GitHub `devtools-v0.1.0-preview.7.3` prerelease 可匿名下载 | macOS 提供 arm64 与 x86_64 DMG；macOS 与 Windows 包未签名；不是稳定版 |
+| DevTools | GitHub `devtools-v0.1.0-preview.7.4` prerelease 可匿名下载 | macOS 提供 arm64 与 x86_64 DMG；macOS 与 Windows 包未签名；不是稳定版 |
 | Android | Maven Central 坐标 `io.github.weapp-container:weapp-container-android:0.1.0-preview.7.1` 可解析 | 仅预览版 |
 | Contract | npm `@weapp-container/sdk-contract@0.1.0-preview.7.1` 可安装，`preview` dist-tag 已指向该版本 | `latest` 仍是历史 `0.1.0-preview.7.0`，不是稳定版 |
 | React Native | npm `@weapp-container/react-native@0.1.0-preview.7.1` 可安装，`preview` dist-tag 指向该版本；Android 依赖可解析 | `latest` 也指向预览版；iOS 原生依赖的固定归档 URL 尚不可用 |
@@ -38,7 +38,7 @@ Android、Flutter、Contract 和 React Native 包版本已通过 Maven Central�
 
 ## 未签名预览版 DevTools 安装
 
-当前 `devtools-v0.1.0-preview.7.3` 的 macOS 和 Windows 安装包没有平台签名，首次启动可能显示系统警告。macOS 下载时按处理器架构选择 arm64 或 x86_64 DMG。只从对应 GitHub Release 下载，并先将下载文件的 SHA-256 与发布页的 `SHA256SUMS` 对照。确认来源和哈希后，按平台移除下载隔离标记。
+当前 `devtools-v0.1.0-preview.7.4` 的 macOS 和 Windows 安装包没有平台签名，首次启动可能显示系统警告。macOS 下载时按处理器架构选择 arm64 或 x86_64 DMG。只从对应 GitHub Release 下载，并先将下载文件的 SHA-256 与发布页的 `SHA256SUMS` 对照。确认来源和哈希后，按平台移除下载隔离标记。
 
 维护者可以运行 `pnpm devtools:loop:smoke`，用仓库最小项目验证本地 Web Player 的 launcher、项目预检、首屏与交互、WXSS 原位重载、JS 重启、构建错误保留和恢复。`--project <dir>` 可对其他受支持项目执行预检、启动和首屏检查。JSON 报告默认写入 `~/.codex/private-validation/weapp-container/devtools-loop/report.json`。此检查使用本机构建的 simulator 与 headless Chromium，不代表官方微信开发者工具、GPU、模拟器或真实设备通过。
 
@@ -157,7 +157,7 @@ NODE
 
 在各仓库的 **Settings > Secrets and variables > Actions** 添加 secrets；公钥添加为 repository variable。文件与字段的对应关系如下：`.p12` 的 Base64 内容写入 `WEAPP_DEVTOOLS_MACOS_CERTIFICATE_BASE64`，`.p8` 的 Base64 内容写入 `WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_BASE64`，`.pfx` 的 Base64 内容写入 `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_BASE64`。三个证书导出密码分别写入对应 `*_PASSWORD` 字段；Mac identity 写入 `WEAPP_DEVTOOLS_MACOS_SIGNING_IDENTITY`；API Key 的 Key ID 和 Issuer ID 写入同名 secrets。为 `WEAPP_DEVTOOLS_MACOS_KEYCHAIN_PASSWORD` 另生成强随机密码并存入 password manager。文件先编码为单行 Base64，工作流会在临时 runner 还原。不要提交证书、`.netrc`、GPG 私钥或密钥文件。
 
-截至 2026-11-25，核心仓库仍缺 DevTools secrets `WEAPP_DEVTOOLS_MACOS_CERTIFICATE_BASE64`、`WEAPP_DEVTOOLS_MACOS_CERTIFICATE_PASSWORD`、`WEAPP_DEVTOOLS_MACOS_KEYCHAIN_PASSWORD`、`WEAPP_DEVTOOLS_MACOS_SIGNING_IDENTITY`、`WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_BASE64`、`WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_ID`、`WEAPP_DEVTOOLS_MACOS_NOTARY_ISSUER`、`WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_BASE64` 和 `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_PASSWORD`。DevTools 更新密钥 `WEAPP_DEVTOOLS_UPDATE_PRIVATE_KEY` 和变量 `WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY` 已配置。Android Maven secrets 已配置；`sdk-ios` 和 `sdk-desktop` 尚未配置 `COCOAPODS_TRUNK_TOKEN`。npm 和 pub.dev 发布流程使用 GitHub OIDC，不需要长期保存发布 token。
+截至 2026-11-27，GitHub secret 名称查询显示核心仓库仍缺 DevTools secrets `WEAPP_DEVTOOLS_MACOS_CERTIFICATE_BASE64`、`WEAPP_DEVTOOLS_MACOS_CERTIFICATE_PASSWORD`、`WEAPP_DEVTOOLS_MACOS_KEYCHAIN_PASSWORD`、`WEAPP_DEVTOOLS_MACOS_SIGNING_IDENTITY`、`WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_BASE64`、`WEAPP_DEVTOOLS_MACOS_NOTARY_KEY_ID`、`WEAPP_DEVTOOLS_MACOS_NOTARY_ISSUER`、`WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_BASE64` 和 `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_PASSWORD`。DevTools 更新私钥 secret 和公钥 variable 的名称存在。`sdk-android` 仓库中 Maven username、password 与 GPG signing key secret 名称存在；`sdk-ios` 和 `sdk-desktop` 均未列出 `COCOAPODS_TRUNK_TOKEN`。这些查询只确认 secret 名称，不验证其中的值、可用性或权限。npm 和 pub.dev 发布流程使用 GitHub OIDC，不需要长期保存发布 token。
 
 GitHub CLI 可从受保护的本地文件写入 secret，不会把 secret 值放进命令参数或终端输出。先登录有仓库管理权限的账号，并设置仅维护者可读的 `SECURE_DIR`，再执行对应命令：
 

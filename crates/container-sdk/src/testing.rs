@@ -11,6 +11,7 @@ pub struct TestOptions {
     pub now_ms: u64,
     pub turn_timeout_ms: u64,
     pub bootstrap_timeout_ms: u64,
+    pub view_timeout_ms: u64,
     pub apis: Vec<String>,
     pub sync_values: BTreeMap<String, Value>,
 }
@@ -21,6 +22,7 @@ impl Default for TestOptions {
             now_ms: 1_700_000_000_000,
             turn_timeout_ms: 1000,
             bootstrap_timeout_ms: 5000,
+            view_timeout_ms: 2_000,
             apis: Vec::new(),
             sync_values: BTreeMap::new(),
         }
@@ -32,6 +34,20 @@ impl TestOptions {
             turn_timeout_ms: Some(self.turn_timeout_ms),
             bootstrap_timeout_ms: Some(self.bootstrap_timeout_ms),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TestOptions;
+
+    #[test]
+    fn test_host_has_a_separate_view_startup_allowance() {
+        assert_eq!(TestOptions::default().view_timeout_ms, 2_000);
+        assert_eq!(
+            container_runtime::ViewExecutionPolicy::default().batch_timeout_ms,
+            50
+        );
     }
 }
 
