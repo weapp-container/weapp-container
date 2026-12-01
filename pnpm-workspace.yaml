@@ -2,6 +2,9 @@ packages:
   - tools/*
   - packages/*
   - packages/runtime/*
+versioning:
+  changelog:
+    storage: repository
 allowBuilds:
   esbuild: true
 overrides:
