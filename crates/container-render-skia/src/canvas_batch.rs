@@ -601,6 +601,32 @@ mod tests {
     }
 
     #[test]
+    fn hsl_canvas_colors_are_normalized_for_game_frames() {
+        let prepared = PreparedCanvasBatch::prepare(&frame(&[
+            ("setFillStyle", json!(["hsl(0,100%,50%)"])),
+            ("setStrokeStyle", json!(["hsla(120,100%,25%,0.5)"])),
+        ]))
+        .unwrap();
+        assert_eq!(
+            prepared.commands,
+            vec![
+                PreparedCanvasCommand::SetFillStyle(Color {
+                    red: 255,
+                    green: 0,
+                    blue: 0,
+                    alpha: 255,
+                }),
+                PreparedCanvasCommand::SetStrokeStyle(Color {
+                    red: 0,
+                    green: 128,
+                    blue: 0,
+                    alpha: 128,
+                }),
+            ]
+        );
+    }
+
+    #[test]
     fn numeric_errors_and_dash_error_order_are_preserved() {
         let cases = [
             (

@@ -60,7 +60,8 @@ test('game packs use schema 4 and reject page View resources', async (context) =
     ['module:game.js', 'app'], ['module:game.json', 'app'],
   ]);
   for (const name of [
-    'wx.createCanvas', 'wx.createCanvasContext', 'wx.canvas.draw', 'wx.getWindowInfo',
+    'wx.createCanvas', 'wx.createImage', 'wx.createCanvasContext', 'wx.canvas.draw', 'wx.getWindowInfo',
+    'wx.createInnerAudioContext', 'wx.vibrateShort',
     'wx.onTouchStart', 'wx.offTouchStart', 'wx.onTouchMove', 'wx.offTouchMove',
     'wx.onTouchEnd', 'wx.offTouchEnd', 'wx.onTouchCancel', 'wx.offTouchCancel',
     'wx.onShow', 'wx.offShow', 'wx.onHide', 'wx.offHide',
@@ -86,6 +87,23 @@ test('game packs use schema 4 and reject page View resources', async (context) =
   await writeFile(path.join(root, 'index.wxml'), '<view/>');
   const invalid = await buildManifest(root, { mode: 'game', compilerCommit: 'game-pack' });
   assert.ok(invalid.diagnostics.some(item => item.code === 'ERR_GAME_VIEW_RESOURCES'));
+});
+
+test('game packs omit server-only cloudfunctions from the client module graph', async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-container-game-cloudfunctions-'));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'cloudfunctions', 'example'), { recursive: true });
+  await writeFile(path.join(root, 'game.json'), '{}\n');
+  await writeFile(path.join(root, 'game.js'), 'GameGlobal.ready = true;\n');
+  await writeFile(path.join(root, 'cloudfunctions', 'example', 'index.js'), 'require("wx-server-sdk");\n');
+  const result = await buildManifest(root, { mode: 'game', compilerCommit: 'game-cloudfunctions' });
+  assert.deepEqual(result.diagnostics.filter(item => item.severity === 'error'), []);
+  assert.equal(result.manifest.modules.some(module => module.id.includes('cloudfunctions/')), false);
+});
+
+test('WXML accepts paired native control tags', () => {
+  const parsed = parseWxml('<view><image></image><icon></icon></view>');
+  assert.equal(parsed.nodes[0].children.length, 2);
 });
 
 test('wx:key bare property names remain literal metadata instead of executable expressions', async (context) => {

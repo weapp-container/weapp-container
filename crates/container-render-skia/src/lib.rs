@@ -3305,10 +3305,59 @@ fn parse_canvas_function_color(value: &str) -> Result<Color, RenderError> {
         .split_once('(')
         .and_then(|(name, body)| body.strip_suffix(')').map(|body| (name, body)))
         .ok_or_else(|| invalid_color(value))?;
+    let values = body.split(',').map(str::trim).collect::<Vec<_>>();
+    if name == "hsl" || name == "hsla" {
+        if (name == "hsl" && values.len() != 3) || (name == "hsla" && values.len() != 4) {
+            return Err(invalid_color(value));
+        }
+        let hue = values[0]
+            .parse::<f32>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| invalid_color(value))?
+            .rem_euclid(360.0)
+            / 360.0;
+        let percentage = |raw: &str| {
+            raw.strip_suffix('%')
+                .and_then(|raw| raw.trim().parse::<f32>().ok())
+                .filter(|value| value.is_finite())
+                .map(|value| (value / 100.0).clamp(0.0, 1.0))
+                .ok_or_else(|| invalid_color(value))
+        };
+        let saturation = percentage(values[1])?;
+        let lightness = percentage(values[2])?;
+        let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+        let sector = hue * 6.0;
+        let secondary = chroma * (1.0 - ((sector.rem_euclid(2.0)) - 1.0).abs());
+        let (red, green, blue) = match sector.floor() as u32 {
+            0 => (chroma, secondary, 0.0),
+            1 => (secondary, chroma, 0.0),
+            2 => (0.0, chroma, secondary),
+            3 => (0.0, secondary, chroma),
+            4 => (secondary, 0.0, chroma),
+            _ => (chroma, 0.0, secondary),
+        };
+        let match_value = lightness - chroma / 2.0;
+        let alpha = if name == "hsla" {
+            values[3]
+                .parse::<f32>()
+                .ok()
+                .filter(|value| value.is_finite())
+                .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+                .ok_or_else(|| invalid_color(value))?
+        } else {
+            255
+        };
+        return Ok(Color {
+            red: ((red + match_value) * 255.0).round() as u8,
+            green: ((green + match_value) * 255.0).round() as u8,
+            blue: ((blue + match_value) * 255.0).round() as u8,
+            alpha,
+        });
+    }
     if name != "rgb" && name != "rgba" {
         return Err(invalid_color(value));
     }
-    let values = body.split(',').map(str::trim).collect::<Vec<_>>();
     if values.len() != 3 && values.len() != 4 {
         return Err(invalid_color(value));
     }

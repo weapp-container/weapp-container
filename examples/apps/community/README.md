@@ -9,6 +9,8 @@
 | `miniprogram-demo-text` | 上游 `miniprogram-demo` 快照 | 文本列表、滚动视图和添加/移除交互 |
 | `ant-design-button` | Ant Design Mini `3.4.3` | 按钮类型、禁用/加载状态和容器组件 |
 | `taro-blended` | Taro `examples/blended-basic` | Taro 混合项目中的小程序页面与自定义组件 |
+| `github-stack-tower` | `dionesean901-sketch/wechat-minigames` | 独立 Canvas 小游戏、动画帧和触摸输入 |
+| `github-restart-life` | `LAQKing/restart-life` | 多页面 ESM 小程序、生命周期和页面导航 |
 
 从仓库根目录执行以下命令构建和运行单个示例。`<name>` 可替换为表格中的目录名。
 

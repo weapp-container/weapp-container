@@ -161,11 +161,29 @@ globalThis.__container_enable_game_runtime = (function() {
   return function() {
     if (enabled) return true;
     enabled = true;
+    // Older WeChat game adapters expect a writable global `window` while
+    // bootstrapping their browser-shaped facade. Keep it aliased to the game
+    // realm until an adapter installs its own object.
+    if (!globalThis.window) globalThis.window = globalThis;
     canvas = __container_create_game_canvas();
-    const gameGlobal = globalThis.GameGlobal && typeof globalThis.GameGlobal === "object"
-      ? globalThis.GameGlobal : {};
+    const gameGlobal = globalThis;
     gameGlobal.canvas = canvas;
     globalThis.GameGlobal = gameGlobal;
+    function image() {
+      let source = "";
+      const value = { width: 0, height: 0, onload: null, onerror: null };
+      Object.defineProperty(value, "src", {
+        enumerable: true,
+        get: function() { return source; },
+        set: function(next) {
+          source = String(next || "");
+          if (typeof value.onload === "function") scheduleTimer(function() { value.onload(); }, 0);
+        }
+      });
+      return value;
+    }
+    wx.createImage = image;
+    globalThis.Image = function Image() { return image(); };
     wx.createCanvas = function() { requireCapability("wx.createCanvas"); return canvas; };
     Object.keys(eventApis).forEach(function(type) {
       const pair = eventApis[type];

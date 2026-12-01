@@ -1185,6 +1185,17 @@ impl Simulator {
             }
         }
         self.started = true;
+        if self.manifest.is_game() {
+            // A game commonly paints its first frame from requestAnimationFrame
+            // during startup. Advance the deterministic host clock once so a
+            // headless run and a live host observe the same initial Canvas.
+            let now_ns = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+                .min(u128::from(u64::MAX)) as u64;
+            self.pump_with_render(now_ns.saturating_add(20_000_000), true)?;
+        }
         self.elapsed_ms = started.elapsed().as_millis();
         Ok(self.report("passed"))
     }
@@ -2006,10 +2017,12 @@ const canvas = wx.createCanvas();
 const context = canvas.getContext('2d');
 let touches = 0;
 function paint(color) {
+  context.clearRect(0, 0, 375, 667);
   context.fillStyle = color;
   context.fillRect(0, 0, 2, 2);
+  context.fillText(0, 10, 30);
 }
-paint('#ff0000');
+requestAnimationFrame(function() { paint('#ff0000'); });
 wx.onTouchStart(function(event) {
   touches += event.touches.length;
   paint('#0000ff');
@@ -2058,6 +2071,8 @@ exports.state = function() { return {touches}; };
             "wx.createCanvasContext",
             "wx.canvas.draw",
             "wx.getWindowInfo",
+            "requestAnimationFrame",
+            "cancelAnimationFrame",
             "wx.onTouchStart",
             "wx.offTouchStart",
         ] {
@@ -2632,6 +2647,15 @@ exports.state = function() { return {touches}; };
         assert_eq!(
             &simulator.host().canvas_snapshot("game").unwrap().pixels[..4],
             &[255, 0, 0, 255]
+        );
+        assert_eq!(
+            simulator
+                .host()
+                .session()
+                .unwrap()
+                .pending_host_call_count(),
+            0,
+            "runtime-owned Canvas draw must not leave an asynchronous host call"
         );
 
         let touch = simulator

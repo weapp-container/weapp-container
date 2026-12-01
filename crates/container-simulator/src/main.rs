@@ -16,7 +16,7 @@ use container_simulator::presentation::{
 };
 use container_simulator::web::{DevDiagnostic as WebDiagnostic, WebSurface};
 use container_simulator::{Simulator, SimulatorConfig};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::env;
 use std::fs;
 use std::io::{self, Read};
@@ -29,6 +29,7 @@ use std::time::Duration;
 
 fn usage() {
     eprintln!("Web dev host fixtures: --host-fixtures <json-file> (loopback only)");
+    eprintln!("Portable game packs run with: weapp-simulator dev --pack <dir> [--host <address>] [--port <number>]");
     eprintln!("Usage: weapp-simulator <run|dispatch> --pack <dir> [options]\n       weapp-simulator dev --project <dir> [options]\n\nRun/dispatch options:\n  --pack <dir>       container-pack output directory\n  --engine <name>    quickjs (default) or v8\n  --route <path>     initial page route\n  --viewport <WxH>   logical viewport (default 375x667)\n  --data-json <json> initial WXML data object\n  --trace <file>     write normalized JSON bridge trace\n  --snapshot <file>  write RGBA snapshot JSON\n  --report <file>    write simulator report JSON\n  --script <file>    JSONL bridge fixture; run executes after startup, dispatch is complete input; '-' reads stdin\n\nDev options:\n  --project <dir>    weapp-vite project root\n  --surface <name>   web, desktop, both, or devices\n  --engine <name>    quickjs (default) or v8\n  --route <path>     initial page route\n  --viewport <WxH>   logical viewport (default 375x667)\n  --data-json <json> initial WXML data object\n  --render-scale <value> auto (display DPR, explicit target budget), 1, 1.5, 2, 3 or 4\n  --renderer <name> auto (default), skia or webview\n  --web-runtime <name> remote (default) or browser\n  --browser-runtime-dir <dir> completed, independently pinned Worker producer\n  --browser-runtime-pins <file> independent producer pins (required with browser)\n  --renderer-assets <dir> pinned CanvasKit/font asset bundle\n  --software         explicitly use legacy CPU raster + RGBA preview\n  --fps <number>    automatic presentation target: 15, 30, 60 (default), 120\n  --host <address>   Web surface bind address (default: 127.0.0.1)\n  --port <number>    Web surface port (default: 5179)\n  --device-host <ip> native device bind (default: 0.0.0.0)\n  --device-port <n> native device TLS port (default: 5180)\n  --device-advertise-host <host> LAN/VPN address for pairing\n  --wv-bin <path>    wv executable (default: wv)\n  --node-bin <path>  node executable (default: node)\n  --out-dir <dir>    pack generations directory\n  --open             open the Web surface in the default browser\n\nThe desktop surface requires `--features desktop-window`; `both` requires the\nsame feature and shares one simulator session with the Web surface.\nBrowser development requires web + quickjs + explicit webview or skia and IPv4\nloopback. Skia requires an independently pinned CanvasKit runtime producer. It uses --viewport/default 375x667, not saved remote presentation\npreferences. Skia accepts --render-scale (default auto, display DPR with explicit target budget); DOM uses browser density. It rejects --software, --wv-bin, renderer assets and FPS.\nKeep its original preview open until Stop reports closed; page loss has no takeover.");
 }
 
@@ -175,6 +176,7 @@ fn run_cli() -> Result<(), Box<dyn std::error::Error>> {
 
 fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let mut project = None;
+    let mut pack = None;
     let mut wv_bin = None;
     let mut node_bin = None;
     let mut out_dir = None;
@@ -199,6 +201,9 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     let mut args = arguments.into_iter();
     while let Some(arg) = next_cli_option(&mut args) {
         match arg.as_str() {
+            "--pack" => {
+                pack = Some(PathBuf::from(args.next().ok_or("--pack requires a path")?))
+            }
             "--project" => {
                 project = Some(PathBuf::from(
                     args.next().ok_or("--project requires a path")?,
@@ -331,6 +336,26 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             }
             value => return Err(format!("unknown dev option {value}").into()),
         }
+    }
+    if pack.is_some() && project.is_some() {
+        return Err("dev accepts either --pack or --project".into());
+    }
+    if let Some(pack) = pack {
+        if surface != "web"
+            || config.engine != EngineKind::Quickjs
+            || renderer != "auto"
+            || web_runtime != "remote"
+            || software
+            || host_fixtures.is_some()
+            || browser_runtime_dir.is_some()
+            || browser_runtime_pins.is_some()
+            || renderer_assets.is_some()
+            || explicit_scale.is_some()
+            || explicit_fps.is_some()
+        {
+            return Err("ERR_UNSUPPORTED_CAPABILITY: dev --pack currently requires the QuickJS Web surface with automatic software presentation".into());
+        }
+        return run_game_web(pack, host, port, open, config);
     }
     let project = project.ok_or("dev requires --project <path>")?;
     if let Some(path) = host_fixtures {
@@ -829,6 +854,190 @@ fn run_web_dev(
     Ok(())
 }
 
+/// Host a verified portable game pack without starting the source watcher.
+/// Games have no page route or compiler process, so the owner lane drives the
+/// simulator directly while retaining the same WebSurface transport used by
+/// the project watcher.
+fn run_game_web(
+    pack: PathBuf,
+    host: std::net::IpAddr,
+    port: u16,
+    open: bool,
+    mut config: SimulatorConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    config.page_render_mode = PageRenderMode::Raster;
+    config.renderer_override = Some(RendererProfile::Skia);
+    let viewport = config.viewport;
+    if [viewport.width, viewport.height].into_iter().any(|size| {
+        !size.is_finite() || size.fract() != 0.0 || size <= 0.0 || size > 4096.0
+    }) {
+        return Err("game Web viewport must have positive integer dimensions up to 4096".into());
+    }
+    let mut simulator = Simulator::from_pack_dir(pack, config)?;
+    if !simulator.manifest().is_game() {
+        return Err("ERR_UNSUPPORTED_CAPABILITY: dev --pack currently accepts game manifests only".into());
+    }
+    let report = simulator.run()?;
+    let mut surface = WebSurface::bind(host, port)?;
+    let handle = surface.handle();
+    let mut presentation = PresentationSettings {
+        logical_width: viewport.width as u32,
+        logical_height: viewport.height as u32,
+        render_scale: RenderScale::Fixed(1.0),
+        ..PresentationSettings::default()
+    };
+    presentation.validate()?;
+    handle.set_presentation(serde_json::to_value(&presentation)?);
+    publish_simulator_report_with_runtime(&handle, Some(&simulator), 0, &report, "ready");
+    handle.publish("ready", json!({"revision": 0, "report": report}));
+    let url = surface.url();
+    eprintln!("weapp-simulator: game Web surface {url}");
+    if open {
+        open_browser(&url);
+    }
+    let shutdown = install_shutdown_handler()?;
+    let mut cadence = FrameCadence::new(presentation.fps);
+    let mut shutdown_reason = "error";
+    let result: Result<(), Box<dyn std::error::Error>> = (|| {
+        loop {
+            if shutdown.load(Ordering::SeqCst) {
+                shutdown_reason = "signal";
+                break;
+            }
+            surface.poll()?;
+            apply_game_web_presentation(&handle, &mut presentation);
+            let mut handled_bridge = false;
+            for request in handle.take_fenced_bridge_requests() {
+                handled_bridge = true;
+                let result = dispatch_web_bridge(&request.body, &handle.presentation(), |envelope| {
+                    handle
+                        .validate_preview_envelope(&request, &envelope)
+                        .and_then(|()| handle.validate_render_input(&envelope))?;
+                    if simulator.manifest().is_game() && envelope.op == op::EVENT_BATCH {
+                        dispatch_game_surface_batch(&mut simulator, envelope)
+                            .map_err(|error| error.to_string())
+                    } else {
+                        simulator.dispatch(envelope).map_err(|error| error.to_string())
+                    }
+                });
+                match result {
+                    Ok(batch) => {
+                        let diagnostics = runtime_error_diagnostics(&batch);
+                        handle.publish(
+                            "bridge",
+                            serde_json::to_value(&batch)
+                                .unwrap_or_else(|_| json!({"messages": []})),
+                        );
+                        for (code, message) in diagnostics {
+                            publish_diagnostic(&handle, 0, "runtime", &code, message);
+                        }
+                    }
+                    Err(error) => publish_diagnostic(
+                        &handle,
+                        0,
+                        "bridge",
+                        "BRIDGE_FAILED",
+                        error,
+                    ),
+                }
+            }
+            let redraw = cadence.due(std::time::Instant::now(), presentation.fps);
+            let batch = simulator.pump_with_render(now_ns(), redraw)?;
+            if !batch.messages.is_empty() {
+                handle.publish(
+                    "bridge",
+                    serde_json::to_value(&batch)
+                        .unwrap_or_else(|_| json!({"messages": []})),
+                );
+            }
+            if handled_bridge {
+                let report = simulator.report("ready");
+                publish_simulator_report_with_runtime(&handle, Some(&simulator), 0, &report, "ready");
+            }
+            if redraw {
+                publish_game_frame(&handle, &simulator, &presentation);
+            }
+            if simulator.host().lifecycle_state().ok()
+                == Some(container_core::LifecycleState::Destroyed)
+            {
+                shutdown_reason = "runtime-exited";
+                break;
+            }
+            surface.wait(Duration::from_millis(1))?;
+        }
+        Ok(())
+    })();
+    handle.publish("shutdown", json!({"reason": shutdown_reason}));
+    let flush = surface.poll();
+    drop(surface);
+    result?;
+    flush?;
+    Ok(())
+}
+
+fn publish_game_frame(
+    handle: &container_simulator::web::WebSurfaceHandle,
+    simulator: &Simulator,
+    presentation: &PresentationSettings,
+) {
+    let Ok(snapshot) = simulator.host().canvas_snapshot("game") else {
+        return;
+    };
+    if let Err(error) = handle.publish_frame(
+        simulator.session_id(),
+        presentation.generation,
+        presentation.logical_width as f32,
+        presentation.logical_height as f32,
+        &snapshot,
+    ) {
+        publish_diagnostic(handle, 0, "presentation", "ERR_GAME_FRAME", error);
+    }
+}
+
+fn apply_game_web_presentation(
+    handle: &container_simulator::web::WebSurfaceHandle,
+    settings: &mut PresentationSettings,
+) {
+    for mut value in handle.take_presentation_requests() {
+        let request_id = value.get("requestId").cloned().unwrap_or(Value::Null);
+        let result = (|| -> Result<PresentationSettings, String> {
+            handle.validate_presentation_owner(&value)?;
+            if let Some(object) = value.as_object_mut() {
+                object.remove("preview");
+            }
+            let request: PresentationRequest =
+                serde_json::from_value(value).map_err(|error| error.to_string())?;
+            let candidate = settings.candidate(&request)?;
+            if candidate.logical_width != settings.logical_width
+                || candidate.logical_height != settings.logical_height
+                || candidate.effective_scale != settings.effective_scale
+            {
+                return Err(
+                    "ERR_PRESENTATION_CONFIG: game Canvas viewport is fixed by the pack".into(),
+                );
+            }
+            Ok(candidate)
+        })();
+        match result {
+            Ok(candidate) => {
+                *settings = candidate;
+                let committed = serde_json::to_value(&*settings).unwrap_or_else(|_| json!({}));
+                handle.set_presentation(committed.clone());
+                handle.publish(
+                    "presentation",
+                    json!({"requestId":request_id,"ok":true,"presentation":committed}),
+                );
+            }
+            Err(error) => {
+                handle.publish(
+                    "presentation",
+                    json!({"requestId":request_id,"ok":false,"presentation":settings,"error":{"code":"ERR_PRESENTATION_CONFIG","message":error}}),
+                );
+            }
+        }
+    }
+}
+
 /// Preview leases are host state, but retiring their contacts and presentation
 /// authority must happen on the same owner thread as every runtime operation.
 fn apply_web_preview_requests(
@@ -942,7 +1151,11 @@ fn dispatch_web_requests(
             let abort_key = (envelope.op == op::VIEW_ABORT)
                 .then(|| serde_json::from_value::<PresentationKey>(envelope.payload.clone()).ok())
                 .flatten();
-            let result = simulator.dispatch(envelope);
+            let result = if simulator.manifest().is_game() && envelope.op == op::EVENT_BATCH {
+                dispatch_game_surface_batch(simulator, envelope)
+            } else {
+                simulator.dispatch(envelope)
+            };
             let mut batch = match result {
                 Ok(batch) => batch,
                 Err(error) => {
@@ -983,6 +1196,86 @@ fn dispatch_web_requests(
         publish_simulator_state(handle, supervisor, "ready");
     }
     has_errors
+}
+
+fn dispatch_game_surface_batch(
+    simulator: &mut Simulator,
+    envelope: BridgeEnvelope,
+) -> Result<BridgeBatch, container_simulator::SimulatorError> {
+    let events = envelope
+        .payload
+        .get("events")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            container_simulator::SimulatorError::Config(
+                "game surface event.batch requires an events array".into(),
+            )
+        })?;
+    let mut event_results = Vec::new();
+    let mut saw_touch_end = false;
+    for (index, event) in events.iter().enumerate() {
+        let Some(event_type) = event.get("type").and_then(Value::as_str) else {
+            continue;
+        };
+        if event_type == "tap" && saw_touch_end {
+            continue;
+        }
+        let mut mapped_types = match event_type {
+            "tap" => vec!["touchstart", "touchend"],
+            "pointerdown" => vec!["touchstart"],
+            "pointermove" => vec!["touchmove"],
+            "pointerup" => vec!["touchend"],
+            "pointercancel" => vec!["touchcancel"],
+            _ if event_type.starts_with("touch") => vec![event_type],
+            _ => continue,
+        };
+        for (phase, mapped_type) in mapped_types.drain(..).enumerate() {
+            if mapped_type == "touchend" {
+                saw_touch_end = true;
+            }
+            let point = event
+                .get("changedTouches")
+                .and_then(Value::as_array)
+                .and_then(|points| points.first())
+                .cloned()
+                .unwrap_or_else(|| {
+                    json!({
+                        "identifier": 0,
+                        "x": event.get("x").and_then(Value::as_f64).unwrap_or(0.0),
+                        "y": event.get("y").and_then(Value::as_f64).unwrap_or(0.0),
+                        "pageX": event.get("x").and_then(Value::as_f64).unwrap_or(0.0),
+                        "pageY": event.get("y").and_then(Value::as_f64).unwrap_or(0.0)
+                    })
+                });
+            let request_id = format!("{}-game-{index}-{phase}", envelope.request_id);
+            let request = BridgeEnvelope::request(
+                envelope.session_id.clone(),
+                request_id,
+                op::GAME_EVENT,
+                json!({
+                    "type": mapped_type,
+                    "touches": if mapped_type == "touchend" || mapped_type == "touchcancel" {
+                        json!([])
+                    } else {
+                        json!([point.clone()])
+                    },
+                    "changedTouches": [point],
+                }),
+            );
+            let batch = simulator.dispatch(request)?;
+            event_results.extend(
+                batch
+                    .messages
+                    .into_iter()
+                    .filter(|message| message.kind == EnvelopeKind::Response)
+                    .map(|message| message.payload),
+            );
+        }
+    }
+    let mut response = envelope;
+    response.kind = EnvelopeKind::Response;
+    response.payload = json!({"ok":true,"events":event_results});
+    Ok(BridgeBatch::new(vec![response]))
 }
 
 fn rejected_web_envelope(mut envelope: BridgeEnvelope, error: &str) -> BridgeBatch {
@@ -1711,6 +2004,10 @@ fn publish_simulator_report_with_runtime(
     if let Some(object) = state.as_object_mut() {
         object.insert("revision".into(), json!(revision));
         object.insert("status".into(), json!(status));
+        object.insert(
+            "gameSurface".into(),
+            json!(simulator.is_some_and(|simulator| simulator.manifest().is_game())),
+        );
         // Page instances, including repeated visits to one route, own input
         // gestures. Read current runtime authority rather than the retained
         // render document, which may still belong to a previous page.
@@ -1741,6 +2038,37 @@ fn publish_simulator_report_with_runtime(
         if simulator.current_renderer_profile() == RendererProfile::WebView {
             // Browser layout and presentation are acknowledged by view.*.
             // No Skia frame or CPU page snapshot exists on this path.
+            return;
+        }
+        if simulator.manifest().is_game() {
+            if let Ok(snapshot) = simulator.host().canvas_snapshot("game") {
+                let presentation = handle.presentation();
+                let generation = presentation["generation"].as_u64().unwrap_or(1);
+                let logical_width = presentation["logicalWidth"]
+                    .as_f64()
+                    .unwrap_or(snapshot.width as f64) as f32;
+                let logical_height = presentation["logicalHeight"]
+                    .as_f64()
+                    .unwrap_or(snapshot.height as f64) as f32;
+                if let Err(error) = handle.publish_frame_with_revision(
+                    simulator.session_id(),
+                    generation,
+                    logical_width,
+                    logical_height,
+                    &snapshot,
+                    snapshot.frame_id,
+                ) {
+                    publish_diagnostic(
+                        handle,
+                        revision,
+                        "presentation",
+                        "ERR_GAME_FRAME",
+                        error,
+                    );
+                } else {
+                    handle.publish("state", handle.state());
+                }
+            }
             return;
         }
         if !simulator.has_current_skia_scene() {
