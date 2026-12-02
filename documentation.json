@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "普通用户从 DevTools 下载页或公开 SDK 发行物开始，仓库检查仅供维护者使用",
-      "reviewedChineseSha256": "a6e3e7b96470214dc32eaa2e1d3262a2542d74134f2f2ad0a9b459d390c677a2",
+      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；工具链 npm 的非 prerelease 版本不是稳定产品发行。",
+      "reviewedChineseSha256": "a136b326b6ca613195a441d0387272d1d0311519bb5b5dabbc209a74bf8a92bd",
       "legacyHeadingIds": []
     },
     {
@@ -68,8 +68,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "docs/public-sdk-release.md"
       },
-      "reviewedChineseSummary": "已复核当前预览发行版本、Contract npm dist-tag、各 SDK 安装边界与维护者凭据申请路径。",
-      "reviewedChineseSha256": "f5cf85bad997006c7cb960fc54c087b11e4e47e281afb5361d208074d48c8306",
+      "reviewedChineseSummary": "2026-12-02 复核：原生 SDK、DevTools 与核心运行库仍是预览版；工具链 npm 的非 prerelease 版本已单独列出，DevTools 稳定更新改走 devtools-stable，不再依赖 GitHub Latest。",
+      "reviewedChineseSha256": "674530a0c03d9ab95fe6ca58c099aba1296d4282de8fce8c4f77426eab69e1b4",
       "legacyHeadingIds": []
     },
     {

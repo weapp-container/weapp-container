@@ -38,7 +38,8 @@ jobs:
     env:
       CARGO_INCREMENTAL: '0'
       RUSTUP_TOOLCHAIN: 1.99.1
-      WEAPP_DEVTOOLS_UPDATE_MANIFEST_URL: https://github.com/weapp-container/weapp-container/releases/latest/download/updates.json
+      # Fixed release asset. npm toolchain tags can become GitHub Latest and do not contain this file.
+      WEAPP_DEVTOOLS_UPDATE_MANIFEST_URL: https://github.com/weapp-container/weapp-container/releases/download/devtools-stable/updates.json
       WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY: ${{ vars.WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v4
@@ -421,6 +422,21 @@ jobs:
           release_state="$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease --jq '[.isDraft, .isPrerelease] | @tsv')"
           if [[ "$GITHUB_REF_NAME" == *-preview.* ]]; then expected_state=$'false\ttrue'; else expected_state=$'false\tfalse'; fi
           test "$release_state" = "$expected_state"
+
+      - name: Publish signed stable update channel
+        if: ${{ !contains(github.ref_name, '-preview.') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY: ${{ vars.WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY"
+          node scripts/publish-devtools-update-channel.mjs \
+            --assets artifacts \
+            --version "${GITHUB_REF_NAME#devtools-v}" \
+            --tag "$GITHUB_REF_NAME" \
+            --target "$GITHUB_SHA"
 
       - name: Publish latest DevTools installers to R2
         env:

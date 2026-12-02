@@ -23,6 +23,8 @@ export function isStableRelease(value) {
   return releaseChannel(value) === 'stable';
 }
 
+// Stable native runtime tags may become the repository Latest release.
+// npm toolchain tags and the DevTools update channel must not; see github-release-channel.mjs.
 export function githubReleaseChannel(value) {
   const stable = isStableRelease(value);
   return { prerelease: !stable, latest: stable };

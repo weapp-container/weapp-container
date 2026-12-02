@@ -70,6 +70,8 @@ The Web Player does not require a desktop session.
 
 Check `weapp-devtools.json` for the exact source commit, compiler commit, Node version, target, compatibility matrix, and file hashes. Stable packages expose a signed update manifest. Stable macOS packages require a Developer ID application signature and notarized DMG. Stable Windows packages require Authenticode signing. The release workflow stops before publishing when those signing inputs are missing. Preview packages do not participate in stable updates.
 
+Stable clients request updates from `https://github.com/weapp-container/weapp-container/releases/download/devtools-stable/updates.json`. That URL is the fixed `devtools-stable` release asset. It does not follow the repository Latest release, so an npm toolchain tag cannot replace it. Preview tags do not sign or publish this manifest.
+
 ## Stable release signing
 
 The release workflow imports signing material only on ephemeral GitHub-hosted runners. Configure these repository secrets before pushing a stable `devtools-vX.Y.Z` tag.
@@ -78,7 +80,7 @@ The release workflow imports signing material only on ephemeral GitHub-hosted ru
 - Windows: `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_BASE64` and `WEAPP_DEVTOOLS_WINDOWS_SIGNING_CERTIFICATE_PASSWORD`.
 - Update metadata: `WEAPP_DEVTOOLS_UPDATE_PRIVATE_KEY` and the repository variable `WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY`.
 
-The certificate and App Store Connect API key values are base64-encoded files. The workflow verifies the signed app, notarized DMG, Authenticode MSI, and signed update manifest before the GitHub release is created.
+The certificate and App Store Connect API key values are base64-encoded files. The workflow verifies the signed app, notarized DMG, Authenticode MSI, and signed update manifest before the versioned GitHub release is created. After that release exists, the same signed `updates.json` is copied to the `devtools-stable` release with Latest left unchanged. A preview tag does not update that release.
 
 ### Obtain the signing material
 

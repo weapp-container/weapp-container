@@ -31,7 +31,7 @@ Application developers can start with the [mini-program development loop](docs/m
 
 ## Native SDK Examples and Release Status
 
-Reference consumers for Android, iOS, React Native, Flutter, and Desktop live in the `sdk/` submodules. They cover pack loading, sessions, views, messages, navigation, storage, and lifecycle ownership. Public registries currently provide the `0.1.0-preview.7.1` prerelease, and no stable version is available. See the [SDK release status](docs/public-sdk-release.en.md) and each SDK README for normal installation methods, limitations, and runnable examples. The [source build guide](docs/sdk-source-build.en.md) is for SDK maintainers rebuilding release artifacts.
+Reference consumers for Android, iOS, React Native, Flutter, and Desktop live in the `sdk/` submodules. They cover pack loading, sessions, views, messages, navigation, storage, and lifecycle ownership. Public registries still provide the native SDKs as the `0.1.0-preview.7.1` prerelease. DevTools and the core runtime also have no stable release. `@weapp-container` additionally publishes non-prerelease toolchain packages; those are toolchain releases, and a stable product release is still unpublished. See the [SDK release status](docs/public-sdk-release.en.md) and each SDK README for normal installation methods, limitations, and runnable examples. The [source build guide](docs/sdk-source-build.en.md) is for SDK maintainers rebuilding release artifacts.
 
 - [Android example app](sdk/android/consumer/README.en.md)
 - [iOS UIKit example app](sdk/ios/examples/consumer/README.en.md)
