@@ -62,7 +62,7 @@ cargo run -p container-simulator -- \
   dispatch --pack artifacts/reference --script scripts/dev-script.jsonl
 ```
 
-相同的 `--script` 选项可以跟随 `run` 的标准启动生命周期，这对于确定性引擎和宿主固定测试用例非常有用：
+相同的 `--script` 选项可以跟随 `run` 的标准启动生命周期，这对于确定性引擎和宿主固定测试用例非常有用。`run` 启动之后，脚本还可以包含一行 `{"simulatorControl":"advance","advanceMs":N}`。`N` 是 0 到 60000 的整数。这一行只推进宿主时钟，并刷新定时器与已经失效的页面画面，不会发给客端运行时。小游戏的后续动画帧需要这一步；`dispatch` 模式没有已启动的会话，不能使用它。
 
 ```sh
 cargo run -p container-simulator --features quickjs-native -- \

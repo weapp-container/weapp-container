@@ -20,6 +20,34 @@ function drain(r) {
 }
 const defaults={cap:'butt',join:'miter',miter:10,offset:0,width:1,alpha:1,fill:'#000000',stroke:'#000000',fontSize:10};
 for(const engine of ['quickjs','v8']) {
+  test(`${engine}: standard font and text alignment properties reach the draw queue`,()=>{
+    const r=fixture(engine);
+    assert.equal(r.run('ctx.font'),'10px sans-serif');
+    assert.equal(r.run('ctx.textAlign'),'start');
+    assert.equal(r.run('ctx.textBaseline'),'alphabetic');
+    r.run(`ctx.font='bold 48px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(7,10,20);`);
+    assert.equal(r.run('ctx.font'),'bold 48px sans-serif');
+    assert.equal(r.run('ctx.fontSize'),48);
+    assert.equal(r.run('ctx.textAlign'),'center');
+    assert.equal(r.run('ctx.textBaseline'),'middle');
+    r.run('ctx.save();ctx.font="16px sans-serif";ctx.textAlign="right";ctx.restore();');
+    assert.equal(r.run('ctx.font'),'bold 48px sans-serif');
+    assert.equal(r.run('ctx.textAlign'),'center');
+    r.run('ctx.setFontSize(12);');
+    assert.equal(r.run('ctx.font'),'12px sans-serif');
+    assert.equal(r.run('ctx.fontSize'),12);
+    const rejected=r.json(`(()=>{try{ctx.font='sans-serif';return 'accepted'}catch(error){return error.code}})()`);
+    assert.equal(rejected,'ERR_INVALID_REQUEST');
+    assert.equal(r.run('ctx.font'),'12px sans-serif');
+    r.run('ctx.draw()');
+    const commands=drain(r)[0].options.commands;
+    assert.deepEqual(commands.slice(0,4),[
+      {op:'setFontSize',args:[48]},{op:'setTextAlign',args:['center']},
+      {op:'setTextBaseline',args:['middle']},{op:'fillText',args:['7',10,20]}]);
+    assert.deepEqual(commands.slice(4,8),[
+      {op:'save',args:[]},{op:'setFontSize',args:[16]},{op:'setTextAlign',args:['right']},{op:'restore',args:[]}]);
+    assert.deepEqual(commands[8],{op:'setFontSize',args:[12]});
+  });
   test(`${engine}: stroke defaults and method/property updates share drawing state`,()=>{
     const r=fixture(engine);assert.deepEqual(r.json('readState()'),defaults);
     assert.equal(r.run(`ctx.setLineCap('round')`),undefined);

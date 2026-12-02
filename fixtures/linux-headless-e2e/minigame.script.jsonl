@@ -1,0 +1,3 @@
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"touch-start","kind":"request","op":"game.event","payload":{"type":"touchstart","touches":[{"identifier":1,"x":180,"y":320,"pageX":180,"pageY":320}],"changedTouches":[{"identifier":1,"x":180,"y":320,"pageX":180,"pageY":320}],"timestampMs":30}}
+{"simulatorControl":"advance","advanceMs":48}
+{"simulatorControl":"advance","advanceMs":48}

@@ -133,6 +133,14 @@ pub enum SimulatorError {
 /// desktop development surfaces to decide whether to preserve UI state.
 pub use container_runtime::dev_reload::classify_manifest_reload;
 
+fn unix_time_ns() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .min(u128::from(u64::MAX)) as u64
+}
+
 fn route_for_manifest(
     configured: Option<&str>,
     current: Option<&str>,
@@ -494,6 +502,9 @@ pub struct Simulator {
     dev_errors: Vec<BridgeEnvelope>,
     started: bool,
     elapsed_ms: u128,
+    /// Unix time of the last host-clock pump. Headless scripts advance this
+    /// explicitly; live surfaces keep their own event-loop clock.
+    host_clock_ns: u64,
     /// Identity and View revision used for the last manifest-backed frame.
     /// Checking this small token avoids cloning page data on every idle tick.
     rendered_state: Option<RenderStateIdentity>,
@@ -606,6 +617,7 @@ impl Simulator {
             dev_errors: Vec::new(),
             started: false,
             elapsed_ms: 0,
+            host_clock_ns: 0,
             rendered_state: None,
             last_render_attempt: None,
             browser_render_request: None,
@@ -942,6 +954,7 @@ impl Simulator {
             self.next_request = previous_next_request.saturating_add(candidate_requests);
             self.started = next.started;
             self.elapsed_ms = next.elapsed_ms;
+            self.host_clock_ns = next.host_clock_ns;
             self.rendered_state = next.rendered_state;
             self.last_render_attempt = next.last_render_attempt;
             self.browser_render_request = next.browser_render_request;
@@ -1185,19 +1198,109 @@ impl Simulator {
             }
         }
         self.started = true;
+        let now_ns = unix_time_ns();
+        self.host_clock_ns = now_ns;
         if self.manifest.is_game() {
             // A game commonly paints its first frame from requestAnimationFrame
             // during startup. Advance the deterministic host clock once so a
             // headless run and a live host observe the same initial Canvas.
-            let now_ns = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-                .min(u128::from(u64::MAX)) as u64;
-            self.pump_with_render(now_ns.saturating_add(20_000_000), true)?;
+            self.host_clock_ns = now_ns.saturating_add(20_000_000);
+            self.pump_with_render(self.host_clock_ns, true)?;
         }
         self.elapsed_ms = started.elapsed().as_millis();
         Ok(self.report("passed"))
+    }
+
+    /// Move the host clock forward and pump timers plus any invalidated page
+    /// frame. `advance_ms` is capped so a script cannot stall the process.
+    /// The base is the later of the previous pump and the wall clock, because
+    /// guest `setTimeout` deadlines use `Date.now()`.
+    pub fn advance_host_clock(&mut self, advance_ms: u64) -> Result<BridgeBatch, SimulatorError> {
+        if !self.started {
+            return Err(SimulatorError::Config(
+                "host clock advance requires a started session".into(),
+            ));
+        }
+        if advance_ms > 60_000 {
+            return Err(SimulatorError::Config(
+                "host clock advance must be at most 60000 ms".into(),
+            ));
+        }
+        let base = self.host_clock_ns.max(unix_time_ns());
+        self.host_clock_ns = base.saturating_add(advance_ms.saturating_mul(1_000_000));
+        self.pump_with_render(self.host_clock_ns, true)
+    }
+
+    /// Execute one JSONL script. Blank lines and `#` comments are ignored.
+    /// A line `{"simulatorControl":"advance","advanceMs":N}` pumps the host
+    /// clock and is not delivered to the guest. Every other line is one
+    /// bridge envelope or batch.
+    pub fn execute_headless_script(&mut self, source: &str) -> Result<Vec<Value>, SimulatorError> {
+        let mut output = Vec::new();
+        for (index, line) in source.lines().enumerate() {
+            let line_number = index + 1;
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let value: Value =
+                serde_json::from_str(line).map_err(|error| SimulatorError::Jsonl {
+                    line: line_number,
+                    message: error.to_string(),
+                })?;
+            if value.get("simulatorControl").is_some() {
+                if value.get("protocolVersion").is_some() || value.get("op").is_some() {
+                    return Err(SimulatorError::Jsonl {
+                        line: line_number,
+                        message: "simulatorControl cannot be combined with a bridge envelope"
+                            .into(),
+                    });
+                }
+                let control = value
+                    .get("simulatorControl")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if control != "advance" {
+                    return Err(SimulatorError::Jsonl {
+                        line: line_number,
+                        message: format!("unsupported simulatorControl {control}"),
+                    });
+                }
+                let advance_ms =
+                    value
+                        .get("advanceMs")
+                        .and_then(Value::as_u64)
+                        .ok_or_else(|| SimulatorError::Jsonl {
+                            line: line_number,
+                            message: "advance requires integer advanceMs".into(),
+                        })?;
+                let batch = self.advance_host_clock(advance_ms).map_err(|error| {
+                    SimulatorError::Jsonl {
+                        line: line_number,
+                        message: error.to_string(),
+                    }
+                })?;
+                output.push(json!({
+                    "simulatorControl": "advance",
+                    "advanceMs": advance_ms,
+                    "ok": true,
+                    "hostClockMs": self.host_clock_ns / 1_000_000,
+                    "messages": batch.messages.len(),
+                }));
+            } else {
+                let batch = self
+                    .dispatch_json(line)
+                    .map_err(|error| SimulatorError::Jsonl {
+                        line: line_number,
+                        message: error.to_string(),
+                    })?;
+                output.push(serde_json::to_value(batch).map_err(|error| SimulatorError::Jsonl {
+                    line: line_number,
+                    message: error.to_string(),
+                })?);
+            }
+        }
+        Ok(output)
     }
 
     /// Advance the host clock once and refresh the manifest frame only when

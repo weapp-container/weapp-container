@@ -1,0 +1,7 @@
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"read-initial","kind":"request","op":"module.call","payload":{"moduleId":"module:pages/home/index.js","export":"read"}}
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"increment","kind":"request","op":"module.call","payload":{"moduleId":"module:pages/home/index.js","export":"increment","args":[]}}
+{"simulatorControl":"advance","advanceMs":0}
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"remember","kind":"request","op":"module.call","payload":{"moduleId":"module:pages/home/index.js","export":"remember","args":[]}}
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"open-detail","kind":"request","op":"module.call","payload":{"moduleId":"module:pages/home/index.js","export":"openDetail","args":[]}}
+{"simulatorControl":"advance","advanceMs":0}
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"read-final","kind":"request","op":"module.call","payload":{"moduleId":"module:pages/home/index.js","export":"read"}}

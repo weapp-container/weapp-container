@@ -26,6 +26,7 @@
     "simulator:dev:debug": "cargo run -p container-simulator --features quickjs-native -- dev",
     "simulator:dev:desktop": "cargo run --release -p container-simulator --features quickjs-native,desktop-window -- dev --surface desktop",
     "simulator:dev:smoke": "node scripts/simulator-dev-smoke.mjs",
+    "e2e:linux-headless": "node --test scripts/linux-headless-e2e.test.mjs",
     "simulator:dev:browser-smoke": "node scripts/simulator-dev-browser-smoke.mjs",
     "devtools:loop:smoke": "node scripts/devtools-development-loop-smoke.mjs",
     "devtools:release:native-smoke": "node scripts/native-artifact-release-smoke.mjs",

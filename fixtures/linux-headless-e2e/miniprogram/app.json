@@ -1,0 +1,4 @@
+{
+  "pages": ["pages/home/index", "pages/detail/index"],
+  "window": { "navigationBarTitleText": "linux-headless-e2e" }
+}

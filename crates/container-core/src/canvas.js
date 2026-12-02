@@ -32,7 +32,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
   }
   function defaults() {
     return {fillStyle:"#000000", strokeStyle:"#000000", lineWidth:1,
-      globalAlpha:1, fontSize:10, lineCap:"butt", lineJoin:"miter", miterLimit:10,
+      globalAlpha:1, fontSize:10, font:"10px sans-serif", lineCap:"butt", lineJoin:"miter", miterLimit:10,
       lineDash:[], lineDashOffset:0, textAlign:"start", textBaseline:"alphabetic"};
   }
   function saved(drawing) {
@@ -40,7 +40,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     // them without multiplying a large dash pattern by the save-stack depth.
     return {fillStyle:drawing.fillStyle, strokeStyle:drawing.strokeStyle,
       lineWidth:drawing.lineWidth, globalAlpha:drawing.globalAlpha,
-      fontSize:drawing.fontSize, lineCap:drawing.lineCap, lineJoin:drawing.lineJoin,
+      fontSize:drawing.fontSize, font:drawing.font, lineCap:drawing.lineCap, lineJoin:drawing.lineJoin,
       miterLimit:drawing.miterLimit, lineDash:drawing.lineDash,
       lineDashOffset:drawing.lineDashOffset, textAlign:drawing.textAlign,
       textBaseline:drawing.textBaseline};
@@ -107,7 +107,10 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       case "setStrokeStyle": drawing.strokeStyle = args[0]; break;
       case "setLineWidth": drawing.lineWidth = args[0]; break;
       case "setGlobalAlpha": drawing.globalAlpha = args[0]; break;
-      case "setFontSize": drawing.fontSize = args[0]; break;
+      case "setFontSize":
+        drawing.fontSize = args[0];
+        drawing.font = String(args[0]) + "px sans-serif";
+        break;
       case "setLineCap": drawing.lineCap = args[0]; break;
       case "setLineJoin": drawing.lineJoin = args[0]; break;
       case "setMiterLimit": drawing.miterLimit = args[0]; break;
@@ -153,6 +156,15 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     const result = [];
     for (let index = 0; index < args.length; index += 1) __container_canvas_intrinsics.append(result, copy(args[index], 0));
     return {values:result, bytes:bytes};
+  }
+  function fontSizeFromCss(value) {
+    // Mini-games set `ctx.font` to a CSS shorthand such as "bold 48px sans-serif".
+    // Only the px size reaches the rasterizer; family and weight stay on the
+    // authored string for readback.
+    if (typeof value !== "string") invalid("canvas font requires a string");
+    const match = /(\d+(?:\.\d+)?)px/i.exec(value);
+    if (!match) invalid("canvas font requires a px size");
+    return Number(match[1]);
   }
   function command(op, args) {
     if (state.recording) invalid("cannot mutate a canvas while copying command arguments");
@@ -222,6 +234,15 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     lineWidth: { get: function() { return state.drawing.lineWidth; }, set: function(value) { command("setLineWidth", [Number(value)]); } },
     globalAlpha: { get: function() { return state.drawing.globalAlpha; }, set: function(value) { command("setGlobalAlpha", [Number(value)]); } },
     fontSize: { get: function() { return state.drawing.fontSize; }, set: function(value) { command("setFontSize", [Number(value)]); } },
+    // Standard CanvasRenderingContext2D properties used by mini-games. The
+    // rasterizer selects a size, not a font family; the shorthand is retained
+    // so save/restore and readback keep the authored string.
+    font: {
+      get: function() { return state.drawing.font; },
+      set: function(value) { command("setFontSize", [fontSizeFromCss(value)]); state.drawing.font = String(value); }
+    },
+    textAlign: { get: function() { return state.drawing.textAlign; }, set: function(value) { command("setTextAlign", [value]); } },
+    textBaseline: { get: function() { return state.drawing.textBaseline; }, set: function(value) { command("setTextBaseline", [value]); } },
     lineCap: { get: function() { return state.drawing.lineCap; }, set: function(value) { command("setLineCap", [value]); } },
     lineJoin: { get: function() { return state.drawing.lineJoin; }, set: function(value) { command("setLineJoin", [value]); } },
     miterLimit: { get: function() { return state.drawing.miterLimit; }, set: function(value) { command("setMiterLimit", [value]); } },
