@@ -2,7 +2,9 @@
 
 **简体中文** · [English](public-sdk-release.en.md)
 
-核验日期：2026-11-27。当前可见发行均为预览版，没有正式稳定版本。源代码公开、注册源可下载、构建通过和设备验收是不同状态。
+核验日期：2026-12-02。原生 SDK、DevTools 和核心运行库仍没有稳定产品发行。同日公开的 `@weapp-container` 工具链包带有非 prerelease 的 npm `latest` 版本；这些版本是工具链发行，DevTools、原生 SDK 和核心运行库的稳定产品发行仍未发布。源代码公开、注册源可下载、构建通过和设备验收是不同状态。
+
+GitHub `runtime-v0.1.0-preview.7.1` 与 `devtools-v0.1.0-preview.7.4` 仍是 prerelease。`@weapp-container/sdk-contract` 与 `@weapp-container/react-native` 的 dist-tag 与 2026-11-27 的记录一致。Maven Central、pub.dev、CocoaPods 和 iOS / Desktop 归档 URL 本次没有重新请求，下表对应行仍是 2026-11-27 的观察。
 
 | SDK / 发行物 | `0.1.0-preview.7.1` 状态 | 当前限制 |
 | --- | --- | --- |
@@ -34,7 +36,31 @@ dependencies:
   weapp_container: 0.1.0-preview.7.1
 ```
 
-Android、Flutter、Contract 和 React Native 包版本已通过 Maven Central、pub.dev、npm 的匿名元数据请求核对。Contract 的 `preview` dist-tag 指向 `0.1.0-preview.7.1`，`latest` 仍保留历史 `0.1.0-preview.7.0`，因此当前只能使用精确版本或 `preview`。iOS / Desktop 安装状态也检查了对应 GitHub release、CocoaPods Specs 和固定归档 URL。未观测到 CocoaPods Trunk 上的 `WeappContainer` 或 `WeappContainerDesktop` 条目。
+2026-11-27 曾通过 Maven Central、pub.dev 和 npm 的匿名元数据请求核对 Android、Flutter、Contract 和 React Native。2026-12-02 重新核对了 Contract 与 React Native 的 npm dist-tag，结果相同。Contract 的 `preview` dist-tag 指向 `0.1.0-preview.7.1`，`latest` 仍保留历史 `0.1.0-preview.7.0`，因此当前只能使用精确版本或 `preview`。React Native 的 `latest` 与 `preview` 都指向 prerelease `0.1.0-preview.7.1`。iOS / Desktop 的 GitHub release、CocoaPods Specs 和固定归档 URL 仍是 2026-11-27 的观察，本次没有重查。当时未观测到 CocoaPods Trunk 上的 `WeappContainer` 或 `WeappContainerDesktop` 条目。
+
+## 工具链 npm 包
+
+2026-12-02 通过 npm registry 的匿名元数据核对了下列 `latest`。其中 2026-12-01 21:09–21:10 UTC（香港时间 2026-12-02 05:09–05:10）发布的版本如下。
+
+| 包 | `latest` |
+| --- | --- |
+| `@weapp-container/container-manifest` | `0.2.0` |
+| `@weapp-container/node` | `0.2.0` |
+| `@weapp-container/agent` | `0.1.1` |
+| `@weapp-container/vite` | `0.1.1` |
+| `@weapp-container/vitest` | `0.1.1` |
+| `@weapp-container/runtime-darwin-arm64` | `0.1.1` |
+| `@weapp-container/runtime-darwin-x64` | `0.1.1` |
+| `@weapp-container/runtime-linux-arm64` | `0.1.1` |
+| `@weapp-container/runtime-linux-arm64-musl` | `0.1.1` |
+| `@weapp-container/runtime-linux-x64` | `0.1.1` |
+| `@weapp-container/runtime-linux-x64-musl` | `0.1.1` |
+| `@weapp-container/runtime-win32-arm64` | `0.1.1` |
+| `@weapp-container/runtime-win32-x64` | `0.1.1` |
+
+`@weapp-container/plugin-contract@0.1.0` 发布于 2026-12-01 13:11 UTC，`latest` 与 `preview` 都指向 `0.1.0`。`@weapp-container/agent@0.1.1` 依赖 `@weapp-container/container-manifest@0.2.0`。上表中 container-manifest、node、agent、vite、vitest 和八个 runtime 包的 `preview` dist-tag 仍是 `0.1.0`。
+
+这些 GitHub Release 不是 prerelease，也没有安装包资产。它们服务于 Node 工具链和 QuickJS 测试子进程。原生 SDK、DevTools 与核心运行库的稳定产品发行仍按文末门槛处理。
 
 ## 未签名预览版 DevTools 安装
 
@@ -77,7 +103,19 @@ Start-Process "$env:USERPROFILE\Downloads\weapp-container-devtools-windows-x86_6
 
 ## 发布渠道
 
-发布工具按 SDK 语义版本选择渠道。`X.Y.Z` 创建 GitHub 稳定版并设为 latest，带 prerelease 标识的版本创建 GitHub prerelease。npm 包分别使用 `latest` 和 `preview` dist-tag；Maven Central、CocoaPods 与 pub.dev 继续按不可变版本号发布。当前公开版本仍是上表所列的 prerelease，尚未生成稳定版本的安装坐标。
+原生运行库发布器按语义版本选择渠道。`X.Y.Z` 可以创建 GitHub 稳定版并标为仓库 Latest；带 prerelease 标识的版本创建 GitHub prerelease，不标为 Latest。npm 的 `latest` / `preview` dist-tag，以及 Maven Central、CocoaPods 和 pub.dev，继续按各自的不可变版本号发布。
+
+repoctl 会为每个已发布的 npm 包创建 GitHub Release。非 prerelease 的工具链 tag 不得占用仓库 Latest。`Keep GitHub Latest on product releases` workflow 在 release 发布后运行，也可以手动运行；它把 Latest 从这些 tag 上移开。可以保留 Latest 的 tag 只有稳定的 `devtools-vX.Y.Z` 和 `runtime-vX.Y.Z`。
+
+DevTools 稳定更新清单发布到固定 release `devtools-stable` 的 `updates.json`：
+
+```text
+https://github.com/weapp-container/weapp-container/releases/download/devtools-stable/updates.json
+```
+
+客户端使用这个地址，不使用 `/releases/latest/download/updates.json`。2026-12-02 仓库 Latest 是 `@weapp-container/container-manifest@0.2.0`（prerelease 为 false，没有资产）。`/releases/latest/download/updates.json` 跟随该 tag 后返回 404。预览 tag 不签名、不发布这份清单。稳定 tag 在缺少 macOS 签名与公证、Windows Authenticode 或更新密钥时，仍会在发布前失败。
+
+原生 SDK、DevTools 和核心运行库当前的公开安装坐标仍是上表中的 prerelease。
 
 ## 维护者凭据
 
@@ -174,4 +212,4 @@ gh secret set WEAPP_SIGNING_KEY --repo weapp-container/sdk-android < "$SECURE_DI
 
 ## 稳定版发行门槛
 
-稳定发行需要独立稳定版本、每个 SDK 的固定安装归档、匿名安装消费验证，以及对应包管理器的目标平台构建记录。当前 `.7.1` 是 prerelease，不能作为稳定版记录。iOS / Desktop 的 GitHub 归档未发布，因此引用这些归档的 SPM、CocoaPods 和 React Native iOS 安装路径也不能报告可用。
+稳定产品发行需要独立稳定版本、每个 SDK 的固定安装归档、匿名安装消费验证，以及对应包管理器的目标平台构建记录。当前 `.7.1` 是 prerelease，不能作为稳定版记录。工具链 npm 的非 prerelease 版本不满足这些条件。iOS / Desktop 的 GitHub 归档未发布，因此引用这些归档的 SPM、CocoaPods 和 React Native iOS 安装路径也不能报告可用。

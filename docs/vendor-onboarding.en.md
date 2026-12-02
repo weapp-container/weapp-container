@@ -2,16 +2,18 @@
 
 [简体中文](vendor-onboarding.md)
 
-Use Node.js 24 and a DevTools preview build that supports host fixtures. Install the two npm archives from the preview artifacts into a dedicated tooling directory.
+Use Node.js 24 and a DevTools preview build that supports host fixtures. Install the current public toolchain versions of the agent and manifest packer. These versions are toolchain releases. Stable product releases of DevTools, the native SDKs, and the core runtime are still unpublished.
 
 ```sh
 mkdir -p vendor-tooling
-npm install --prefix ./vendor-tooling /absolute/path/to/sonofmagic-container-manifest-0.1.0.tgz /absolute/path/to/weapp-container-agent-0.1.0.tgz
+npm install --prefix ./vendor-tooling @weapp-container/container-manifest@0.2.0 @weapp-container/agent@0.1.1
 export PATH="$PWD/vendor-tooling/node_modules/.bin:$PATH"
 weapp-container-agent create --project ./my-mini-program --name "My Brand"
 cd my-mini-program
 npm install
 ```
+
+Checked against the npm registry on 2026-12-02: `@weapp-container/agent@0.1.1` depends on `@weapp-container/container-manifest@0.2.0`, and each package's `latest` dist-tag points at that version. The registry tarball filenames are `agent-0.1.1.tgz` and `container-manifest-0.2.0.tgz`.
 
 Edit the navigation title and colors in `src/app.json`. Edit the homepage content and logo path in `src/pages/index/brand.js`. Place brand images in `src/assets/` and set `logo` to an app-relative path such as `/assets/logo.png`. Set global and page colors in the corresponding WXSS files.
 

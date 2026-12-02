@@ -2,16 +2,18 @@
 
 [English](vendor-onboarding.en.md)
 
-准备 Node.js 24 和包含宿主模拟参数的新版 DevTools 预览包。从预览交付物中取得 Agent 和 packer 的两个 npm 归档，用一个独立工具目录安装。
+准备 Node.js 24，以及包含宿主模拟参数的 DevTools 预览包。Agent 和 manifest packer 按当前公开的工具链版本安装。这两个版本是工具链发行；DevTools、原生 SDK 和核心运行库的稳定产品发行仍未发布。
 
 ```sh
 mkdir -p vendor-tooling
-npm install --prefix ./vendor-tooling /absolute/path/to/sonofmagic-container-manifest-0.1.0.tgz /absolute/path/to/weapp-container-agent-0.1.0.tgz
+npm install --prefix ./vendor-tooling @weapp-container/container-manifest@0.2.0 @weapp-container/agent@0.1.1
 export PATH="$PWD/vendor-tooling/node_modules/.bin:$PATH"
 weapp-container-agent create --project ./my-mini-program --name "我的品牌"
 cd my-mini-program
 npm install
 ```
+
+2026-12-02 核对 npm registry：`@weapp-container/agent@0.1.1` 依赖 `@weapp-container/container-manifest@0.2.0`，两者的 `latest` dist-tag 分别指向这两个版本。registry tarball 文件名是 `agent-0.1.1.tgz` 和 `container-manifest-0.2.0.tgz`。
 
 修改 `src/app.json` 的导航标题和颜色，在 `src/pages/index/brand.js` 编辑首页内容与 Logo 路径。品牌图片放到 `src/assets/`，把 `logo` 设为 `/assets/logo.png` 等应用内路径。页面和全局配色分别在首页 WXSS 和 `src/app.wxss`。
 
