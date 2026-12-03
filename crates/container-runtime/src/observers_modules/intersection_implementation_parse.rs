@@ -368,6 +368,6 @@ mod tests;
 #[cfg(all(test, any(feature = "quickjs-native", feature = "v8-native")))]
 mod media_retry_tests {
     use super::*;
-    include!("media-query-retry-tests.rs");
+    include!("../media-query-retry-tests.rs");
 }
 
