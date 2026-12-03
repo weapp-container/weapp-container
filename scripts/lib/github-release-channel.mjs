@@ -41,8 +41,14 @@ function unpin(invoke, repository, id) {
 
 export function clearNonProductLatest({ repository = RELEASE_REPOSITORY, invoke, releases, readLatest }) {
   if (repository !== RELEASE_REPOSITORY) throw new Error('Refusing to edit releases outside the core repository')
+  const unpinnable = releasesToUnpin(releases)
+  const hasProductRelease = releases.some(release =>
+    release && release.draft !== true && release.prerelease !== true && isProductStableReleaseTag(release.tag_name),
+  )
+  if (!hasProductRelease) return { latest: null, unpinned: [], reason: 'no-product-release' }
+
   const unpinned = []
-  for (const release of releasesToUnpin(releases)) {
+  for (const release of unpinnable) {
     unpin(invoke, repository, release.id)
     unpinned.push(release.tag_name)
   }

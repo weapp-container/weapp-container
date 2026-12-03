@@ -94,15 +94,17 @@ test('clearing Latest unpins toolchain tags and keeps a stable runtime release',
   assert.equal(calls.some(args => args[1].endsWith('/3') || args[1].endsWith('/4')), false)
 })
 
-test('clearing Latest fails closed when a toolchain release remains Latest', () => {
+test('clearing Latest is a no-op until a stable product release exists', () => {
   const releases = [
     { id: 8, tag_name: '@weapp-container/node@0.2.0', draft: false, prerelease: false },
   ]
-  assert.throws(() => clearNonProductLatest({
-    invoke: () => '{}',
+  let calls = 0
+  assert.deepEqual(clearNonProductLatest({
+    invoke: () => { calls += 1; return '{}' },
     releases,
     readLatest: () => releases[0],
-  }), /still a non-product release/)
+  }), { latest: null, unpinned: [], reason: 'no-product-release' })
+  assert.equal(calls, 0)
   assert.throws(() => clearNonProductLatest({
     repository: 'example/fork',
     invoke: () => '{}',
