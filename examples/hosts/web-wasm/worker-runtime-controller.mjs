@@ -10,6 +10,7 @@ import { packWorkerFrameWire, workerFrameResponseLimits } from './worker-frame-w
 import * as runtimeContracts from './worker-runtime-contracts.mjs'
 import { loadWorkerSession } from './worker-runtime-loader.mjs'
 import { drainWorkerTurn } from './worker-runtime-turn.mjs'
+import { boundedTimerFault } from './worker-runtime-faults.mjs'
 const { WORKER_PROTOCOL_VERSION, WORKER_PACK_BUDGET, INDEX_LIMIT, MANIFEST_LIMIT, RESOURCE_LIMIT, TEXT_FONT_LIMIT, STORAGE_SNAPSHOT_LIMIT, MAX_BLOBS, PACK_FETCH_CONCURRENCY, ORDINARY_LIMIT, CONTROL_LIMIT, MESSAGE_LIMIT, CONTROL_MESSAGE_LIMIT, IN_FLIGHT_LIMIT, CONTROL_RESERVE, U64_MAX, CONTROL_OPS, HOST_OPS, ENVELOPE_KEYS, PURE_BRIDGE_OPS, encoder, decoder, record, identifier, digestString, decimal, fail, check, diagnostic, rendererProfiles, WORKER_RENDER_SCALE_CONTRACT, transportForProfile, WORKER_RENDERER_TRANSITION_CONTRACT, HOST_RENDERER_TRANSITION_CONTRACT, PRESENTER_OPS, PRESENTER_BRIDGE_OPS, parseRendererTransitions, parseStoragePersistence, copyWorkerPresenterBinding, parseRendererPolicy, sameRendererPolicy, declaredProfileForRoute, EXTERNAL_PRESENTATION_CONTRACT, SURFACE_RECOVERY_CONTRACT, finiteRect, sameRect, batchHasError, freezeJson, boundedJsonCopy, BROWSER_QUERIES_CONTRACT, browserQueriesRequest, parseExternalPresentationRequest, externalContract, surfaceRecoveryRequest, surfaceRecoveryContract, copyExternalFrameTarget, copyExternalFrameScheduling, copyExternalPresentationOutcome, OBSERVATION_CONTRACT, RENDERER_OBSERVATION_CONTRACT, HOST_OBSERVATION_CONTRACT, parseObservationRequest, hostObservationContract, nextObservationU64, preflightSurfaceRecoveryRevisions, copyOrderedObservation, copyRendererTransitionObservation, copyWorkerPresenterAttachment, copyWorkerPresenterObservation, finiteMilliseconds, logicalViewport, validateRenderScale, workerUnixNanos, canonicalJson, defaultSha256, abortable, staticUrl, FONT_CACHE_NAME, readBounded, verifiedPack, bridgeMessages, pureBridge } = runtimeContracts
 
 export function createWorkerRuntime({ initializeWasm, createHost, send,
@@ -344,39 +345,6 @@ export function createWorkerRuntime({ initializeWasm, createHost, send,
       version: '1.0', effectDelivery: 'unconfirmed', publicationCompleted, committedResult: batch === undefined ? 'unavailable' : 'retained',
     } }
   }
-  function boundedTimerFault(message, budgetError) {
-    const payload = message.payload
-    const timerTurn = { version: '1.0', effectDelivery: 'unconfirmed', publicationCompleted: payload.timerTurn.publicationCompleted,
-      committedResult: payload.timerTurn.committedResult === 'unavailable' ? 'unavailable' : 'omitted',
-      errorDetails: 'omitted', omissionCode: diagnostic(budgetError).code }
-    const minimal = {
-      origin: payload.origin, requiresRestart: true,
-      error: { code: String(payload.error?.code ?? 'ERR_ENGINE').slice(0, 128),
-        message: String(payload.error?.message ?? 'Worker timer turn failed').slice(0, 4096) },
-    }
-    const reduced = { ...message, payload: { ...minimal,
-      ...(payload.undelivered ? { undelivered: payload.undelivered } : {}),
-      ...(payload.observation ? { observation: payload.observation } : {}), timerTurn,
-    } }
-    try { return { message: reduced, bytes: measureWorkerPayload(reduced, { maxBytes: WORKER_EVENT_LIMITS.criticalBytes }) } }
-    catch (observationError) {
-      // An unusually large pure state cannot consume the sole freeze slot.
-      // First retry the original result/error without that state: a small real
-      // committed batch must not be lost just because the observation is large.
-      const { observation, ...withoutObservation } = payload
-      const omission = { observation: 'omitted', observationOmissionCode: diagnostic(observationError).code,
-        ...(observation ? { lastObservationSequence: observation.sequence } : {}) }
-      const resultOnly = { ...message, payload: { ...withoutObservation, timerTurn: { ...payload.timerTurn, ...omission } } }
-      try { return { message: resultOnly, bytes: measureWorkerPayload(resultOnly, { maxBytes: WORKER_EVENT_LIMITS.criticalBytes }) } }
-      catch {
-        // Both optional evidence bodies exceed the fixed slot (or cannot be
-        // serialized as plain data). Keep only bounded original error identity
-        // and explicit evidence/delivery uncertainty; never mint a snapshot.
-        const bounded = { ...message, payload: { ...minimal, timerTurn: { ...timerTurn, ...omission } } }
-        return { message: bounded, bytes: measureWorkerPayload(bounded, { maxBytes: WORKER_EVENT_LIMITS.criticalBytes }) }
-      }
-    }
-  }
   function publishFault(payload) {
     if (!identity || channelFailed || criticalEventSent) return
     let message = eventEnvelope('fault', payload), bytes
@@ -385,7 +353,8 @@ export function createWorkerRuntime({ initializeWasm, createHost, send,
       // Legacy wire semantics remain unchanged. Only an opt-in timer diagnostic
       // may shed its retained result/details, with explicit delivery uncertainty.
       if (!observationLive || payload.timerTurn?.version !== '1.0') throw budgetError
-      const bounded = boundedTimerFault(message, budgetError); message = bounded.message; bytes = bounded.bytes
+      const bounded = boundedTimerFault(message, budgetError, { measureWorkerPayload, diagnostic, limits: WORKER_EVENT_LIMITS })
+      message = bounded.message; bytes = bounded.bytes
     }
     criticalEventSent = true
     sendEvent(message, bytes, true)
