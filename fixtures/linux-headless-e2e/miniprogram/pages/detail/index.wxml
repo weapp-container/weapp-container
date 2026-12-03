@@ -1,0 +1,1 @@
+<view class="stage"><text id="from">{{from}}</text></view>

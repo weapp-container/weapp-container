@@ -117,7 +117,12 @@ cargo run -p container-simulator -- \
 ```
 
 The same `--script` option can follow the canonical startup lifecycle in
-`run`, which is useful for deterministic engine and host fixtures:
+`run`, which is useful for deterministic engine and host fixtures. After that
+startup, a script may include `{"simulatorControl":"advance","advanceMs":N}`.
+`N` is an integer from 0 through 60000. It only advances the host clock and
+refreshes timers plus an invalidated page frame; it is not a guest API. Later
+mini-game animation frames need this step. `dispatch` has no started session
+and rejects it.
 
 ```sh
 cargo run -p container-simulator --features quickjs-native -- \

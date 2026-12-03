@@ -1,0 +1,1 @@
+<view class="stage"><text id="count">{{count}}</text><text id="label">{{label}}</text><button id="add" bindtap="increment">add</button></view>
