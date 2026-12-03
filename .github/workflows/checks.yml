@@ -181,6 +181,54 @@ jobs:
           retention-days: 14
 
   verify:
+    name: Rust workspace verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.2
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Linux native build dependencies
+        uses: ./.github/actions/setup-linux-native
+
+      - name: Install Rust lint component
+        run: rustup component add clippy --toolchain stable
+
+      - name: Cache Rust dependencies
+        uses: ./.github/actions/cache-rust-build
+        with:
+          key: checks-linux
+
+      - name: Check native DevTools launcher
+        run: cargo check --locked --no-default-features --features native-launcher -p container-simulator --bin weapp-devtools-native
+
+      - name: Build dynamic SDK library for C ABI tests
+        run: cargo build -p container-sdk-ffi --locked
+
+      - name: Test Rust workspace
+        run: cargo test --workspace --locked -- --test-threads=2
+
+      - name: Enforce Rust lint cleanliness
+        run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+
+  verify-typescript:
+    name: TypeScript and package verification
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -213,16 +261,10 @@ jobs:
       - name: Install Linux native build dependencies
         uses: ./.github/actions/setup-linux-native
 
-      - name: Install Rust lint component
-        run: rustup component add clippy --toolchain stable
-
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-build
         with:
           key: checks-linux
-
-      - name: Check native DevTools launcher
-        run: cargo check --locked --no-default-features --features native-launcher -p container-simulator --bin weapp-devtools-native
 
       - name: Verify portable fixtures and API inventory
         run: |
@@ -230,13 +272,23 @@ jobs:
           pnpm api:inventory:verify
           node scripts/check-toolchain.mjs --json
 
+      - name: Cache cargo-audit
+        id: cargo-audit-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-0.23.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install cargo-audit
+        if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version 0.23.0 --locked
+
       - name: Verify dependency and source policies
         run: |
           pnpm deps:check:strict
           pnpm licenses:check
           pnpm audit --prod
           pnpm opensource:check
-          cargo install cargo-audit --version 0.23.0 --locked
           cargo audit --file Cargo.lock
 
       - name: Build and check TypeScript packages
@@ -251,15 +303,6 @@ jobs:
 
       - name: Verify published tarballs in an external consumer
         run: pnpm testing:install:test
-
-      - name: Build dynamic SDK library for C ABI tests
-        run: cargo build -p container-sdk-ffi --locked
-
-      - name: Test Rust workspace
-        run: cargo test --workspace --locked -- --test-threads=2
-
-      - name: Enforce Rust lint cleanliness
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   npm-consumer:
     name: npm consumer (${{ matrix.installer }}, Node ${{ matrix.node }})
