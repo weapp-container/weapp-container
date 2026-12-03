@@ -190,6 +190,20 @@ jobs:
           persist-credentials: false
           submodules: true
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.2
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Install Linux native build dependencies
         uses: ./.github/actions/setup-linux-native
 
