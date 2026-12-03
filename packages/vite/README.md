@@ -2,6 +2,14 @@
 
 为 Vite 和 Vitest 生成 Weapp Container 使用的不可变 portable pack。小程序源码由 `weapp-vite` 编译，容器插件负责把测试产物转换为 `@weapp-container/node` artifact，并管理 watch 代际。
 
+## 安装与支持
+
+```sh
+npm install -D @weapp-container/node @weapp-container/vite @weapp-container/vitest vite vitest weapp-vite
+```
+
+支持 Node `22.23.4+` 和 `24.22.1+`。`@weapp-container/vite` 使用项目自己的 `weapp-vite` 编译器，`@weapp-container/vitest` 提供测试 fixture。
+
 ```ts
 // vite.config.ts / vitest.config.ts
 import { defineConfig } from 'vite'

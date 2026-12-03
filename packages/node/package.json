@@ -5,7 +5,7 @@
   "description": "Isolated real-runtime mini-program integration testing",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=24.22.2 <25"
+    "node": "^22.23.4 || ^24.22.1"
   },
   "exports": {
     ".": {

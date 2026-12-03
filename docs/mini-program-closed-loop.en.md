@@ -9,11 +9,12 @@ The installation commands below require the packages to be available on npm. To 
 When using published packages, run this in the mini-program project root:
 
 ```sh
+pnpm add @weapp-container/node
 pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite vitest
 pnpm exec playwright install chromium
 ```
 
-Use a Node version accepted by the repository and package engine constraints. `weapp-vite` must be installed in the mini-program project because the default artifact factory resolves `weapp-vite/test` from that project root.
+Use Node `22.23.4+` or `24.22.1+`. `weapp-vite` must be installed in the mini-program project because the default artifact factory resolves `weapp-vite/test` from that project root.
 
 Preview and the release runtime smoke require a separate `weapp-simulator` executable. Set `WEAPP_CONTAINER_SIMULATOR_BIN` to its path, or pass `--simulator-bin` to the preview command.
 

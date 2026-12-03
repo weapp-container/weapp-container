@@ -9,11 +9,12 @@
 使用 npm 已发布的版本时，在小程序项目根目录执行：
 
 ```sh
+pnpm add @weapp-container/node
 pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite vitest
 pnpm exec playwright install chromium
 ```
 
-Node 版本应满足仓库和相关包的 engines 约束。`weapp-vite` 必须安装在小程序项目中，因为默认 artifact 工厂会从项目根目录解析 `weapp-vite/test`。
+Node 版本应为 `22.23.4+` 或 `24.22.1+`。`weapp-vite` 必须安装在小程序项目中，因为默认 artifact 工厂会从项目根目录解析 `weapp-vite/test`。
 
 预览和发布前的运行时 smoke 需要单独准备 `weapp-simulator`。设置 `WEAPP_CONTAINER_SIMULATOR_BIN` 指向该可执行文件，或在预览命令中传入 `--simulator-bin`。
 

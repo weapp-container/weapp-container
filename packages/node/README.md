@@ -4,6 +4,14 @@
 
 在 Node 中驱动真实 Rust + QuickJS 小程序运行时。每个容器拥有独立子进程、Session、存储和业务堆；页面与组件从验证过的 portable pack 加载。
 
+## 安装与支持
+
+```sh
+npm install @weapp-container/node
+```
+
+支持 Node `22.23.4+` 和 `24.22.1+`。npm 会按当前系统和 libc 自动安装匹配的 macOS、Linux 或 Windows runtime 包，不需要 Rust 工具链，也不需要安装脚本。
+
 ```ts
 import { createContainer } from '@weapp-container/node'
 import { packArtifact, disposeArtifact } from '@weapp-container/node/artifact'

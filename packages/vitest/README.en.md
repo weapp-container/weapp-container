@@ -4,6 +4,8 @@
 
 Vitest fixtures create a separate real QuickJS subprocess per test. Ordinary projects should use `weappContainer()` from `@weapp-container/vite` in the Vite configuration so the project's `weapp-vite` installation produces artifact generations automatically:
 
+Install `@weapp-container/vite`, `@weapp-container/vitest`, `vite`, `vitest` and the `weapp-vite` release required by the project. Supported Node versions are `22.23.4+` and `24.22.1+`.
+
 ```ts
 import { defineConfig } from 'vitest/config'
 import { weapp } from 'weapp-vite/vite'

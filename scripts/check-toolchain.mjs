@@ -56,7 +56,9 @@ function rustTargetProbe() {
   // resolves target stdlibs from the rustup toolchain, so checking only the
   // former reports valid cross targets as missing. Ask rustup first and keep
   // the sysroot check as a fallback for standalone Rust installations.
-  const rustup = spawnSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' })
+  // Run outside the repository so rust-toolchain.toml cannot trigger target
+  // installation while this read-only probe is collecting installed targets.
+  const rustup = spawnSync('rustup', ['target', 'list', '--installed'], { cwd: os.tmpdir(), encoding: 'utf8' })
   const rustupTargets = new Set((rustup.stdout || '').split(/\r?\n/).map((target) => target.trim()).filter(Boolean))
   const targetNames = [
     'aarch64-apple-ios',

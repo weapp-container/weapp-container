@@ -2,6 +2,14 @@
 
 Generate immutable portable packs for Weapp Container from Vite and Vitest. Mini-program sources are compiled by `weapp-vite`; this plugin adapts its test artifacts to `@weapp-container/node` and owns watch generations.
 
+## Installation and support
+
+```sh
+npm install -D @weapp-container/node @weapp-container/vite @weapp-container/vitest vite vitest weapp-vite
+```
+
+Supported Node versions are `22.23.4+` and `24.22.1+`. `@weapp-container/vite` uses the project's `weapp-vite` compiler, while `@weapp-container/vitest` provides the test fixture.
+
 ```ts
 // vite.config.ts / vitest.config.ts
 import { defineConfig } from 'vite'

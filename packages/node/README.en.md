@@ -4,6 +4,14 @@
 
 Drive the real Rust + QuickJS mini-program runtime from Node. Each container owns an isolated subprocess, Session, storage and business heap. Pages and components load from verified portable packs.
 
+## Installation and support
+
+```sh
+npm install @weapp-container/node
+```
+
+Supported Node versions are `22.23.4+` and `24.22.1+`. npm installs the matching macOS, Linux or Windows runtime package for the current platform and libc. Rust and lifecycle install scripts are not required.
+
 ```ts
 import { createContainer } from '@weapp-container/node'
 import { packArtifact, disposeArtifact } from '@weapp-container/node/artifact'
