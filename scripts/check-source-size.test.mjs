@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { countPhysicalLines, inspectSource, inspectSources, isSourcePath } from './check-source-size.mjs'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { countPhysicalLines, inspectSource, inspectSources, isSourcePath, runSourceSizeCheck } from './check-source-size.mjs'
 
 test('counts physical lines for LF, CRLF, CR, and empty files', () => {
   assert.equal(countPhysicalLines(''), 0)
@@ -34,4 +38,18 @@ test('sorts results by descending size', () => {
     { path: 'b.ts', source: 'x\n'.repeat(20) },
   ])
   assert.deepEqual(results.map(result => result.path), ['b.ts', 'a.ts'])
+})
+
+test('ignores tracked source files deleted from the working tree', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'source-size-check-'))
+  try {
+    execFileSync('git', ['init', '--quiet'], { cwd: root })
+    await writeFile(join(root, 'removed.rs'), 'fn obsolete() {}\n')
+    execFileSync('git', ['add', 'removed.rs'], { cwd: root })
+    await rm(join(root, 'removed.rs'))
+
+    assert.equal(await runSourceSizeCheck({ root, strict: true, json: true }), 0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

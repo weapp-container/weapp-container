@@ -67,9 +67,12 @@ async function inspectTrackedSources(root) {
   const paths = trackedSourcePaths(root)
   const entries = await Promise.all(paths.map(async path => ({
     path,
-    source: await readFile(resolve(root, path), 'utf8'),
+    source: await readFile(resolve(root, path), 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    }),
   })))
-  return inspectSources(entries)
+  return inspectSources(entries.filter(({ source }) => source !== null))
 }
 
 function parseArgs(args) {

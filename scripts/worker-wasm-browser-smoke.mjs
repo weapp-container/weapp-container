@@ -12,7 +12,7 @@ import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
-const WORKER_FILES = ['runtime-worker.mjs', 'worker-runtime.mjs', 'worker-session-client.mjs', 'render-inputs.mjs']
+const WORKER_FILES = ['runtime-worker.mjs', 'worker-runtime.mjs', 'worker-runtime-controller.mjs', 'worker-runtime-contracts.mjs', 'worker-runtime-loader.mjs', 'worker-runtime-turn.mjs', 'worker-session-client.mjs', 'render-inputs.mjs']
 const HEX = /^[0-9a-f]{64}$/
 const inside = (child, parent) => child === parent || child.startsWith(parent + sep)
 const save = (file, value) => writeFile(file, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' })

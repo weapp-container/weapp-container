@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { readCoreBootstrap } from "../../../scripts/lib/core-bootstrap-source.mjs";
 
-const modern = readFileSync(
-  new URL("../src/modern_view.js", import.meta.url),
-  "utf8",
-);
-const legacy = readFileSync(new URL("../src/view.js", import.meta.url), "utf8");
+const modern = readCoreBootstrap("modern");
+const legacy = readCoreBootstrap("legacy");
 function realm(source = modern, countFactories = false) {
   const context = vm.createContext({});
   vm.runInContext(

@@ -1,3 +1,4 @@
+#[path = "tests/dev_raster_factory.rs"]
 mod dev_raster_factory;
     use super::*;
     use container_core::{DataPatch, DataPatchBatch, PageId, TimerKind};

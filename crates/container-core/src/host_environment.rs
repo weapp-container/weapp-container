@@ -43,7 +43,11 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_str!("image-decode.js"),
         include_str!("webgl-raster.js"),
         include_str!("webgl.js"),
-        include_str!("webassembly.js"),
+        concat!(
+            include_str!("webassembly/binary_reader.js"),
+            include_str!("webassembly/execution_engine.js"),
+            include_str!("webassembly/api_wrappers.js"),
+        ),
         include_str!("canvas.js"),
         include_str!("owned-canvas.js"),
         include_str!("dev-console.js"),

@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import { compileWxmlExpression, compileWxsModule } from '../src/wxs-compiler.ts';
+import { readCoreBootstrap } from '../../../scripts/lib/core-bootstrap-source.mjs';
 
 // This exercises the shipped JS bootstrap and compiler together in Node's VM.
 // It is structural evidence, not a native-engine or official DevTools oracle.
-const bootstrap = readFileSync(new URL('../../../crates/container-core/src/view.js', import.meta.url), 'utf8');
+const bootstrap = readCoreBootstrap('legacy');
 
 function realm() {
   const context = vm.createContext({});

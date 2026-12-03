@@ -8,6 +8,8 @@ import { WorkerCanvasKitAdapter } from './worker-canvaskit-adapter.mjs'
 import { attachSurfaceInput } from './surface-input.mjs'
 import { admitWorkerPack, loadPinnedCanvasKit } from './worker-admission-loader.mjs'
 import { InputCausalLedger, INPUT_TIMING_CONTRACT, inputTimingRequestValid } from './input-causal-ledger.mjs'
+import { initializeWorkerSession, performRendererTransition, createPresenter, retryRendererTransition, validateWorkerLoad, observeWorkerState, closeWorkerSession } from './worker-session-lifecycle.mjs'
+import { setLogicalViewport, setRenderScale } from './worker-session-display-controls.mjs'
 
 // Both declarations are part of this pinned producer's public ABI. They do
 // not claim execution evidence; managers reject older producers before handoff.
@@ -138,6 +140,151 @@ export class WorkerWebSession {
   #inputTimingOptions = null; #inputLedger = null; #inputTimingClock; #inputTimingFailures = 0
   #identityRevocation = null
 
+  #sessionContext() {
+    const session = this
+    return {
+      current: (...args) => session.#current(...args),
+      ready: (...args) => session.#ready(...args),
+      publicWait: (...args) => session.#publicWait(...args),
+      get inputTimingOptions() { return session.#inputTimingOptions },
+      get rendererTransitions() { return session.#rendererTransitions },
+      set rendererTransitions(value) { session.#rendererTransitions = value },
+      get storagePersistence() { return session.#storagePersistence },
+      set storagePersistence(value) { session.#storagePersistence = value },
+      get presenterOptions() { return session.#presenterOptions },
+      set presenterOptions(value) { session.#presenterOptions = value },
+      get metrics() { return session.#metrics },
+      set metrics(value) { session.#metrics = value },
+      get mount() { return session.#mount },
+      set mount(value) { session.#mount = value },
+      get document() { return session.#document },
+      get root() { return session.#root },
+      get rpc() { return session.#rpc },
+      set rpc(value) { session.#rpc = value },
+      get factories() { return session.#factories },
+      receiveEvent: (...args) => session.#receiveEvent(...args),
+      fault: (...args) => session.#fault(...args),
+      get observedRpc() { return session.#observedRpc },
+      set observedRpc(value) { session.#observedRpc = value },
+      requestHost: (...args) => session.#requestHost(...args),
+      get bridge() { return session.#bridge },
+      set bridge(value) { session.#bridge = value },
+      record: (...args) => session.#record(...args),
+      get loadAbort() { return session.#loadAbort },
+      get admission() { return session.#admission },
+      set admission(value) { session.#admission = value },
+      admit: (...args) => session.#admit(...args),
+      get owner() { return session.#owner },
+      set owner(value) { session.#owner = value },
+      get runtimeOwner() { return session.#runtimeOwner },
+      set runtimeOwner(value) { session.#runtimeOwner = value },
+      get inputLedger() { return session.#inputLedger },
+      set inputLedger(value) { session.#inputLedger = value },
+      get inputTimingClock() { return session.#inputTimingClock },
+      get browserQueries() { return session.#browserQueries },
+      set browserQueries(value) { session.#browserQueries = value },
+      get assetsLoader() { return session.#assetsLoader },
+      validateLoad: (...args) => session.#validateLoad(...args),
+      get loadResult() { return session.#loadResult },
+      set loadResult(value) { session.#loadResult = value },
+      attachment: (...args) => session.#attachment(...args),
+      createPresenter: (...args) => session.#createPresenter(...args),
+      acceptInput: (...args) => session.#acceptInput(...args),
+      adapterFacade: (...args) => session.#adapterFacade(...args),
+      blockSurfaceRecovery: (...args) => session.#blockSurfaceRecovery(...args),
+      copyObservation: (...args) => session.#copyObservation(...args),
+      deliverBatch: (...args) => session.#deliverBatch(...args),
+      fatalSurfaceFailure,
+      freezePresenter: (...args) => session.#freezePresenter(...args),
+      installInput: (...args) => session.#installInput(...args),
+      lostSurface: (...args) => session.#lostSurface(...args),
+      presenterBridge: (...args) => session.#presenterBridge(...args),
+      presenterRpc: (...args) => session.#presenterRpc(...args),
+      queryBatch: (...args) => session.#queryBatch(...args),
+      setDomFence: (...args) => session.#setDomFence(...args),
+      setWindowMetrics: (...args) => session.setWindowMetrics(...args),
+      syncInput: (...args) => session.#syncInput(...args),
+      get phase() { return session.#phase },
+      set phase(value) { session.#phase = value },
+      get latest() { return session.#latest },
+      set latest(value) { session.#latest = value },
+      queueRendererTransition: (...args) => session.#queueRendererTransition(...args),
+      get adapter() { return session.#adapter },
+      set adapter(value) { session.#adapter = value },
+      live: (...args) => session.#live(...args),
+      get scheduler() { return session.#scheduler },
+      set scheduler(value) { session.#scheduler = value },
+      installListeners: (...args) => session.#installListeners(...args),
+      emit: (...args) => session.#emit(...args),
+      ready: (...args) => session.#ready(...args),
+      beginPresenterRetirement: (...args) => session.#beginPresenterRetirement(...args),
+      drainPresenterActual: (...args) => session.#drainPresenterActual(...args),
+      actualTransition: (...args) => session.#actualTransition(...args),
+      get input() { return session.#input },
+      set input(value) { session.#input = value },
+      get assetLease() { return session.#assetLease },
+      set assetLease(value) { session.#assetLease = value },
+      get surfaceRecovery() { return session.#surfaceRecovery },
+      set surfaceRecovery(value) { session.#surfaceRecovery = value },
+      get inputAuthority() { return session.#inputAuthority },
+      set inputAuthority(value) { session.#inputAuthority = value },
+      get inputProof() { return session.#inputProof },
+      set inputProof(value) { session.#inputProof = value },
+      get transition() { return session.#transition },
+      set transition(value) { session.#transition = value },
+      get metricsFence() { return session.#metricsFence },
+      get metricsRevision() { return session.#metricsRevision },
+      get visibilityPending() { return session.#visibilityPending },
+      get visible() { return session.#visible },
+      set visible(value) { session.#visible = value },
+      get presenter() { return session.#presenter },
+      set presenter(value) { session.#presenter = value },
+      disposeUntransferredCanvas: (...args) => session.#disposeUntransferredCanvas(...args),
+      get cleanupErrors() { return session.#cleanupErrors },
+      get retiredPresenters() { return session.#retiredPresenters },
+      get closePromise() { return session.#closePromise },
+      set closePromise(value) { session.#closePromise = value },
+      timing: (...args) => session.#timing(...args),
+      get startupQueries() { return session.#startupQueries },
+      get startupQueryCount() { return session.#startupQueryCount },
+      set startupQueryCount(value) { session.#startupQueryCount = value },
+      get startupQueryBytes() { return session.#startupQueryBytes },
+      set startupQueryBytes(value) { session.#startupQueryBytes = value },
+      get publicWaits() { return session.#publicWaits },
+      get listeners() { return session.#listeners },
+      get loadTask() { return session.#loadTask },
+      get raf() { return session.#raf },
+      get caf() { return session.#caf },
+      get identityRevocation() { return session.#identityRevocation },
+      get cancelTask() { return session.#cancelTask },
+      get controlTail() { return session.#controlTail },
+      get fatal() { return session.#fatal },
+      BROWSER_QUERIES_CONTRACT,
+      WorkerWebSessionError,
+      INPUT_TIMING_CONTRACT,
+      InputCausalLedger,
+      WORKER_RENDERER_TRANSITION_CONTRACT,
+      WORKER_RENDER_SCALE_CONTRACT,
+      browserQueriesContract,
+      capturedAutoDensity,
+      check,
+      combined,
+      copy,
+      copyWorkerPresenterAttachment,
+      initialMetrics,
+      invalid,
+      record,
+      loadPinnedCanvasKit,
+      logicalViewport,
+      measureWorkerPayload,
+      same,
+      sameOwner,
+      samePolicy,
+      sha,
+      stopped,
+      windowMetrics,
+    }
+  }
   constructor({ surfaceRoot, onBatch, onState, onDiagnostic, onError, onInput, onSurface, onStorageSnapshot,
     admitPack = admitWorkerPack, loadRendererAssets = loadPinnedCanvasKit,
     requestFrame = callback => globalThis.requestAnimationFrame(callback),
@@ -259,160 +406,7 @@ export class WorkerWebSession {
     void this.#loadPromise.catch(() => {})
     return this.#loadPromise
   }
-  async #initialize(options) {
-    this.#current()
-    check(record(options) && (options.engine ?? 'quickjs') === 'quickjs', 'ERR_ENGINE', 'the Worker product currently requires real bounded QuickJS; V8 is unavailable')
-    check((options.renderer ?? 'auto') === 'auto', 'ERR_UNSUPPORTED_CAPABILITY', 'select rendererPolicy; no software/main-thread/HTTP fallback is admitted')
-    check(sha(options.indexSha256), 'ERR_INVALID_MANIFEST', 'a pinned pack-index SHA-256 is required')
-    if (options.rendererTransitions !== undefined) {
-      check(record(options.rendererTransitions) && Object.keys(options.rendererTransitions).length === 1
-        && options.rendererTransitions.version === '1.0', 'ERR_PROTOCOL_VERSION', 'rendererTransitions requires explicit version 1.0')
-      check(!this.#inputTimingOptions, 'ERR_UNSUPPORTED_CAPABILITY', 'mixed presenter input timing is not negotiated')
-      this.#rendererTransitions = WORKER_RENDERER_TRANSITION_CONTRACT
-    }
-    if (options.storagePersistence !== undefined) {
-      const persistence = copy(options.storagePersistence)
-      check(record(persistence) && (Object.keys(persistence).length === 1 || Object.keys(persistence).length === 2)
-        && persistence.version === '1.0' && (Object.keys(persistence).length === 1 || Object.hasOwn(persistence, 'snapshot')),
-      'ERR_PROTOCOL_VERSION', 'storagePersistence requires version 1.0 and an optional snapshot')
-      if (persistence.snapshot !== undefined) {
-        check(record(persistence.snapshot) && Object.keys(persistence.snapshot).length === 2
-          && record(persistence.snapshot.values) && Array.isArray(persistence.snapshot.undefinedKeys)
-          && persistence.snapshot.undefinedKeys.length <= 16384
-          && persistence.snapshot.undefinedKeys.every(key => typeof key === 'string' && key.length > 0 && key.length <= 1024),
-        'ERR_STORAGE', 'invalid initial storage snapshot')
-        check(measureWorkerPayload(persistence.snapshot, { maxBytes: 4 * 1024 * 1024 }) <= 4 * 1024 * 1024,
-          'ERR_STORAGE', 'initial storage snapshot exceeds the browser persistence budget')
-      }
-      this.#storagePersistence = persistence
-    }
-    this.#presenterOptions = { timeoutMs: options.timeoutMs ?? 5000, rendererAssets: options.rendererAssets }
-    const viewport = logicalViewport(options.viewport ?? { width: 375, height: 667 })
-    const requestedScale = options.renderScale === undefined ? undefined : copy(options.renderScale)
-    check(requestedScale === undefined || requestedScale === 'auto' || capturedAutoDensity(requestedScale)
-      || [1, 1.5, 2, 3, 4].includes(requestedScale), 'ERR_RENDER', 'initial renderScale requires auto, a fixed preset or captured-auto profile 1.0')
-    const policy = copy(options.rendererPolicy ?? { mode: 'manifest' })
-    check(record(policy) && (policy.mode === 'manifest' && Object.keys(policy).length === 1
-      || policy.mode === 'force' && Object.keys(policy).length === 2 && ['webview', 'skia', 'skyline-compat'].includes(policy.profile)),
-    'ERR_PROTOCOL_VERSION', 'an explicit manifest or force renderer policy is required')
-    check(!this.#rendererTransitions || policy.mode === 'manifest', 'ERR_PROTOCOL_VERSION', 'renderer transitions require manifest renderer policy')
-    this.#metrics = options.metrics === undefined ? initialMetrics(viewport) : windowMetrics(options.metrics)
-    check(this.#metrics.windowWidth === viewport.width && this.#metrics.windowHeight === viewport.height, 'ERR_RENDER', 'initial metrics and logical viewport disagree')
-    this.#mount = this.#document.createElement('div'); this.#mount.setAttribute('data-worker-web-session', '')
-    this.#root.append(this.#mount)
-    this.#rpc = this.#factories.rpc({ ...(options.rpcOptions ?? {}),
-      workerUrl: options.workerUrl ?? new URL('./runtime-worker.mjs', import.meta.url), workerFactory: options.workerFactory,
-      onEvent: message => this.#receiveEvent(message), onFailure: error => this.#fault(error) })
-    check(this.#rpc && typeof this.#rpc.requestHost === 'function' && typeof this.#rpc.close === 'function'
-      && typeof this.#rpc.workerEpoch === 'string' && typeof this.#rpc.sessionId === 'string',
-    'ERR_PROTOCOL_VERSION', 'RPC factory must transfer exactly one owned Worker client')
-    this.#observedRpc = Object.freeze({ workerEpoch: this.#rpc.workerEpoch, sessionId: this.#rpc.sessionId, actualFinalContract: this.#rpc.actualFinalContract,
-      requestHost: (op, payload, requestOptions) => this.#requestHost(op, payload, requestOptions) })
-    this.#bridge = this.#factories.bridge({ rpc: this.#observedRpc, timeoutMs: options.timeoutMs ?? 5000,
-      onDiagnostic: error => this.#record(error) })
-    check(this.#bridge?.rpc === this.#observedRpc && typeof this.#bridge.receiveBatch === 'function'
-      && typeof this.#bridge.request === 'function' && typeof this.#bridge.dispose === 'function',
-    'ERR_PROTOCOL_VERSION', 'one bridge borrowing this exact observed RPC is required')
-    this.#current()
-    const signal = this.#loadAbort.signal
-    this.#admission = await this.#admit({ indexUrl: options.indexUrl ?? './pack-index.json', indexSha256: options.indexSha256,
-      ...(options.indexSize === undefined ? {} : { indexSize: options.indexSize }), route: options.route, rendererPolicy: policy, signal })
-    this.#current()
-    const admission = copy(this.#admission)
-    check(admission.version === '1.0' && admission.provenance?.indexSha256 === options.indexSha256
-      && sha(admission.provenance.manifestSha256) && sha(admission.provenance.integrityRoot)
-      && typeof admission.route === 'string' && admission.route.length > 0 && samePolicy(admission.rendererPolicy, policy)
-      && ['browser-view', 'external-frame'].includes(admission.transportBackend),
-    'ERR_INVALID_MANIFEST', 'pure admission did not return verified route/policy/provenance')
-    this.#admission = admission
-    check(options.renderScale === undefined || admission.transportBackend === 'external-frame',
-      'ERR_UNSUPPORTED_CAPABILITY', 'physical render scale applies only to external-frame; DOM uses browser density')
-    check(!this.#inputTimingOptions || admission.transportBackend === 'external-frame',
-      'ERR_UNSUPPORTED_CAPABILITY', 'causal input timing 1.0 supports Worker Skia only')
-    // Display density is separate from simulated device metrics. Resolve auto
-    // once for this preview; neither logical viewport nor pixelRatio changes.
-    const density = requestedScale === 'auto' ? this.#document.defaultView?.devicePixelRatio ?? 1 : requestedScale
-    if (requestedScale === 'auto') check(Number.isFinite(density) && density > 0, 'ERR_RENDER', 'auto renderScale requires a positive display density')
-    const renderScale = requestedScale === 'auto' ? density
-      : capturedAutoDensity(requestedScale) ? requestedScale.effectiveScale : density
-    this.#owner = Object.freeze({ workerEpoch: this.#rpc.workerEpoch, sessionId: this.#rpc.sessionId,
-      packSha256: options.indexSha256, transportBackend: admission.transportBackend })
-    if (this.#rendererTransitions) check(this.#rpc.actualFinalContract === '1.0', 'ERR_PROTOCOL_VERSION', 'presenter transitions require genuine actual-final ownership')
-    if (this.#rendererTransitions) this.#runtimeOwner = Object.freeze({ workerEpoch: this.#rpc.workerEpoch, sessionId: this.#rpc.sessionId, packSha256: options.indexSha256 })
-    if (this.#inputTimingOptions) this.#inputLedger = new InputCausalLedger({ owner: this.#owner, clock: this.#inputTimingClock })
-    // Factories must advertise sampling before native app.init, while the real
-    // adapter is created only after verified load. Unmarked injected fakes keep
-    // the older unsupported gate; merely accepting an option cannot opt in.
-    if (admission.transportBackend === 'browser-view' || this.#rendererTransitions) {
-      const offered = this.#factories.domAdapter.browserQueries
-      if (offered !== undefined) {
-        check(browserQueriesContract(offered), 'ERR_PROTOCOL_VERSION', 'DOM adapter factory advertises an unsupported browser query contract')
-        this.#browserQueries = BROWSER_QUERIES_CONTRACT
-      }
-    }
-    if (this.#rendererTransitions) check(this.#browserQueries !== null, 'ERR_PROTOCOL_VERSION', 'mixed presenter owner requires explicit DOM query support before app.init')
-    const load = { indexUrl: options.indexUrl ?? './pack-index.json', indexSha256: options.indexSha256,
-      ...(options.indexSize === undefined ? {} : { indexSize: options.indexSize }), engine: 'quickjs', renderer: 'auto',
-      rendererPolicy: policy, observation: { version: '1.0' }, viewport, route: admission.route,
-      ...(renderScale === undefined ? {} : { renderScale, renderScaleContract: { version: '1.0' } }),
-      ...(this.#inputTimingOptions ? { inputTiming: this.#inputTimingOptions } : {}),
-      ...(this.#browserQueries ? { browserQueries: this.#browserQueries } : {}),
-      ...(this.#rendererTransitions ? { rendererTransitions: { version: '1.0' } } : {}),
-      ...(this.#storagePersistence ? { storagePersistence: this.#storagePersistence } : {}),
-      // Only an explicit host observation may seed native synchronous APIs.
-      // initialMetrics() is a layout fallback and must stay local to this owner.
-      ...(options.metrics === undefined ? {} : { metrics: this.#metrics }),
-      ...(admission.transportBackend === 'external-frame' || this.#rendererTransitions ? { externalPresentation: { version: '1.0' }, surfaceRecovery: { version: '1.0' } } : {}) }
-    let textFont = null
-    if (admission.transportBackend === 'external-frame' || this.#rendererTransitions) {
-      const font = options.rendererAssets?.font?.binary
-      if (font || this.#assetsLoader === loadPinnedCanvasKit) {
-        check(font && sha(font.sha256) && Number.isSafeInteger(font.size) && font.size > 0 && font.size <= 32 * 1024 * 1024,
-          'ERR_RENDER', 'external text layout requires the exact bounded renderer font pin')
-        const url = new URL(font.url, this.#document.baseURI ?? globalThis.location.href)
-        textFont = { version: '1.0', profile: 'sfnt-unhinted-v1', url: url.href, sha256: font.sha256, size: font.size }
-        load.textFont = textFont
-      }
-    }
-    for (const key of ['data', 'query', 'launchOptions', 'engineExecution', 'viewExecution', 'loadTimeoutMs', 'hostServices', 'developmentSandbox']) if (options[key] !== undefined) load[key] = options[key]
-    const result = await this.#observedRpc.requestHost('load', copy(load), { signal, timeoutMs: options.loadTimeoutMs ?? 30000 })
-    this.#current()
-    if (textFont) check(record(result.textFont) && Object.keys(result.textFont).length === 3 && result.textFont.sha256 === textFont.sha256 && result.textFont.face_index === 0 && result.textFont.profile === textFont.profile,
-      'ERR_PROTOCOL_VERSION', 'Worker did not bind layout to the admitted renderer font')
-    if (renderScale !== undefined) check(same(result.renderScaleContract, WORKER_RENDER_SCALE_CONTRACT),
-      'ERR_PROTOCOL_VERSION', 'Worker did not negotiate the exact render scale contract')
-    if (this.#inputTimingOptions) check(same(result.inputTiming, INPUT_TIMING_CONTRACT),
-      'ERR_PROTOCOL_VERSION', 'Worker did not negotiate causal input timing 1.0')
-    if (options.hostServices !== undefined) check(result.hostServices?.version === '1.0'
-      && result.hostServices.trustedContext === true && result.hostServices.ownerThreadCompletion === true,
-    'ERR_PROTOCOL_VERSION', 'Worker did not negotiate host native services 1.0')
-    this.#validateLoad(result)
-    this.#loadResult = copy(result)
-    if (this.#rendererTransitions) {
-      const attached = copyWorkerPresenterAttachment(this.#attachment(), this.#loadResult)
-      this.#owner = attached.owner
-    }
-    await this.#createPresenter(signal)
-    this.#phase = 'ready'
-    if (this.#latest) {
-      if (this.#rendererTransitions && this.#latest.state.transitionRequired) {
-        // AppService timers already run while renderer assets are admitted.
-        // Their real navigation demand belongs to the same Worker; never feed
-        // a pending family into the initially admitted fixed presenter.
-        void this.#queueRendererTransition().catch(() => {})
-      } else {
-        this.#adapter.receiveObservation?.(this.#latest)
-        if (this.#live()) this.#scheduler.observe(this.#latest)
-      }
-    }
-    this.#current()
-    this.#installListeners()
-    if (options.metrics !== undefined) await this.setWindowMetrics(this.#metrics)
-    if (this.#document.hidden) await this.setVisible(false)
-    this.#current(); this.#emit()
-    return Object.freeze({ owner: this.#owner, loadResult: this.#loadResult, runtimeReady: true,
-      presentation: this.#scheduler.status })
-  }
+    async #initialize(options) { return initializeWorkerSession(this.#sessionContext(), options) }
   #presenterContext(slot) {
     const state = this.#latest?.state
     check(slot === this.#presenter && slot?.active && state && !state.transitionRequired && !state.requiresRestart
@@ -507,123 +501,8 @@ export class WorkerWebSession {
     }).finally(() => { if (transition.task === task) transition.task = null })
     return task
   }
-  async #performRendererTransition(transition) {
-    this.#ready()
-    const slot = transition.old
-    this.#beginPresenterRetirement(transition)
-    if (!transition.nativeFinal) {
-      await this.#drainPresenterActual(slot)
-      this.#ready()
-      const state = this.#latest.state
-      if (!state.transitionRequired) {
-        throw stopped('the route returned to its old family during drain; native presenter retirement is still required')
-      } else {
-        transition.phase = 'native'; this.#emit()
-        const expected = copy({ sessionId: this.#runtimeOwner.sessionId, pageId: state.currentPage.pageId,
-          routePath: state.currentPage.path, rendererProfile: state.rendererProfile,
-          inputLifetimeRevision: state.inputLifetimeRevision, presenterGeneration: slot.binding.generation,
-          transportBackend: slot.binding.transportBackend, surfaceGeneration: state.surfaceGeneration })
-        const result = await this.#actualTransition({ version: '1.0', expected })
-        check(result?.version === '1.0' && result.ok === true && result.inputEnabled === false
-          && same(result.previousPresenterBinding, slot.binding) && same(result.runtimeOwner, this.#runtimeOwner)
-          && same(result.presenterBinding, result.observation?.state.presenterBinding) && result.observation?.state.transitionRequired === false,
-        'ERR_CANCELLED', 'native presenter transition did not commit the captured route/binding')
-        transition.nativeFinal = copy(result)
-        transition.resolveRetirement(copy({ version: '1.0', retired: true, previousPresenterBinding: result.previousPresenterBinding,
-          presenterBinding: result.presenterBinding, source: 'native-renderer-transition-final' }))
-      }
-    }
-    transition.phase = 'releasing'; this.#emit()
-    if (!slot.drained) {
-      await slot.scheduler.close()
-      await slot.adapter.finalizeRemoteWork?.()
-      await this.#input?.dispose(); this.#input = null
-      await slot.assetLease?.dispose?.()
-      slot.drained = true
-    }
-    this.#ready()
-    this.#adapter = null; this.#scheduler = null; this.#assetLease = null
-    this.#surfaceRecovery = null; this.#inputAuthority = null; this.#inputProof = null
-    for (let races = 0; this.#latest.state.transitionRequired; races++) {
-      if (races >= 3) throw stopped('navigation changed family during three native transitions; retry explicitly')
-      const state = this.#latest.state, binding = state.presenterBinding
-      transition.phase = 'native'; this.#emit()
-      const result = await this.#actualTransition({ version: '1.0', expected: copy({ sessionId: this.#runtimeOwner.sessionId,
-        pageId: state.currentPage.pageId, routePath: state.currentPage.path, rendererProfile: state.rendererProfile,
-        inputLifetimeRevision: state.inputLifetimeRevision, presenterGeneration: binding.generation,
-        transportBackend: binding.transportBackend, surfaceGeneration: state.surfaceGeneration }) })
-      check(result?.ok === true && same(result.previousPresenterBinding, binding)
-        && same(result.runtimeOwner, this.#runtimeOwner) && same(result.presenterBinding, result.observation?.state.presenterBinding),
-      'ERR_CANCELLED', 'navigation changed during the serial native transition')
-      transition.nativeFinal = copy(result)
-    }
-    const attached = copyWorkerPresenterAttachment(this.#attachment(), this.#loadResult)
-    this.#owner = attached.owner
-    transition.phase = 'attaching' ; this.#emit()
-    try {
-      await this.#createPresenter(this.#loadAbort.signal)
-      this.#ready()
-      if (this.#latest.state.transitionRequired) {
-        // Navigation during asset admission is a new native demand, never a
-        // reason to replay startup or present the wrong family. Drain this
-        // newly attached generation through the next real transaction.
-        this.#transition = null
-        void this.#queueRendererTransition().catch(error => this.#record(error))
-        return Object.freeze({ version: '1.0', transitioned: false, pending: true })
-      }
-      transition.phase = 'awaiting-presentation'
-      if (this.#metricsFence?.phase === 'pending' || this.#visibilityPending || !this.#visible) this.#scheduler.suspend('owner-control-pending')
-      this.#adapter.receiveObservation?.(this.#latest)
-      this.#scheduler.observe(this.#latest)
-      this.#emit()
-      return Object.freeze({ version: '1.0', transitioned: true, runtimeOwner: this.#runtimeOwner,
-        presenterBinding: this.#latest.state.presenterBinding, inputEnabled: false })
-    } catch (error) {
-      // The original Worker and its timers remain alive. A partial local
-      // allocation belongs to this transaction and must drain before retry.
-      const partial = this.#presenter
-      if (partial && partial !== slot) {
-        const cleanupFailures = []
-        try { await partial.scheduler?.close() } catch (cleanup) { cleanupFailures.push(cleanup) }
-        if (!partial.scheduler) {
-          try { await partial.adapter?.cancelOwnedWork?.('attachment-failed') } catch (cleanup) { cleanupFailures.push(cleanup) }
-          try { await partial.adapter?.dispose?.() } catch (cleanup) { cleanupFailures.push(cleanup) }
-        }
-        try { await this.#drainPresenterActual(partial) } catch (cleanup) { cleanupFailures.push(cleanup) }
-        try { await partial.adapter?.finalizeRemoteWork?.() } catch (cleanup) { cleanupFailures.push(cleanup) }
-        partial.active = false
-        try { this.#disposeUntransferredCanvas(partial) } catch (cleanup) { cleanupFailures.push(cleanup) }
-        // A transferred adapter may retain CanvasKit/fontData in its factory
-        // closure even after a failing destructor. Do not return that byte
-        // budget or permit replacement allocations until last use is proven.
-        if (!cleanupFailures.length) {
-          try { await partial.assetLease?.dispose?.() } catch (cleanup) { cleanupFailures.push(cleanup) }
-        }
-        if (cleanupFailures.length) {
-          transition.cleanupUncertain = true
-          partial.cleanupFailure = combined(cleanupFailures, 'partial presenter last use is uncertain; renderer lease remains charged')
-          this.#cleanupErrors.push(partial.cleanupFailure)
-          this.#retiredPresenters.push(partial)
-          error = combined([error, partial.cleanupFailure], 'presenter attachment failed and owned cleanup is uncertain')
-        } else {
-          // Clean failures can retry without retaining disposed adapters or
-          // their closed-over font buffers in an ever-growing history list.
-          partial.drained = true; partial.adapter = null; partial.scheduler = null; partial.assetLease = null; partial.canvas = null
-        }
-      }
-      this.#adapter = null; this.#scheduler = null; this.#assetLease = null
-      throw error
-    }
-  }
-  retryRendererTransition() {
-    try {
-      this.#ready()
-      check(this.#rendererTransitions && this.#transition?.phase === 'blocked', 'ERR_INVALID_REQUEST', 'no blocked presenter transition to retry')
-      check(!this.#transition.cleanupUncertain, 'ERR_RENDER', 'presenter cleanup is uncertain; its resources remain charged and retry cannot allocate a successor')
-      this.#transition.error = null
-      return this.#queueRendererTransition()
-    } catch (error) { return Promise.reject(error) }
-  }
+  async #performRendererTransition(transition) { return performRendererTransition(this.#sessionContext(), transition) }
+  retryRendererTransition() { return retryRendererTransition(this.#sessionContext()) }
   #disposeUntransferredCanvas(slot) {
     if (!slot?.canvas || slot.canvasTransferred) return
     if (slot.canvasCleanupFailure) throw slot.canvasCleanupFailure
@@ -635,134 +514,13 @@ export class WorkerWebSession {
     return copy({ version: '1.0', runtimeOwner: this.#runtimeOwner,
       presenterBinding: this.#latest.state.presenterBinding, observation: this.#latest })
   }
-  async #createPresenter(signal) {
-    const attachment = this.#attachment()
-    const slot = { owner: this.#owner, binding: attachment?.presenterBinding ?? null, active: true,
-      adapter: null, scheduler: null, assetLease: null, canvas: null, canvasTransferred: false, actual: new Set(), drained: false }
-    this.#presenter = slot
-    const scopedRpc = this.#rendererTransitions ? this.#presenterRpc(slot) : this.#observedRpc
-    const scopedBridge = this.#rendererTransitions ? this.#presenterBridge(slot, scopedRpc) : this.#bridge
-    if (this.#owner.transportBackend === 'browser-view') {
-      // Borrow the owner's one correlation table. No adapter onBatch/receiveEvent
-      // ingress: this owner processes outer observation, then one genuine batch.
-      this.#adapter = await this.#factories.domAdapter({ rpc: scopedRpc, bridge: scopedBridge,
-        loadResult: this.#loadResult, ...(attachment ? { attachment } : {}), container: this.#mount, timeoutMs: this.#presenterOptions.timeoutMs,
-        onDiagnostic: error => this.#record(error) })
-    } else {
-      const lease = await this.#assetsLoader({ owner: this.#owner, loadResult: this.#loadResult, ...(attachment ? { attachment } : {}),
-        rendererAssets: this.#presenterOptions.rendererAssets, signal })
-      // Own a late lease before checking retirement. close waits loadTask and
-      // disposes it after any adapter's actual final use, including partial init.
-      this.#assetLease = lease; slot.assetLease = lease
-      this.#current()
-      check(lease?.version === '1.0' && sameOwner(lease.owner, this.#owner) && lease.CanvasKit
-        && lease.fontData instanceof ArrayBuffer && typeof lease.dispose === 'function',
-        'ERR_RENDER', 'asset admission must transfer a verified CanvasKit/font lease')
-      const canvas = this.#document.createElement('canvas'); slot.canvas = canvas
-      canvas.setAttribute('tabindex', '0'); this.#mount.append(canvas)
-      this.#adapter = await this.#factories.canvasAdapter({ owner: this.#owner, rpc: scopedRpc, frameResponseOwner: this.#rpc,
-        externalPresentation: this.#loadResult.externalPresentation, canvas, canvasOwned: true, CanvasKit: lease.CanvasKit,
-        fontData: lease.fontData, presenterOptions: { ...lease.presenterOptions, ...(this.#loadResult.textFont ? { fontIdentity: this.#loadResult.textFont } : {}) },
-        onBatch: batch => this.#deliverBatch(batch), onSurface: value => { if (this.#presenter === slot && slot.active) this.#installInput(value) },
-        onSurfaceLost: value => { if (this.#presenter === slot && slot.active) this.#lostSurface(value) }, onInput: value => { if (this.#presenter === slot && slot.active) this.#acceptInput(value) },
-        ...(this.#inputLedger ? { onTiming: value => this.#timing(ledger => ledger.frame(value.stage, value)) } : {}),
-        onError: error => { if (this.#presenter === slot && slot.active) this.#surfaceRecovery ? this.#blockSurfaceRecovery(error) : this.#rendererTransitions ? this.#record(error) : this.#fault(error) } })
-    }
-    slot.adapter = this.#adapter
-    check(this.#adapter && ['prepareTemplate', 'preparePaint', 'present', 'release', 'freezeInput', 'cancelOwnedWork', 'dispose']
-      .every(name => typeof this.#adapter[name] === 'function'), 'ERR_PROTOCOL_VERSION', 'adapter factory must transfer a complete phased adapter')
-    if (slot.canvas) slot.canvasTransferred = true
-    this.#current()
-    if (this.#rendererTransitions) check(typeof this.#adapter.beginPresenterRetirement === 'function', 'ERR_PROTOCOL_VERSION', 'mixed presenter adapter must negotiate native-retirement ownership')
-    if (this.#owner.transportBackend === 'browser-view') check(['setOwnerInputFence', 'acceptsOwnerInput']
-      .every(name => typeof this.#adapter[name] === 'function'), 'ERR_PROTOCOL_VERSION', 'DOM adapter must support the owner revision input fence')
-    if (this.#owner.transportBackend === 'browser-view' && this.#metricsRevision > 0n) this.#setDomFence(String(this.#metricsRevision), this.#metricsFence?.phase === 'pending')
-    if (this.#browserQueries && this.#owner.transportBackend === 'browser-view') {
-      check(typeof this.#adapter.receiveQueryBatch === 'function', 'ERR_PROTOCOL_VERSION', 'negotiated DOM adapter cannot receive browser query batches')
-      const retained = this.#startupQueries.splice(0)
-      this.#startupQueryCount = 0; this.#startupQueryBytes = 0
-      for (const batch of retained) this.#queryBatch(batch)
-    }
-    if (this.#owner.transportBackend === 'external-frame') check(record(this.#loadResult.surfaceRecovery) && Object.keys(this.#loadResult.surfaceRecovery).length === 2
-      && this.#loadResult.surfaceRecovery.version === '1.0' && this.#loadResult.surfaceRecovery.retainedExternalFrame === '1.0'
-      && ['suspendOwnedSurface', 'resumeOwnedSurface']
-      .every(name => typeof this.#adapter[name] === 'function'), 'ERR_PROTOCOL_VERSION', 'CanvasKit requires the native surface-recovery contract and nonterminal adapter drain')
-    this.#scheduler = this.#factories.scheduler({ owner: this.#owner, adapter: this.#adapterFacade(slot),
-      preparationScheduling: this.#owner.transportBackend === 'external-frame' ? 'microtask' : 'frame',
-      requestFrame: this.#raf, cancelFrame: this.#caf, onError: error => {
-        if (this.#surfaceRecovery && fatalSurfaceFailure(error)) this.#fault(error)
-        else this.#record(error)
-      },
-      onState: status => {
-        if (this.#presenter !== slot || !slot.active) return
-        if (status.phase === 'faulted' && this.#surfaceRecovery) this.#blockSurfaceRecovery(new WorkerWebSessionError('ERR_RENDER', 'local presentation cleanup is uncertain'))
-        else if (status.phase === 'blocked' && this.#surfaceRecovery?.resumed) this.#blockSurfaceRecovery(new WorkerWebSessionError('ERR_RENDER', 'local surface presentation failed; retry explicitly'))
-        else if (['faulted', 'restart-required'].includes(status.phase)) this.#fault(invalid(`presentation scheduler is ${status.phase}`))
-        // The adapter's native ACK precedes scheduler acceptance. Promote its
-        // retained authority only after the scheduler installs that exact proof.
-        try { this.#syncInput() } catch (error) { this.#fault(error) }
-        this.#emit()
-      } })
-    slot.scheduler = this.#scheduler
-    this.#current()
-    check(['suspend', 'resume'].every(name => typeof this.#scheduler[name] === 'function'), 'ERR_PROTOCOL_VERSION', 'scheduler must support local presentation suspension')
-    if (this.#owner.transportBackend === 'external-frame') check(['suspendOwnedSurface', 'resumeOwnedSurface']
-      .every(name => typeof this.#scheduler[name] === 'function'), 'ERR_PROTOCOL_VERSION', 'CanvasKit scheduler must support exact nonterminal recovery tickets')
-  }
-
-  #validateLoad(result) {
-    const contract = result?.observationContract, admission = this.#admission, pack = result?.pack
-    check(record(result) && result.capabilities?.quickjs === true && result.transportBackend === admission.transportBackend
-      && result.renderer === admission.transportBackend && samePolicy(result.rendererPolicy, admission.rendererPolicy)
-      && result.declaredProfile === admission.declaredProfile && result.effectiveProfile === admission.effectiveProfile
-      && pack?.indexSha256 === admission.provenance.indexSha256 && pack.manifestSha256 === admission.provenance.manifestSha256
-      && pack.integrityRoot === admission.provenance.integrityRoot && result.manifest?.integrity?.root === pack.integrityRoot
-      && record(contract) && Object.keys(contract).length === (this.#rendererTransitions ? 6 : 4)
-      && contract.version === (this.#rendererTransitions ? '2.0' : '1.0')
-      && (!this.#rendererTransitions || contract.runtimeOwner === '1.0' && contract.presenterBinding === '1.0')
-      && contract.sequence === 'u64' && contract.surfaceGeneration === '1.0' && contract.inputLifetime === '1.0',
-    'ERR_PROTOCOL_VERSION', 'actual Worker load disagrees with verified pins, policy, engine or observation negotiation')
-    check(this.#browserQueries ? browserQueriesContract(result.browserQueries) : result.browserQueries === undefined,
-      'ERR_PROTOCOL_VERSION', 'actual Worker did not honor explicit browser query negotiation')
-    if (this.#rendererTransitions) check(same(result.rendererTransitions, this.#rendererTransitions)
-      && same(result.runtimeOwner, this.#runtimeOwner), 'ERR_PROTOCOL_VERSION', 'Worker did not honor exact renderer transition negotiation')
-    const observed = this.#copyObservation(result.observation)
-    check(observed.state.currentPage?.path === admission.route && observed.state.rendererProfile === admission.effectiveProfile
-      && observed.state.declaredRendererProfile === admission.declaredProfile && !observed.state.requiresRestart,
-    'ERR_PROTOCOL_VERSION', 'loaded native page/profile does not match pure admission')
-    if (admission.transportBackend === 'external-frame' || this.#rendererTransitions) {
-      check(record(result.externalPresentation) && Object.keys(result.externalPresentation).length === 4
-        && ['version', 'consumedInput', 'ackOutcome', 'physicalTarget'].every(key => result.externalPresentation[key] === '1.0'),
-      'ERR_PROTOCOL_VERSION', 'actual Worker did not negotiate external input/ACK/target 1.0')
-    } else check(result.externalPresentation === undefined, 'ERR_PROTOCOL_VERSION', 'DOM load cannot negotiate an external-frame presenter')
-  }
+    async #createPresenter(signal) { return createPresenter(this.#sessionContext(), signal) }
+    #validateLoad(result) { return validateWorkerLoad(this.#sessionContext(), result) }
 
   #copyObservation(raw) {
     return this.#rendererTransitions ? copyRendererTransitionObservation(raw, this.#runtimeOwner) : copyOrderedObservation(raw, this.#owner)
   }
-  #observe(raw) {
-    if (!this.#owner || this.#phase === 'closed') return false
-    const next = this.#copyObservation(raw)
-    if (this.#latest && BigInt(next.sequence) <= BigInt(this.#latest.sequence)) return false
-    if (this.#latest && BigInt(next.state.surfaceGeneration) < BigInt(this.#latest.state.surfaceGeneration)) throw invalid('Worker logical input generation regressed')
-    this.#latest = next
-    if (!this.#live()) return true
-    if (this.#rendererTransitions && (next.state.transitionRequired || this.#transition && this.#transition.phase !== 'awaiting-presentation')) {
-      if (next.state.requiresRestart) this.#fault(new WorkerWebSessionError('ERR_ENGINE', 'native runtime requires restart', { observation: next }))
-      else if (this.#phase === 'ready' && (!this.#transition || this.#transition.phase === 'awaiting-presentation')) {
-        this.#transition = null
-        void this.#queueRendererTransition().catch(() => {})
-      } else this.#freezePresenter('renderer-transition-pending')
-      this.#emit(); return true
-    }
-    this.#adapter?.receiveObservation?.(next)
-    if (this.#latest !== next) return true
-    if (next.state.requiresRestart) {
-      this.#fault(new WorkerWebSessionError('ERR_UNSUPPORTED_CAPABILITY', 'committed route requires a replacement renderer owner',
-        { requiresRestart: true, observation: next }))
-    } else if (this.#live()) this.#scheduler?.observe(next)
-    this.#emit(); return true
-  }
+    #observe(raw) { return observeWorkerState(this.#sessionContext(), raw) }
   #observeResult(op, result) {
     try {
       if(op!=='native.api-resource') {
@@ -1307,23 +1065,8 @@ export class WorkerWebSession {
     } catch (error) { failed(error) }
     this.#emit(); return promise
   }
-  setRenderScale(scale, options = {}) {
-    if (!Number.isFinite(scale) || scale <= 0 || scale > 4) return Promise.reject(new WorkerWebSessionError('ERR_RENDER', 'render scale needs 0 < scale <= 4'))
-    return this.#publicWait(options, requestOptions => {
-      check(this.#owner.transportBackend === 'external-frame', 'ERR_UNSUPPORTED_CAPABILITY', 'physical render scale applies only to external-frame; DOM uses browser density')
-      return this.#observedRpc.requestHost('scale', { scale }, requestOptions)
-    })
-  }
-  setLogicalViewport(value, options = {}) {
-    try {
-      const size = logicalViewport(value)
-      this.#ready()
-      const { hostLayout, ...display } = this.#metrics
-      return this.setWindowMetrics({ ...display, windowWidth: size.width, windowHeight: size.height,
-        ...(this.#metrics.windowWidth === size.width && this.#metrics.windowHeight === size.height && hostLayout !== undefined ? { hostLayout } : {}),
-        deviceOrientation: size.width > size.height ? 'landscape' : 'portrait' }, options)
-    } catch (error) { return Promise.reject(error) }
-  }
+  setRenderScale(scale, options = {}) { return setRenderScale(this.#sessionContext(), scale, options) }
+  setLogicalViewport(value, options = {}) { return setLogicalViewport(this.#sessionContext(), value, options) }
   setWindowMetrics(value, options = {}) {
     let metrics
     try {
@@ -1443,94 +1186,5 @@ export class WorkerWebSession {
   }
   retryPresentation() { this.#ready(); if (this.#transition?.phase === 'blocked') return this.retryRendererTransition(); if (this.#surfaceRecovery) return this.retrySurfaceRecovery(); this.#scheduler.retry(); this.#emit() }
 
-  close() {
-    if (this.#closePromise) return this.#closePromise
-    let resolve, reject
-    this.#closePromise = new Promise((done, failed) => { resolve = done; reject = failed })
-    void this.#closePromise.catch(() => {})
-    this.#phase = 'closing'; this.#inputAuthority = null; this.#visible = false
-    this.#timing(ledger => ledger?.retire())
-    this.#startupQueries.length = 0; this.#startupQueryCount = 0; this.#startupQueryBytes = 0
-    const failures = []
-    try { this.#loadAbort?.abort(stopped('Worker owner is closing')) } catch (error) { failures.push(error) }
-    try { this.#input?.reset() } catch (error) { failures.push(error) }
-    try { this.#adapter?.freezeInput('owner-closing') } catch (error) { failures.push(error) }
-    for (const controller of this.#publicWaits) try { controller.abort(stopped('Worker owner is closing')) } catch (error) { failures.push(error) }
-    for (const remove of this.#listeners.splice(0)) try { remove() } catch (error) { failures.push(error) }
-    void Promise.resolve().then(async () => {
-      // Wait underlying load work/late transferred resources, avoiding the
-      // public loadPromise -> close -> loadPromise cleanup deadlock.
-      if (this.#loadTask) await this.#loadTask.catch(() => {})
-      // A concurrent identity close must retain the native outcome. Normal
-      // retirement adds no failure; a genuinely failed control still does.
-      if (this.#identityRevocation) try { await this.#identityRevocation.promise } catch (error) { failures.push(error) }
-      let workerFinal = null, workerClosedEarly = false
-      if (this.#transition && this.#transition.phase !== 'awaiting-presentation') {
-        const transition = this.#transition
-        const closingSlot = this.#presenter
-        let resolveCurrentRetirement, rejectCurrentRetirement
-        if (closingSlot?.active && closingSlot.adapter) {
-          const retirement = new Promise((yes, no) => { resolveCurrentRetirement = yes; rejectCurrentRetirement = no })
-          void retirement.catch(() => {})
-          try {
-            const drain = closingSlot.adapter.beginPresenterRetirement(retirement)
-            void Promise.resolve(drain).catch(() => {})
-            closingSlot.active = false
-          } catch (error) { failures.push(error); rejectCurrentRetirement(error) }
-        }
-        // Transition cleanup may await its native retirement. Closing the sole
-        // runtime supplies a broader genuine barrier; do this before waiting
-        // local scheduler cleanup, never resolve retirement from cancellation.
-        try {
-          if (this.#rpc !== null) workerFinal = await this.#rpc.close()
-          workerClosedEarly = true
-          if (workerFinal?.closed !== true) throw invalid('Worker close omitted its actual shutdown final')
-          transition.resolveRetirement?.(copy({ version: '1.0', retired: true,
-            previousPresenterBinding: transition.old.binding, source: 'native-worker-close-final' }))
-          resolveCurrentRetirement?.(copy({ version: '1.0', retired: true,
-            previousPresenterBinding: closingSlot.binding, source: 'native-worker-close-final' }))
-        } catch (error) { failures.push(error); transition.rejectRetirement?.(error); rejectCurrentRetirement?.(error) }
-        if (transition.task) await transition.task.catch(() => {})
-      }
-
-      if (this.#cancelTask) try { await this.#cancelTask } catch (error) { failures.push(error) }
-      if (this.#scheduler) {
-        try { await this.#scheduler.close() } catch (error) { failures.push(error) }
-      } else if (this.#adapter) {
-        try { await this.#adapter.cancelOwnedWork?.('owner-closing') } catch (error) { failures.push(error) }
-        try { await this.#adapter.dispose?.() } catch (error) { failures.push(error) }
-      }
-      try { this.#disposeUntransferredCanvas(this.#presenter) } catch (error) { failures.push(error) }
-      // Scheduler close includes exact adapter last-use/remote retire. Release
-      // listeners and admitted renderer leases only after that actual barrier.
-      try { await this.#input?.dispose() } catch (error) { failures.push(error) }
-      this.#input = null
-      try { await this.#assetLease?.dispose?.() } catch (error) { failures.push(error) }
-      try { await this.#bridge?.dispose() } catch (error) { failures.push(error) }
-      try { if (!workerClosedEarly && this.#rpc !== null) workerFinal = await this.#rpc.close() } catch (error) { failures.push(error) }
-      // A posted RPC can outlive public cancellation and diagnostic TTL. Only
-      // this exact Worker's final/termination barrier ends its pinned lifetime;
-      // termination without its genuine final remains a cleanup failure.
-      for (const adapter of new Set([this.#adapter, ...this.#retiredPresenters.map(slot => slot.adapter)])) {
-        try { await adapter?.finalizeRemoteWork?.() } catch (error) { failures.push(error) }
-      }
-      // Queued owner controls cannot start application work after the ready
-      // fence. Settle their cancellation/finally paths before final diagnostics.
-      await this.#controlTail
-      try { this.#mount?.remove() } catch (error) { failures.push(error) }
-      this.#phase = 'closed'; this.#emit()
-      if (this.#fatal) failures.unshift(this.#fatal)
-      failures.push(...this.#cleanupErrors)
-      if (failures.length) throw combined(failures, 'Worker owner and cleanup failed')
-      // A constructed wrapper may own an actual RPC before pure admission has
-      // established a pack/backend owner tuple. Preserve both facts; owner:null
-      // is not evidence that this wrapper/Worker was never constructed.
-      const rpcIdentity = this.#observedRpc === null ? null : Object.freeze({
-        workerEpoch: this.#observedRpc.workerEpoch, sessionId: this.#observedRpc.sessionId })
-      return Object.freeze({ version: '1.0', owner: this.#owner, rpcIdentity,
-        closed: true, workerClosed: workerFinal?.closed === true || this.#rpc === null,
-        workerFinal, ownedMountRemoved: this.#mount?.isConnected !== true })
-    }).then(resolve, reject)
-    return this.#closePromise
-  }
+    close() { return closeWorkerSession(this.#sessionContext()) }
 }

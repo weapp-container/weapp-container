@@ -787,33 +787,21 @@ impl fmt::Debug for Session {
     }
 }
 
-#[path = "runtime_helpers_01.rs"]
-mod runtime_helpers_01;
-#[path = "session_impl_01.rs"]
-mod session_impl_01;
-#[path = "session_impl_02.rs"]
-mod session_impl_02;
-#[path = "session_impl_03.rs"]
-mod session_impl_03;
-#[path = "session_impl_04.rs"]
-mod session_impl_04;
-#[path = "session_impl_05.rs"]
-mod session_impl_05;
-#[path = "session_impl_06.rs"]
-mod session_impl_06;
-#[path = "session_impl_07.rs"]
-mod session_impl_07;
-#[path = "session_impl_08.rs"]
-mod session_impl_08;
-#[path = "session_impl_09.rs"]
-mod session_impl_09;
-use runtime_helpers_01::*;
-#[path = "runtime_helpers_02.rs"]
-mod runtime_helpers_02;
-use runtime_helpers_02::*;
-#[path = "runtime_helpers_03.rs"]
-mod runtime_helpers_03;
-use runtime_helpers_03::*;
+mod render_helpers;
+mod session_lifecycle;
+mod session_dispatch;
+mod session_events;
+mod session_pages;
+mod session_render;
+mod session_presentation;
+mod session_navigation;
+mod session_effects;
+mod session_engine;
+mod event_module_helpers;
+mod navigation_host_helpers;
+use render_helpers::*;
+use event_module_helpers::*;
+use navigation_host_helpers::*;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

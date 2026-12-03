@@ -12,9 +12,17 @@ use std::{
     time::Duration,
 };
 
-pub const VIEW_SCRIPT_BOOTSTRAP: &str = include_str!("view.js");
+pub const VIEW_SCRIPT_BOOTSTRAP: &str = concat!(
+    include_str!("view/module_runtime.js"),
+    include_str!("view/document_evaluation.js"),
+    include_str!("view/document_rendering.js"),
+);
 /// Separate synchronous ECMAScript profile; legacy WXS retains its own realm.
-pub const MODERN_VIEW_SCRIPT_BOOTSTRAP: &str = include_str!("modern_view.js");
+pub const MODERN_VIEW_SCRIPT_BOOTSTRAP: &str = concat!(
+    include_str!("modern_view/module_runtime.js"),
+    include_str!("modern_view/document_evaluation.js"),
+    include_str!("modern_view/document_rendering.js"),
+);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

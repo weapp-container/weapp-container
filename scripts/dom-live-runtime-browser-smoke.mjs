@@ -74,7 +74,7 @@ export async function runDomLiveRuntimeBrowserSmoke({ packDir, driverBinary, out
   const traces = [], sockets = new Set()
   let driver, bootstrap, server, browser, context, page, failure
   try {
-    const names = ['dom-presenter.mjs', 'dom-live-patch.mjs', 'dom-live-session-client.mjs']
+    const names = ['dom-presenter.mjs', 'dom-presenter-support.mjs', 'dom-view-presenter.mjs', 'dom-browser-candidate.mjs', 'dom-animation-sample.mjs', 'dom-live-patch.mjs', 'dom-live-session-client.mjs']
     const sources = await Promise.all(names.map(name => readFile(resolve(repository, 'examples/hosts/web-wasm', name))))
     report.sourceSha256 = Object.fromEntries(names.map((name, i) => [name, sha(sources[i])]))
     report.sourceSha256.driver = sha(await readFile(binary)); report.sourceSha256.manifest = sha(await readFile(resolve(pack, 'manifest.json')))
