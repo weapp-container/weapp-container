@@ -149,6 +149,8 @@ jobs:
         run: pnpm e2e:linux-headless
 
       - name: Run headless Cocos2d-html5 canvas e2e
+        env:
+          WEAPP_ENGINE_E2E_PNG: ${{ runner.temp }}/cocos-sprite.png
         run: pnpm e2e:linux-headless:engines
 
       - name: Run development simulator lifecycle smoke
@@ -166,6 +168,15 @@ jobs:
         with:
           name: simulator-dev-smoke
           path: ${{ runner.temp }}/simulator-smoke.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload headless engine raster
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-headless-engine-e2e
+          path: ${{ runner.temp }}/cocos-sprite.png
           if-no-files-found: ignore
           retention-days: 14
 

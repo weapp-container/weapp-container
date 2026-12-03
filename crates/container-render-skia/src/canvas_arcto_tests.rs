@@ -2,6 +2,7 @@ use super::*;
 use canvas_arcto::TangentArc;
 use canvas_batch::{PreparedCanvasBatch, PreparedCanvasCommand};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 fn frame(commands: &[(&str, Value)]) -> CanvasFrame {
     CanvasFrame {
@@ -10,6 +11,7 @@ fn frame(commands: &[(&str, Value)]) -> CanvasFrame {
         width: 64,
         height: 64,
         reserve: false,
+        bitmaps: Vec::new(),
         commands: commands
             .iter()
             .map(|(op, args)| CanvasCommand {
@@ -382,7 +384,9 @@ fn chained_arc_to_uses_tangent_endpoint_and_batch_reset_discards_old_path_state(
         ("arcTo", json!([40, 5, 40, 15, 4])),
     ]);
     let original = source.commands.clone();
-    let prepared = PreparedCanvasBatch::prepare_batches(&source, &[3]).unwrap();
+    let prepared =
+        PreparedCanvasBatch::prepare_batches(&source, &[3], &BTreeMap::new(), &BTreeMap::new())
+            .unwrap();
     let first = match prepared.commands[1] {
         PreparedCanvasCommand::ConicArcTo(arc) => arc,
         ref other => panic!("first arc was not lowered: {other:?}"),

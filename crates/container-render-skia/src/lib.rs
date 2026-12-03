@@ -24,6 +24,7 @@ mod canvas_arcto;
 mod canvas_arcto_tests;
 mod canvas_batch;
 mod canvas_clip;
+mod canvas_image;
 mod canvas_service;
 mod owned_canvas;
 pub use owned_canvas::{CanvasOwnerKey, MAX_OWNED_CANVASES, MAX_OWNED_CANVAS_BYTES};
@@ -1674,6 +1675,11 @@ pub struct CanvasFrame {
     #[serde(default)]
     pub reserve: bool,
     pub commands: Vec<CanvasCommand>,
+    /// Straight RGBA bitmaps referenced by `drawImage` commands in this batch.
+    /// Empty for vector-only frames. Ids stay valid for later `reserve` replays
+    /// once the canvas service has accepted the batch.
+    #[serde(default)]
+    pub(crate) bitmaps: Vec<canvas_image::DecodedBitmap>,
 }
 
 /// JSON representation of one 2D command emitted by the JS facade.  Keeping
@@ -1727,6 +1733,7 @@ impl CanvasFrame {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             commands,
+            bitmaps: canvas_image::parse_bitmap_list(payload.get("bitmaps"))?,
         })
     }
 }
@@ -1792,6 +1799,8 @@ pub fn canvas_command_is_known(op: &str) -> bool {
             | "fillText"
             | "strokeText"
             | "drawImage"
+            | "setGlobalCompositeOperation"
+            | "setImageSmoothing"
             | "save"
             | "restore"
             | "translate"
@@ -1837,6 +1846,9 @@ pub fn canvas_command_is_supported(op: &str) -> bool {
             | "stroke"
             | "fillText"
             | "strokeText"
+            | "drawImage"
+            | "setGlobalCompositeOperation"
+            | "setImageSmoothing"
             | "save"
             | "restore"
             | "translate"
@@ -2827,6 +2839,8 @@ impl CanvasTransform {
 struct CanvasSavedState {
     fill: Color,
     stroke: Color,
+    composite: canvas_image::Composite,
+    smoothing: bool,
     global_alpha: f32,
     line_width: f32,
     line_dash: Arc<[f32]>,
@@ -3037,6 +3051,8 @@ impl CanvasPath {
 struct CanvasRasterState {
     fill: Color,
     stroke: Color,
+    composite: canvas_image::Composite,
+    smoothing: bool,
     global_alpha: f32,
     line_width: f32,
     line_dash: Arc<[f32]>,
@@ -3068,6 +3084,8 @@ impl Default for CanvasRasterState {
                 blue: 0,
                 alpha: 255,
             },
+            composite: canvas_image::Composite::SourceOver,
+            smoothing: true,
             global_alpha: 1.0,
             line_width: 1.0,
             line_dash: Arc::from([]),
@@ -3100,6 +3118,8 @@ impl CanvasRasterState {
         CanvasSavedState {
             fill: self.fill,
             stroke: self.stroke,
+            composite: self.composite,
+            smoothing: self.smoothing,
             global_alpha: self.global_alpha,
             line_width: self.line_width,
             line_dash: self.line_dash.clone(),
@@ -3118,6 +3138,8 @@ impl CanvasRasterState {
     fn restore_saved(&mut self, saved: CanvasSavedState) {
         self.fill = saved.fill;
         self.stroke = saved.stroke;
+        self.composite = saved.composite;
+        self.smoothing = saved.smoothing;
         self.global_alpha = saved.global_alpha;
         self.line_width = saved.line_width;
         self.line_dash = saved.line_dash;
@@ -3652,6 +3674,8 @@ fn apply_canvas_state_command(
         PreparedCanvasCommand::SetLineJoin(join) => state.line_join = *join,
         PreparedCanvasCommand::SetMiterLimit(limit) => state.miter_limit = *limit,
         PreparedCanvasCommand::SetGlobalAlpha(alpha) => state.global_alpha = *alpha,
+        PreparedCanvasCommand::SetGlobalComposite(mode) => state.composite = *mode,
+        PreparedCanvasCommand::SetImageSmoothing(enabled) => state.smoothing = *enabled,
         PreparedCanvasCommand::SetFontSize(size) => state.font_size = *size,
         PreparedCanvasCommand::SetTextAlign(align) => state.text_align = *align,
         PreparedCanvasCommand::SetTextBaseline(baseline) => state.text_baseline = *baseline,
@@ -3999,6 +4023,18 @@ fn validate_canvas_geometry(
                     })?;
                 charge(&mut work, cost)?;
             }
+            PreparedCanvasCommand::DrawImage { dest, .. } => {
+                let [x, y, w, h] = *dest;
+                for (x, y) in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] {
+                    let point = state.transform.apply(CanvasPoint { x, y });
+                    if !point.x.is_finite() || !point.y.is_finite() {
+                        return Err(RenderError::InvalidCanvas(
+                            "canvas drawImage exceeds finite scalar limits".into(),
+                        ));
+                    }
+                }
+                charge_product(&mut work, pixels.max(1), 4)?;
+            }
             _ => unreachable!("prepared command must have a state, path or drawing consumer"),
         }
     }
@@ -4116,6 +4152,19 @@ fn rasterize_prepared_canvas(frame: &PreparedCanvasBatch) -> RenderSnapshot {
                     point,
                     color,
                 );
+            }
+            PreparedCanvasCommand::DrawImage { bitmap, src, dest } => {
+                if let Some(bitmap) = bitmap {
+                    canvas_image::draw_software(
+                        &mut pixels,
+                        frame.width,
+                        frame.height,
+                        bitmap,
+                        *src,
+                        *dest,
+                        &state,
+                    );
+                }
             }
 
             _ => unreachable!("shared state/path replay consumed command"),
@@ -5711,6 +5760,7 @@ mod tests {
                     width: 1,
                     height: 1,
                     reserve: false,
+                    bitmaps: Vec::new(),
                     commands: Vec::new(),
                 })
                 .unwrap();
@@ -6432,6 +6482,7 @@ mod tests {
             width: 2,
             height: 1,
             reserve: false,
+            bitmaps: Vec::new(),
             commands: commands
                 .iter()
                 .map(|(op, args)| CanvasCommand {
@@ -6868,10 +6919,41 @@ mod tests {
     fn canvas_rejects_known_but_unimplemented_commands_explicitly() {
         let payload = serde_json::json!({
             "canvasId": "main",
-            "commands": [{"op": "drawImage", "args": ["asset.png", 0, 0]}]
+            "commands": [{"op": "setShadow", "args": [0, 0, 0, "black"]}]
         });
         let error = CanvasFrame::from_payload(payload.as_object().unwrap(), 1, None).unwrap_err();
-        assert!(matches!(error, RenderError::UnsupportedCanvasCommand(op) if op == "drawImage"));
+        assert!(matches!(error, RenderError::UnsupportedCanvasCommand(op) if op == "setShadow"));
+    }
+
+    #[test]
+    fn canvas_draw_image_paints_a_bitmap_and_applies_multiply() {
+        // 2x1 straight RGBA: opaque blue, then transparent.
+        assert_eq!(
+            canvas_image::decode_base64("AAD//wAAAAA=").unwrap(),
+            vec![0, 0, 255, 255, 0, 0, 0, 0]
+        );
+        let mut renderer = SkiaRenderer::new();
+        let payload = serde_json::json!({
+            "canvasId": "sprites",
+            "width": 2,
+            "height": 1,
+            "bitmaps": [{"id": 1, "width": 2, "height": 1, "rgba": "AAD//wAAAAA="}],
+            "commands": [
+                {"op": "setImageSmoothing", "args": [false]},
+                {"op": "setFillStyle", "args": ["#ff0000"]},
+                {"op": "fillRect", "args": [0, 0, 1, 1]},
+                {"op": "setGlobalCompositeOperation", "args": ["multiply"]},
+                {"op": "drawImage", "args": ["bitmap", 1, 0, 0, 2, 1, 0, 0, 2, 1]}
+            ]
+        });
+        let snapshot = renderer
+            .commit_canvas(
+                CanvasFrame::from_payload(payload.as_object().unwrap(), 4, None).unwrap(),
+            )
+            .expect("drawImage commits");
+        // Opaque blue over opaque red is black under multiply. The second source
+        // pixel is transparent, so the cleared right pixel stays empty.
+        assert_eq!(&snapshot.pixels, &[0, 0, 0, 255, 0, 0, 0, 0]);
     }
 
     #[test]

@@ -2,12 +2,14 @@
 //! allocates pixels, builds paths or enters native drawing/font code.
 
 use super::{
-    canvas_arg_f32, canvas_arg_string, canvas_bounds, canvas_command_is_supported,
+    canvas_arg_f32, canvas_arg_string, canvas_bounds, canvas_command_is_supported, canvas_image,
     parse_canvas_color, parse_canvas_line_cap, parse_canvas_line_join, parse_canvas_text_align,
     parse_canvas_text_baseline, CanvasCommand, CanvasFrame, CanvasLineCap, CanvasLineJoin,
-    CanvasTextAlign, CanvasTextBaseline, Color, RenderError,
+    CanvasTextAlign, CanvasTextBaseline, Color, RenderError, RenderSnapshot,
 };
 use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum PreparedCanvasCommand {
@@ -57,6 +59,13 @@ pub(super) enum PreparedCanvasCommand {
         text: String,
         position: [f32; 2],
     },
+    DrawImage {
+        bitmap: Option<Arc<canvas_image::DecodedBitmap>>,
+        src: [f32; 4],
+        dest: [f32; 4],
+    },
+    SetGlobalComposite(canvas_image::Composite),
+    SetImageSmoothing(bool),
     Save,
     Restore,
     Translate([f32; 2]),
@@ -88,12 +97,14 @@ impl PreparedCanvasBatch {
 
     #[cfg(test)]
     pub(super) fn prepare(frame: &CanvasFrame) -> Result<Self, RenderError> {
-        Self::prepare_batches(frame, &[])
+        Self::prepare_batches(frame, &[], &BTreeMap::new(), &BTreeMap::new())
     }
 
     pub(super) fn prepare_batches(
         frame: &CanvasFrame,
         boundaries: &[usize],
+        bitmaps: &BTreeMap<u32, Arc<canvas_image::DecodedBitmap>>,
+        surfaces: &BTreeMap<String, RenderSnapshot>,
     ) -> Result<Self, RenderError> {
         // Keep the existing surface-layout-before-command validation order.
         let (stride, byte_len) = canvas_bounds(frame.width, frame.height)?;
@@ -151,7 +162,9 @@ impl PreparedCanvasBatch {
         let public_commands = frame
             .commands
             .iter()
-            .map(PreparedCanvasCommand::prepare)
+            .map(|command| {
+                PreparedCanvasCommand::prepare(command, bitmaps, &frame.bitmaps, surfaces)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let mut commands = Vec::with_capacity(frame.commands.len() + boundaries.len());
         let mut boundary = boundaries.iter().copied().peekable();
@@ -189,7 +202,12 @@ impl PreparedCanvasBatch {
 }
 
 impl PreparedCanvasCommand {
-    fn prepare(command: &CanvasCommand) -> Result<Self, RenderError> {
+    fn prepare(
+        command: &CanvasCommand,
+        bitmaps: &BTreeMap<u32, Arc<canvas_image::DecodedBitmap>>,
+        fresh: &[canvas_image::DecodedBitmap],
+        surfaces: &BTreeMap<String, RenderSnapshot>,
+    ) -> Result<Self, RenderError> {
         if !canvas_command_is_supported(&command.op) {
             return Err(RenderError::UnsupportedCanvasCommand(command.op.clone()));
         }
@@ -341,6 +359,88 @@ impl PreparedCanvasCommand {
             "setTransform" => Self::SetTransform(numbers(command)?),
             "transform" => Self::Transform(numbers(command)?),
             "clip" => Self::Clip,
+            "setGlobalCompositeOperation" => {
+                let name = canvas_arg_string(command, 0)?;
+                Self::SetGlobalComposite(canvas_image::Composite::parse(name).ok_or_else(|| {
+                    RenderError::InvalidCanvas(format!(
+                        "unsupported globalCompositeOperation {name}"
+                    ))
+                })?)
+            }
+            "setImageSmoothing" => {
+                Self::SetImageSmoothing(command.args.first().and_then(Value::as_bool).ok_or_else(
+                    || {
+                        RenderError::InvalidCanvas(
+                            "canvas command setImageSmoothing argument 0 must be a boolean".into(),
+                        )
+                    },
+                )?)
+            }
+            "drawImage" => {
+                let kind = canvas_arg_string(command, 0)?;
+                let (bitmap, src, dest) = match kind {
+                    "bitmap" => {
+                        let id = command
+                            .args
+                            .get(1)
+                            .and_then(Value::as_u64)
+                            .filter(|id| *id > 0 && *id <= u64::from(u32::MAX))
+                            .ok_or_else(|| {
+                                RenderError::InvalidCanvas(
+                                    "canvas drawImage bitmap id is invalid".into(),
+                                )
+                            })? as u32;
+                        let bitmap =
+                            canvas_image::shared_bitmap(id, fresh, bitmaps).ok_or_else(|| {
+                                RenderError::InvalidCanvas(format!(
+                                    "canvas drawImage bitmap {id} was not supplied"
+                                ))
+                            })?;
+                        (
+                            Some(bitmap),
+                            [
+                                canvas_arg_f32(command, 2)?,
+                                canvas_arg_f32(command, 3)?,
+                                canvas_arg_f32(command, 4)?,
+                                canvas_arg_f32(command, 5)?,
+                            ],
+                            [
+                                canvas_arg_f32(command, 6)?,
+                                canvas_arg_f32(command, 7)?,
+                                canvas_arg_f32(command, 8)?,
+                                canvas_arg_f32(command, 9)?,
+                            ],
+                        )
+                    }
+                    "canvas" => {
+                        let id = canvas_arg_string(command, 1)?.to_owned();
+                        let bitmap = surfaces
+                            .get(&id)
+                            .map(|snapshot| Arc::new(canvas_image::bitmap_from_snapshot(snapshot)));
+                        (
+                            bitmap,
+                            [
+                                canvas_arg_f32(command, 4)?,
+                                canvas_arg_f32(command, 5)?,
+                                canvas_arg_f32(command, 6)?,
+                                canvas_arg_f32(command, 7)?,
+                            ],
+                            [
+                                canvas_arg_f32(command, 8)?,
+                                canvas_arg_f32(command, 9)?,
+                                canvas_arg_f32(command, 10)?,
+                                canvas_arg_f32(command, 11)?,
+                            ],
+                        )
+                    }
+                    _ => {
+                        return Err(RenderError::InvalidCanvas(format!(
+                            "canvas drawImage source {kind} is unsupported"
+                        )))
+                    }
+                };
+                Self::DrawImage { bitmap, src, dest }
+            }
             _ => return Err(RenderError::UnsupportedCanvasCommand(command.op.clone())),
         })
     }
@@ -412,6 +512,7 @@ mod tests {
             width: 8,
             height: 4,
             reserve: false,
+            bitmaps: Vec::new(),
             commands: commands
                 .iter()
                 .map(|(op, args)| CanvasCommand {

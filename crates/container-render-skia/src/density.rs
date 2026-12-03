@@ -481,6 +481,7 @@ mod tests {
                 width: 1,
                 height: 1,
                 reserve: false,
+                bitmaps: Vec::new(),
                 commands: vec![
                     CanvasCommand {
                         op: "setFillStyle".into(),

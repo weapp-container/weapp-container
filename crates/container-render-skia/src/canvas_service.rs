@@ -10,7 +10,8 @@ use super::canvas_work_probes;
 #[cfg(not(feature = "skia-backend"))]
 use super::rasterize_prepared_canvas;
 use super::{
-    canvas_batch::PreparedCanvasBatch, CanvasCommand, CanvasFrame, RenderError, RenderSnapshot,
+    canvas_batch::PreparedCanvasBatch, canvas_image, CanvasCommand, CanvasFrame, RenderError,
+    RenderSnapshot,
 };
 #[cfg(feature = "skia-backend")]
 use super::{
@@ -21,12 +22,14 @@ use super::{
 #[cfg(feature = "skia-backend")]
 use skia_safe as skia;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// One owned Canvas state, independent of page layout and GPU contexts.
 #[cfg_attr(not(feature = "skia-backend"), derive(Default))]
 pub struct CanvasService {
     pub(super) portable_font: Option<super::PortableFontData>,
     pub(super) commands: BTreeMap<String, Vec<CanvasCommand>>,
+    bitmaps: BTreeMap<u32, Arc<canvas_image::DecodedBitmap>>,
     snapshots: BTreeMap<String, RenderSnapshot>,
     batch_starts: BTreeMap<String, Vec<usize>>,
     pub(super) owned: super::owned_canvas::OwnedCanvasSurfaces,
@@ -40,6 +43,7 @@ impl Default for CanvasService {
         Self {
             portable_font: None,
             commands: BTreeMap::new(),
+            bitmaps: BTreeMap::new(),
             snapshots: BTreeMap::new(),
             batch_starts: BTreeMap::new(),
             owned: BTreeMap::new(),
@@ -147,8 +151,11 @@ impl CanvasService {
         frame.commands = history.clone();
         // Guest decoding, normalization and all replay budgets precede entry
         // into the backend. ResetState cannot be supplied through CanvasCommand.
-        let prepared = PreparedCanvasBatch::prepare_batches(&frame, &batch_starts)?;
+        let known = bitmap_table(&self.bitmaps, &frame)?;
+        let prepared =
+            PreparedCanvasBatch::prepare_batches(&frame, &batch_starts, &known, &self.snapshots)?;
         let snapshot = render(self, &prepared)?;
+        self.bitmaps = known;
         // Font installation becomes immutable with a published native image,
         // including successful readback. A rejected first transaction must
         // not permanently freeze the owner's previously installable fonts.
@@ -208,7 +215,9 @@ impl CanvasService {
         }
         history.append(&mut frame.commands);
         frame.commands = history.clone();
-        let prepared = PreparedCanvasBatch::prepare_batches(&frame, &batch_starts)?;
+        let known = bitmap_table(&self.bitmaps, &frame)?;
+        let prepared =
+            PreparedCanvasBatch::prepare_batches(&frame, &batch_starts, &known, &self.snapshots)?;
         let retained_bytes = owned_canvas::retained_bytes(
             owner,
             &history,
@@ -240,6 +249,7 @@ impl CanvasService {
         });
         let mut surfaces = self.owned.clone();
         surfaces.insert(owner.clone(), surface);
+        self.bitmaps = known;
         Ok(PreparedOwnedCanvasUpdate {
             owner: owner.clone(),
             surfaces,
@@ -268,6 +278,27 @@ impl CanvasService {
         #[cfg(not(feature = "skia-backend"))]
         Ok(rasterize_prepared_canvas(frame))
     }
+}
+
+fn bitmap_table(
+    existing: &BTreeMap<u32, Arc<canvas_image::DecodedBitmap>>,
+    frame: &CanvasFrame,
+) -> Result<BTreeMap<u32, Arc<canvas_image::DecodedBitmap>>, RenderError> {
+    let mut known = existing.clone();
+    let mut bytes = known
+        .values()
+        .map(|bitmap| bitmap.rgba.len())
+        .sum::<usize>();
+    for bitmap in &frame.bitmaps {
+        bytes = bytes.saturating_add(bitmap.rgba.len());
+        if bytes > canvas_image::MAX_BITMAP_TABLE_BYTES {
+            return Err(RenderError::InvalidCanvas(
+                "canvas bitmap table byte budget exceeded".into(),
+            ));
+        }
+        known.insert(bitmap.id, Arc::new(bitmap.clone()));
+    }
+    Ok(known)
 }
 
 #[cfg(feature = "skia-backend")]
@@ -355,6 +386,8 @@ fn execute_native_canvas(
                 PreparedCanvasCommand::SetLineJoin(join) => state.line_join = *join,
                 PreparedCanvasCommand::SetMiterLimit(limit) => state.miter_limit = *limit,
                 PreparedCanvasCommand::SetGlobalAlpha(alpha) => state.global_alpha = *alpha,
+                PreparedCanvasCommand::SetGlobalComposite(mode) => state.composite = *mode,
+                PreparedCanvasCommand::SetImageSmoothing(enabled) => state.smoothing = *enabled,
                 PreparedCanvasCommand::SetFontSize(size) => state.font_size = *size,
                 PreparedCanvasCommand::SetTextAlign(align) => state.text_align = *align,
                 PreparedCanvasCommand::SetTextBaseline(baseline) => state.text_baseline = *baseline,
@@ -618,6 +651,11 @@ fn execute_native_canvas(
                         &paint,
                     )?;
                 }
+                PreparedCanvasCommand::DrawImage { bitmap, src, dest } => {
+                    if let Some(bitmap) = bitmap {
+                        super::canvas_image::draw_native(canvas, bitmap, *src, *dest, &state)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -786,6 +824,7 @@ mod tests {
             width: 64,
             height: 48,
             reserve: false,
+            bitmaps: Vec::new(),
             commands: commands
                 .iter()
                 .map(|(op, args)| CanvasCommand {
@@ -1111,7 +1150,9 @@ mod tests {
             ("restore", json!([])),
             ("fillRect", json!([0, 0, 64, 56])),
         ]);
-        let prepared = PreparedCanvasBatch::prepare_batches(&frame, &[4]).unwrap();
+        let prepared =
+            PreparedCanvasBatch::prepare_batches(&frame, &[4], &BTreeMap::new(), &BTreeMap::new())
+                .unwrap();
         execute_native_canvas(canvas, &prepared, &mut NativeFonts::new()).unwrap();
         assert_eq!(canvas.save_count(), depth);
         assert_eq!(canvas.local_to_device(), matrix);
@@ -1374,6 +1415,7 @@ mod tests {
             width: 1,
             height: 1,
             reserve: false,
+            bitmaps: Vec::new(),
             commands: vec![
                 CanvasCommand {
                     op: "setFillStyle".into(),

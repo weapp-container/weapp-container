@@ -169,15 +169,33 @@ globalThis.__container_enable_game_runtime = (function() {
     const gameGlobal = globalThis;
     gameGlobal.canvas = canvas;
     globalThis.GameGlobal = gameGlobal;
+    let bitmapId = 0;
     function image() {
       let source = "";
-      const value = { width: 0, height: 0, onload: null, onerror: null };
+      const value = { width: 0, height: 0, complete: false, onload: null, onerror: null };
       Object.defineProperty(value, "src", {
         enumerable: true,
         get: function() { return source; },
         set: function(next) {
-          source = String(next || "");
-          if (typeof value.onload === "function") scheduleTimer(function() { value.onload(); }, 0);
+          source = String(next == null ? "" : next);
+          value.width = 0;
+          value.height = 0;
+          value.complete = false;
+          delete value.__containerBitmap;
+          const decoded = __container_load_image_source(source);
+          if (!decoded) {
+            value.complete = true;
+            const callback = value.onerror;
+            if (typeof callback === "function") scheduleTimer(function() { callback.call(value); }, 0);
+            return;
+          }
+          bitmapId += 1;
+          value.width = decoded.width;
+          value.height = decoded.height;
+          value.__containerBitmap = { id: bitmapId, width: decoded.width, height: decoded.height, rgba: decoded.rgba };
+          value.complete = true;
+          const callback = value.onload;
+          if (typeof callback === "function") scheduleTimer(function() { callback.call(value); }, 0);
         }
       });
       return value;
