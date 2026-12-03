@@ -1,6 +1,7 @@
 // Child of canvas_service so these exercise the real caller-owned Canvas guard.
 use super::*;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 fn frame(commands: &[(&str, Value)]) -> CanvasFrame {
     CanvasFrame {
@@ -9,6 +10,7 @@ fn frame(commands: &[(&str, Value)]) -> CanvasFrame {
         width: 64,
         height: 56,
         reserve: false,
+        bitmaps: Vec::new(),
         commands: commands
             .iter()
             .map(|(op, args)| CanvasCommand {
@@ -83,6 +85,8 @@ fn host_reset_releases_guest_affine_clip_stack_and_path_inside_callers_guard() {
             ("fill", json!([])),
         ]),
         &[6],
+        &BTreeMap::new(),
+        &BTreeMap::new(),
     )
     .unwrap();
     execute_native_canvas(canvas, &prepared, &mut NativeFonts::new()).unwrap();

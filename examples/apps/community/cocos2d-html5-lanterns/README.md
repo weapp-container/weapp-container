@@ -8,14 +8,14 @@ The vendored file `engine/cocos2d-html5.canvas.js` is `CCBoot.js` plus the
 
 `game.js` is an original scene: a `cc.LayerColor` sky and ground, a `cc.DrawNode`
 moon and bobbing lanterns driven by the director scheduler, a `cc.LabelTTF`
-score, and a one-by-one touch listener. Render mode is forced to canvas
-(`renderMode: 1`). The canvas provider now accepts `setTransform`, `transform`,
-`clip`, and `arcTo`, which this renderer already implemented and which the
-Cocos canvas backend emits for every node. Two upstream boot lines are adapted
-in the bundle: the Node
-`fs` fallback in `loadTxt` is removed, and the canvas blend-mode probe is
-forced off because this runtime does not read canvas pixels back and does not
-apply `globalCompositeOperation`.
+score, a `cc.Sprite` painted from a decoded PNG, and a one-by-one touch
+listener. Render mode is forced to canvas (`renderMode: 1`). The canvas
+provider accepts `setTransform`, `transform`, `clip`, `arcTo`, and bitmap
+`drawImage` (including `globalCompositeOperation`). Two upstream boot lines
+are adapted in the bundle: the Node `fs` fallback in `loadTxt` is removed, and
+the canvas blend-mode probe stays off because this runtime still has no
+`getImageData`. Composite modes are applied when script sets them; Cocos keeps
+its older tint path, which cannot read pixels back.
 
 Pack and run it on the Linux QuickJS simulator:
 
@@ -32,16 +32,19 @@ GPU, or a device.
 
 Probed from the same game before the engine starts:
 
-- `canvas.getContext('webgl')` and `getContext('webgl2')` return `null`. There
-  is no WebGL implementation on the QuickJS software canvas. Unity WeChat
-  exports and Cocos Creator 3.x mini-game builds request a WebGL context (and
-  Creator 3 refuses canvas for 3D). They stop at that probe.
+- `canvas.getContext('webgl')` returns a software drawing buffer. `clear` and
+  `readPixels` work. Shader compilation fails and `drawArrays` raises
+  `INVALID_OPERATION`. There is no GPU and no GLSL execution, so Unity WeChat
+  exports and Cocos Creator 3.x still cannot render. `getContext('webgl2')`
+  returns `null`.
 - `WebAssembly` and `WXWebAssembly` are absent. Unity's mini-game player is a
   wasm build, so it cannot be instantiated here.
-- `AudioContext` is absent. `drawImage` of a bitmap is a no-op, so sprite and
-  atlas games would boot without pictures. This scene uses fills, arcs, and
-  text instead.
-- Laya and Egret WeChat adapters are WebGL-first and were not vendored; the
-  same missing WebGL context blocks them.
+- `AudioContext` is absent. Bitmap `drawImage` covers decoded PNG, BMP, and
+  raw RGBA images up to 2048px on a side. Canvas-to-canvas copies use the last
+  committed snapshot of the source, not pixels still queued in the current
+  batch. Package-relative `Image.src` works only when that path is already in
+  the synchronous file snapshot.
+- Laya and Egret WeChat adapters are WebGL-first and were not vendored. They
+  stop once they compile a shader or call `drawArrays`.
 
 Do not read a passing run as GPU or WeChat runtime parity.

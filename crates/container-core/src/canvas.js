@@ -24,7 +24,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
   }
   const state = {
     canvasId: String(canvasId || ""), commands: [], commandBytes: 0, admitting: false, recording: false,
-    drawing: defaults(), stack: []
+    drawing: defaults(), stack: [], bitmaps: Object.create(null)
   };
   const api = {};
   function invalid(message, code) {
@@ -32,7 +32,8 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
   }
   function defaults() {
     return {fillStyle:"#000000", strokeStyle:"#000000", lineWidth:1,
-      globalAlpha:1, fontSize:10, font:"10px sans-serif", lineCap:"butt", lineJoin:"miter", miterLimit:10,
+      globalAlpha:1, globalCompositeOperation:"source-over", imageSmoothingEnabled:true,
+      fontSize:10, font:"10px sans-serif", lineCap:"butt", lineJoin:"miter", miterLimit:10,
       lineDash:[], lineDashOffset:0, textAlign:"start", textBaseline:"alphabetic"};
   }
   function saved(drawing) {
@@ -40,6 +41,8 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     // them without multiplying a large dash pattern by the save-stack depth.
     return {fillStyle:drawing.fillStyle, strokeStyle:drawing.strokeStyle,
       lineWidth:drawing.lineWidth, globalAlpha:drawing.globalAlpha,
+      globalCompositeOperation:drawing.globalCompositeOperation,
+      imageSmoothingEnabled:drawing.imageSmoothingEnabled,
       fontSize:drawing.fontSize, font:drawing.font, lineCap:drawing.lineCap, lineJoin:drawing.lineJoin,
       miterLimit:drawing.miterLimit, lineDash:drawing.lineDash,
       lineDashOffset:drawing.lineDashOffset, textAlign:drawing.textAlign,
@@ -107,6 +110,8 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       case "setStrokeStyle": drawing.strokeStyle = args[0]; break;
       case "setLineWidth": drawing.lineWidth = args[0]; break;
       case "setGlobalAlpha": drawing.globalAlpha = args[0]; break;
+      case "setGlobalCompositeOperation": drawing.globalCompositeOperation = args[0]; break;
+      case "setImageSmoothing": drawing.imageSmoothingEnabled = args[0]; break;
       case "setFontSize":
         drawing.fontSize = args[0];
         drawing.font = String(args[0]) + "px sans-serif";
@@ -196,9 +201,46 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
   });
   api.arcTo = function() { command("arcTo", arguments); };
   ["fillRect", "strokeRect", "clearRect", "beginPath", "closePath", "moveTo", "lineTo",
-    "arc", "rect", "fill", "stroke", "fillText", "strokeText", "drawImage", "translate", "rotate", "scale", "quadraticCurveTo", "bezierCurveTo"].forEach(function(name) {
+    "arc", "rect", "fill", "stroke", "fillText", "strokeText", "translate", "rotate", "scale", "quadraticCurveTo", "bezierCurveTo"].forEach(function(name) {
       api[name] = function() { return command(name, arguments); };
     });
+  const compositeNames = {
+    "source-over": true, "source-in": true, "source-out": true, "source-atop": true,
+    "destination-over": true, "destination-in": true, "destination-out": true, "destination-atop": true,
+    "lighter": true, "copy": true, "xor": true, "multiply": true, "screen": true, "overlay": true,
+    "darken": true, "lighten": true, "color-dodge": true, "color-burn": true, "hard-light": true,
+    "soft-light": true, "difference": true, "exclusion": true, "hue": true, "saturation": true,
+    "color": true, "luminosity": true
+  };
+  function bitmapSource(source) {
+    const bitmap = source && source.__containerBitmap;
+    if (bitmap && bitmap.width > 0 && bitmap.height > 0 && typeof bitmap.rgba === "string") return bitmap;
+    return null;
+  }
+  api.drawImage = function(source) {
+    const numeric = [];
+    for (let index = 1; index < arguments.length; index += 1) numeric.push(Number(arguments[index]));
+    const bitmap = bitmapSource(source);
+    let sx = 0, sy = 0, sw = 0, sh = 0, dx = 0, dy = 0, dw = 0, dh = 0;
+    if (bitmap) { sw = bitmap.width; sh = bitmap.height; }
+    else if (source && source.__containerCanvasId) { sw = Number(source.width) || 0; sh = Number(source.height) || 0; }
+    else return api;
+    if (numeric.length === 2) { dx = numeric[0]; dy = numeric[1]; dw = sw; dh = sh; }
+    else if (numeric.length === 4) { dx = numeric[0]; dy = numeric[1]; dw = numeric[2]; dh = numeric[3]; }
+    else if (numeric.length >= 8) {
+      sx = numeric[0]; sy = numeric[1]; sw = numeric[2]; sh = numeric[3];
+      dx = numeric[4]; dy = numeric[5]; dw = numeric[6]; dh = numeric[7];
+    } else invalid("drawImage requires 2, 4, or 8 numeric arguments");
+    if (bitmap) {
+      state.bitmaps[bitmap.id] = { id: bitmap.id, width: bitmap.width, height: bitmap.height, rgba: bitmap.rgba };
+      return command("drawImage", ["bitmap", bitmap.id, sx, sy, sw, sh, dx, dy, dw, dh]);
+    }
+    if (source.__containerCanvasId !== state.canvasId) {
+      const context = source.getContext && source.getContext("2d");
+      if (context && context.__containerFlushGameFrame) context.__containerFlushGameFrame(true);
+    }
+    return command("drawImage", ["canvas", String(source.__containerCanvasId), Number(source.width) || 0, Number(source.height) || 0, sx, sy, sw, sh, dx, dy, dw, dh]);
+  };
   function gradient() {
     let color = "#000000";
     return {
@@ -223,9 +265,8 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
   };
   api.putImageData = function() { return api; };
   if (canvasSize) {
-    // Image decoding is host-owned. Preserve vector/text frames while game
-    // adapters submit image handles or copy between Canvas surfaces.
-    api.drawImage = function() { return api; };
+    // Shadow blur is still not rasterized. Leaving the call as a command
+    // would reject the whole frame, so game canvases ignore it.
     api.setShadow = function() { return api; };
   }
   Object.defineProperties(api, {
@@ -233,6 +274,16 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     strokeStyle: { get: function() { return state.drawing.strokeStyle; }, set: function(value) { command("setStrokeStyle", [String(value)]); } },
     lineWidth: { get: function() { return state.drawing.lineWidth; }, set: function(value) { command("setLineWidth", [Number(value)]); } },
     globalAlpha: { get: function() { return state.drawing.globalAlpha; }, set: function(value) { command("setGlobalAlpha", [Number(value)]); } },
+    globalCompositeOperation: {
+      get: function() { return state.drawing.globalCompositeOperation; },
+      set: function(value) {
+        if (compositeNames[value]) command("setGlobalCompositeOperation", [value]);
+      }
+    },
+    imageSmoothingEnabled: {
+      get: function() { return state.drawing.imageSmoothingEnabled; },
+      set: function(value) { command("setImageSmoothing", [!!value]); }
+    },
     fontSize: { get: function() { return state.drawing.fontSize; }, set: function(value) { command("setFontSize", [Number(value)]); } },
     // Standard CanvasRenderingContext2D properties used by mini-games. The
     // rasterizer selects a size, not a font family; the shorthand is retained
@@ -258,6 +309,19 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       const commands = [];
       for (let index = 0; index < count; index += 1) __container_canvas_intrinsics.append(commands, state.commands[index]);
       const options = { canvasId: state.canvasId, reserve: !!reserve, commands: commands };
+      const bitmaps = [];
+      const seen = Object.create(null);
+      for (let index = 0; index < count; index += 1) {
+        const entry = commands[index];
+        if (entry.op === "drawImage" && entry.args[0] === "bitmap") {
+          const id = entry.args[1];
+          if (!seen[id] && state.bitmaps[id]) {
+            seen[id] = true;
+            __container_canvas_intrinsics.append(bitmaps, state.bitmaps[id]);
+          }
+        }
+      }
+      if (bitmaps.length) options.bitmaps = bitmaps;
       if (canvasSize) { options.width = canvasSize.width; options.height = canvasSize.height; }
       if (typeof callback === "function") options.success = callback;
       const result = owner ? __container_owned_canvases.draw(owner, options, callback)
@@ -302,6 +366,17 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
 // canvas, but allocates an isolated renderer surface id.  The provider still
 // owns native/GPU resources; the deterministic sandbox commits an RGBA raster
 // snapshot, so callers never observe a fabricated successful draw.
+function __container_canvas_context_for(canvas, kind, context2d, webgl, current, setKind) {
+  const requested = String(kind || "2d");
+  const normalized = requested === "webgl" || requested === "experimental-webgl" ? "webgl" : requested;
+  // webgl2 is intentionally absent. Creator 3 and some Unity exports ask for
+  // it; returning null is the honest answer until a second context exists.
+  if (normalized !== "2d" && normalized !== "webgl") return null;
+  const existing = current();
+  if (existing && existing !== normalized) return null;
+  setKind(normalized);
+  return normalized === "webgl" ? webgl() : context2d();
+}
 function __container_create_offscreen_canvas(options) {
   const name = "wx.createOffscreenCanvas";
   if (__container_capability(name) === "unsupported") throw __container_error(name, "unsupported");
@@ -322,11 +397,14 @@ function __container_create_offscreen_canvas(options) {
   const canvasId = "__offscreen_" + (++globalThis.__container_offscreen_canvas_id);
   const state = { canvasId: canvasId, width: Math.floor(width), height: Math.floor(height) };
   let context = null;
+  let contextKind = null;
+  let webgl = null;
   function context2d() {
     if (!context) context = __container_canvas_context_impl(canvasId, state, null);
     return context;
   }
   const canvas = {
+    __containerCanvasId: canvasId,
     get width() { return state.width; },
     set width(value) {
       const number = Number(value);
@@ -340,14 +418,11 @@ function __container_create_offscreen_canvas(options) {
       state.height = Math.floor(number);
     },
     getContext: function(kind) {
-      // HTML and WeChat mini-game canvases return null for an unsupported
-      // context id. Engines probe "webgl" and fall back to "2d"; throwing
-      // aborts that probe before the fallback runs. WebGL itself is not
-      // implemented on this software path.
-      if (String(kind || "2d") !== "2d") return null;
-      const value = context2d();
-      if (!value.canvas) value.canvas = canvas;
-      return value;
+      return __container_canvas_context_for(canvas, kind, function() {
+        const value = context2d();
+        if (!value.canvas) value.canvas = canvas;
+        return value;
+      }, function() { return webgl || (webgl = __container_create_webgl_context(canvas)); }, function() { return contextKind; }, function(next) { contextKind = next; });
     },
     toDataURL: function() {
       const error = { errMsg: name + ":fail toDataURL requires a host snapshot provider", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
@@ -378,6 +453,8 @@ function __container_create_game_canvas() {
   };
   const canvasId = "game";
   let context = null;
+  let contextKind = null;
+  let webgl = null;
   function context2d() {
     if (!context) {
       context = __container_canvas_context_impl(canvasId, size, null);
@@ -388,6 +465,7 @@ function __container_create_game_canvas() {
   // it an instance-owned mutable layer instead of Object.prototype.
   const canvasPrototype = Object.create(Object.prototype);
   const canvas = Object.create(canvasPrototype);
+  Object.defineProperty(canvas, "__containerCanvasId", { value: canvasId });
   Object.defineProperties(canvas, {
     width: {
       get: function() { return size.width; },
@@ -405,13 +483,14 @@ function __container_create_game_canvas() {
     },
     getContext: {
       value: function(kind) {
-        // Same null-return contract as the offscreen canvas. A screen canvas
-        // also exposes the standard context.canvas back-reference; canvas
-        // renderers read its bitmap size while applying transforms.
-        if (String(kind || "2d") !== "2d") return null;
-        const value = context2d();
-        if (!value.canvas) value.canvas = canvas;
-        return value;
+        // A screen canvas exposes context.canvas so renderers can read its
+        // bitmap size while applying transforms. The first context kind wins;
+        // a later request for the other kind returns null, matching HTML.
+        return __container_canvas_context_for(canvas, kind, function() {
+          const value = context2d();
+          if (!value.canvas) value.canvas = canvas;
+          return value;
+        }, function() { return webgl || (webgl = __container_create_webgl_context(canvas)); }, function() { return contextKind; }, function(next) { contextKind = next; });
       },
       enumerable: true
     },

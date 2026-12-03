@@ -881,6 +881,7 @@ mod tests {
                 width: 2,
                 height: 1,
                 reserve: true,
+                bitmaps: Vec::new(),
                 commands: vec![crate::CanvasCommand {
                     op: op.into(),
                     args,
@@ -918,6 +919,7 @@ mod tests {
             width: 32,
             height: 32,
             reserve: false,
+            bitmaps: Vec::new(),
             commands: vec![crate::CanvasCommand {
                 op: "fillText".into(),
                 args: vec![

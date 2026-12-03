@@ -9,6 +9,7 @@ fn frame(commands: &[(&str, Value)]) -> CanvasFrame {
         width: 64,
         height: 56,
         reserve: false,
+        bitmaps: Vec::new(),
         commands: commands
             .iter()
             .map(|(op, args)| CanvasCommand {

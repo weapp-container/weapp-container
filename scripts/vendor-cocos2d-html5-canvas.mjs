@@ -43,9 +43,9 @@ if (!boot.includes(loader)) throw new Error('CCBoot loadTxt node fallback not fo
 boot = boot.replace(loader, loaderReplacement)
 const blend = /sys\._supportCanvasNewBlendModes = \(function\(\)\{[\s\S]*?\}\)\(\);/
 if (!blend.test(boot)) throw new Error('canvas blend probe not found')
-boot = boot.replace(blend, `// This runtime does not read canvas pixels back and does not apply
-    // globalCompositeOperation. The upstream probe called getImageData after
-    // drawImage, which cannot observe a blend here. Report blend modes unsupported.
+boot = boot.replace(blend, `// Composite modes are applied, but this runtime has no getImageData, so the
+    // upstream probe cannot observe a blend. Leave Cocos on the legacy tint
+    // path instead of reporting new blend modes as supported.
     sys._supportCanvasNewBlendModes = false;`)
 
 const parts = files.map((file) => file === 'CCBoot.js' ? boot : readFileSync(path.join(source, file), 'utf8'))
@@ -54,8 +54,7 @@ const header = `/* Cocos2d-html5 canvas subset.
  * License: MIT (see LICENSE.upstream).
  * Modules: CCBoot.js, core, actions, shape-nodes.
  * Adaptations: the Node filesystem fallback in loadTxt was removed; the canvas
- * blend-mode probe is forced off because this software canvas does not read
- * pixels back or apply composite modes.
+ * blend-mode probe stays off because this runtime has no getImageData.
  */
 `
 const body = `${header}${parts.join('\n;\n')}\n;\nmodule.exports = cc;\n`

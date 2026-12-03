@@ -168,6 +168,8 @@ pub(crate) fn validate_canvas_draw_payload(
                 | "fillText"
                 | "strokeText"
                 | "drawImage"
+                | "setGlobalCompositeOperation"
+                | "setImageSmoothing"
                 | "save"
                 | "restore"
                 | "translate"

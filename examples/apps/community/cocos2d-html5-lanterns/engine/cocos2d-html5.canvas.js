@@ -3,8 +3,7 @@
  * License: MIT (see LICENSE.upstream).
  * Modules: CCBoot.js, core, actions, shape-nodes.
  * Adaptations: the Node filesystem fallback in loadTxt was removed; the canvas
- * blend-mode probe is forced off because this software canvas does not read
- * pixels back or apply composite modes.
+ * blend-mode probe stays off because this runtime has no getImageData.
  */
 /****************************************************************************
  Copyright (c) 2011-2012 cocos2d-x.org
@@ -1878,9 +1877,9 @@ var _initSys = function () {
     };
 
     //Whether or not the Canvas BlendModes are supported.
-    // This runtime does not read canvas pixels back and does not apply
-    // globalCompositeOperation. The upstream probe called getImageData after
-    // drawImage, which cannot observe a blend here. Report blend modes unsupported.
+    // Composite modes are applied, but this runtime has no getImageData, so the
+    // upstream probe cannot observe a blend. Leave Cocos on the legacy tint
+    // path instead of reporting new blend modes as supported.
     sys._supportCanvasNewBlendModes = false;
 
     // Adjust mobile css settings

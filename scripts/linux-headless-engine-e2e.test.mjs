@@ -132,14 +132,19 @@ async function inspectRaster(file) {
   const bytes = Buffer.from(snapshot.pixels)
   const colors = new Set()
   let opaque = 0
-  for (let index = 0; index < bytes.length; index += 16) {
+  let sprite = 0
+  for (let index = 0; index < bytes.length; index += 4) {
     if (bytes[index + 3] !== 0) opaque += 1
-    colors.add(bytes.readUInt32BE(index))
+    if (index % 16 === 0) colors.add(bytes.readUInt32BE(index))
+    if (bytes[index] === 255 && bytes[index + 1] === 0 && bytes[index + 2] === 180 && bytes[index + 3] === 255) {
+      sprite += 1
+    }
   }
   return {
     width: snapshot.width,
     height: snapshot.height,
     opaque,
+    sprite,
     colors: colors.size,
     sha256: createHash('sha256').update(bytes).digest('hex'),
     png: rgbaToPng(snapshot.width, snapshot.height, bytes),
@@ -181,9 +186,14 @@ test('linux headless e2e plays the cocos2d-html5 canvas lantern scene', { timeou
     assert.equal(started.bootError, '')
     assert.equal(started.engine, 'Cocos2d-JS v3.17')
     assert.equal(started.render, 'canvas')
-    assert.equal(started.limits.webgl, null)
+    assert.equal(started.spriteWidth, 32)
+    assert.equal(started.spriteHeight, 32)
+    assert.equal(started.spriteError, '')
+    assert.equal(started.limits.webgl, 'software')
     assert.equal(started.limits.webgl2, null)
     assert.equal(started.limits.webglError, null)
+    assert.deepEqual(started.limits.webglClear, [0, 255, 0, 255])
+    assert.equal(started.limits.webglCompile, false)
     assert.equal(started.limits.webAssembly, 'undefined')
     assert.equal(started.limits.wxWebAssembly, 'undefined')
     assert.equal(started.limits.audioContext, 'undefined')
@@ -197,6 +207,7 @@ test('linux headless e2e plays the cocos2d-html5 canvas lantern scene', { timeou
     const scene = await inspectRaster(playedShot)
     assert.ok(menu.opaque > 100, 'startup raster is empty')
     assert.ok(menu.colors > 4, 'startup raster is a flat clear')
+    assert.ok(scene.sprite > 32, `sprite bitmap did not paint, matched ${scene.sprite} pixels`)
     assert.notEqual(menu.sha256, scene.sha256, 'touch and animation did not change the canvas')
     const report = JSON.parse(await readFile(path.join(directory, 'played-report.json'), 'utf8'))
     assert.equal(report.status, 'passed')
