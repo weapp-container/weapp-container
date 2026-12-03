@@ -28,23 +28,35 @@ cargo run -p container-simulator --features quickjs-native -- run --pack artifac
 That is headless simulator evidence. It does not certify WeChat DevTools, a
 GPU, or a device.
 
-## What this path cannot run
+## What this path can and cannot run
 
-Probed from the same game before the engine starts:
+Probed from the same game before the engine starts, on a separate offscreen
+canvas so the scene itself stays on the 2D renderer:
 
-- `canvas.getContext('webgl')` returns a software drawing buffer. `clear` and
-  `readPixels` work. Shader compilation fails and `drawArrays` raises
-  `INVALID_OPERATION`. There is no GPU and no GLSL execution, so Unity WeChat
-  exports and Cocos Creator 3.x still cannot render. `getContext('webgl2')`
-  returns `null`.
+- `canvas.getContext('webgl')` is a software drawing buffer, not a GPU.
+  `clear`, `readPixels`, and a GLSL ES 1.00 subset run on the CPU. The subset
+  compiles straight-line shaders (attributes, uniforms, varyings, swizzles,
+  `vec` / `mat4` constructors, `texture2D`, and a few math helpers) and
+  `drawArrays` / `drawElements` rasterize triangles into that buffer. The
+  probe paints a red triangle and reads `[255, 0, 0, 255]` back. Shaders that
+  use `if`, loops, `discard`, or arrays fail compilation with a log.
+- `getContext('webgl2')` returns `null`. There is no depth or stencil buffer,
+  so `DEPTH_BITS` is 0 and depth test does not change pixels. Points, lines,
+  and draws to a bound framebuffer are rejected. Mipmaps are not filtered.
+  Triangles with a vertex at `w <= 0` are dropped rather than clipped.
+- That is enough for the sprite-shader shape used by Cocos2d and Cocos
+  Creator 2.x builtins (`CC_PMatrix * a_position`, `texture2D(CC_Texture0, …)`).
+  It is not enough to boot a Cocos Creator or Unity export. Creator 3.x
+  shaders and Unity's generated shaders use syntax this subset rejects.
 - `WebAssembly` and `WXWebAssembly` are absent. Unity's mini-game player is a
   wasm build, so it cannot be instantiated here.
 - `AudioContext` is absent. Bitmap `drawImage` covers decoded PNG, BMP, and
   raw RGBA images up to 2048px on a side. Canvas-to-canvas copies use the last
   committed snapshot of the source, not pixels still queued in the current
   batch. Package-relative `Image.src` works only when that path is already in
-  the synchronous file snapshot.
-- Laya and Egret WeChat adapters are WebGL-first and were not vendored. They
-  stop once they compile a shader or call `drawArrays`.
+  the synchronous file snapshot. `getImageData` / `putImageData` are still
+  absent, so Cocos's blend-mode probe stays off.
+- Laya and Egret WeChat adapters were not vendored. A shader inside this
+  subset could draw; anything outside it still fails at compile.
 
 Do not read a passing run as GPU or WeChat runtime parity.
