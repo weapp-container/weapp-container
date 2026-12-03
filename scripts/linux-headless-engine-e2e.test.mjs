@@ -9,7 +9,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 // Cocos2d-html5 canvas scene through the same QuickJS pack/run path as
-// pnpm e2e:linux-headless. This does not start WebGL, wasm, official WeChat
+// pnpm e2e:linux-headless. The game also paints one software-WebGL triangle
+// on an offscreen canvas. This does not start wasm, official WeChat
 // DevTools, or a device.
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const binary = process.env.WEAPP_SIMULATOR_BIN
@@ -193,7 +194,10 @@ test('linux headless e2e plays the cocos2d-html5 canvas lantern scene', { timeou
     assert.equal(started.limits.webgl2, null)
     assert.equal(started.limits.webglError, null)
     assert.deepEqual(started.limits.webglClear, [0, 255, 0, 255])
-    assert.equal(started.limits.webglCompile, false)
+    assert.equal(started.limits.webglCompile, true)
+    assert.equal(started.limits.webglLog, '')
+    assert.deepEqual(started.limits.webglTriangle, [255, 0, 0, 255])
+    assert.equal(started.limits.webglDrawError, 0)
     assert.equal(started.limits.webAssembly, 'undefined')
     assert.equal(started.limits.wxWebAssembly, 'undefined')
     assert.equal(started.limits.audioContext, 'undefined')

@@ -1,16 +1,19 @@
 // Lantern catcher built with Cocos2d-html5's canvas renderer, plus one
 // cc.Sprite whose pixels come from a decoded PNG. WebGL is probed on a
-// separate canvas so the screen canvas stays 2D. The probe can clear and
-// read pixels; it cannot compile shaders. WebAssembly is still absent.
+// separate canvas so the screen canvas stays 2D. The probe clears, compiles
+// a one-line shader, and paints a red triangle. WebAssembly is still absent.
 var SPRITE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAALUlEQVR4nO3OIQEAAAwCMPrneT8eAzMxvzTXpQgICAgICAgICAgICAgICKwDD0AwyJci7HnYAAAAAElFTkSuQmCC';
 var spriteImage = wx.createImage();
 spriteImage.src = SPRITE_PNG;
 var limits = (function() {
-  var probe = wx.createOffscreenCanvas({ type: '2d', width: 2, height: 2 });
+  var probe = wx.createOffscreenCanvas({ type: '2d', width: 4, height: 4 });
   var webgl = null;
   var webglError = null;
   var webglClear = null;
   var webglCompile = null;
+  var webglTriangle = null;
+  var webglLog = '';
+  var webglDrawError = null;
   try {
     webgl = probe.getContext('webgl');
     if (webgl) {
@@ -19,10 +22,29 @@ var limits = (function() {
       var pixels = new Uint8Array(4);
       webgl.readPixels(0, 0, 1, 1, webgl.RGBA, webgl.UNSIGNED_BYTE, pixels);
       webglClear = [pixels[0], pixels[1], pixels[2], pixels[3]];
+      var vertex = webgl.createShader(webgl.VERTEX_SHADER);
+      webgl.shaderSource(vertex, 'attribute vec2 a_position;void main(){gl_Position=vec4(a_position,0.0,1.0);}');
+      webgl.compileShader(vertex);
       var shader = webgl.createShader(webgl.FRAGMENT_SHADER);
       webgl.shaderSource(shader, 'void main(){gl_FragColor=vec4(1.0,0.0,0.0,1.0);}');
       webgl.compileShader(shader);
       webglCompile = webgl.getShaderParameter(shader, webgl.COMPILE_STATUS);
+      var program = webgl.createProgram();
+      webgl.attachShader(program, vertex);
+      webgl.attachShader(program, shader);
+      webgl.linkProgram(program);
+      webgl.useProgram(program);
+      var buffer = webgl.createBuffer();
+      webgl.bindBuffer(webgl.ARRAY_BUFFER, buffer);
+      webgl.bufferData(webgl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), webgl.STATIC_DRAW);
+      var location = webgl.getAttribLocation(program, 'a_position');
+      webgl.enableVertexAttribArray(location);
+      webgl.vertexAttribPointer(location, 2, webgl.FLOAT, false, 0, 0);
+      webgl.drawArrays(webgl.TRIANGLES, 0, 3);
+      webgl.readPixels(0, 0, 1, 1, webgl.RGBA, webgl.UNSIGNED_BYTE, pixels);
+      webglTriangle = [pixels[0], pixels[1], pixels[2], pixels[3]];
+      webglDrawError = webgl.getError();
+      webglLog = webgl.getShaderInfoLog(vertex) || webgl.getShaderInfoLog(shader) || webgl.getProgramInfoLog(program) || '';
     }
   } catch (error) {
     webglError = error && (error.code || error.message) || String(error);
@@ -35,6 +57,9 @@ var limits = (function() {
     webglError: webglError,
     webglClear: webglClear,
     webglCompile: webglCompile,
+    webglTriangle: webglTriangle,
+    webglDrawError: webglDrawError,
+    webglLog: webglLog,
     webgl2: webgl2 ? 'present' : null,
     webAssembly: typeof WebAssembly,
     wxWebAssembly: typeof WXWebAssembly,
