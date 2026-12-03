@@ -1,5 +1,12 @@
 # @weapp-container/agent
 
+## 0.1.2
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-container/container-manifest@1.0.0
+
 ## 0.1.1
 
 ### Patch Changes

@@ -6,39 +6,87 @@
   dir: tools/container-manifest
   intents:
     - unified-runtime-platforms
+"@weapp-container/container-manifest@1.0.0":
+  dir: tools/container-manifest
+  intents:
+    - production-consumer
 "@weapp-container/node@0.2.0":
   dir: packages/node
   intents:
     - unified-runtime-platforms
+"@weapp-container/node@1.0.0":
+  dir: packages/node
+  intents:
+    - production-consumer
 "@weapp-container/runtime-darwin-arm64@0.1.1":
   dir: packages/runtime/darwin-arm64
   intents:
     - unified-runtime-platforms
+"@weapp-container/runtime-darwin-arm64@1.0.0":
+  dir: packages/runtime/darwin-arm64
+  intents:
+    - production-consumer
 "@weapp-container/runtime-darwin-x64@0.1.1":
   dir: packages/runtime/darwin-x64
   intents:
     - unified-runtime-platforms
+"@weapp-container/runtime-darwin-x64@1.0.0":
+  dir: packages/runtime/darwin-x64
+  intents:
+    - production-consumer
 "@weapp-container/runtime-linux-arm64-musl@0.1.1":
   dir: packages/runtime/linux-arm64-musl
   intents:
     - unified-runtime-platforms
+"@weapp-container/runtime-linux-arm64-musl@1.0.0":
+  dir: packages/runtime/linux-arm64-musl
+  intents:
+    - production-consumer
 "@weapp-container/runtime-linux-arm64@0.1.1":
   dir: packages/runtime/linux-arm64
   intents:
     - unified-runtime-platforms
+"@weapp-container/runtime-linux-arm64@1.0.0":
+  dir: packages/runtime/linux-arm64
+  intents:
+    - production-consumer
 "@weapp-container/runtime-linux-x64-musl@0.1.1":
   dir: packages/runtime/linux-x64-musl
   intents:
     - unified-runtime-platforms
+"@weapp-container/runtime-linux-x64-musl@1.0.0":
+  dir: packages/runtime/linux-x64-musl
+  intents:
+    - production-consumer
 "@weapp-container/runtime-linux-x64@0.1.1":
   dir: packages/runtime/linux-x64
   intents:
     - unified-runtime-platforms
+"@weapp-container/runtime-linux-x64@1.0.0":
+  dir: packages/runtime/linux-x64
+  intents:
+    - production-consumer
 "@weapp-container/runtime-win32-arm64@0.1.1":
   dir: packages/runtime/win32-arm64
   intents:
     - unified-runtime-platforms
+"@weapp-container/runtime-win32-arm64@1.0.0":
+  dir: packages/runtime/win32-arm64
+  intents:
+    - production-consumer
 "@weapp-container/runtime-win32-x64@0.1.1":
   dir: packages/runtime/win32-x64
   intents:
     - unified-runtime-platforms
+"@weapp-container/runtime-win32-x64@1.0.0":
+  dir: packages/runtime/win32-x64
+  intents:
+    - production-consumer
+"@weapp-container/vite@1.0.0":
+  dir: packages/vite
+  intents:
+    - production-consumer
+"@weapp-container/vitest@1.0.0":
+  dir: packages/vitest
+  intents:
+    - production-consumer

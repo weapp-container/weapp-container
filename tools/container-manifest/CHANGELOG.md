@@ -1,5 +1,11 @@
 # @weapp-container/container-manifest
 
+## 1.0.0
+
+### Major Changes
+
+- 支持 Node 22 和 Node 24 的稳定 npm 消费路径，提供跨平台 runtime、Vite/Vitest 集成和独立 consumer smoke 验收。
+
 ## 0.2.0
 
 ### Minor Changes
