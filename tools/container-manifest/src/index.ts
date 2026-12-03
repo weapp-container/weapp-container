@@ -1,4 +1,4 @@
-import type { BuildResult, PackOptions, Diagnostic, CapabilityOverrides, CapabilityStatus, JsonObject, Route, WxmlDocument, WxmlNode, WxmlDirectives, CssRule, CssDeclaration, ViewDocument, ViewExpression, ViewScript } from './types.ts';
+import type { BuildResult, PackOptions, Diagnostic, CapabilityOverrides, CapabilityStatus, JsonObject, Route, WxmlDocument, WxmlNode, ViewDocument, ViewScript } from './types.ts';
 import { errorInfo } from './types.ts';
 export type { BuildResult, PackOptions, Diagnostic, Manifest, WxmlDocument, WxmlNode, CssRule, CapabilityOverrides } from './types.ts';
 import { promises as fs } from 'node:fs';
