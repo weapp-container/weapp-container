@@ -1,6 +1,6 @@
 {
   "name": "@weapp-container/node",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Isolated real-runtime mini-program integration testing",
   "license": "Apache-2.0",

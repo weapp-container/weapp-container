@@ -1,6 +1,6 @@
 {
   "name": "@weapp-container/vitest",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "type": "module",
   "description": "Vite artifact plugin and isolated Vitest fixtures for Weapp Container",
   "license": "Apache-2.0",

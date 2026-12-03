@@ -1,6 +1,6 @@
 {
   "name": "@weapp-container/runtime-win32-arm64",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "type": "module",
   "description": "Real QuickJS test host for Weapp Container on Windows arm64",
   "license": "Apache-2.0",
