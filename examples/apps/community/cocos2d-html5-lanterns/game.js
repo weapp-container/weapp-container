@@ -1,7 +1,8 @@
 // Lantern catcher built with Cocos2d-html5's canvas renderer, plus one
 // cc.Sprite whose pixels come from a decoded PNG. WebGL is probed on a
 // separate canvas so the screen canvas stays 2D. The probe clears, compiles
-// a one-line shader, and paints a red triangle. WebAssembly is still absent.
+// a one-line shader, and paints a red triangle. A Clang wasm object is
+// instantiated on the software WebAssembly / WXWebAssembly surface.
 var SPRITE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAALUlEQVR4nO3OIQEAAAwCMPrneT8eAzMxvzTXpQgICAgICAgICAgICAgICKwDD0AwyJci7HnYAAAAAElFTkSuQmCC';
 var spriteImage = wx.createImage();
 spriteImage.src = SPRITE_PNG;
@@ -52,6 +53,65 @@ var limits = (function() {
   var webgl2 = null;
   try { webgl2 = probe.getContext('webgl2'); }
   catch (error) { webgl2 = null; }
+  // clang-18 --target=wasm32 -c -O2 -nostdlib fixtures/linux-headless-e2e/clang-add.c
+  // Relocatable object, not a linked player. Imports env memory and table.
+  var WASM_B64 = 'AGFzbQEAAAABkYCAgAADYAJ/fwF/YAJ/fwBgAX8BfwK6gICAAAIDZW52D19fbGluZWFyX21lbW9yeQIAAANlbnYZX19pbmRpcmVjdF9mdW5jdGlvbl90YWJsZQFwAAADhICAgAADAAECB5aAgIAAAwNhZGQAAAVzdG9yZQABBGxvYWQAAgqbgICAAAMHACABIABqCwkAIAAgATYCAAsHACAAKAIACwCrgICAAAdsaW5raW5nAgicgICAAAMApAEAA2FkZACkAQEFc3RvcmUApAECBGxvYWQAuICAgAAJcHJvZHVjZXJzAQxwcm9jZXNzZWQtYnkBDFVidW50dSBjbGFuZxExOC4xLjMgKDF1YnVudHUxKQCsgICAAA90YXJnZXRfZmVhdHVyZXMCKw9tdXRhYmxlLWdsb2JhbHMrCHNpZ24tZXh0';
+  var wasmAdd = null;
+  var wasmLoad = null;
+  var wasmMemory = null;
+  var wxWasmAdd = null;
+  var wasmInstantiate = null;
+  var wasmError = null;
+  function wasmBytes(text) {
+    var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var out = [];
+    var buffer = 0;
+    var bits = 0;
+    for (var i = 0; i < text.length; i++) {
+      var value = alphabet.indexOf(text.charAt(i));
+      if (value < 0) continue;
+      buffer = (buffer << 6) | value;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        out.push((buffer >> bits) & 255);
+      }
+    }
+    return new Uint8Array(out);
+  }
+  try {
+    var bytes = wasmBytes(WASM_B64);
+    var wasmModule = new WebAssembly.Module(bytes);
+    var memory = new WebAssembly.Memory({ initial: 1 });
+    var table = new WebAssembly.Table({ initial: 0, element: 'anyfunc' });
+    var instance = new WebAssembly.Instance(wasmModule, {
+      env: { __linear_memory: memory, __indirect_function_table: table },
+    });
+    wasmAdd = instance.exports.add(20, 22);
+    instance.exports.store(4, 16909060);
+    wasmLoad = instance.exports.load(4);
+    var view = new Uint8Array(memory.buffer);
+    wasmMemory = (view[4] | (view[5] << 8) | (view[6] << 16) | (view[7] << 24)) >>> 0;
+    var pending = WebAssembly.instantiate(bytes, {
+      env: {
+        __linear_memory: new WebAssembly.Memory({ initial: 1 }),
+        __indirect_function_table: new WebAssembly.Table({ initial: 0, element: 'anyfunc' }),
+      },
+    });
+    if (pending && typeof pending.then === 'function') {
+      wasmInstantiate = 'promise';
+      pending.then(function() {}, function() {});
+    }
+    var wxInstance = new WXWebAssembly.Instance(wasmModule, {
+      env: {
+        __linear_memory: new WXWebAssembly.Memory({ initial: 1 }),
+        __indirect_function_table: new WXWebAssembly.Table({ initial: 0, element: 'anyfunc' }),
+      },
+    });
+    wxWasmAdd = wxInstance.exports.add(7, 35);
+  } catch (error) {
+    wasmError = error && (error.message || error.errMsg) || String(error);
+  }
   return {
     webgl: webgl ? 'software' : null,
     webglError: webglError,
@@ -63,6 +123,12 @@ var limits = (function() {
     webgl2: webgl2 ? 'present' : null,
     webAssembly: typeof WebAssembly,
     wxWebAssembly: typeof WXWebAssembly,
+    wasmAdd: wasmAdd,
+    wasmLoad: wasmLoad,
+    wasmMemory: wasmMemory,
+    wxWasmAdd: wxWasmAdd,
+    wasmInstantiate: wasmInstantiate,
+    wasmError: wasmError,
     audioContext: typeof (globalThis.AudioContext || globalThis.webkitAudioContext),
   };
 })();

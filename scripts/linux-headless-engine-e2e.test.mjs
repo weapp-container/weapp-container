@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url'
 
 // Cocos2d-html5 canvas scene through the same QuickJS pack/run path as
 // pnpm e2e:linux-headless. The game also paints one software-WebGL triangle
-// on an offscreen canvas. This does not start wasm, official WeChat
-// DevTools, or a device.
+// and instantiates a small Clang wasm object. This does not boot Unity or
+// Cocos Creator, and it does not use official WeChat DevTools or a device.
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const binary = process.env.WEAPP_SIMULATOR_BIN
   || path.join(root, 'target/debug/weapp-simulator')
@@ -198,8 +198,14 @@ test('linux headless e2e plays the cocos2d-html5 canvas lantern scene', { timeou
     assert.equal(started.limits.webglLog, '')
     assert.deepEqual(started.limits.webglTriangle, [255, 0, 0, 255])
     assert.equal(started.limits.webglDrawError, 0)
-    assert.equal(started.limits.webAssembly, 'undefined')
-    assert.equal(started.limits.wxWebAssembly, 'undefined')
+    assert.equal(started.limits.webAssembly, 'object')
+    assert.equal(started.limits.wxWebAssembly, 'object')
+    assert.equal(started.limits.wasmAdd, 42)
+    assert.equal(started.limits.wasmLoad, 0x01020304)
+    assert.equal(started.limits.wasmMemory, 0x01020304)
+    assert.equal(started.limits.wxWasmAdd, 42)
+    assert.equal(started.limits.wasmInstantiate, 'promise')
+    assert.equal(started.limits.wasmError, null)
     assert.equal(started.limits.audioContext, 'undefined')
     assert.ok(started.frames >= 1, 'director did not paint a frame')
     assert.equal(started.score, 0)
