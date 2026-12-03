@@ -14,6 +14,17 @@ Use the desktop DevTools from the [download page](https://container.weapp.dev/do
 
 For application integration, start with the public SDK package or release archive for your platform. See the [SDK release status](docs/public-sdk-release.en.md).
 
+### Node test integration
+
+Install the Node bindings directly from npm. Supported Node versions are `22.23.4+` and `24.22.1+`. npm selects the matching QuickJS runtime for the current platform without Rust.
+
+```sh
+npm install @weapp-container/node
+npm install -D @weapp-container/vite @weapp-container/vitest vite vitest weapp-vite
+```
+
+Configure `weapp()` and `weappContainer()` together in `vite.config.ts` or `vitest.config.ts`. Test files import `test` and `expect` from `@weapp-container/vitest`. See [`packages/node/README.en.md`](packages/node/README.en.md) and [`packages/vitest/README.en.md`](packages/vitest/README.en.md) for the API and lifecycle contract.
+
 ## Repository development checks
 
 These commands are for maintainers and contributors, not required to install or preview the application.

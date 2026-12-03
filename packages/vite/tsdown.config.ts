@@ -5,7 +5,7 @@ export default defineConfig({
   format: ['esm'],
   dts: true,
   clean: true,
-  target: 'node24',
+  target: 'node22',
   shims: true,
   failOnWarn: true,
 })

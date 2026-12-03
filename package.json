@@ -103,6 +103,7 @@
     "testing:bench": "node scripts/benchmark-test-runtime.mjs",
     "testing:typecheck": "pnpm test:types",
     "testing:install:test": "pnpm testing:package && pnpm build && node scripts/test-test-runtime-install.mjs",
+    "testing:npm:consumer": "node scripts/test-npm-consumer.mjs",
     "build": "turbo run build",
     "lint": "eslint scripts tools/documentation tools/runtime-artifacts repoctl.config.ts && turbo run lint",
     "typecheck": "turbo run typecheck",

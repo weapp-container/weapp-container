@@ -12,6 +12,17 @@
 
 在应用中集成时，从对应平台的公开 SDK 包或发行归档开始，见下方[SDK 发行状态](docs/public-sdk-release.md)。
 
+### Node 测试集成
+
+Node 测试绑定可以直接从 npm 安装。支持 Node `22.23.4+` 和 `24.22.1+`，npm 会自动选择当前平台的 QuickJS runtime，不需要 Rust。
+
+```sh
+npm install @weapp-container/node
+npm install -D @weapp-container/vite @weapp-container/vitest vite vitest weapp-vite
+```
+
+在 `vite.config.ts` 或 `vitest.config.ts` 中同时配置 `weapp()` 和 `weappContainer()`。测试文件从 `@weapp-container/vitest` 导入 `test` 与 `expect`。完整 API 和生命周期约束见 [`packages/node/README.md`](packages/node/README.md) 与 [`packages/vitest/README.md`](packages/vitest/README.md)。
+
 ### 厂商小程序定制
 
 用 CLI 创建可独立维护的品牌项目，修改首页、Logo 和颜色，在本地 Web Player 迭代，再导出 Android 和 iOS 都可加载的 portable pack。已有项目可从兼容性检查开始。 [厂商快速开始](docs/vendor-onboarding.md)
