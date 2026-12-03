@@ -19,7 +19,7 @@ const EXCLUDED_PATHS = [
   /(?:^|\/)node_modules\//,
   /(?:^|\/)(?:target|dist|generated|gen)\//,
   /(?:^|\/)(?:fixtures?|tests?)\//,
-  /(?:^|\/)(?:test|tests|__tests__|test-support)(?:[._-]|\/|$)/i,
+  /(?:^|\/)(?:tests?|__tests__|test-support)(?:[._/\-]|$)/i,
   /(?:^|\/)(?:test|tests|__tests__)[^/]*\.[^.]+$/i,
   /(?:^|\/)(?:test|tests|__tests__)[._-][^/]*\.[^.]+$/i,
   /(?:^|\/)[^/]+(?:[._-](?:test|tests|spec|smoke))(?:[._-][^/]*)?\.[^.]+$/i,
