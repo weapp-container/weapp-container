@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { deflateSync } from 'node:zlib'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// Cocos2d-html5 canvas scene through the same QuickJS pack/run path as
+// pnpm e2e:linux-headless. This does not start WebGL, wasm, official WeChat
+// DevTools, or a device.
+const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
+const binary = process.env.WEAPP_SIMULATOR_BIN
+  || path.join(root, 'target/debug/weapp-simulator')
+const packer = path.join(root, 'tools/container-manifest/bin/container-pack.mjs')
+const game = path.join(root, 'examples/apps/community/cocos2d-html5-lanterns')
+const bootScript = path.join(root, 'fixtures/linux-headless-e2e/cocos-lanterns-boot.script.jsonl')
+const script = path.join(root, 'fixtures/linux-headless-e2e/cocos-lanterns.script.jsonl')
+const evidencePng = process.env.WEAPP_ENGINE_E2E_PNG
+
+function run(command, args) {
+  const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  if (result.error) throw result.error
+  if (result.status !== 0) {
+    throw new Error(`${path.basename(command)} exited ${result.status}\n${result.stderr}\n${result.stdout}`)
+  }
+  return result
+}
+
+function parseJsonValues(text) {
+  const values = []
+  let index = 0
+  while (index < text.length) {
+    while (index < text.length && ' \n\r\t'.includes(text[index])) index += 1
+    if (index >= text.length) break
+    const start = index
+    let depth = 0
+    let inString = false
+    let escaped = false
+    for (; index < text.length; index += 1) {
+      const char = text[index]
+      if (inString) {
+        if (escaped) escaped = false
+        else if (char === '\\') escaped = true
+        else if (char === '"') inString = false
+        continue
+      }
+      if (char === '"') inString = true
+      else if (char === '{' || char === '[') depth += 1
+      else if (char === '}' || char === ']') {
+        depth -= 1
+        if (depth === 0) {
+          index += 1
+          break
+        }
+      }
+    }
+    values.push(JSON.parse(text.slice(start, index)))
+  }
+  return values
+}
+
+function messageByRequest(values, requestId) {
+  for (const value of values) {
+    if (!Array.isArray(value.messages)) continue
+    const message = value.messages.find(item => item.requestId === requestId)
+    if (message) return message
+  }
+  return undefined
+}
+
+function assertAccepted(values) {
+  for (const value of values) {
+    if (value.simulatorControl) {
+      assert.equal(value.ok, true, JSON.stringify(value))
+      continue
+    }
+    for (const message of Array.isArray(value.messages) ? value.messages : []) {
+      if (message.op === 'error' || message.payload?.ok === false) {
+        assert.fail(`bridge rejected ${message.requestId || message.op}: ${JSON.stringify(message.payload)}`)
+      }
+    }
+  }
+}
+
+function pngChunk(type, data) {
+  const block = Buffer.concat([Buffer.from(type), data])
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(block.length - 4)
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(block) >>> 0)
+  return Buffer.concat([length, block, crc])
+}
+
+function crc32(buffer) {
+  let crc = -1
+  for (const byte of buffer) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+  }
+  return crc ^ -1
+}
+
+function rgbaToPng(width, height, pixels) {
+  const stride = width * 4
+  const raw = Buffer.alloc((stride + 1) * height)
+  for (let y = 0; y < height; y += 1) {
+    const row = y * (stride + 1)
+    raw[row] = 0
+    pixels.copy(raw, row + 1, y * stride, y * stride + stride)
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 6
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+async function inspectRaster(file) {
+  const snapshot = JSON.parse(await readFile(file, 'utf8'))
+  assert.equal(snapshot.format, 'rgba8-premultiplied')
+  assert.ok(snapshot.width > 0 && snapshot.height > 0)
+  assert.equal(snapshot.pixels.length, snapshot.width * snapshot.height * 4)
+  const bytes = Buffer.from(snapshot.pixels)
+  const colors = new Set()
+  let opaque = 0
+  for (let index = 0; index < bytes.length; index += 16) {
+    if (bytes[index + 3] !== 0) opaque += 1
+    colors.add(bytes.readUInt32BE(index))
+  }
+  return {
+    width: snapshot.width,
+    height: snapshot.height,
+    opaque,
+    colors: colors.size,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    png: rgbaToPng(snapshot.width, snapshot.height, bytes),
+  }
+}
+
+function simulate(pack, { script: scriptPath, snapshot, report }) {
+  const args = ['run', '--pack', pack, '--engine', 'quickjs', '--snapshot', snapshot, '--report', report]
+  if (scriptPath) args.push('--script', scriptPath)
+  return parseJsonValues(run(binary, args).stdout)
+}
+
+test('linux headless e2e plays the cocos2d-html5 canvas lantern scene', { timeout: 180_000 }, async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'weapp-cocos-e2e-'))
+  try {
+    const pack = path.join(directory, 'lanterns')
+    run(process.execPath, [packer, game, '--game', '--out', pack, '--compiler-commit', 'linux-headless-engine-e2e'])
+    const manifest = JSON.parse(await readFile(path.join(pack, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.schemaVersion, 4)
+    assert.equal(manifest.app.entryModule, 'game.js')
+    assert.ok(manifest.modules.some(module => module.id === 'module:engine/cocos2d-html5.canvas.js'))
+
+    const earlyShot = path.join(directory, 'early.json')
+    const playedShot = path.join(directory, 'played.json')
+    const early = simulate(pack, {
+      script: bootScript, snapshot: earlyShot, report: path.join(directory, 'early-report.json'),
+    })
+    assert.equal(early[0].route, null)
+    const played = simulate(pack, { script, snapshot: playedShot, report: path.join(directory, 'played-report.json') })
+    assertAccepted(played)
+    const before = messageByRequest(played, 'status-before')
+    const touch = messageByRequest(played, 'touch-lantern')
+    const after = messageByRequest(played, 'status-after')
+    assert.ok(before && touch && after, 'lantern script did not return status and touch')
+    assert.equal(touch.payload.ok, true)
+    assert.ok(touch.payload.listeners >= 1, 'touch did not reach a listener')
+    const started = before.payload.result[0]
+    const finished = after.payload.result[0]
+    assert.equal(started.bootError, '')
+    assert.equal(started.engine, 'Cocos2d-JS v3.17')
+    assert.equal(started.render, 'canvas')
+    assert.equal(started.limits.webgl, null)
+    assert.equal(started.limits.webgl2, null)
+    assert.equal(started.limits.webglError, null)
+    assert.equal(started.limits.webAssembly, 'undefined')
+    assert.equal(started.limits.wxWebAssembly, 'undefined')
+    assert.equal(started.limits.audioContext, 'undefined')
+    assert.ok(started.frames >= 1, 'director did not paint a frame')
+    assert.equal(started.score, 0)
+    assert.equal(started.alive, 4)
+    assert.equal(finished.score, 1)
+    assert.equal(finished.alive, 3)
+    assert.ok(finished.frames > started.frames, 'animation frames did not advance after the touch')
+    const menu = await inspectRaster(earlyShot)
+    const scene = await inspectRaster(playedShot)
+    assert.ok(menu.opaque > 100, 'startup raster is empty')
+    assert.ok(menu.colors > 4, 'startup raster is a flat clear')
+    assert.notEqual(menu.sha256, scene.sha256, 'touch and animation did not change the canvas')
+    const report = JSON.parse(await readFile(path.join(directory, 'played-report.json'), 'utf8'))
+    assert.equal(report.status, 'passed')
+    assert.equal(report.engine, 'quickjs')
+    assert.equal(report.route, null)
+    if (evidencePng) await writeFile(evidencePng, scene.png)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

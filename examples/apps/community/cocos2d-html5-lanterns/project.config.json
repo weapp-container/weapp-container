@@ -1,0 +1,8 @@
+{
+  "description": "Cocos2d-html5 canvas lantern catcher",
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "cocos2d-html5-lanterns",
+  "libVersion": "3.0.0",
+  "setting": { "es6": false, "minified": false, "urlCheck": false }
+}

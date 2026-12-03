@@ -173,6 +173,10 @@ pub(crate) fn validate_canvas_draw_payload(
                 | "translate"
                 | "rotate"
                 | "scale"
+                | "setTransform"
+                | "transform"
+                | "clip"
+                | "arcTo"
                 | "quadraticCurveTo"
                 | "bezierCurveTo"
         ) {
@@ -3696,6 +3700,31 @@ mod tests {
             )
             .expect_err("non-numeric dash offsets are rejected");
         assert_eq!(invalid_offset.code, ProviderErrorCode::InvalidRequest);
+    }
+
+    #[test]
+    fn canvas_provider_admits_transform_and_clip_commands() {
+        let mut provider = SandboxProvider::new();
+        let context = ProviderContext::default();
+        let accepted = provider
+            .call(
+                "wx.canvas.draw",
+                json!({
+                    "canvasId": "game",
+                    "commands": [
+                        {"op": "setTransform", "args": [1, 0, 0, 1, 0, 667]},
+                        {"op": "transform", "args": [1, 0, 0, -1, 0, 0]},
+                        {"op": "beginPath", "args": []},
+                        {"op": "arcTo", "args": [0, 0, 10, 10, 4]},
+                        {"op": "clip", "args": []}
+                    ]
+                })
+                .as_object()
+                .unwrap(),
+                &context,
+            )
+            .expect("renderer-supported transform commands reach canvas admission");
+        assert_eq!(accepted["errMsg"], "draw:ok");
     }
 
     #[test]
