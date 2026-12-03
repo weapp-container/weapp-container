@@ -7,6 +7,9 @@ import { BrowserBluetoothOwner } from './browser-bluetooth-owner.mjs'
 import { recorderSupport } from './browser-recorder-support.mjs'
 import { BrowserWavRecorder } from './browser-wav-recorder.mjs'
 import { HOST_API_RESOURCE_MAX_BYTES } from './worker-session-client.mjs'
+import { BrowserBinaryStore, BrowserPrivateFiles } from './browser-private-storage.mjs'
+import { installRecorder, installAudio } from './browser-media-services.mjs'
+export { BrowserBinaryStore, BrowserPrivateFiles } from './browser-private-storage.mjs'
 export const BROWSER_HOST_SERVICES_PROTOCOL = Object.freeze({ version: '1.0', nativeContext: true, ownerQueue: true })
 const MAX_CALLS = 256, MAX_EVENTS = 256, MAX_QUEUE_BYTES = 8 * 1024 * 1024, MAX_BINARY_BYTES = 32 * 1024 * 1024
 // Rust admits at most 256 pending calls. Device producers cannot consume their
@@ -73,111 +76,6 @@ message: error?.message || String(error), retryable: false,
 details: { errMsg: error?.errMsg || `${api.replace(/^wx\./, '')}:fail ${error?.message || String(error)}`,
   ...(error?.errCode === undefined ? {} : { errCode: error.errCode }), ...(error?.details || {}) } })
 
-/** Retained native buffers are scoped to this owner. Transfer out invalidates
- * the handle; explicit retain/release is bounded and expires on account change.
- */
-export class BrowserBinaryStore {
-  #values = new Map(); #bytes = 0; #scope; #closed = false
-  constructor(scope, { maxBytes = MAX_BINARY_BYTES } = {}) { this.#scope = scope; this.maxBytes = maxBytes }
-  put(value, { ttl = 30_000 } = {}) {
-    check(!this.#closed, 'binary owner closed', 'cancelled')
-    const bytes = value instanceof Uint8Array ? value.slice() : new Uint8Array(value).slice()
-    this.sweep(); check(bytes.byteLength <= this.maxBytes - this.#bytes, 'binary backpressure limit exceeded')
-    const handle = id('binary'); this.#values.set(handle, { bytes, refs: 1, expires: Date.now() + ttl }); this.#bytes += bytes.byteLength
-    return Object.freeze({ handle, byteLength: bytes.byteLength, scope: this.#scope })
-  }
-  get(handle) { this.sweep(); const value = this.#values.get(handle); check(value, 'binary handle released or expired', 'cancelled'); return value.bytes.slice() }
-  retain(handle) { const value = this.#values.get(handle); check(value && value.expires > Date.now(), 'binary handle expired', 'cancelled'); check(value.refs < 1024, 'binary retain limit exceeded'); value.refs++ }
-  release(handle) { const value = this.#values.get(handle); if (!value) return false; if (--value.refs === 0) { this.#values.delete(handle); this.#bytes -= value.bytes.byteLength } return true }
-  take(handle) { const value = this.get(handle); const stored = this.#values.get(handle); this.#bytes -= stored.bytes.byteLength; this.#values.delete(handle); return value.buffer }
-  sweep() { for (const [handle, value] of this.#values) if (value.expires <= Date.now()) { this.#values.delete(handle); this.#bytes -= value.bytes.byteLength } }
-  close() { this.#closed = true; this.#values.clear(); this.#bytes = 0 }
-  get size() { return this.#values.size }
-}
-
-/** Async OPFS operations are acknowledged only after close/flush. This class
- * intentionally offers no synchronous persistent-file or storage methods.
- */
-export class BrowserPrivateFiles {
-  #root; #scope; #closed = false; #urls = new Set(); #memory = new Map()
-  #pending = new Set(); #aborts = new Set(); #closeResult
-  constructor(scope, navigator = globalThis.navigator) { this.#scope = scope; this.navigator = navigator }
-  async initialize() {
-    if (this.navigator?.storage?.getDirectory) {
-      const digest = await crypto.subtle.digest('SHA-256', encoder.encode(this.#scope))
-      const folder = [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('')
-      const root = await this.navigator.storage.getDirectory()
-      this.#root = await root.getDirectoryHandle(`weapp-${folder}`, { create: true })
-    }
-    return this
-  }
-  path(path) {
-    check(!this.#closed, 'file owner closed', 'cancelled')
-    check(typeof path === 'string' && path.startsWith('wxfile://user/'), 'file path must be a managed wxfile://user/ path')
-    const parts = path.slice(14).split('/')
-    check(parts.length > 0 && parts.length <= 32 && parts.every(part => part && part !== '.' && part !== '..' && !/[\\\0]/.test(part)), 'invalid virtual file path')
-    return parts
-  }
-  async #parent(path, create = false) {
-    const parts = this.path(path); let parent = this.#root
-    check(parent, 'persistent files require OPFS', 'unsupported')
-    for (const part of parts.slice(0, -1)) parent = await parent.getDirectoryHandle(part, { create })
-    return [parent, parts.at(-1)]
-  }
-  write(path, data, options = {}) { return this.#track(this.#write(path,data,options)) }
-  #track(operation) { this.#pending.add(operation); void operation.then(()=>this.#pending.delete(operation),()=>this.#pending.delete(operation)); return operation }
-  async #write(path, data, { append = false } = {}) {
-    const parts = this.path(path); const bytes = data instanceof Blob ? data : new Blob([data])
-    check(bytes.size <= MAX_BINARY_BYTES, 'file exceeds per-write limit')
-    if (!this.#root) { this.#memory.set(parts.join('/'), append ? new Blob([this.#memory.get(parts.join('/')) || '', bytes]) : bytes); return }
-    const [parent, name] = await this.#parent(path, true); const file = await parent.getFileHandle(name, { create: true })
-    const stream = await file.createWritable({ keepExistingData: append })
-    const release={abort:()=>stream.abort(),error:null};this.#aborts.add(release)
-    try { if (append) await stream.seek((await file.getFile()).size); await stream.write(bytes); await stream.close();this.#aborts.delete(release) }
-    catch (error) {
-      try{await release.abort();this.#aborts.delete(release)}catch(cleanup){release.error=cleanup;throw new AggregateError([error,cleanup],'managed file write and abort failed')}
-      throw error
-    }
-  }
-  async read(path) {
-    const parts = this.path(path)
-    if (!this.#root) { const file = this.#memory.get(parts.join('/')); check(file, 'managed file does not exist'); return file }
-    const [parent, name] = await this.#parent(path); return (await parent.getFileHandle(name)).getFile()
-  }
-  remove(path) { return this.#track(this.#remove(path)) }
-  async #remove(path) { const parts = this.path(path); if (!this.#root) { check(this.#memory.delete(parts.join('/')), 'file does not exist'); return }
-    const [parent, name] = await this.#parent(path); await parent.removeEntry(name) }
-  async list(path) {
-    const parts = this.path(path); let directory = this.#root; check(directory, 'directory listing requires OPFS', 'unsupported')
-    for (const part of parts) directory = await directory.getDirectoryHandle(part)
-    const files = []; for await (const key of directory.keys()) files.push(key); return files.sort()
-  }
-  mkdir(path) { return this.#track(this.#mkdir(path)) }
-  async #mkdir(path) { const parts = this.path(path); let directory = this.#root; check(directory, 'directories require OPFS', 'unsupported'); for (const part of parts) directory = await directory.getDirectoryHandle(part, { create: true }) }
-  async temporary(blob, extension = 'bin') { const path = `wxfile://user/tmp/${id('file')}.${extension}`; await this.write(path, blob); return path }
-  async objectUrl(path) { const file=await this.read(path);check(!this.#closed,'file owner closed','cancelled');const url = URL.createObjectURL(file); this.#urls.add(url); return url }
-  releaseUrl(url) { if (this.#urls.has(url)) { URL.revokeObjectURL(url);this.#urls.delete(url) } }
-  close() {
-    if(this.#closeResult)return this.#closeResult
-    this.#closed=true
-    const retry=[...this.#aborts].filter(release=>release.error)
-    const closing=(async()=>{
-      for(const release of retry)try{await release.abort();this.#aborts.delete(release)}catch(error){release.error=error}
-      // Failed writes already report to their callers. Owner retirement waits
-      // their native terminals and fails only if a writable handle is retained.
-      while(this.#pending.size)await Promise.allSettled([...this.#pending])
-      const errors=[]
-      for(const url of this.#urls)try{URL.revokeObjectURL(url);this.#urls.delete(url)}catch(error){errors.push(error)}
-      this.#memory.clear()
-      errors.push(...[...this.#aborts].map(release=>release.error||new Error('managed writable stream did not close')))
-      if(errors.length)throw new AggregateError(errors,'managed file owner drain failed; retry retained handles')
-    })()
-    this.#closeResult=closing.catch(error=>{this.#closeResult=null;throw error})
-    return this.#closeResult
-  }
-  get persistent() { return Boolean(this.#root) }
-}
-
 export class BrowserHostServices {
   #runtime; #env; #catalog; #config; #handlers = new Map(); #snapshots = new Map()
   #calls = new Map(); #subscriptions = new Map(); #objects = new Map(); #components = new Map()
@@ -194,6 +92,26 @@ export class BrowserHostServices {
   #battery = null
   #batteryListenersInstalled = false
   #recordingFormats = Object.freeze([])
+  #serviceContext() {
+    const owner = this
+    return {
+      get closed() { return owner.#closed },
+      destroyObject: (...args) => owner.#destroyObject(...args),
+      diagnostic: (...args) => owner.#diagnostic(...args),
+      emit: (...args) => owner.#emit(...args),
+      get env() { return owner.#env },
+      eventApis: (...args) => owner.#eventApis(...args),
+      get files() { return owner.files },
+      getObject: (...args) => owner.#getObject(...args),
+      object: (...args) => owner.#object(...args),
+      get objects() { return owner.#objects },
+      register: (...args) => owner.#register(...args),
+      release: (...args) => owner.#release(...args),
+      get runtime() { return owner.#runtime },
+      track: (...args) => owner.#track(...args),
+      url: (...args) => owner.#url(...args),
+    }
+  }
   constructor({ runtime, catalog, environment = globalThis, componentRoot = null, allowedOrigins,
     identity = {}, payment = {}, bluetooth = null, onQueueReady = () => {}, onDiagnostic = () => {} } = {}) {
     check(runtime && typeof runtime.configure_host_services_json === 'function' && typeof runtime.host_services_protocol_json === 'function',
@@ -826,354 +744,8 @@ export class BrowserHostServices {
     // establish its own contract. See docs/host-services/WEB-NFC.md and the
     // official specification: https://w3c-cg.github.io/web-nfc/ .
   }
-  #installRecorder(support) {
-    const env = this.#env
-    const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});promise.catch(()=>{});return {promise,resolve,reject}}
-    const now=()=>env.performance?.now?.() ?? Date.now()
-    const mime=value=>String(value||'').split(';',1)[0].trim().toLowerCase()
-    const retired=()=>Object.assign(new Error('recorder owner retired'),{code:'cancelled'})
-    const current=record=>!this.#closed&&!record.owner.disposed&&record.owner.generation===record.generation&&this.#objects.get(record.objectId)?.value===record.owner
-    const live=record=>current(record)&&!record.revoked
-    const activeTime=record=>record.elapsed+(record.segment===null?0:Math.max(0,now()-record.segment))
-    const clearTimer=record=>{if(record.timer!==null){env.clearTimeout(record.timer);record.timer=null}}
-    const report=(record,error)=>{this.#diagnostic(error);if(current(record))this.#emit('Error',{errMsg:error?.message||String(error),...(error?.code===undefined?{}:{errCode:error.code})},record.objectId,{coalesce:false,isCurrent:()=>current(record)})}
-    const rememberTracks=record=>{
-      // Enumerate again on retry if getTracks itself failed. Every acquired
-      // track gets one stable release action, including a late permission result.
-      for(const track of record.stream?.getTracks()||[])if(!record.tracks.has(track)) {
-        const ended=()=>{if(live(record)&&!record.stopObserved){emit(record,'InterruptionBegin',{});report(record,new Error('microphone track ended'));revoke(record)}}
-        const item={stop:async()=>{if(track.readyState!=='ended')await track.stop();check(track.readyState==='ended','microphone track stop is not acknowledged')},detach:()=>track.removeEventListener('ended',ended)}
-        record.tracks.set(track,item);track.addEventListener('ended',ended)
-      }
-    }
-    const cleanTracks=async record=>{
-      const errors=[];rememberTracks(record)
-      for(const item of record.tracks.values())for(const action of [item.stop,item.detach])try{await this.#release(action)}catch(error){errors.push(error)}
-      if(errors.length)throw errors[0]
-    }
-    const stopNative=async record=>{
-      await record.ready.promise
-      if(!record.startIssued||record.stopObserved)return
-      // stop() changes .state synchronously; only the real stop event proves
-      // that final dataavailable and the native recording operation have ended.
-      if(!record.stopRequested&&record.recorder.state!=='inactive'){record.recorder.stop();record.stopRequested=true;record.elapsed=activeTime(record);record.segment=null}
-      await record.terminal.promise
-    }
-    const finalize=record=>{
-      if(record.finalized)return Promise.resolve()
-      if(record.finalizing)return record.finalizing
-      const operation=(async()=>{
-        await record.ready.promise
-        if(record.startIssued)await record.terminal.promise
-        await this.#release(record.detachStartAbort)
-        for(const intent of record.actionAborts.values())await this.#release(intent.detach)
-        await this.#release(record.releaseRecorder)
-        await cleanTracks(record);await this.#release(record.clearTimer)
-        if(record.recorder)await this.#release(record.detach)
-        if(live(record)&&record.startIssued) {
-          check(record.chunks.length&&record.bytes>0,'native recorder produced no encoded audio')
-          check(record.acceptedMimes.includes(mime(record.recorder.mimeType)),'native recorder changed the requested encoding','unsupported')
-          const blob=new (env.Blob||Blob)(record.chunks,{type:record.recorder.mimeType})
-          check(blob.size===record.bytes&&blob.size<=MAX_BINARY_BYTES,'native recording exceeded its complete-file bound')
-          record.path||=`wxfile://user/tmp/${id('recording')}.${record.format}`
-          if(!record.persisted){
-            record.writeStarted=true
-            try{await this.files.write(record.path,blob);record.persisted=true}
-            catch(error){await this.#release(record.removeFile);throw error}
-          }
-          if(live(record)) {
-            const duration=record.backend==='wav-worklet'?record.recorder.recordedDurationMs:record.elapsed
-            if(!emit(record,'Stop',{tempFilePath:record.path,fileSize:blob.size,duration:Math.round(duration),mimeType:blob.type,...(record.backend==='wav-worklet'?{sampleRate:record.sampleRate,numberOfChannels:record.channels,pcmBitsPerSample:16,pcmBitRate:record.recorder.audioBitsPerSecond}:{})}))record.revoked=true
-            else record.published=true
-          }
-        }
-        // A write already in progress at revocation must finish and then be
-        // removed from the old private scope before this owner acknowledges drain.
-        if(record.writeStarted&&!record.published)await this.#release(record.removeFile)
-        record.chunks=[];record.bytes=0;record.finalized=true;record.owner.records.delete(record)
-        if(record.owner.current===record)record.owner.current=null
-      })()
-      record.finalizing=operation.finally(()=>{record.finalizing=null});record.finalizing.catch(()=>{});return record.finalizing
-    }
-    const revoke=record=>{
-      record.revoked=true
-      try{this.#track(Promise.resolve(this.#release(record.dispose))).catch(error=>report(record,error))}catch(error){report(record,error)}
-    }
-    const emit=(record,event,value)=>{
-      const isCurrent=()=>event==='InterruptionBegin'?current(record):live(record)
-      if(!isCurrent())return false
-      const accepted=this.#emit(event,value,record.objectId,{coalesce:false,isCurrent})
-      if(!accepted)revoke(record)
-      return accepted
-    }
-    const schedule=record=>{
-      clearTimer(record)
-      // PCM duration is measured and stopped on the native render thread.
-      if(record.backend==='wav-worklet')return
-      if(live(record)&&!record.stopRequested&&record.segment!==null)record.timer=env.setTimeout(()=>{
-        record.timer=null
-        if(live(record))this.#track(stopNative(record).then(()=>finalize(record))).catch(error=>{report(record,error);revoke(record)})
-      },Math.max(0,record.duration-activeTime(record)))
-    }
-    const validate=payload=>{
-      const format=payload.format??'aac'
-      check(typeof format==='string'&&['mp3','aac','wav','PCM'].includes(format),'invalid recorder format')
-      const codec=support.formats[format]
-      check(codec,`browser does not encode the requested ${format} format`,'unsupported')
-      const {acceptedMimes,mimeType,backend}=codec
-      if(backend==='media-recorder'){
-        let available=false;try{available=env.MediaRecorder.isTypeSupported(mimeType)===true}catch{/* No replacement encoding is permitted. */}
-        check(available,`browser no longer encodes the requested ${format} format`,'unsupported')
-      }
-      const duration=payload.duration??60_000,sampleRate=payload.sampleRate??8000,channels=payload.numberOfChannels??2,bitrate=payload.encodeBitRate??48000
-      check(Number.isInteger(duration)&&duration>0&&duration<=600_000,'recording duration must be 1..600000 milliseconds')
-      check([8000,11025,12000,16000,22050,24000,32000,44100,48000].includes(sampleRate),'unsupported recorder sample rate')
-      check(channels===1||channels===2,'recorder needs one or two channels')
-      if(backend!=='wav-worklet'||payload.encodeBitRate!==undefined){
-        check(Number.isInteger(bitrate)&&bitrate>=16000&&bitrate<=320000,'recorder bitrate must be 16000..320000')
-        const ranges={8000:[16000,48000],11025:[16000,48000],12000:[24000,64000],16000:[24000,96000],22050:[32000,128000],24000:[32000,128000],32000:[48000,192000],44100:[64000,320000],48000:[64000,320000]}
-        check(bitrate>=ranges[sampleRate][0]&&bitrate<=ranges[sampleRate][1],'recorder bitrate is outside the baseline range for its sample rate')
-      }
-      check(backend!=='wav-worklet'||payload.encodeBitRate===undefined,'uncompressed PCM WAV cannot satisfy a compressed encodeBitRate option','unsupported')
-      check(payload.frameSize===undefined,'browser recorder does not expose complete encoded frame callbacks','unsupported')
-      check(payload.audioSource===undefined||payload.audioSource==='auto','browser recorder cannot select the requested native audio source','unsupported')
-      check(payload.audioMode===undefined||payload.audioMode==='default','browser recorder cannot guarantee the requested native audio processing mode','unsupported')
-      check(this.files?.persistent===true,'recording requires persistent private browser files','unsupported')
-      check(!env.document?.hidden,'foreground microphone access required','permission_denied')
-      return {format,acceptedMimes,mimeType,backend,duration,sampleRate,channels,bitrate}
-    }
-    this.#register('wx.getRecorderManager', (payload, { context }) => {
-      const owner={current:null,records:new Set(),generation:0,disposed:false}
-      const dispose=async()=>{owner.disposed=true;owner.generation++;const errors=[];for(const record of [...owner.records])try{await record.dispose()}catch(error){errors.push(error)}if(errors.length)throw errors[0]}
-      return ok(context.api,{objectId:this.#object('RecorderManager',owner,dispose,payload.objectId)})
-    })
-    this.#register('object:RecorderManager.start', async (payload, { context, signal }) => {
-      const [owner,objectId]=this.#getObject(payload,'RecorderManager');check(!owner.current,'recorder is already acquiring, recording or draining')
-      const options=validate(payload),record={...options,owner,objectId,generation:++owner.generation,stream:null,recorder:null,tracks:new Map(),chunks:[],bytes:0,elapsed:0,segment:null,timer:null,ready:deferred(),terminal:deferred(),waiters:new Map(),actionAborts:new Map(),revoked:false,startIssued:false,stopObserved:false,stopRequested:false,finalized:false}
-      record.clearTimer=()=>clearTimer(record)
-      record.releaseRecorder=()=>record.recorder?.release?.()
-      record.detach=()=>{for(const event of ['start','pause','resume','error','dataavailable','stop'])record.recorder[`on${event}`]=null}
-      record.removeFile=async()=>{if(record.writeStarted){try{await this.files.remove(record.path)}catch(error){if(error?.name!=='NotFoundError')throw error}record.persisted=false;record.writeStarted=false}}
-      record.dispose=()=>{
-        if(record.disposing)return record.disposing
-        record.revoked=true
-        const operation=(async()=>{
-          const errors=[]
-          try{await this.#release(record.clearTimer)}catch(error){errors.push(error)}
-          try{await stopNative(record)}catch(error){errors.push(error);try{await cleanTracks(record)}catch(cleanup){errors.push(cleanup)}}
-          if(!errors.length)await finalize(record)
-          else throw errors[0]
-        })()
-        record.disposing=operation.finally(()=>{record.disposing=null});record.disposing.catch(()=>{});return record.disposing
-      }
-      owner.current=record;owner.records.add(record)
-      const abort=()=>revoke(record);signal.addEventListener('abort',abort,{once:true})
-      record.detachStartAbort=()=>signal.removeEventListener('abort',abort)
-      const event=(name,callback)=>{if(record.stopObserved)return;callback?.();record.waiters.get(name)?.resolve();record.waiters.delete(name);if(live(record))emit(record,name[0].toUpperCase()+name.slice(1),{})}
-      try {
-        record.stream=await env.navigator.mediaDevices.getUserMedia({audio:{...(options.backend==='wav-worklet'?{}:{sampleRate:{exact:options.sampleRate}}),channelCount:{exact:options.channels}}})
-        rememberTracks(record)
-        // Install exact late-stream releases before checking the old owner's lease.
-        if(!live(record)||signal.aborted||env.document?.hidden){record.ready.resolve();record.revoked=true;await this.#release(record.dispose);throw retired()}
-        const tracks=record.stream.getTracks();check(tracks.length===1&&tracks[0].kind==='audio','browser did not acquire one microphone track','unsupported')
-        const settings=tracks[0].getSettings();check((options.backend==='wav-worklet'||settings.sampleRate===options.sampleRate)&&settings.channelCount===options.channels,'browser microphone settings do not match requested sample rate/channels','unsupported')
-        if(options.backend==='wav-worklet'){
-          record.recorder=new BrowserWavRecorder(env,record.stream,{sampleRate:options.sampleRate,channels:options.channels,duration:options.duration,maxBytes:MAX_BINARY_BYTES})
-          await record.recorder.initialize(signal)
-        }else record.recorder=new env.MediaRecorder(record.stream,{mimeType:options.mimeType,audioBitsPerSecond:options.bitrate})
-        record.ready.resolve()
-        check(!signal.aborted&&live(record),'recorder owner retired during encoder acquisition','cancelled')
-        check(options.acceptedMimes.includes(mime(record.recorder.mimeType))&&record.recorder.audioBitsPerSecond===(options.backend==='wav-worklet'?options.sampleRate*options.channels*16:options.bitrate),'browser encoder did not accept the requested format/bitrate','unsupported')
-        const started=deferred();record.waiters.set('start',started)
-        record.recorder.onstart=()=>event('start',()=>{if(!record.stopRequested){record.segment=now();schedule(record)}})
-        record.recorder.onpause=()=>event('pause',()=>{if(!record.stopRequested){record.elapsed=activeTime(record);record.segment=null}clearTimer(record)})
-        record.recorder.onresume=()=>event('resume',()=>{if(!record.stopRequested){record.segment=now();schedule(record)}})
-        record.recorder.onerror=event=>{if(!record.stopObserved&&live(record)){emit(record,'InterruptionBegin',{});report(record,event.error||new Error('native recording failed'));revoke(record)}}
-        record.recorder.ondataavailable=event=>{
-          if(!live(record)||record.stopObserved||!event.data?.size)return
-          if(!record.acceptedMimes.includes(mime(event.data.type))||event.data.size>MAX_BINARY_BYTES-record.bytes){report(record,new Error('native encoded recording format/size exceeded its bound'));revoke(record);return}
-          record.bytes+=event.data.size;record.chunks.push(event.data)
-        }
-        record.recorder.onstop=()=>{
-          if(record.stopObserved)return
-          record.elapsed=activeTime(record);record.segment=null;record.stopObserved=true
-          for(const pending of record.waiters.values())pending.reject(new Error('native recorder stopped before its requested state event'));record.waiters.clear()
-          record.terminal.resolve();this.#track(finalize(record)).catch(error=>report(record,error))
-        }
-        record.startIssued=true
-        try{record.recorder.start()}catch(error){if(record.recorder.state==='inactive'){record.startIssued=false;record.terminal.resolve()}throw error}
-        await started.promise
-        if(signal.aborted||!live(record))throw retired()
-        return ok(context.api)
-      } catch(error) {
-        record.ready.resolve();record.revoked=true
-        try{await this.#release(record.dispose)}catch(cleanup){this.#diagnostic(cleanup)}
-        throw error
-      }
-    })
-    for(const action of ['stop','pause','resume'])this.#register(`object:RecorderManager.${action}`,async(payload,{context,signal})=>{
-      const [owner]=this.#getObject(payload,'RecorderManager'),record=owner.current;check(record?.recorder,'recorder has not started')
-      const previous=record.actionAborts.get(action);if(previous)await this.#release(previous.detach)
-      const intent={detach:null},abort=()=>{if(record.actionAborts.get(action)===intent)revoke(record)}
-      intent.detach=()=>signal.removeEventListener('abort',abort);record.actionAborts.set(action,intent);signal.addEventListener('abort',abort,{once:true})
-      let successful=false
-      try {
-        if(action==='stop'){await stopNative(record);await finalize(record)}
-        else {
-          check(live(record)&&record.recorder.state===(action==='pause'?'recording':'paused'),`recorder cannot ${action} in its current state`)
-          check(!record.waiters.has(action),`recorder ${action} is already pending`)
-          const pending=deferred();record.waiters.set(action,pending)
-          try{record.recorder[action]()}catch(error){record.waiters.delete(action);pending.reject(error);throw error}
-          await pending.promise
-        }
-        if(signal.aborted||!current(record))throw retired()
-        successful=true
-        return ok(context.api)
-      } catch(error){if(signal.aborted)revoke(record);throw error}finally{if(!successful)await this.#release(intent.detach)}
-    })
-    for (const event of ['Start','Stop','Pause','Resume','Error','InterruptionBegin']) this.#eventApis(`object:RecorderManager.on${event}`,undefined,event)
-  }
-  #installAudio() {
-    const env=this.#env
-    const properties=owner=>{
-      const audio=owner.decoder.audio
-      return {src:owner.source,startTime:owner.startTime,autoplay:owner.autoplay,loop:owner.loop,volume:owner.volume,playbackRate:owner.playbackRate,
-        currentTime:audio.currentTime,duration:Number.isFinite(audio.duration)?audio.duration:0,paused:audio.paused,
-        buffered:audio.buffered?.length?audio.buffered.end(audio.buffered.length-1):0}
-    }
-    const alive=(owner,decoder)=>!this.#closed&&owner.active&&owner.decoder===decoder&&this.#objects.get(owner.objectId)?.value===owner
-    const dispose=decoder=>{
-      decoder.active=false;decoder.abort.abort()
-      if(decoder.disposing)return decoder.disposing
-      const operation=(async()=>{
-        const errors=[]
-        for(const stage of decoder.cleanup)if(!stage.done)try{await stage.run();stage.done=true}catch(error){errors.push(error)}
-        if(errors.length)throw new AggregateError(errors,'audio decoder release failed')
-      })()
-      decoder.disposing=operation.finally(()=>{decoder.disposing=null});decoder.disposing.catch(error=>this.#diagnostic(error));return decoder.disposing
-    }
-    const decoder=owner=>{
-      const audio=new env.Audio();audio.preload='metadata';audio.autoplay=owner.autoplay;audio.loop=owner.loop;audio.volume=owner.volume;audio.playbackRate=owner.playbackRate
-      const value={audio,active:true,abort:new AbortController(),url:null,releaseUrl:null,urlReleased:false,cleanup:[],playIntent:null}
-      const add=run=>value.cleanup.push({run,done:false})
-      // A decoder owns one source incarnation. Replacing src replaces the real
-      // element too, so queued browser events cannot be mistaken for new media.
-      add(()=>audio.pause());add(()=>audio.removeAttribute('src'));add(()=>audio.load())
-      add(()=>{value.playIntent?.detach();value.playIntent=null})
-      for(const [browserEvent,event] of [['play','Play'],['pause','Pause'],['ended','Ended'],['error','Error'],['canplay','Canplay'],['timeupdate','TimeUpdate'],['waiting','Waiting'],['seeking','Seeking'],['seeked','Seeked']]) {
-        const listener=()=>{
-          const isCurrent=()=>value.active&&alive(owner,value)
-          if(!isCurrent())return
-          const data=browserEvent==='error'?{errCode:audio.error?.code,errMsg:audio.error?.message,properties:properties(owner)}:{currentTime:audio.currentTime,duration:Number.isFinite(audio.duration)?audio.duration:0,properties:properties(owner)}
-          if(!this.#emit(event,data,owner.objectId,{coalesce:browserEvent==='timeupdate',isCurrent}))void this.#release(value.dispose).catch(error=>this.#diagnostic(error))
-        }
-        audio.addEventListener(browserEvent,listener);add(()=>audio.removeEventListener(browserEvent,listener))
-      }
-      const metadata=()=>{if(value.active&&alive(owner,value)&&owner.startTime)audio.currentTime=owner.startTime}
-      audio.addEventListener('loadedmetadata',metadata);add(()=>audio.removeEventListener('loadedmetadata',metadata))
-      add(()=>value.releaseUrl?.());value.dispose=()=>dispose(value)
-      return value
-    }
-    const source=async(owner,path,signal,context)=>{
-      check(typeof path==='string','audio source must be a string')
-      const packaged=path&&!path.startsWith('wxfile://')&&!/^https?:\/\//i.test(path)
-      if(packaged)check(typeof this.#runtime.host_api_resource==='function'&&parse(this.#runtime.host_services_protocol_json()).packagedApiResources==='1.0','packaged audio requires an installed verified-resource transport','unsupported')
-      const previous=owner.decoder,current=decoder(owner),preceding=owner.sourceOperation
-      let finished;const terminal=new Promise(resolve=>{finished=resolve});owner.sourceOperation=terminal
-      owner.decoder=current;owner.source=path
-      const retiring=this.#release(previous.dispose);Promise.resolve(retiring).catch(error=>this.#diagnostic(error))
-      const cancel=()=>{try{void Promise.resolve(this.#release(current.dispose)).catch(error=>this.#diagnostic(error))}catch(error){this.#diagnostic(error)}};signal.addEventListener('abort',cancel,{once:true})
-      current.cleanup.push({run:()=>signal.removeEventListener('abort',cancel),done:false})
-      try {
-        if(preceding)await preceding
-        await retiring
-        check(!signal.aborted&&alive(owner,current),'audio source superseded','cancelled')
-        if(path.startsWith('wxfile://')) {
-          current.url=await this.files.objectUrl(path)
-          current.releaseUrl=()=>{if(!current.urlReleased){this.files.releaseUrl(current.url);current.urlReleased=true}}
-        } else if(packaged) {
-          const bytes=await this.#runtime.host_api_resource(JSON.stringify(context))
-          check(bytes instanceof Uint8Array&&bytes.byteLength<=HOST_API_RESOURCE_MAX_BYTES,'packaged audio exceeds verified decoder limit')
-          current.url=URL.createObjectURL(new Blob([bytes]))
-          current.releaseUrl=()=>{if(!current.urlReleased){URL.revokeObjectURL(current.url);current.urlReleased=true}}
-        } else if(path) {
-          const response=await env.fetch(this.#url(path),{credentials:'omit',redirect:'error',mode:'cors',signal:current.abort.signal})
-          check(response.ok,'audio resource request failed')
-          check(Number(response.headers.get('content-length')||0)<=MAX_BINARY_BYTES,'audio resource exceeds decoder limit')
-          const reader=response.body?.getReader();check(reader,'bounded audio streaming reader is unavailable','unsupported')
-          const chunks=[];let bytes=0
-          try {for(;;){const result=await reader.read();if(result.done)break;bytes+=result.value.byteLength;check(bytes<=MAX_BINARY_BYTES,'audio resource exceeds decoder limit');chunks.push(result.value)}}
-          catch(error){await reader.cancel();throw error}finally{reader.releaseLock()}
-          current.url=URL.createObjectURL(new Blob(chunks,{type:response.headers.get('content-type')||'application/octet-stream'}))
-          current.releaseUrl=()=>{if(!current.urlReleased){URL.revokeObjectURL(current.url);current.urlReleased=true}}
-        }
-        check(!signal.aborted&&current.active&&alive(owner,current),'audio source superseded','cancelled')
-        if(current.url)current.audio.src=current.url
-        else {current.audio.removeAttribute('src');current.audio.load()}
-        return current
-      } catch(error) {
-        // Source acquisition can finish after an earlier disposer had no URL
-        // yet. Register that exact late handle even when its decoder is gone.
-        const errors=[error]
-        // Invalidate native listeners/playback even if exact late URL release
-        // fails. Both stable release handles remain available to close retry.
-        try{await this.#release(current.dispose)}catch(cleanup){errors.push(cleanup)}
-        if(current.releaseUrl)try{await this.#release(current.releaseUrl)}catch(cleanup){errors.push(cleanup)}
-        if(errors.length>1)throw new AggregateError(errors,'audio acquisition and cleanup failed')
-        throw error
-      }
-      finally{finished();if(owner.sourceOperation===terminal)owner.sourceOperation=null}
-    }
-    this.#register('wx.createInnerAudioContext',(payload,{context})=>{
-      check([...this.#objects.values()].filter(value=>value.type==='InnerAudioContext').length<8,'audio context limit exceeded')
-      const owner={objectId:null,active:true,source:'',startTime:0,autoplay:false,loop:false,volume:1,playbackRate:1,decoder:null,sourceOperation:null}
-      owner.decoder=decoder(owner)
-      owner.objectId=this.#object('InnerAudioContext',owner,()=>{owner.active=false;return dispose(owner.decoder)},payload.objectId)
-      return ok(context.api,{objectId:owner.objectId,properties:properties(owner)})
-    })
-    for(const member of ['src','startTime','autoplay','loop','volume','playbackRate','currentTime','duration','paused','buffered'])this.#register(`object:InnerAudioContext.${member}`,async(payload,{context,signal})=>{
-      const [owner]=this.#getObject(payload,'InnerAudioContext')
-      if(payload.action==='set') {
-        check(!['currentTime','duration','paused','buffered'].includes(member),`${member} is read-only`)
-        if(member==='src') {
-          const operation=source(owner,payload.value,signal,context),target=owner.decoder
-          try{await operation}catch(error){
-            const isCurrent=()=>alive(owner,target)&&!signal.aborted
-            if(error?.code!=='cancelled'&&isCurrent())this.#emit('Error',{errMsg:error.errMsg||error.message,...(error.errCode===undefined?{}:{errCode:error.errCode}),properties:properties(owner)},owner.objectId,{coalesce:false,isCurrent})
-            throw error
-          }
-        }
-        else if(member==='startTime'){check(Number.isFinite(payload.value)&&payload.value>=0,'startTime must be nonnegative');owner.startTime=payload.value}
-        else {
-          check(owner.decoder.active&&alive(owner,owner.decoder),'audio decoder retired','cancelled')
-          if(member==='volume')check(Number.isFinite(payload.value)&&payload.value>=0&&payload.value<=1,'volume must be in 0..1')
-          else if(member==='playbackRate')check(Number.isFinite(payload.value)&&payload.value>=.5&&payload.value<=2,'playbackRate must be in 0.5..2')
-          else check(typeof payload.value==='boolean',`${member} must be boolean`)
-          owner.decoder.audio[member]=payload.value;owner[member]=owner.decoder.audio[member]
-        }
-      }
-      return ok(context.api,{properties:properties(owner)})
-    })
-    for(const action of ['play','pause','stop','seek','destroy'])this.#register(`object:InnerAudioContext.${action}`,async(payload,{context,signal})=>{
-      const [owner,objectId]=this.#getObject(payload,'InnerAudioContext'),current=owner.decoder,audio=current.audio
-      check(payload.src===undefined,'set the audio src property before playback')
-      if(action==='destroy'){await this.#destroyObject(objectId);return ok(context.api)}
-      check(current.active&&alive(owner,current),'audio decoder retired','cancelled')
-      if(action==='play') {
-        current.playIntent?.detach()
-        const intent={detach:()=>signal.removeEventListener('abort',cancel)}
-        const cancel=()=>{if(current.playIntent===intent)try{void Promise.resolve(this.#release(current.dispose)).catch(error=>this.#diagnostic(error))}catch(error){this.#diagnostic(error)}}
-        current.playIntent=intent;signal.addEventListener('abort',cancel,{once:true})
-        await audio.play()
-      }
-      else if(action==='pause')audio.pause()
-      else if(action==='stop'){audio.pause();audio.currentTime=0;this.#emit('Stop',{},objectId,{coalesce:false,isCurrent:()=>current.active&&alive(owner,current)})}
-      else {const position=payload.position??payload.args?.[0];check(Number.isFinite(position)&&position>=0,'seek position must be nonnegative');audio.currentTime=position}
-      check(!signal.aborted&&current.active&&alive(owner,current),'audio owner retired or source replaced','cancelled')
-      return ok(context.api,{properties:properties(owner)})
-    })
-    for(const event of ['Play','Pause','Stop','Ended','Error','Canplay','TimeUpdate','Waiting','Seeking','Seeked'])this.#eventApis(`object:InnerAudioContext.on${event}`,`object:InnerAudioContext.off${event}`,event)
-  }
+    #installRecorder(...args) { return installRecorder(this.#serviceContext(), ...args) }
+    #installAudio(...args) { return installAudio(this.#serviceContext(), ...args) }
   #installCamera() {
     const env = this.#env
     this.#register('wx.createCameraContext', (payload, { context }) => {

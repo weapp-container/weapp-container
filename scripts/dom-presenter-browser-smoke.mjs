@@ -15,7 +15,13 @@ const sheet = (path, rules, scopeId) => ({ id: `style:${path}`, ...(scopeId ? { 
 
 export async function runDomPresenterBrowserSmoke({ outDir }) {
   const out = resolve(outDir); await mkdir(dirname(out), { recursive: true }); await mkdir(out, { recursive: false })
-  const source = await readFile(resolve(repository, 'examples/hosts/web-wasm/dom-presenter.mjs'))
+  const [source, supportSource, implementationSource, candidateSource, animationSource] = await Promise.all([
+    readFile(resolve(repository, 'examples/hosts/web-wasm/dom-presenter.mjs')),
+    readFile(resolve(repository, 'examples/hosts/web-wasm/dom-presenter-support.mjs')),
+    readFile(resolve(repository, 'examples/hosts/web-wasm/dom-view-presenter.mjs')),
+    readFile(resolve(repository, 'examples/hosts/web-wasm/dom-browser-candidate.mjs')),
+    readFile(resolve(repository, 'examples/hosts/web-wasm/dom-animation-sample.mjs')),
+  ])
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
   const report = { schemaVersion: 1, status: 'running', headless: true, scope: 'standalone-browser-dom-presenter', startedAt: new Date().toISOString(), sourceSha256: sha(source), cases: [], cleanup: {}, limitations: ['Synthetic evaluated ViewDocument fixture; no end-to-end runtime or official WeChat comparison.', 'No GPU, native WebView, accessibility audit or performance acceptance.'] }
   let server, browser, context, page, cdp, failure
@@ -31,7 +37,10 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
       }});
     window.ready=true;
   </script>`
-  const resources = new Map([['/', [Buffer.from(html), 'text/html']], ['/dom-presenter.mjs', [source, 'text/javascript']], ['/pixel.png', [png, 'image/png']]])
+  const resources = new Map([['/', [Buffer.from(html), 'text/html']], ['/dom-presenter.mjs', [source, 'text/javascript']],
+    ['/dom-presenter-support.mjs', [supportSource, 'text/javascript']], ['/dom-view-presenter.mjs', [implementationSource, 'text/javascript']],
+    ['/dom-browser-candidate.mjs', [candidateSource, 'text/javascript']],
+    ['/dom-animation-sample.mjs', [animationSource, 'text/javascript']], ['/pixel.png', [png, 'image/png']]])
   const fixture = { version: '1.0', sessionId: 'dom-smoke', pageId: 1, revision: 1, routePath: 'pages/home', profile: 'webview', nodes: [
     element('root', 'view', { attrs: { style: 'width:600rpx;display:flex;flex-direction:column;gap:10rpx' }, events: [binding('capture', 'tap', 'capture'), binding('outer')], children: [
       element('text', 'text', { events: [binding('caught', 'tap', 'bubble', true)], children: [{ kind: 'text', occurrenceId: 'text-value', value: 'Browser layout', ownership: { documentId: 'pages/home.wxml' } }] }),

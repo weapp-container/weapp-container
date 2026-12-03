@@ -6,6 +6,8 @@
 
 请先阅读根目录 README、架构和对应模块说明。使用 Node.js 24.x、pnpm 10.15.1 和 Rust stable，递归初始化固定 submodule，运行 `pnpm install --frozen-lockfile`。
 
+修改大文件前请阅读 [源码规模与模块拆分规范](docs/engineering/source-size-policy.md)。生产源码达到 800 行会产生 warning，超过 1200 行会阻止 CI 通过。拆分应按职责边界进行，并保持公开 API、序列化契约和生命周期语义兼容。
+
 从 `main` 建立短期功能或修复分支，例如 `feat/<topic>` 或 `fix/<topic>`。PR 说明触发方式、根因、行为变化和验证结果。SDK 改动先提交独立仓库，再更新主仓库指针。不要提交缓存、签名材料、运行库归档和设备个人数据。
 
 运行 README 的检查命令和改动模块的回归测试。完整 Rust 测试使用 `-- --test-threads=1`，避免有执行期限的引擎测试争用 CPU。外部工具、设备、GPU 和性能验证需要额外环境，请明确实际执行范围和未执行原因。单元测试只描述便携运行时本身。

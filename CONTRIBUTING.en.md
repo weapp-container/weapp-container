@@ -6,6 +6,8 @@
 
 Please read the README in the root directory, the architecture, and the module documentation. Use Node.js 24.x, pnpm 10.15.1, and Rust stable, recursively initialize the fixed submodules, and run `pnpm install --frozen-lockfile`.
 
+Read the [source size and module decomposition policy](docs/engineering/source-size-policy.md) before changing a large file. Production source at 800 lines produces a warning and source over 1200 lines blocks CI. Split by responsibility while preserving public APIs, serialized contracts, and lifecycle semantics.
+
 Create a short-lived feature or bug fix branch from `main`, for example `feat/<topic>` or `fix/<topic>`. PRs should describe the triggering mechanism, root cause, behavioral changes, and verification results. SDK modifications should first be submitted to a separate repository, then the main repository pointer should be updated. Do not submit cache files, signature materials, runtime archives, or device personal data.
 
 Run the check commands described in README and regression tests for modified modules. Full Rust tests should use `-- --test-threads=1`; avoid time-limited engine tests that may contend for CPU. External tools, devices, GPUs, and performance validation require additional environments; clearly specify the actual execution scope and reasons for unexecuted cases. Unit tests describe the portable runtime only.

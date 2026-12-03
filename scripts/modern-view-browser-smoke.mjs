@@ -39,7 +39,10 @@ try {
   }));
   report.sourceHashes = Object.fromEntries(await Promise.all([
     'scripts/modern-view-browser-smoke.mjs', 'crates/container-runtime/src/view_execution.rs',
-    'crates/container-runtime/src/modern_source_map.rs', 'crates/container-core/src/modern_view.js',
+    'crates/container-runtime/src/modern_source_map.rs',
+    'crates/container-core/src/modern_view/module_runtime.js',
+    'crates/container-core/src/modern_view/document_evaluation.js',
+    'crates/container-core/src/modern_view/document_rendering.js',
     'crates/container-engine-quickjs/src/view.rs', 'crates/container-engine-v8/src/view.rs',
     'crates/container-simulator/src/dev.rs', 'crates/container-simulator/src/web.rs', 'crates/container-simulator/src/web-ui.html',
     'tools/container-manifest/src/modern-view.ts',

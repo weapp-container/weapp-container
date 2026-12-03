@@ -2,8 +2,9 @@
 
 ## Source file size
 
-- Keep handwritten implementation files near or below 1,000 lines. Treat 1,500 lines as a review threshold and split files that exceed it along cohesive domain, ownership, or lifecycle boundaries.
-- When extending an existing file above 1,000 lines, assess whether the change belongs in a focused module instead of increasing the oversized file.
-- Apply the same cohesion guidance to tests. Split large test suites by behavior or contract. Generated code, vendored sources, and data fixtures are excluded from these thresholds.
-- Prefer meaningful modules that keep related behavior together. Avoid splitting solely to satisfy a line count, and preserve public APIs, lifecycle semantics, and existing callers when moving code.
+- Follow the repository-wide [source size and module decomposition policy](../docs/engineering/source-size-policy.md).
+- Handwritten production source at 800 physical lines produces a warning. More than 1,200 lines fails the source-size check and CI.
+- Split implementation and tests by cohesive behavior, contract, ownership, or lifecycle boundaries. Do not split at arbitrary line counts or use numbered part suffixes in filenames.
+- Keep tests in dedicated files and divide large suites by behavior or contract. Generated code, vendored sources, and data fixtures are excluded.
+- Preserve public APIs, serialized contracts, lifecycle semantics, and existing callers when moving code.
 - Reduce existing oversized files incrementally, prioritizing handwritten implementation files with several thousand lines.

@@ -19,7 +19,7 @@ const LIMITS = Object.freeze({ file: 96 * 1024 * 1024, retained: 384 * 1024 * 10
 // Independent expected product closure. Updating host inventory requires an
 // explicit fixture review; neither build-report claims nor a live import choose it.
 const FILES = ['index.html', 'app.mjs', 'canvaskit-presenter.mjs', 'text-flow-plan.mjs', 'render-inputs.mjs', 'surface-input.mjs',
-  'input-causal-ledger.mjs', 'runtime-worker.mjs', 'worker-runtime.mjs', 'worker-session-client.mjs', 'worker-bridge-transport.mjs',
+  'input-causal-ledger.mjs', 'runtime-worker.mjs', 'worker-runtime.mjs', 'worker-runtime-controller.mjs', 'worker-runtime-contracts.mjs', 'worker-runtime-loader.mjs', 'worker-runtime-turn.mjs', 'worker-session-client.mjs', 'worker-bridge-transport.mjs',
   'dom-presenter.mjs', 'dom-session-client.mjs', 'legacy.html', 'worker-app.mjs', 'worker-web-session.mjs',
   'presentation-scheduler.mjs', 'worker-dom-adapter.mjs', 'worker-canvaskit-adapter.mjs', 'worker-admission-loader.mjs', 'browser-dev-owner-manager.mjs']
 const FIXTURE = Object.freeze({id: 'worker-dual-renderer-v1', routes: Object.freeze({

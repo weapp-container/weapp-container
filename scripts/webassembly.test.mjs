@@ -3,11 +3,12 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { readCoreBootstrap } from './lib/core-bootstrap-source.mjs'
 
 // The software interpreter is the same source the QuickJS bootstrap includes.
 // These cases run it under Node and compare it with Node's own WebAssembly.
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../crates/container-core/src')
-const source = await readFile(path.join(root, 'webassembly.js'), 'utf8')
+const source = readCoreBootstrap('webassembly')
 const install = new Function(`${source.replace(/\n__container_install_webassembly\(\);\s*$/, '\n')}\nreturn __container_install_webassembly;`)()
 const realm = {}
 install(realm, { force: true })

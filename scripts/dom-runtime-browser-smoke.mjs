@@ -186,8 +186,12 @@ export async function runDomRuntimeBrowserSmoke({ packDir, driverBinary, engine 
   const trace = [], serverErrors = [], sockets = new Set()
   let driver, server, browser, context, page, failure
   try {
-    const [presenterSource, clientSource, binaryBytes, manifestBytes] = await Promise.all([
+    const [presenterSource, supportSource, implementationSource, candidateSource, animationSource, clientSource, binaryBytes, manifestBytes] = await Promise.all([
       readFile(resolve(repository, 'examples/hosts/web-wasm/dom-presenter.mjs')),
+      readFile(resolve(repository, 'examples/hosts/web-wasm/dom-presenter-support.mjs')),
+      readFile(resolve(repository, 'examples/hosts/web-wasm/dom-view-presenter.mjs')),
+      readFile(resolve(repository, 'examples/hosts/web-wasm/dom-browser-candidate.mjs')),
+      readFile(resolve(repository, 'examples/hosts/web-wasm/dom-animation-sample.mjs')),
       readFile(resolve(repository, 'examples/hosts/web-wasm/dom-session-client.mjs')),
       readFile(binary), readFile(resolve(pack, 'manifest.json')),
     ])
@@ -209,7 +213,11 @@ export async function runDomRuntimeBrowserSmoke({ packDir, driverBinary, engine 
     const hasLifecycleTrace = Array.isArray(bootstrap.observation.page.data.lifecycleTrace)
     if (hasLifecycleTrace) assert.ok(!bootstrap.observation.page.data.lifecycleTrace.includes('page:ready'))
     report.bootstrap = bootstrap
-    const files = new Map([['/', [Buffer.from(html), 'text/html; charset=utf-8']], ['/dom-presenter.mjs', [presenterSource, 'text/javascript']], ['/dom-session-client.mjs', [clientSource, 'text/javascript']], ['/api/bootstrap', [Buffer.from(JSON.stringify(bootstrap)), 'application/json']]])
+    const files = new Map([['/', [Buffer.from(html), 'text/html; charset=utf-8']], ['/dom-presenter.mjs', [presenterSource, 'text/javascript']],
+      ['/dom-presenter-support.mjs', [supportSource, 'text/javascript']], ['/dom-view-presenter.mjs', [implementationSource, 'text/javascript']],
+      ['/dom-browser-candidate.mjs', [candidateSource, 'text/javascript']],
+      ['/dom-animation-sample.mjs', [animationSource, 'text/javascript']],
+      ['/dom-session-client.mjs', [clientSource, 'text/javascript']], ['/api/bootstrap', [Buffer.from(JSON.stringify(bootstrap)), 'application/json']]])
     server = createServer(async (request, response) => {
       try {
         const url = new URL(request.url, 'http://127.0.0.1')

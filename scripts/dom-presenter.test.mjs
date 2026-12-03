@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { DomPointerContacts, DomViewPresenter, domTextControlState, restoreDomTextControlState, prepareDomDocument, planDomEvent, scopeDomSelector, validateDomInputFacts, validateDomPresentationKey, validateDomViewDocument } from '../examples/hosts/web-wasm/dom-presenter.mjs'
+import { readCoreBootstrap } from './lib/core-bootstrap-source.mjs'
 
 const owner = (eventOwner = null, documentId = 'pages/home.wxml') => ({ eventOwner, documentId })
 const element = (id, tag = 'view', options = {}) => ({ kind: 'element', occurrenceId: id, tag, attrs: {}, typedAttrs: {}, ownership: owner(), events: [], children: [], ...options })
@@ -26,7 +27,7 @@ test('DOM input is a strict evaluated document, never a positioned RenderFrame',
 test('modern evaluator branches and keyed repeats reach the DOM as evaluated topology with consumed source controls', async () => {
   const context = vm.createContext({})
   vm.runInContext('const parse=JSON.parse, serialize=JSON.stringify;', context)
-  vm.runInContext(readFileSync(new URL('../crates/container-core/src/modern_view.js', import.meta.url), 'utf8'), context)
+  vm.runInContext(readCoreBootstrap('modern'), context)
   const sourceNode = (attrs, children = []) => ({ kind: 'element', tag: 'view', attrs, bindings: [], children })
   const text = value => ({ kind: 'text', value, bindings: [] })
   const source = [sourceNode({ id: 'primary', 'wx:if': '{{visible}}' }),
