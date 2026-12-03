@@ -7,7 +7,6 @@ import { AgentError } from './errors.ts'
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REPOSITORY_ROOT = resolve(PACKAGE_ROOT, '../..')
-const DEFAULT_TIMEOUT_MS = 120_000
 function now() { return new Date().toISOString() }
 function exists(path) { return access(path).then(() => true).catch(() => false) }
 function inside(root, target) {
