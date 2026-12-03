@@ -48,8 +48,21 @@ canvas so the scene itself stays on the 2D renderer:
   Creator 2.x builtins (`CC_PMatrix * a_position`, `texture2D(CC_Texture0, …)`).
   It is not enough to boot a Cocos Creator or Unity export. Creator 3.x
   shaders and Unity's generated shaders use syntax this subset rejects.
-- `WebAssembly` and `WXWebAssembly` are absent. Unity's mini-game player is a
-  wasm build, so it cannot be instantiated here.
+- `WebAssembly` and `WXWebAssembly` are a software interpreter, not a JIT and
+  not WeChat's engine. They instantiate a small module, call an export, and
+  read linear memory. The covered instruction set is WebAssembly 1.0 plus
+  multi-value blocks, sign-extension, non-trapping float-to-int, typed
+  select, `memory.copy`, and `memory.fill`. `WXWebAssembly.instantiate`
+  accepts a package path read through `wx.getFileSystemManager().readFileSync`,
+  and also a `BufferSource` for adapters that already hold the bytes. The
+  engine probe instantiates a Clang `-c` object (`clang-add.wasm`: `add`
+  returns 42 and a stored word reads back). `.wasm.br` is rejected. SIMD,
+  threads, shared memory, exceptions, tail calls, GC, and passive data
+  segments fail compilation. Modules larger than 16 MiB are rejected.
+  Memories stop at 1024 pages (64 MiB); `grow` replaces `.buffer` and cannot
+  detach the previous one. One call from JavaScript stops after 8 million
+  steps or 128 nested calls. That is enough to instantiate a tiny wasm
+  object. It is not enough to instantiate a Unity player.
 - `AudioContext` is absent. Bitmap `drawImage` covers decoded PNG, BMP, and
   raw RGBA images up to 2048px on a side. Canvas-to-canvas copies use the last
   committed snapshot of the source, not pixels still queued in the current
