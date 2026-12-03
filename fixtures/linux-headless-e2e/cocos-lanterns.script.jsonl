@@ -1,0 +1,8 @@
+{"simulatorControl":"advance","advanceMs":48}
+{"simulatorControl":"advance","advanceMs":48}
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"status-before","kind":"request","op":"module.call","payload":{"moduleId":"module:game.js","export":"status"}}
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"touch-lantern","kind":"request","op":"game.event","payload":{"type":"touchstart","touches":[{"identifier":1,"x":150,"y":360,"pageX":150,"pageY":360}],"changedTouches":[{"identifier":1,"x":150,"y":360,"pageX":150,"pageY":360}],"timestampMs":120}}
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"touch-lantern-end","kind":"request","op":"game.event","payload":{"type":"touchend","touches":[],"changedTouches":[{"identifier":1,"x":150,"y":360,"pageX":150,"pageY":360}],"timestampMs":160}}
+{"simulatorControl":"advance","advanceMs":48}
+{"simulatorControl":"advance","advanceMs":64}
+{"protocolVersion":"1.0","sessionId":"simulator-1","requestId":"status-after","kind":"request","op":"module.call","payload":{"moduleId":"module:game.js","export":"status"}}

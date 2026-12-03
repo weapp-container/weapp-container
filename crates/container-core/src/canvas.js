@@ -326,7 +326,7 @@ function __container_create_offscreen_canvas(options) {
     if (!context) context = __container_canvas_context_impl(canvasId, state, null);
     return context;
   }
-  return {
+  const canvas = {
     get width() { return state.width; },
     set width(value) {
       const number = Number(value);
@@ -340,12 +340,14 @@ function __container_create_offscreen_canvas(options) {
       state.height = Math.floor(number);
     },
     getContext: function(kind) {
-      if (String(kind || "2d") !== "2d") {
-        const error = { errMsg: name + ":fail unsupported context type", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
-        __container_errors.push(error);
-        throw error;
-      }
-      return context2d();
+      // HTML and WeChat mini-game canvases return null for an unsupported
+      // context id. Engines probe "webgl" and fall back to "2d"; throwing
+      // aborts that probe before the fallback runs. WebGL itself is not
+      // implemented on this software path.
+      if (String(kind || "2d") !== "2d") return null;
+      const value = context2d();
+      if (!value.canvas) value.canvas = canvas;
+      return value;
     },
     toDataURL: function() {
       const error = { errMsg: name + ":fail toDataURL requires a host snapshot provider", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
@@ -353,6 +355,7 @@ function __container_create_offscreen_canvas(options) {
       return Promise.reject(error);
     }
   };
+  return canvas;
 }
 function __container_create_game_canvas() {
   const name = "wx.createCanvas";
@@ -402,8 +405,13 @@ function __container_create_game_canvas() {
     },
     getContext: {
       value: function(kind) {
-        if (String(kind || "2d") !== "2d") throw { errMsg: name + ":fail unsupported context type", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
-        return context2d();
+        // Same null-return contract as the offscreen canvas. A screen canvas
+        // also exposes the standard context.canvas back-reference; canvas
+        // renderers read its bitmap size while applying transforms.
+        if (String(kind || "2d") !== "2d") return null;
+        const value = context2d();
+        if (!value.canvas) value.canvas = canvas;
+        return value;
       },
       enumerable: true
     },

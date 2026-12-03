@@ -148,6 +148,9 @@ jobs:
       - name: Run headless mini-program and mini-game e2e
         run: pnpm e2e:linux-headless
 
+      - name: Run headless Cocos2d-html5 canvas e2e
+        run: pnpm e2e:linux-headless:engines
+
       - name: Run development simulator lifecycle smoke
         run: >-
           pnpm simulator:dev:smoke -- --timeout 180000
