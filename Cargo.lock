@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "container-sdk"
-version = "0.1.0-preview.7.1"
+version = "0.1.0-preview.7.2"
 dependencies = [
  "container-bridge",
  "container-core",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "container-sdk-ffi"
-version = "0.1.0-preview.7.1"
+version = "0.1.0-preview.7.2"
 dependencies = [
  "container-render-skia",
  "container-sdk",

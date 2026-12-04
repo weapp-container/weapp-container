@@ -90,3 +90,11 @@
   dir: packages/vitest
   intents:
     - production-consumer
+"@weapp-container/agent@0.1.3":
+  dir: tools/container-agent
+  intents:
+    - preview-runtime-7-2
+"@weapp-container/container-manifest@1.0.1":
+  dir: tools/container-manifest
+  intents:
+    - preview-runtime-7-2

@@ -9,7 +9,7 @@ import { downloadAnonymousAsset } from './runtime-release-published.mjs';
 import { createHash } from 'node:crypto';
 
 const sha = 'a'.repeat(40), sdkSha = 'b'.repeat(40);
-const policy = { runtimeVersion: '0.1.0-preview.7.1', publishedRuntimeVersion: '0.1.0-preview.7.0', contractVersion: '0.1.0-preview.7.0', abiVersion: 1 };
+const policy = { runtimeVersion: '0.1.0-preview.7.2', publishedRuntimeVersion: '0.1.0-preview.7.0', contractVersion: '0.1.0-preview.7.0', abiVersion: 1 };
 const candidate = () => ({ schemaVersion: 1, repository: RELEASE_REPOSITORY, prepareRelease: true, ...policy,
   sourceCommit: sha, runtimeRunId: '123', sdks: Object.fromEntries(RELEASE_SDKS.map(sdk => [sdk,
     { repository: `weapp-container/sdk-${sdk}`, commit: sdkSha, version: sdk === 'contract' ? policy.contractVersion : policy.runtimeVersion }])) });
