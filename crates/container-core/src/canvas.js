@@ -24,6 +24,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
   }
   const state = {
     canvasId: String(canvasId || ""), commands: [], commandBytes: 0, admitting: false, recording: false,
+    bitmapReset: false,
     drawing: defaults(), stack: [], bitmaps: Object.create(null)
   };
   const api = {};
@@ -237,7 +238,9 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     }
     if (source.__containerCanvasId !== state.canvasId) {
       const context = source.getContext && source.getContext("2d");
-      if (context && context.__containerFlushGameFrame) context.__containerFlushGameFrame(true);
+      // Sampling a clean canvas reuses its last bitmap. An empty draw would
+      // replace it with a transparent frame, erasing cached sprites and text.
+      if (context && context.__containerFlushGameFrame) context.__containerFlushGameFrame();
     }
     return command("drawImage", ["canvas", String(source.__containerCanvasId), Number(source.width) || 0, Number(source.height) || 0, sx, sy, sw, sh, dx, dy, dw, dh]);
   };
@@ -308,7 +311,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       const count = state.commands.length, bytes = state.commandBytes;
       const commands = [];
       for (let index = 0; index < count; index += 1) __container_canvas_intrinsics.append(commands, state.commands[index]);
-      const options = { canvasId: state.canvasId, reserve: !!reserve, commands: commands };
+      const options = { canvasId: state.canvasId, reserve: !!reserve && !state.bitmapReset, commands: commands };
       const bitmaps = [];
       const seen = Object.create(null);
       for (let index = 0; index < count; index += 1) {
@@ -326,6 +329,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       if (typeof callback === "function") options.success = callback;
       const result = owner ? __container_owned_canvases.draw(owner, options, callback)
         : __container_api_call("wx.canvas.draw", options);
+      state.bitmapReset = false;
       // reserve preserves renderer pixels/history, never the submitted JS
       // queue. Only consume the admitted prefix; synchronous enqueue failure
       // keeps it available for an explicit retry, and reentrant new work stays.
@@ -344,17 +348,19 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     finally { state.admitting = false; }
   };
   Object.defineProperty(api, "__containerFlushGameFrame", {
-    value: function(force) { if (force || state.commands.length) api.draw(); },
+    value: function(force) { if (force || state.bitmapReset || state.commands.length) api.draw(); },
     configurable: false,
     enumerable: false,
     writable: false
   });
   Object.defineProperty(api, "__containerResizeGameCanvas", {
     value: function() {
+      if (state.recording || state.admitting) invalid("cannot resize a canvas during draw admission");
       state.commands = [];
       state.commandBytes = 0;
       state.drawing = defaults();
       state.stack = [];
+      state.bitmapReset = true;
     },
     configurable: false,
     enumerable: false,
@@ -409,12 +415,14 @@ function __container_create_offscreen_canvas(options) {
     set width(value) {
       const number = Number(value);
       if (!isFinite(number) || number < 0 || number > 16384) throw { errMsg: name + ":fail invalid width", code: "ERR_INVALID_REQUEST", api: name };
+      if (context) context.__containerResizeGameCanvas();
       state.width = Math.floor(number);
     },
     get height() { return state.height; },
     set height(value) {
       const number = Number(value);
       if (!isFinite(number) || number < 0 || number > 16384) throw { errMsg: name + ":fail invalid height", code: "ERR_INVALID_REQUEST", api: name };
+      if (context) context.__containerResizeGameCanvas();
       state.height = Math.floor(number);
     },
     getContext: function(kind) {
@@ -469,15 +477,17 @@ function __container_create_game_canvas(width, height) {
     width: {
       get: function() { return size.width; },
       set: function(value) {
-        size.width = resizeDimension(value, "width");
+        const width = resizeDimension(value, "width");
         if (context) context.__containerResizeGameCanvas();
+        size.width = width;
       }
     },
     height: {
       get: function() { return size.height; },
       set: function(value) {
-        size.height = resizeDimension(value, "height");
+        const height = resizeDimension(value, "height");
         if (context) context.__containerResizeGameCanvas();
+        size.height = height;
       }
     },
     getContext: {

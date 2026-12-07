@@ -78,7 +78,7 @@ exports.state = function() {
 };
 "#;
 
-fn game_manifest() -> ContainerManifestV1 {
+fn game_manifest(game_js: &str) -> ContainerManifestV1 {
     let mut manifest = ContainerManifestV1 {
         schema_version: 4,
         compiler: CompilerInfo {
@@ -100,7 +100,7 @@ fn game_manifest() -> ContainerManifestV1 {
             },
             Module {
                 id: "module:game.js".into(),
-                sha256: hex_digest(GAME_JS.as_bytes()),
+                sha256: hex_digest(game_js.as_bytes()),
                 format: ModuleFormat::Commonjs,
                 scope: ModuleScope::App,
                 dependencies: vec![],
@@ -111,6 +111,7 @@ fn game_manifest() -> ContainerManifestV1 {
     for name in [
         "wx.createCanvas",
         "wx.createCanvasContext",
+        "wx.createOffscreenCanvas",
         "wx.canvas.draw",
         "wx.getWindowInfo",
         "wx.onTouchStart",
@@ -172,7 +173,7 @@ fn dispatch(
 #[test]
 fn schema_v4_game_starts_canvas_and_dispatches_touch() {
     let mut session = Session::new(
-        game_manifest(),
+        game_manifest(GAME_JS),
         SessionConfig {
             engine: EngineKind::Quickjs,
             ..Default::default()
@@ -386,4 +387,88 @@ fn schema_v4_game_starts_canvas_and_dispatches_touch() {
     assert_eq!(value["cancelledFrames"], 0);
     assert_eq!(value["ended"], 1);
     assert_eq!(value["cancelled"], 1);
+}
+
+#[test]
+fn game_reuses_an_offscreen_bitmap_until_the_source_changes() {
+    let game_js = r#"
+        const screen = wx.createCanvas().getContext('2d');
+        const cache = wx.createOffscreenCanvas({width: 2, height: 2});
+        const context = cache.getContext('2d');
+        function paint(color) {
+            context.fillStyle = color;
+            context.fillRect(0, 0, 2, 2);
+        }
+        exports.sample = function() {
+            screen.drawImage(cache, 0, 0);
+            screen.draw();
+        };
+        exports.repaint = function() { paint('#00ff00'); exports.sample(); };
+        exports.reset = function() {
+            paint('#0000ff');
+            cache.width = cache.width;
+            if (context.fillStyle !== '#000000') throw Error('resize retained drawing state');
+            exports.sample();
+        };
+        exports.resize = function() { cache.height = 3; exports.sample(); };
+        exports.resetWithReserve = function() {
+            cache.width = cache.width;
+            context.draw(true);
+            exports.sample();
+        };
+        paint('#ff0000');
+        exports.sample();
+    "#;
+    let mut session = Session::new(
+        game_manifest(game_js),
+        SessionConfig {
+            engine: EngineKind::Quickjs,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut sequence = 0;
+    let init = dispatch(
+        &mut session,
+        &mut sequence,
+        op::APP_INIT,
+        json!({
+            "modules": [
+                {"id":"module:game.json", "source": GAME_JSON},
+                {"id":"module:game.js", "source": game_js}
+            ]
+        }),
+    );
+    assert_eq!(init.messages[0].payload["ok"], true, "{init:?}");
+    let point = |session: &Session| session.canvas_snapshot("game").unwrap().pixels[..4].to_vec();
+    assert_eq!(point(&session), [255, 0, 0, 255]);
+
+    for (export, expected) in [
+        ("sample", [255, 0, 0, 255]),
+        ("repaint", [0, 255, 0, 255]),
+        ("sample", [0, 255, 0, 255]),
+        ("reset", [0, 0, 0, 0]),
+        ("resize", [0, 0, 0, 0]),
+        ("repaint", [0, 255, 0, 255]),
+        ("resetWithReserve", [0, 0, 0, 0]),
+    ] {
+        let previous_source = session.canvas_snapshot("__offscreen_1").unwrap().frame_id;
+        let result = dispatch(
+            &mut session,
+            &mut sequence,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:game.js", "export":export}),
+        );
+        assert_eq!(result.messages[0].payload["ok"], true, "{result:?}");
+        assert_eq!(point(&session), expected, "{export}");
+        if export == "sample" {
+            assert_eq!(
+                session.canvas_snapshot("__offscreen_1").unwrap().frame_id,
+                previous_source,
+                "reading a clean source must not publish another frame"
+            );
+        }
+    }
+    let resized = session.canvas_snapshot("__offscreen_1").unwrap();
+    assert_eq!((resized.width, resized.height), (2, 3));
 }

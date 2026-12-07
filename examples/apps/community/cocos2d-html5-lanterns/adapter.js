@@ -103,7 +103,15 @@ function element(tag) {
     parentNode: null,
     id: '',
     clientWidth: window.innerWidth,
-    clientHeight: window.innerHeight,
+    get clientHeight() {
+      // LabelTTF measures a hidden div with an inline font size and one line
+      // of text. A viewport-sized result moves the label outside the canvas.
+      var fontSize = this.style.fontSize;
+      if (this.innerHTML && typeof fontSize === 'string' && /^(?:\d+(?:\.\d+)?|\.\d+)px$/.test(fontSize)) {
+        return Math.ceil(parseFloat(fontSize) * 1.2);
+      }
+      return window.innerHeight;
+    },
     clientLeft: 0,
     clientTop: 0,
     scrollLeft: 0,

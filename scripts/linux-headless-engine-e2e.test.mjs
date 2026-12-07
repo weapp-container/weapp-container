@@ -132,13 +132,20 @@ async function inspectRaster(file) {
   assert.equal(snapshot.pixels.length, snapshot.width * snapshot.height * 4)
   const bytes = Buffer.from(snapshot.pixels)
   const colors = new Set()
+  const scoreRegionEnd = snapshot.width * Math.floor(snapshot.height * 0.125) * 4
   let opaque = 0
   let sprite = 0
+  let scoreLabel = 0
   for (let index = 0; index < bytes.length; index += 4) {
     if (bytes[index + 3] !== 0) opaque += 1
     if (index % 16 === 0) colors.add(bytes.readUInt32BE(index))
     if (bytes[index] === 255 && bytes[index + 1] === 0 && bytes[index + 2] === 180 && bytes[index + 3] === 255) {
       sprite += 1
+    }
+    // The label's interior may land between pixels after a half-pixel translation.
+    if (index < scoreRegionEnd && bytes[index] >= 235 && bytes[index + 1] >= 215
+      && bytes[index + 2] >= 165 && bytes[index + 2] <= 186 && bytes[index + 3] === 255) {
+      scoreLabel += 1
     }
   }
   return {
@@ -146,6 +153,8 @@ async function inspectRaster(file) {
     height: snapshot.height,
     opaque,
     sprite,
+    scoreLabel,
+    scoreHash: createHash('sha256').update(bytes.subarray(0, scoreRegionEnd)).digest('hex'),
     colors: colors.size,
     sha256: createHash('sha256').update(bytes).digest('hex'),
     png: rgbaToPng(snapshot.width, snapshot.height, bytes),
@@ -217,6 +226,9 @@ test('linux headless e2e plays the cocos2d-html5 canvas lantern scene', { timeou
     const scene = await inspectRaster(playedShot)
     assert.ok(menu.opaque > 100, 'startup raster is empty')
     assert.ok(menu.colors > 4, 'startup raster is a flat clear')
+    assert.ok(menu.scoreLabel > 16, `startup score label did not paint, matched ${menu.scoreLabel} pixels`)
+    assert.ok(scene.scoreLabel > 16, `updated score label did not paint, matched ${scene.scoreLabel} pixels`)
+    assert.notEqual(menu.scoreHash, scene.scoreHash, 'score label did not change after touch')
     assert.ok(scene.sprite > 32, `sprite bitmap did not paint, matched ${scene.sprite} pixels`)
     assert.notEqual(menu.sha256, scene.sha256, 'touch and animation did not change the canvas')
     const report = JSON.parse(await readFile(path.join(directory, 'played-report.json'), 'utf8'))
