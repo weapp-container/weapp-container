@@ -51,7 +51,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let reopen = UIButton(type: .system)
         reopen.setTitle("Reopen", for: .normal)
         reopen.addAction(UIAction { [weak self] _ in self?.open() }, for: .touchUpInside)
-        let buttons = UIStackView(arrangedSubviews: [reopen, rejection])
+        let exit = UIButton(type: .system)
+        exit.setTitle("Return to host", for: .normal)
+        exit.addAction(UIAction { [weak self] _ in self?.returnToHost() }, for: .touchUpInside)
+        let buttons = UIStackView(arrangedSubviews: [reopen, rejection, exit])
         buttons.distribution = .fillEqually
         let layout = UIStackView(arrangedSubviews: [buttons, status, content])
         layout.axis = .vertical
@@ -107,6 +110,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func setForeground(_ active: Bool) {
         foreground = active
         try? session?.setForeground(active)
+    }
+
+    private func returnToHost() {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await close()
+                status.text = "Native host"
+            } catch {
+                status.text = error.localizedDescription
+            }
+        }
     }
 
     func close() async throws {

@@ -460,6 +460,10 @@ impl SkiaRenderer {
         self.canvas.snapshot(canvas_id)
     }
 
+    pub fn canvas_snapshot_ref(&self, canvas_id: &str) -> Option<&RenderSnapshot> {
+        self.canvas.snapshot_ref(canvas_id)
+    }
+
     pub fn canvas_ids(&self) -> impl Iterator<Item = &str> {
         self.canvas.ids()
     }

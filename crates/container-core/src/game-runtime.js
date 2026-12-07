@@ -158,14 +158,14 @@ globalThis.__container_enable_game_runtime = (function() {
     return dispatch(event);
   };
   globalThis.__container_flush_game_canvas = flushCanvas;
-  return function() {
+  return function(width, height) {
     if (enabled) return true;
     enabled = true;
     // Older WeChat game adapters expect a writable global `window` while
     // bootstrapping their browser-shaped facade. Keep it aliased to the game
     // realm until an adapter installs its own object.
     if (!globalThis.window) globalThis.window = globalThis;
-    canvas = __container_create_game_canvas();
+    canvas = __container_create_game_canvas(width, height);
     const gameGlobal = globalThis;
     gameGlobal.canvas = canvas;
     globalThis.GameGlobal = gameGlobal;

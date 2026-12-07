@@ -272,21 +272,23 @@ impl ContainerSession {
                 "initial host chrome dimensions differ from window metrics",
             ));
         }
-        let route = pack.route(options.route.as_deref())?;
+        let route = if pack.manifest.is_game() {
+            if options.route.is_some() {
+                return Err(SdkError::invalid("mini-games do not have page routes"));
+            }
+            None
+        } else {
+            Some(pack.route(options.route.as_deref())?)
+        };
         let accepted_pack_revision = self
             .accepted_pack_revision
             .checked_add(1)
             .ok_or_else(|| SdkError::invalid("accepted pack revision exhausted"))?;
         // Validate host presentation configuration before any guest startup or
         // accepted-session replacement. A malformed candidate cannot retire it.
-        container_runtime::resolve_page_chrome(
-            &pack.manifest,
-            &pack.blobs,
-            &route,
-            None,
-            Vec::new(),
-            None,
-        )?;
+        if let Some(route) = &route {
+            container_runtime::resolve_page_chrome(&pack.manifest, &pack.blobs, route, None, Vec::new(), None)?;
+        }
         let mut candidate_host = self.config.host.clone();
         let mut initial_chrome = options.initial_host_chrome;
         if let Some(layout) = &initial_layout {
@@ -406,12 +408,14 @@ impl ContainerSession {
             candidate.session.set_deferred_navigation_enabled(true)?;
         }
         let mut launch = options.options;
-        launch.insert("path".into(), json!(route));
-        let _startup = [
-            candidate.dispatch(op::APP_INIT,json!({"modules":candidate.pack.modules(),"blobs":candidate.pack.blobs(),"launchOptions":launch}))?,
-            candidate.dispatch(op::APP_LIFECYCLE, json!({"event":"launch","options":launch}))?,
-            candidate.dispatch(op::PAGE_PUSH, json!({"path":route,"query":launch.get("query").cloned().unwrap_or(json!({}))}))?,
-        ];
+        if let Some(route) = &route {
+            launch.insert("path".into(), json!(route));
+        }
+        candidate.dispatch(op::APP_INIT,json!({"modules":candidate.pack.modules(),"blobs":candidate.pack.blobs(),"launchOptions":launch}))?;
+        candidate.dispatch(op::APP_LIFECYCLE, json!({"event":"launch","options":launch}))?;
+        if let Some(route) = &route {
+            candidate.dispatch(op::PAGE_PUSH, json!({"path":route,"query":launch.get("query").cloned().unwrap_or(json!({}))}))?;
+        }
         candidate.render(true)?;
         if self.atomic_host_layout() {
             candidate.session.set_deferred_navigation_enabled(true)?;

@@ -1,6 +1,7 @@
 //! Native SDK ownership boundary. UI adapters own surfaces; this crate owns
 //! verified pack startup, navigation, JS, persistence and asynchronous work.
 mod chrome;
+mod game_input;
 mod compatibility_profile;
 mod dev_attempt;
 mod host_layout;
@@ -390,6 +391,9 @@ impl Active {
             })
     }
     fn render(&mut self, force: bool) -> Result<bool, SdkError> {
+        if self.pack.manifest.is_game() {
+            return self.session.prepare_game_presentation(force).map_err(SdkError::from);
+        }
         let token = self.token();
         if token.is_none() || (!force && token == self.rendered) {
             return Ok(false);

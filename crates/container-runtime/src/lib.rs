@@ -113,6 +113,7 @@ pub use turn_scheduler::HostIdleOpportunity;
 mod execution_health;
 mod finite_notifications;
 mod frame_input;
+mod game_presentation;
 mod host_environment;
 mod host_geometry;
 mod host_services;

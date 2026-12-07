@@ -432,10 +432,9 @@ function __container_create_offscreen_canvas(options) {
   };
   return canvas;
 }
-function __container_create_game_canvas() {
+function __container_create_game_canvas(width, height) {
   const name = "wx.createCanvas";
   if (__container_capability(name) === "unsupported") throw __container_error(name, "unsupported");
-  const window = __container_sync_api("wx.getWindowInfo") || {};
   const dimension = function(value, fallback) {
     const number = Number(value);
     return isFinite(number) && number > 0 && number <= 16384 ? Math.floor(number) : fallback;
@@ -448,8 +447,8 @@ function __container_create_game_canvas() {
     return Math.floor(number);
   };
   const size = {
-    width: dimension(window.windowWidth || window.screenWidth, 300),
-    height: dimension(window.windowHeight || window.screenHeight, 150)
+    width: dimension(width, 300),
+    height: dimension(height, 150)
   };
   const canvasId = "game";
   let context = null;

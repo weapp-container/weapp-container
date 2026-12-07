@@ -77,6 +77,10 @@ impl CanvasService {
         self.snapshots.get(id).cloned()
     }
 
+    pub fn snapshot_ref(&self, id: &str) -> Option<&RenderSnapshot> {
+        self.snapshots.get(id)
+    }
+
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         self.snapshots.keys().map(String::as_str)
     }

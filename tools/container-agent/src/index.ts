@@ -1,17 +1,27 @@
 // @ts-nocheck
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { access, appendFile, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
-import { createReadStream, createWriteStream } from 'node:fs'
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { starterFiles } from './starter.ts'
+import { gameStarterFiles, starterFiles } from './starter.ts'
 import { scanCompatibility } from './compatibility-inspector.ts'
 import { runScenario } from './scenario-runner.ts'
 import { AgentError } from './errors.ts'
+import { copyDirectory, digestArtifact, digestDirectory, exists, inside, now, projectPath, readJson, safeJson, walkFiles, writeJson } from './project-io.ts'
+import { jobStoreFor } from './job-store.ts'
+import { commandResult, runCommand } from './command.ts'
+import { copyVerifiedArtifact, readVerifiedRelease, validateReleaseVersion, verifyArtifactDigest, verifyReleasePack } from './release-artifacts.ts'
+import { stageWechatProject, uploadWechatProject } from './wechat-project.ts'
+export { digestDirectory } from './project-io.ts'
+export { JobStore } from './job-store.ts'
+export { runCommand } from './command.ts'
+export { buildNativeApp } from './app-build.ts'
 export { AgentError } from './errors.ts'
+export { exportApp } from './app-export.ts'
 export { runScenario } from './scenario-runner.ts'
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -20,11 +30,6 @@ const CLI_ENTRY = SOURCE_ENTRY ? join(PACKAGE_ROOT, 'src', 'cli.ts') : join(PACK
 const CLI_RUNTIME_ARGS = SOURCE_ENTRY ? ['--experimental-strip-types'] : []
 const REPOSITORY_ROOT = resolve(PACKAGE_ROOT, '../..')
 const DEFAULT_TIMEOUT_MS = 120_000
-const MAX_OUTPUT_BYTES = 2 * 1024 * 1024
-
-function now() {
-  return new Date().toISOString()
-}
 
 function sleep(ms, signal) {
   if (!signal) return new Promise(resolvePromise => setTimeout(resolvePromise, ms))
@@ -41,76 +46,6 @@ function sleep(ms, signal) {
     const timer = setTimeout(resolve, ms)
     signal.addEventListener('abort', abort, { once: true })
   })
-}
-
-function safeJson(value) {
-  return JSON.stringify(value, null, 2) + '\n'
-}
-
-async function exists(path) {
-  return access(path).then(() => true).catch(() => false)
-}
-
-function inside(root, target) {
-  const rootPath = resolve(root)
-  const targetPath = resolve(target)
-  const suffix = relative(rootPath, targetPath)
-  return suffix === '' || (suffix !== '..' && !suffix.startsWith(`..${sep}`) && !isAbsolute(suffix))
-}
-
-function projectPath(root, value) {
-  const target = resolve(root, value)
-  if (!inside(root, target)) throw new AgentError('ERR_PATH_OUTSIDE_PROJECT', `Path is outside project root: ${value}`)
-  return target
-}
-
-async function readJson(path, fallback = {}) {
-  try {
-    return JSON.parse(await readFile(path, 'utf8'))
-  } catch (error) {
-    if (error?.code === 'ENOENT') return fallback
-    throw error
-  }
-}
-
-async function writeJson(path, value) {
-  await mkdir(dirname(path), { recursive: true })
-  const temporary = join(dirname(path), `.agent-json-${randomUUID()}.tmp`)
-  try {
-    await writeFile(temporary, safeJson(value), { flag: 'wx', mode: 0o600 })
-    await rename(temporary, path)
-  } catch (error) {
-    await rm(temporary, { force: true })
-    throw error
-  }
-}
-
-async function walkFiles(root, options = {}) {
-  const ignored = new Set(['.git', '.weapp-container', '.weapp-vite', 'node_modules', 'dist', 'coverage'])
-  const includeHidden = options.includeHidden ?? false
-  const ignoredDirectories = options.ignoredDirectories ?? ignored
-  const files = []
-  async function visit(directory) {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (!includeHidden && entry.name.startsWith('.') && entry.name !== '.env.example') continue
-      if (entry.isDirectory()) {
-        if (!ignoredDirectories.has(entry.name)) await visit(join(directory, entry.name))
-      } else if (entry.isFile()) {
-        files.push(join(directory, entry.name))
-      }
-    }
-  }
-  await visit(root)
-  return files.sort()
-}
-
-export async function digestDirectory(root, options = {}) {
-  const hash = createHash('sha256')
-  for (const file of await walkFiles(root, options)) {
-    hash.update(relative(root, file).split(sep).join('/') + '\0')
-    hash.update(await readFile(file))
-  }
-  return hash.digest('hex')
 }
 
 async function packageManager(root) {
@@ -136,32 +71,41 @@ export async function inspectProject(projectRoot) {
   const packageJson = await readConfig('package.json', {}) ?? {}
   const configuredOutput = projectConfig?.miniprogramRoot
   const declaredSource = projectConfig?.srcMiniprogramRoot
+  const game = projectConfig?.compileType === 'game' || (!projectConfig?.compileType && (
+    await exists(join(root, 'game.json')) || await exists(join(root, 'src/game.json'))
+  ))
+  const entryConfig = game ? 'game.json' : 'app.json'
   let sourceRoot = declaredSource
   if (!sourceRoot) {
-    if (await exists(join(root, 'src/app.json'))) sourceRoot = 'src'
-    else if (await exists(join(root, 'app.json'))) sourceRoot = '.'
-    else if (configuredOutput && await exists(join(projectPath(root, configuredOutput), 'app.json'))) sourceRoot = configuredOutput
+    if (await exists(join(root, 'src', entryConfig))) sourceRoot = 'src'
+    else if (await exists(join(root, entryConfig))) sourceRoot = '.'
+    else if (configuredOutput && await exists(join(projectPath(root, configuredOutput), entryConfig))) sourceRoot = configuredOutput
     else sourceRoot = await exists(join(root, 'src')) ? 'src' : '.'
   }
   const outputRoot = configuredOutput || 'dist'
   const sourceDirectory = projectPath(root, sourceRoot)
   projectPath(root, outputRoot)
-  const appJson = join(sourceDirectory, 'app.json')
-  const app = await readConfig(relative(root, appJson), {}) ?? {}
-  const pages = Array.isArray(app.pages) ? app.pages : []
+  const entry = join(sourceDirectory, entryConfig)
+  const app = await readConfig(relative(root, entry), {}) ?? {}
+  const pages = !game && Array.isArray(app.pages) ? app.pages : []
   const sourceFiles = await walkFiles(sourceDirectory).catch(error => {
     if (error.code !== 'ENOENT') throw error
     diagnostics.push({ code: 'ERR_SOURCE_ROOT_MISSING', path: sourceRoot, message: 'Mini-program source directory is missing.', hint: 'Check srcMiniprogramRoot in project.config.json.' })
     return []
   })
-  if (!projectConfig) diagnostics.push({ code: 'WARN_PROJECT_CONFIG', path: 'project.config.json', message: 'Project configuration is missing or unreadable.', hint: 'Set compileType to miniprogram and srcMiniprogramRoot to the folder containing app.json.' })
-  if (!pages.length) diagnostics.push({ code: 'WARN_APP_PAGES', path: relative(root, appJson), message: 'No mini-program pages are configured.', hint: 'Add the first page route to the pages array in app.json.' })
+  if (!projectConfig) diagnostics.push({ code: 'WARN_PROJECT_CONFIG', path: 'project.config.json', message: 'Project configuration is missing or unreadable.', hint: `Set compileType to ${game ? 'game' : 'miniprogram'} and srcMiniprogramRoot to the folder containing ${entryConfig}.` })
+  if (game) {
+    for (const name of ['game.json', 'game.js']) {
+      if (!await exists(join(sourceDirectory, name))) diagnostics.push({ code: 'WARN_GAME_ENTRY', path: relative(root, join(sourceDirectory, name)), message: `The game source has no ${name}. Use --game-dir for precompiled game output.` })
+    }
+  } else if (!pages.length) diagnostics.push({ code: 'WARN_APP_PAGES', path: relative(root, entry), message: 'No mini-program pages are configured.', hint: 'Add the first page route to the pages array in app.json.' })
   if (packageJson.devDependencies?.['weapp-vite'] || packageJson.dependencies?.['weapp-vite']) {
     if (!projectCompiler(root)) diagnostics.push({ code: 'WARN_COMPILER_NOT_INSTALLED', path: 'package.json', message: 'The project compiler is missing.', hint: 'Install the dependencies declared by this project, then run inspect again.' })
   }
   return {
     root,
-    kind: pages.length > 0 || projectConfig ? 'native' : 'unknown',
+    kind: game || pages.length > 0 || projectConfig ? 'native' : 'unknown',
+    targetKind: game ? 'minigame' : 'miniprogram',
     packageManager: await packageManager(root),
     sourceRoot,
     outputRoot,
@@ -170,23 +114,25 @@ export async function inspectProject(projectRoot) {
     scripts: packageJson.scripts ?? {},
     appId: projectConfig?.appid ?? null,
     projectConfig: projectConfig ? join(root, 'project.config.json') : null,
-    appJson: await exists(appJson) ? appJson : null,
+    appJson: !game && await exists(entry) ? entry : null,
+    ...(game ? { gameJson: await exists(entry) ? entry : null } : {}),
     sourceFileCount: sourceFiles.length,
     sourceDigest: await digestDirectory(root),
     compatibility: await scanCompatibility(root, sourceFiles),
     diagnostics,
     warnings: [
       ...(projectConfig ? [] : ['project.config.json is missing']),
-      ...(pages.length ? [] : ['app.json has no pages']),
+      ...(game || pages.length ? [] : ['app.json has no pages']),
     ],
   }
 }
 
-export async function createProject(projectRoot, name) {
+export async function createProject(projectRoot, name, kind = 'miniprogram') {
   const root = resolve(projectRoot)
   if (typeof name !== 'string' || !name.trim() || [...name].some(character => character.charCodeAt(0) < 32)) {
     throw new AgentError('ERR_PROJECT_NAME', 'Pass a non-empty, single-line display name with --name.')
   }
+  if (kind !== 'miniprogram' && kind !== 'minigame') throw new AgentError('ERR_PROJECT_KIND', 'Project kind must be miniprogram or minigame.')
   const createdRoot = await mkdir(root, { recursive: true })
   if (!(await lstat(root)).isDirectory()) {
     throw new AgentError('ERR_PROJECT_EXISTS', `Project destination must be an empty directory: ${root}`)
@@ -203,7 +149,7 @@ export async function createProject(projectRoot, name) {
     if ((await readdir(root)).some(entry => entry !== basename(lock))) {
       throw new AgentError('ERR_PROJECT_EXISTS', `Project destination must be empty: ${root}`)
     }
-    const files = starterFiles(name.trim())
+    const files = (kind === 'minigame' ? gameStarterFiles : starterFiles)(name.trim())
     for (const [path, content] of Object.entries(files)) {
       const target = join(root, path)
       const parent = await mkdir(dirname(target), { recursive: true })
@@ -320,58 +266,6 @@ export async function initProject(projectRoot) {
   return { ...config, configPath }
 }
 
-function commandResult(command, args, result) {
-  return {
-    command: [command, ...args].join(' '),
-    code: result.code,
-    signal: result.signal,
-    stdout: result.stdout,
-    stderr: result.stderr,
-  }
-}
-
-export function runCommand(command, args, options = {}) {
-  const cwd = options.cwd ?? REPOSITORY_ROOT
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const signal = options.signal
-  return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(command, args, {
-      cwd,
-      env: { ...process.env, ...(options.env ?? {}) },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
-    let stdout = ''
-    let stderr = ''
-    let settled = false
-    let timer
-    const append = (current, chunk) => (current + chunk.toString()).slice(-MAX_OUTPUT_BYTES)
-    const finish = (callback, value) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', abort)
-      callback(value)
-    }
-    const abort = () => {
-      child.kill('SIGTERM')
-      finish(rejectPromise, signal.reason ?? new AgentError('ERR_CANCELLED', 'Command cancelled'))
-    }
-    child.stdout.on('data', chunk => { stdout = append(stdout, chunk) })
-    child.stderr.on('data', chunk => { stderr = append(stderr, chunk) })
-    child.once('error', error => finish(rejectPromise, error))
-    child.once('close', (code, signalName) => finish(resolvePromise, commandResult(command, args, { code, signal: signalName, stdout, stderr })))
-    if (signal) {
-      if (signal.aborted) return abort()
-      signal.addEventListener('abort', abort, { once: true })
-    }
-    timer = setTimeout(() => {
-      child.kill('SIGTERM')
-      finish(rejectPromise, new AgentError('ERR_TIMEOUT', `Command timed out after ${timeoutMs}ms`, { cause: { command, args } }))
-    }, timeoutMs)
-  })
-}
-
 function projectCompiler(projectRoot) {
   try {
     const require = createRequire(join(projectRoot, 'package.json'))
@@ -406,15 +300,20 @@ export async function buildProject(projectRoot, options = {}) {
   const root = project.root
   const stateRoot = projectPath(root, options.stateRoot ?? '.weapp-container')
   const buildRoot = join(stateRoot, 'builds', options.jobId ?? randomUUID())
+  const platform = options.platform ?? 'weapp'
+  const game = project.targetKind === 'minigame' || !!options.gameDirectory
+  if (game && platform !== 'weapp') throw new AgentError('ERR_GAME_PLATFORM', 'Mini-game builds target WeChat only.')
   const configuredOutput = options.outputRoot ?? project.outputRoot
-  const output = options.outputRoot === undefined
+  let output = options.outputRoot === undefined
     && resolve(root, configuredOutput) === resolve(root, project.sourceRoot)
     ? join(buildRoot, 'raw')
     : projectPath(root, configuredOutput)
-  if (output === root || inside(output, resolve(root, project.sourceRoot))) {
+  if (!game && (output === root || inside(output, resolve(root, project.sourceRoot)))) {
     throw new AgentError('ERR_BUILD_OUTPUT', 'Set miniprogramRoot to a build directory separate from the source.')
   }
-  const platform = options.platform ?? 'weapp'
+  const wechatDirectory = game || (options.freezeWechat && platform === 'weapp') ? join(buildRoot, 'wechat') : null
+  const gameInput = game ? resolve(root, options.gameDirectory ?? project.sourceRoot) : null
+  if (game) output = join(wechatDirectory, 'payload')
   const createsPack = platform === 'weapp'
   const packDirectory = createsPack ? (options.out ? resolve(root, options.out) : join(buildRoot, 'pack')) : null
   if (packDirectory && (inside(packDirectory, root) || inside(output, packDirectory) || inside(packDirectory, output))) {
@@ -447,27 +346,37 @@ export async function buildProject(projectRoot, options = {}) {
       })
       if (destination) throw new AgentError('ERR_PACK_EXISTS', `Pack destination already exists: ${packDirectory}`)
     }
-    const compiler = !options.commandRunner && !options.wvBin && !process.env.WEAPP_CONTAINER_WV_BIN ? projectCompiler(root) : null
-    const wv = compiler ? process.execPath : await resolveWv(root, options.wvBin)
-    const buildArgs = ['build', root, '-p', platform, '--outDir', output]
-    if (compiler) buildArgs.unshift(compiler.entry)
-    const runner = options.commandRunner ?? runCommand
-    const build = await runner(wv, buildArgs, { cwd: root, timeoutMs: options.timeoutMs }).catch(error => {
-      if (error.code !== 'ENOENT') throw error
-      throw new AgentError('ERR_COMPILER_NOT_FOUND', 'Install the project compiler or provide --wv-bin.', { cause: error })
-    })
-    if (build.code !== 0) throw new AgentError('ERR_BUILD_FAILED', build.stderr || build.stdout || 'weapp-vite build failed', { cause: build })
     await mkdir(buildRoot, { recursive: true })
+    let build
+    let commit = 'unknown'
+    if (game) {
+      await stageWechatProject(root, gameInput, wechatDirectory, true)
+      build = { kind: 'staged-game', inputDirectory: gameInput }
+    } else {
+      const compiler = !options.commandRunner && !options.wvBin && !process.env.WEAPP_CONTAINER_WV_BIN ? projectCompiler(root) : null
+      const wv = compiler ? process.execPath : await resolveWv(root, options.wvBin)
+      const buildArgs = ['build', root, '-p', platform, '--outDir', output]
+      if (compiler) buildArgs.unshift(compiler.entry)
+      const runner = options.commandRunner ?? runCommand
+      const result = await runner(wv, buildArgs, { cwd: root, timeoutMs: options.timeoutMs }).catch(error => {
+        if (error.code !== 'ENOENT') throw error
+        throw new AgentError('ERR_COMPILER_NOT_FOUND', 'Install the project compiler or provide --wv-bin.', { cause: error })
+      })
+      if (result.code !== 0) throw new AgentError('ERR_BUILD_FAILED', result.stderr || result.stdout || 'weapp-vite build failed', { cause: result })
+      build = commandResult(wv, buildArgs, result)
+      commit = compiler?.commit ?? (SOURCE_ENTRY && wv.startsWith(join(REPOSITORY_ROOT, 'vendor/weapp-vite') + sep) ? await compilerCommit() : 'unknown')
+      if (wechatDirectory) output = await stageWechatProject(root, output, wechatDirectory, false)
+    }
     const sourceDigest = await digestDirectory(root)
     if (!createsPack) {
       const result = {
         project,
         platform,
-        build: commandResult(wv, buildArgs, build),
+        build,
         pack: null,
         packDirectory: null,
         outputDirectory: output,
-        compilerCommit: compiler?.commit ?? 'unknown',
+        compilerCommit: commit,
         sourceDigest,
         manifest: null,
         generatedAt: now(),
@@ -475,22 +384,25 @@ export async function buildProject(projectRoot, options = {}) {
       await writeJson(join(buildRoot, 'build-report.json'), result)
       return result
     }
-    const commit = compiler?.commit ?? (SOURCE_ENTRY && wv.startsWith(join(REPOSITORY_ROOT, 'vendor/weapp-vite') + sep) ? await compilerCommit() : 'unknown')
+    const wechat = wechatDirectory ? { directory: wechatDirectory, digest: await digestArtifact(wechatDirectory) } : null
     staging = await mkdtemp(join(packParent, '.weapp-pack-'))
     const packContainer = options.packContainer ?? (await import('@weapp-container/container-manifest')).packContainer
-    const pack = await packContainer(output, staging, { compilerCommit: commit, project: root, resolveRoot: root, platform }).catch(error => {
+    const pack = await packContainer(output, staging, { compilerCommit: commit, project: root, resolveRoot: root, platform, ...(game ? { mode: 'game' } : {}) }).catch(error => {
       const details = error.diagnostics?.filter(diagnostic => diagnostic.severity === 'error')
         .map(diagnostic => [diagnostic.path, diagnostic.message].filter(Boolean).join(' ')).join('\n')
       throw new AgentError('ERR_PACK_FAILED', details || error.message, { cause: error })
     })
     const manifest = pack?.manifest ?? await readJson(join(staging, 'manifest.json'), {})
+    if (wechat) await verifyArtifactDigest(wechat.directory, wechat.digest, 'WeChat build output changed while generating the portable pack')
     const result = {
       project,
       platform,
-      build: commandResult(wv, buildArgs, build),
+      build,
       pack: pack ? { diagnostics: pack.diagnostics, blobCount: pack.blobCount } : { code: 0, signal: null, stdout: 'Portable pack created', stderr: '' },
       packDirectory,
       outputDirectory: output,
+      ...(wechat ? { wechat } : {}),
+      ...(options.freezeWechat ? { packArtifactDigest: await digestArtifact(staging) } : {}),
       compilerCommit: manifest.compiler?.commit ?? commit,
       integrityRoot: manifest.integrity?.root,
       sourceDigest,
@@ -505,149 +417,6 @@ export async function buildProject(projectRoot, options = {}) {
     if (packLockOwned) await rmdir(packLock)
     await rmdir(buildLock)
   }
-}
-
-export class JobStore {
-  constructor(root) {
-    this.root = resolve(root)
-    this.stateRoot = join(this.root, '.weapp-container', 'agent')
-    this.jobsRoot = join(this.stateRoot, 'jobs')
-    this.jobs = new Map()
-    this.abortControllers = new Map()
-    this.writePromises = new Map()
-    this.executionPromises = new Map()
-  }
-
-  async init() {
-    await mkdir(this.jobsRoot, { recursive: true })
-  }
-
-  async save(job) {
-    const snapshot = structuredClone(job)
-    this.jobs.set(job.jobId, snapshot)
-    const previous = this.writePromises.get(job.jobId) ?? Promise.resolve()
-    const current = previous.then(async () => {
-      await writeJson(join(this.jobsRoot, `${job.jobId}.json`), snapshot)
-    })
-    this.writePromises.set(job.jobId, current)
-    try { await current } finally { if (this.writePromises.get(job.jobId) === current) this.writePromises.delete(job.jobId) }
-    return job
-  }
-
-  async create(kind, input = {}) {
-    await this.init()
-    const job = {
-      schemaVersion: 1,
-      jobId: randomUUID(),
-      projectRoot: this.root,
-      kind,
-      status: 'queued',
-      createdAt: now(),
-      sourceDigest: input.sourceDigest ?? null,
-      input,
-      artifacts: [],
-      diagnostics: [],
-      events: [],
-    }
-    await this.save(job)
-    return job
-  }
-
-  async update(job, patch, event) {
-    Object.assign(job, patch)
-    let record
-    if (event) {
-      record = { sequence: job.events.length + 1, timestamp: now(), ...event }
-      job.events.push(record)
-    }
-    if (record) {
-      const previous = this.writePromises.get(job.jobId) ?? Promise.resolve()
-      const snapshot = structuredClone(job)
-      this.jobs.set(job.jobId, snapshot)
-      const current = previous.then(async () => {
-        await appendFile(join(this.jobsRoot, `${job.jobId}.jsonl`), `${JSON.stringify(record)}\n`, { mode: 0o600 })
-        await writeJson(join(this.jobsRoot, `${job.jobId}.json`), snapshot)
-      })
-      this.writePromises.set(job.jobId, current)
-      try { await current } finally { if (this.writePromises.get(job.jobId) === current) this.writePromises.delete(job.jobId) }
-    } else {
-      await this.save(job)
-    }
-    return job
-  }
-
-  async start(kind, input, operation) {
-    const job = await this.create(kind, input)
-    const controller = new AbortController()
-    this.abortControllers.set(job.jobId, controller)
-    const execution = new Promise(resolvePromise => setImmediate(resolvePromise))
-      .then(() => this.execute(job, controller, operation))
-    this.executionPromises.set(job.jobId, execution)
-    void execution.then(
-      () => { if (this.executionPromises.get(job.jobId) === execution) this.executionPromises.delete(job.jobId) },
-      () => { if (this.executionPromises.get(job.jobId) === execution) this.executionPromises.delete(job.jobId) },
-    )
-    return job
-  }
-
-  async execute(job, controller, operation) {
-    try {
-      if (controller.signal.aborted) throw controller.signal.reason
-      await this.update(job, { status: 'running', startedAt: now() }, { type: 'job.started' })
-      const result = await operation(job, controller.signal)
-      const status = ['passed', 'failed', 'blocked'].includes(result?.status) ? result.status : 'passed'
-      await this.update(job, { status, finishedAt: now(), result }, { type: `job.${status === 'passed' ? 'completed' : status}`, resultStatus: result?.status })
-    } catch (error) {
-      const cancelled = error?.code === 'ERR_CANCELLED' || controller.signal.aborted
-      const status = cancelled ? 'cancelled' : error?.status === 'blocked' ? 'blocked' : 'failed'
-      await this.update(job, {
-        status,
-        finishedAt: now(),
-        error: { code: error?.code ?? 'ERR_JOB_FAILED', message: error?.message ?? String(error) },
-      }, { type: `job.${status}`, error: error?.message ?? String(error) })
-    } finally {
-      this.abortControllers.delete(job.jobId)
-    }
-  }
-
-  async status(jobId) {
-    if (!/^[0-9a-f-]{36}$/i.test(jobId ?? '')) throw new AgentError('ERR_JOB_NOT_FOUND', `Unknown job: ${jobId}`)
-    await this.writePromises.get(jobId)
-    const inMemory = this.jobs.get(jobId)
-    if (inMemory) return structuredClone(inMemory)
-    return readJson(join(this.jobsRoot, `${jobId}.json`), null)
-  }
-
-  async cancel(jobId) {
-    const controller = this.abortControllers.get(jobId)
-    if (!controller) {
-      const job = await this.status(jobId)
-      if (!job) throw new AgentError('ERR_JOB_NOT_FOUND', `Unknown job: ${jobId}`)
-      return job
-    }
-    controller.abort(new AgentError('ERR_CANCELLED', 'Job cancelled'))
-    await this.executionPromises.get(jobId)
-    return this.status(jobId)
-  }
-
-  async events(jobId) {
-    await this.writePromises.get(jobId)
-    if (!await this.status(jobId)) throw new AgentError('ERR_JOB_NOT_FOUND', `Unknown job: ${jobId}`)
-    const path = join(this.jobsRoot, `${jobId}.jsonl`)
-    try { return (await readFile(path, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) } catch (error) { if (error?.code === 'ENOENT') return []; throw error }
-  }
-}
-
-const jobStores = new Map()
-
-function jobStoreFor(root) {
-  const projectRoot = resolve(root)
-  let store = jobStores.get(projectRoot)
-  if (!store) {
-    store = new JobStore(projectRoot)
-    jobStores.set(projectRoot, store)
-  }
-  return store
 }
 
 async function readProcessLog(path) {
@@ -694,7 +463,8 @@ export async function runPreviewDaemon(options) {
   const simulator = options.simulatorCommand
     ? { command: options.simulatorCommand, prefix: options.simulatorPrefix ?? [], cwd: root }
     : await simulatorBinary(root)
-  const args = [...simulator.prefix, 'dev', '--project', root, '--surface', options.surface ?? 'web', '--engine', options.engine ?? 'quickjs', '--renderer', options.renderer ?? 'webview', '--port', String(options.port ?? 0), '--out-dir', pathsRoot]
+  const input = options.packDirectory ? ['--pack', options.packDirectory] : ['--project', root]
+  const args = [...simulator.prefix, 'dev', ...input, '--surface', options.surface ?? 'web', '--engine', options.engine ?? 'quickjs', '--renderer', options.renderer ?? (options.packDirectory ? 'auto' : 'webview'), '--port', String(options.port ?? 0), '--out-dir', pathsRoot]
   if (options.hostFixtures) args.push('--host-fixtures', options.hostFixtures)
   const compiler = options.wvBin ?? process.env.WEAPP_CONTAINER_WV_BIN ?? projectCompiler(root)?.entry
   if (compiler) args.push('--wv-bin', compiler)
@@ -710,7 +480,7 @@ export async function runPreviewDaemon(options) {
     const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     while (Date.now() < deadline) {
       const content = await readProcessLog(logPath)
-      const match = content.match(/weapp-simulator: web surface (http:\/\/127\.0\.0\.1:\d+\/?)/)
+      const match = content.match(/weapp-simulator: (?:game )?web surface (http:\/\/127\.0\.0\.1:\d+\/?)/i)
       if (match) { url = match[1].endsWith('/') ? match[1] : `${match[1]}/`; return }
       if (spawnError) throw new AgentError('ERR_PREVIEW_START_FAILED', `Could not start simulator: ${spawnError.message}`, { cause: spawnError })
       if (child.exitCode !== null) throw new AgentError('ERR_PREVIEW_START_FAILED', `Simulator exited with code ${child.exitCode}. See ${logPath}`)
@@ -828,15 +598,21 @@ export class PreviewStore {
     const existing = await this.status()
     if (existing.status === 'ready' || existing.status === 'starting') return existing
     if (existing.status === 'unknown') throw new AgentError('ERR_PREVIEW_STATE_UNKNOWN', 'An existing preview session cannot be authenticated or stopped safely')
-    const pack = options.packDirectory
-    if (pack && !(await exists(resolve(pack)))) throw new AgentError('ERR_PACK_NOT_FOUND', `Pack directory does not exist: ${pack}`)
+    let pack = options.packDirectory ? resolve(this.root, options.packDirectory) : null
+    if (pack) {
+      const manifest = await readJson(join(pack, 'manifest.json'), null)
+      if (!manifest) throw new AgentError('ERR_PACK_NOT_FOUND', `Pack manifest does not exist: ${pack}`)
+      if (manifest.schemaVersion !== 4) throw new AgentError('ERR_PREVIEW_PACK_KIND', 'Preview with --pack requires a mini-game pack. To preview a mini-program, pass its source with --project.')
+    } else if (options.gameDirectory || (await inspectProject(this.root)).targetKind === 'minigame') {
+      pack = (await buildProject(this.root, { gameDirectory: options.gameDirectory })).packDirectory
+    }
     const pathsRoot = join(this.root, '.weapp-container', 'preview')
     await mkdir(pathsRoot, { recursive: true })
     const logPath = join(pathsRoot, `${Date.now()}-${randomUUID()}.log`)
     const errorPath = `${this.file}.error`
     await rm(errorPath, { force: true })
     const token = randomBytes(32).toString('hex')
-    const daemonArgs = [...CLI_RUNTIME_ARGS, CLI_ENTRY, '--preview-daemon', '--project', this.root, '--token', token, '--surface', options.surface ?? 'web', '--engine', options.engine ?? 'quickjs', '--renderer', options.renderer ?? 'webview', '--port', String(options.port ?? 0), '--log', logPath, '--error', errorPath]
+    const daemonArgs = [...CLI_RUNTIME_ARGS, CLI_ENTRY, '--preview-daemon', '--project', this.root, '--token', token, '--surface', options.surface ?? 'web', '--engine', options.engine ?? 'quickjs', '--renderer', options.renderer ?? (pack ? 'auto' : 'webview'), '--port', String(options.port ?? 0), '--log', logPath, '--error', errorPath]
     if (pack) daemonArgs.push('--pack', resolve(pack))
     if (options.hostFixtures) daemonArgs.push('--host-fixtures', resolve(this.root, options.hostFixtures))
     if (options.wvBin) daemonArgs.push('--wv-bin', options.wvBin)
@@ -904,47 +680,52 @@ async function waitForPreviewReady(preview, timeoutMs = DEFAULT_TIMEOUT_MS, sign
   throw new AgentError('ERR_PREVIEW_READY_TIMEOUT', `Preview did not become ready within ${timeoutMs}ms`)
 }
 
-async function copyDirectory(source, destination) {
-  await mkdir(destination, { recursive: true })
-  for (const entry of await readdir(source, { withFileTypes: true })) {
-    const from = join(source, entry.name)
-    const to = join(destination, entry.name)
-    if (entry.isDirectory()) await copyDirectory(from, to)
-    else if (entry.isFile()) {
-      await mkdir(dirname(to), { recursive: true })
-      await new Promise((resolvePromise, rejectPromise) => createReadStream(from).pipe(createWriteStream(to)).on('finish', resolvePromise).on('error', rejectPromise))
-    }
-  }
-}
-
 export async function prepareRelease(projectRoot, version, options = {}) {
-  if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) throw new AgentError('ERR_INVALID_VERSION', `Invalid release version: ${version}`)
+  validateReleaseVersion(version)
   const root = resolve(projectRoot)
-  const build = options.buildResult ?? await buildProject(root, options)
+  const build = options.buildResult ?? await buildProject(root, { ...options, freezeWechat: true })
   if (build.platform && build.platform !== 'weapp') throw new AgentError('ERR_RELEASE_PLATFORM', 'Container releases require a weapp portable pack')
   if (!build.packDirectory) throw new AgentError('ERR_RELEASE_PACK_REQUIRED', 'Container releases require a successful weapp portable pack')
   const releaseRoot = projectPath(root, options.releaseRoot ?? '.weapp-container/releases')
   const destination = join(releaseRoot, version)
   if (await exists(destination)) throw new AgentError('ERR_RELEASE_EXISTS', `Release already exists: ${version}`)
-  const evidence = options.evidence ?? [await runRuntimeSmoke(build, options).catch(error => ({
-    type: 'simulator-runtime-smoke', status: 'failed', error: { code: error.code ?? 'ERR_RUNTIME_SMOKE', message: error.message },
-  }))]
-  const releaseStatus = evidence.some(item => item.status === 'failed')
-    ? 'failed'
-    : evidence.length > 0 && evidence.every(item => item.status === 'passed') ? 'verified' : 'draft'
   const staging = join(releaseRoot, `.prepare-${version}-${randomUUID()}`)
   await mkdir(releaseRoot, { recursive: true })
   let manifest
   try {
     await mkdir(staging)
-    await copyDirectory(build.packDirectory, join(staging, 'pack'))
+    const pack = join(staging, 'pack')
+    await copyDirectory(build.packDirectory, pack, { rejectLinks: true })
+    const packArtifactDigest = await digestArtifact(pack)
+    if (build.packArtifactDigest && packArtifactDigest !== build.packArtifactDigest) {
+      throw new AgentError('ERR_RELEASE_INTEGRITY', 'Portable pack changed after the build')
+    }
+    if (build.wechat) {
+      await copyVerifiedArtifact(build.wechat.directory, build.wechat.digest, join(staging, 'wechat'))
+    }
+    const evidence = options.evidence ?? [await runRuntimeSmoke(build, pack, options).catch(error => ({
+      type: 'simulator-runtime-smoke', status: 'failed', error: { code: error.code ?? 'ERR_RUNTIME_SMOKE', message: error.message },
+    }))]
+    await verifyArtifactDigest(pack, packArtifactDigest, 'Portable pack changed during release verification')
+    if (build.wechat) {
+      await verifyArtifactDigest(join(staging, 'wechat'), build.wechat.digest, 'WeChat artifact changed during release verification')
+    }
+    const projectDigest = await digestDirectory(root)
+    if (build.packArtifactDigest && projectDigest !== build.sourceDigest) {
+      throw new AgentError('ERR_RELEASE_SOURCE_CHANGED', 'Project source changed after the build. Prepare the release again.')
+    }
+    const releaseStatus = evidence.some(item => item.status === 'failed')
+      ? 'failed'
+      : evidence.length > 0 && evidence.every(item => item.status === 'passed') ? 'verified' : 'draft'
     manifest = {
       schemaVersion: 1,
       version,
-      projectDigest: await digestDirectory(root),
+      projectDigest,
       sourceDigest: build.sourceDigest,
       compilerIdentity: build.compilerCommit,
-      packDigest: await digestDirectory(join(staging, 'pack'), { includeHidden: true, ignoredDirectories: new Set() }),
+      packDigest: await digestDirectory(pack, { includeHidden: true, ignoredDirectories: new Set() }),
+      packArtifactDigest,
+      ...(build.wechat ? { wechatDigest: build.wechat.digest } : {}),
       evidence,
       createdAt: now(),
       status: releaseStatus,
@@ -963,29 +744,56 @@ export async function prepareRelease(projectRoot, version, options = {}) {
   return { ...manifest, path: destination }
 }
 
-async function runRuntimeSmoke(build, options = {}) {
+async function runRuntimeSmoke(build, pack, options = {}) {
   const simulator = await simulatorBinary(build.project.root)
-  const reportPath = join(dirname(build.packDirectory), 'runtime-smoke.json')
-  const route = build.project.pages?.[0]
-  const args = [...simulator.prefix, 'run', '--pack', build.packDirectory, ...(route ? ['--route', route] : []), '--report', reportPath]
+  const reportFile = 'runtime-smoke.json'
+  const reportPath = join(dirname(pack), reportFile)
+  const route = build.manifest?.schemaVersion === 4 ? null : build.project.pages?.[0]
+  const args = [...simulator.prefix, 'run', '--pack', pack, ...(route ? ['--route', route] : []), '--report', reportPath]
   const result = await runCommand(simulator.command, args, { cwd: REPOSITORY_ROOT, timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS })
   const report = await readJson(reportPath, null)
   if (result.code !== 0 || report?.status !== 'passed') {
     throw new AgentError('ERR_RUNTIME_SMOKE_FAILED', result.stderr || report?.error || result.stdout || 'Simulator runtime smoke did not pass', { cause: { command: commandResult(simulator.command, args, result), report } })
   }
-  return { type: 'simulator-runtime-smoke', status: 'passed', engine: report.engine ?? 'quickjs', route: report.route ?? route ?? null, reportPath, report }
+  return { type: 'simulator-runtime-smoke', status: 'passed', engine: report.engine ?? 'quickjs', route: report.route ?? route ?? null, reportPath: reportFile, report }
 }
 
-async function verifyReleasePack(destination, manifest) {
-  const packPath = join(destination, 'pack')
-  if (!await exists(packPath)) throw new AgentError('ERR_RELEASE_INTEGRITY', 'Release pack is missing')
-  const actualDigest = await digestDirectory(packPath, { includeHidden: true, ignoredDirectories: new Set() })
-  if (actualDigest !== manifest.packDigest) throw new AgentError('ERR_RELEASE_INTEGRITY', 'Release pack digest does not match its manifest')
-  if (!await exists(join(packPath, 'manifest.json'))) throw new AgentError('ERR_RELEASE_INTEGRITY', 'Release pack manifest is missing')
+/** Create a disposable DevTools import from exactly the bytes eligible for upload. */
+export async function stageReleasePreview(projectRoot, version, options = {}) {
+  if (!options.out) throw new AgentError('ERR_PREVIEW_OUTPUT', 'Pass a new preview directory with --out.')
+  const root = await realpath(resolve(projectRoot))
+  const target = await readVerifiedRelease(root, version)
+  if (!target.wechatDigest) throw new AgentError('ERR_PUBLISH_ARTIFACT_REQUIRED', 'Prepare a new release containing a WeChat artifact.', { status: 'blocked' })
+  await verifyReleasePack(target.path, target)
+  const requested = resolve(root, options.out)
+  if (inside(root, requested) || inside(requested, root)) throw new AgentError('ERR_PREVIEW_OUTPUT', 'Choose a preview directory outside the source project.')
+  await mkdir(dirname(requested), { recursive: true })
+  const parent = await realpath(dirname(requested))
+  const preview = join(parent, basename(requested))
+  if (inside(root, preview) || inside(preview, root)) throw new AgentError('ERR_PREVIEW_OUTPUT', 'Choose a preview directory outside the source project.')
+  const staging = await mkdtemp(join(parent, '.weapp-release-preview-'))
+  try {
+    await copyVerifiedArtifact(join(target.path, 'wechat'), target.wechatDigest, staging)
+    const config = await readJson(join(staging, 'project.config.json'))
+    await mkdir(preview).catch(error => {
+      if (error.code !== 'EEXIST') throw error
+      throw new AgentError('ERR_PREVIEW_OUTPUT', 'Choose a new preview directory.')
+    })
+    try {
+      await rename(staging, preview)
+    } catch (error) {
+      await rmdir(preview)
+      throw error
+    }
+    return { version, status: 'staged', wechatDigest: target.wechatDigest, compileType: config.compileType, path: preview }
+  } finally {
+    await rm(staging, { recursive: true, force: true })
+  }
 }
 
 export async function commitRelease(projectRoot, version, options = {}) {
   if (options.confirmed !== true) throw new AgentError('ERR_CONFIRMATION_REQUIRED', 'Release commit requires explicit confirmation')
+  validateReleaseVersion(version)
   const root = resolve(projectRoot)
   const releaseRoot = projectPath(root, '.weapp-container/releases')
   const destination = join(releaseRoot, version)
@@ -1042,6 +850,45 @@ export async function publishRelease(projectRoot, version, options = {}) {
   if (platform === 'weapp' && privateKeyPath && !await exists(privateKeyPath)) {
     throw new AgentError('ERR_PUBLISH_CREDENTIALS', `微信上传私钥文件不存在: ${privateKeyPath}`, { status: 'blocked' })
   }
+  if (platform === 'weapp') {
+    if (!target.wechatDigest) {
+      throw new AgentError('ERR_PUBLISH_ARTIFACT_REQUIRED', 'Prepare a new release with the original WeChat build artifact before uploading.', { status: 'blocked' })
+    }
+    const receiptPath = join(target.path, 'publish.json')
+    const lockPath = join(target.path, '.publish-lock')
+    await mkdir(lockPath).catch(error => {
+      if (error.code !== 'EEXIST') throw error
+      throw new AgentError('ERR_PUBLISH_BUSY', 'Another upload owns this release.')
+    })
+    try {
+      const recorded = await readJson(receiptPath, null)
+      if (recorded?.status === 'uploaded' && recorded.wechatDigest === target.wechatDigest) return { ...recorded, releasePath: target.path }
+      const directory = join(lockPath, 'wechat')
+      await copyVerifiedArtifact(join(target.path, 'wechat'), target.wechatDigest, directory)
+      options.signal?.throwIfAborted()
+      const result = await (options.uploadWechat ?? uploadWechatProject)({
+        projectRoot: root,
+        directory,
+        keyPath: privateKeyPath,
+        version,
+        description: options.description ?? `weapp-container ${version}`,
+      })
+      const receipt = {
+        schemaVersion: 1,
+        version,
+        platform,
+        status: 'uploaded',
+        wechatDigest: target.wechatDigest,
+        appId: result.appId,
+        providerVersion: result.providerVersion,
+        uploadedAt: now(),
+      }
+      await writeJson(receiptPath, receipt)
+      return { ...receipt, releasePath: target.path }
+    } finally {
+      await rm(lockPath, { recursive: true, force: true })
+    }
+  }
   const wv = await resolveWv(root, options.wvBin)
   const args = ['build', '--upload', '-p', platform, '--uv', version, '--desc', options.description ?? `weapp-container ${version}`]
   const runner = options.commandRunner ?? runCommand
@@ -1071,8 +918,8 @@ export function toolCatalog() {
     ['container_project_files', 'List source files available to the coding agent.', { projectPath: { type: 'string' } }],
     ['container_project_file_read', 'Read a project-relative source file.', { projectPath: { type: 'string' }, path: { type: 'string' } }],
     ['container_project_file_write', 'Write a project-relative source file atomically.', { projectPath: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } }],
-    ['container_build', 'Build a project for one compiler target and create a portable pack for weapp output.', { projectPath: { type: 'string' }, platform: { type: 'string' }, out: { type: 'string' }, wvBin: { type: 'string' }, timeoutMs: { type: 'number' } }],
-    ['container_preview_start', 'Start a local Web simulator preview from project sources.', { projectPath: { type: 'string' }, packDirectory: { type: 'string' }, hostFixtures: { type: 'string' }, wvBin: { type: 'string' }, surface: { type: 'string' }, renderer: { type: 'string' }, port: { type: 'number' }, timeoutMs: { type: 'number' }, simulatorCommand: { type: 'string' }, simulatorPrefix: { type: 'array', items: { type: 'string' } } }],
+    ['container_build', 'Compile a mini-program or stage a mini-game and create a portable pack for weapp output.', { projectPath: { type: 'string' }, platform: { type: 'string' }, gameDirectory: { type: 'string' }, out: { type: 'string' }, wvBin: { type: 'string' }, timeoutMs: { type: 'number' } }],
+    ['container_preview_start', 'Start a local Web simulator preview from project sources or a mini-game pack.', { projectPath: { type: 'string' }, packDirectory: { type: 'string' }, gameDirectory: { type: 'string' }, hostFixtures: { type: 'string' }, wvBin: { type: 'string' }, surface: { type: 'string' }, renderer: { type: 'string' }, port: { type: 'number' }, timeoutMs: { type: 'number' }, simulatorCommand: { type: 'string' }, simulatorPrefix: { type: 'array', items: { type: 'string' } } }],
     ['container_preview_status', 'Read preview status and simulator state.', { projectPath: { type: 'string' } }],
     ['container_preview_stop', 'Stop the preview owned by this project session.', { projectPath: { type: 'string' } }],
     ['container_preview_snapshot', 'Read a preview state or snapshot endpoint.', { projectPath: { type: 'string' }, resource: { type: 'string' } }],
@@ -1081,7 +928,8 @@ export function toolCatalog() {
     ['container_job_events', 'Read durable job events.', { projectPath: { type: 'string' }, jobId: { type: 'string' } }],
     ['container_job_cancel', 'Cancel a running agent job.', { projectPath: { type: 'string' }, jobId: { type: 'string' } }],
     ['container_test_cancel', 'Cancel a running test job.', { projectPath: { type: 'string' }, jobId: { type: 'string' } }],
-    ['container_release_prepare', 'Create a local versioned release artifact.', { projectPath: { type: 'string' }, version: { type: 'string' } }],
+    ['container_release_prepare', 'Create a local versioned release artifact.', { projectPath: { type: 'string' }, version: { type: 'string' }, gameDirectory: { type: 'string' }, wvBin: { type: 'string' } }],
+    ['container_release_preview', 'Stage a verified copy of the frozen WeChat project for DevTools import.', { projectPath: { type: 'string' }, version: { type: 'string' }, out: { type: 'string' } }],
     ['container_release_commit', 'Commit a verified local release after explicit confirmation.', { projectPath: { type: 'string' }, version: { type: 'string' }, confirmed: { type: 'boolean' } }],
     ['container_release_list', 'List local releases and current version.', { projectPath: { type: 'string' } }],
     ['container_release_rollback', 'Switch the current local release pointer after explicit confirmation.', { projectPath: { type: 'string' }, version: { type: 'string' }, confirmed: { type: 'boolean' } }],
@@ -1124,6 +972,7 @@ export async function callTool(name, args = {}) {
   if (name === 'container_job_events') return jobs.events(args.jobId)
   if (name === 'container_job_cancel' || name === 'container_test_cancel') return jobs.cancel(args.jobId)
   if (name === 'container_release_prepare') return prepareRelease(root, args.version, args)
+  if (name === 'container_release_preview') return stageReleasePreview(root, args.version, args)
   if (name === 'container_release_commit') return commitRelease(root, args.version, { confirmed: args.confirmed })
   if (name === 'container_release_list') return listReleases(root)
   if (name === 'container_release_rollback') return rollbackRelease(root, args.version, { confirmed: args.confirmed })

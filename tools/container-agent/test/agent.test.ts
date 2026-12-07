@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
+import { packContainer } from '@weapp-container/container-manifest'
 import { test } from 'vitest'
 import { JobStore, PreviewStore, buildProject, callTool, commitRelease, createProject, digestDirectory, initProject, inspectProject, listProjectFiles, listReleases, prepareRelease, publishRelease, readProjectFile, rollbackRelease, runScenario, serveMcp, toolCatalog, writeProjectFile } from '../src/index.ts'
 
@@ -233,6 +234,53 @@ test('concurrent release preparation publishes one complete version', async () =
   assert.equal(await readFile(join(root, '.weapp-container/releases/1.1.0/pack/manifest.json'), 'utf8'), '{}')
 })
 
+test('release preparation binds the same build output and source snapshot', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'container-release-identity-'))
+  try {
+    const root = join(directory, 'game')
+    await createProject(root, 'Release fixture', 'minigame')
+    const evidence = [{ type: 'fixture', status: 'passed' }]
+    const build = await buildProject(root, { freezeWechat: true })
+    const released = await prepareRelease(root, '4.0.0', { buildResult: build, evidence })
+    assert.equal(released.packArtifactDigest, build.packArtifactDigest)
+    assert.equal(released.wechatDigest, build.wechat.digest)
+    assert.equal(released.projectDigest, build.sourceDigest)
+
+    const source = join(root, 'game.js')
+    const original = await readFile(source)
+    await writeFile(source, 'changed after the build')
+    await assert.rejects(() => prepareRelease(root, '4.0.1', { buildResult: build, evidence }), { code: 'ERR_RELEASE_SOURCE_CHANGED' })
+    await writeFile(source, original)
+    await writeFile(join(build.packDirectory, 'diagnostics.json'), 'changed after the build')
+    await assert.rejects(() => prepareRelease(root, '4.0.1', { buildResult: build, evidence }), { code: 'ERR_RELEASE_INTEGRITY' })
+    assert.deepEqual((await listReleases(root)).releases.map(value => value.version), ['4.0.0'])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('release preparation rejects WeChat output changed after packing', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'container-release-build-drift-'))
+  try {
+    const project = join(directory, 'game')
+    const pack = join(directory, 'pack')
+    await createProject(project, 'Release fixture', 'minigame')
+    await assert.rejects(prepareRelease(project, '4.1.0', {
+      out: pack,
+      evidence: [{ type: 'fixture', status: 'passed' }],
+      packContainer: async (input, output, options) => {
+        const result = await packContainer(input, output, options)
+        await writeFile(join(input, 'game.js'), 'throw new Error("modified after packing")\n')
+        return result
+      },
+    }), { code: 'ERR_RELEASE_INTEGRITY', message: 'WeChat build output changed while generating the portable pack' })
+    assert.deepEqual((await listReleases(project)).releases, [])
+    await assert.rejects(readFile(join(pack, 'manifest.json')), { code: 'ENOENT' })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('initProject creates an explicit local agent marker once', async () => {
   const root = await fixture()
   const initialized = await initProject(root)
@@ -380,27 +428,54 @@ test('rollback rejects a prepared release and release commit detects pack tamper
 
 test('publishRelease requires a committed release and writes a redacted upload receipt', async () => {
   const root = await fixture()
-  const pack = join(root, 'pack')
   const key = join(root, 'private.key')
   await writeFile(key, 'test-private-key')
-  const build = { packDirectory: pack, sourceDigest: await digestDirectory(root), compilerCommit: 'unknown', project: await inspectProject(root), generatedAt: new Date().toISOString(), manifest: {} }
-  await mkdir(pack, { recursive: true })
-  await writeFile(join(pack, 'manifest.json'), '{}')
-  await prepareRelease(root, '3.0.0', { buildResult: build, evidence: [{ type: 'fixture', status: 'passed' }] })
+  await writeFile(join(root, 'project.config.json'), JSON.stringify({ appid: 'wx0123456789abcdef', compileType: 'game' }))
+  await writeFile(join(root, 'game.json'), '{}')
+  await writeFile(join(root, 'game.js'), 'const canvas = wx.createCanvas()\n')
+  // Keep the source tree unchanged while building from an independent engine output.
+  const engineOutput = join(root, 'dist')
+  await mkdir(engineOutput)
+  await writeFile(join(engineOutput, 'game.json'), '{}')
+  await writeFile(join(engineOutput, 'game.js'), 'const canvas = wx.createCanvas()\n')
+  await prepareRelease(root, '3.0.0', { gameDirectory: engineOutput, evidence: [{ type: 'fixture', status: 'passed' }] })
+  await assert.rejects(() => publishRelease(root, '3.0.0', { confirmed: true, privateKeyPath: key }), error => errorCode(error) === 'ERR_RELEASE_INVALID_STATE')
   await commitRelease(root, '3.0.0', { confirmed: true })
-  const calls = []
-  const published = await publishRelease(root, '3.0.0', {
+  await writeFile(join(engineOutput, 'game.js'), 'throw new Error("later build")\n')
+  const copies = await mkdtemp(join(tmpdir(), 'container-release-preview-'))
+  try {
+    const out = join(copies, 'wechat')
+    const preview = await callTool('container_release_preview', { projectPath: root, version: '3.0.0', out })
+    assert.equal(preview.status, 'staged')
+    assert.equal(preview.compileType, 'game')
+    assert.equal(await readFile(join(out, 'payload/game.js'), 'utf8'), 'const canvas = wx.createCanvas()\n')
+    await assert.rejects(() => callTool('container_release_preview', { projectPath: root, version: '3.0.0', out }), { code: 'ERR_PREVIEW_OUTPUT' })
+    await writeFile(join(out, 'project.config.json'), '{"editedByDevTools":true}')
+    assert.equal(await readFile(join(root, '.weapp-container/releases/3.0.0/wechat/payload/game.js'), 'utf8'), 'const canvas = wx.createCanvas()\n')
+  } finally {
+    await rm(copies, { recursive: true, force: true })
+  }
+  let calls = 0
+  const options = {
     confirmed: true,
     privateKeyPath: key,
-    commandRunner: async (command, args, options) => {
-      calls.push({ command, args, env: options.env })
-      return { code: 0, signal: null, stdout: 'upload complete', stderr: '' }
+    uploadWechat: async ({ directory, keyPath }) => {
+      calls++
+      assert.equal(keyPath, key)
+      const config = JSON.parse(await readFile(join(directory, 'project.config.json'), 'utf8'))
+      assert.equal(config.compileType, 'game')
+      assert.equal(await readFile(join(directory, config.miniprogramRoot, 'game.js'), 'utf8'), 'const canvas = wx.createCanvas()\n')
+      return { appId: config.appid, providerVersion: 'published-123' }
     },
-  })
+  }
+  const published = await publishRelease(root, '3.0.0', options)
   assert.equal(published.status, 'uploaded')
-  assert.equal(calls[0].args[1], '--upload')
-  assert.equal(calls[0].env.WEAPP_CI_PRIVATE_KEY_PATH, key)
   assert.equal(JSON.stringify(published).includes('test-private-key'), false)
+  assert.equal((await publishRelease(root, '3.0.0', options)).providerVersion, 'published-123')
+  assert.equal(calls, 1)
+  await writeFile(join(root, '.weapp-container/releases/3.0.0/wechat/payload/game.js'), 'tampered')
+  await assert.rejects(() => publishRelease(root, '3.0.0', options), error => errorCode(error) === 'ERR_RELEASE_INTEGRITY')
+  await assert.rejects(() => callTool('container_release_preview', { projectPath: root, version: '3.0.0', out: join(copies, 'wechat') }), { code: 'ERR_RELEASE_INTEGRITY' })
 })
 
 test('MCP tool failures are tool results with isError', async () => {

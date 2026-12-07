@@ -10,6 +10,10 @@ export default defineConfig([
     shims: true,
     failOnWarn: true,
     checks: { legacyCjs: false },
+    copy: [
+      { from: '../../examples/hosts/android/gradlew*', to: 'dist/android-gradle-wrapper' },
+      { from: '../../examples/hosts/android/gradle/wrapper/*', to: 'dist/android-gradle-wrapper/gradle/wrapper' },
+    ],
   },
   {
     entry: { cli: 'src/cli.ts' },

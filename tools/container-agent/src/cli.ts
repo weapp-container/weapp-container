@@ -1,19 +1,22 @@
 #!/usr/bin/env node
 // @ts-nocheck
 import process from 'node:process'
-import { callTool, createProject, initProject, inspectProject, listReleases, prepareRelease, commitRelease, rollbackRelease, publishRelease, runPreviewDaemon, serveMcp } from './index.ts'
+import { buildNativeApp, callTool, createProject, exportApp, initProject, inspectProject, listReleases, prepareRelease, stageReleasePreview, commitRelease, rollbackRelease, publishRelease, runPreviewDaemon, serveMcp } from './index.ts'
 
 function usage() {
   console.log(`Usage: weapp-container-agent <command> [options]
 
 Commands:
-  create --project <dir> --name <display-name>
+  create --project <dir> --name <display-name> [--kind miniprogram|minigame]
   init --project <dir>
   inspect --project <dir>
-  build --project <dir> [--platform weapp|alipay|swan|tt|jd|xhs] [--out <pack-dir>] [--wv-bin <file>]
-  preview start|status|stop --project <dir> [--host-fixtures <file>] [--simulator-bin <file>]
+  build --project <dir> [--platform weapp|alipay|swan|tt|jd|xhs] [--game-dir <dir>] [--out <pack-dir>] [--wv-bin <file>]
+  app export --platform android|ios (--pack <dir>|--project <dir> --version <version>) --out <dir> --bundle-id <id> --name <name> [--sdk-version <version>|--ios-sdk <dir>]
+  app build --project <exported-dir> --out <dir> [--android-keystore <file> --android-key-alias <alias>|--ios-export-options <plist> [--ios-team <id>] [--ios-archive-xcconfig <file>]]
+  preview start|status|stop --project <dir> [--game-dir <dir>|--pack <dir>] [--host-fixtures <file>] [--simulator-bin <file>]
   test run --project <dir> --scenario <file>
-  release prepare|commit|list|rollback|publish --project <dir> [--version <version>]
+  release prepare|commit|list|rollback|publish --project <dir> [--version <version>] [--game-dir <dir>]
+  release preview --project <dir> --version <version> --out <preview-dir>
   job status|events|cancel --project <dir> --job <id>
   mcp --project <dir>
 
@@ -52,13 +55,34 @@ try {
     // MCP and daemon lifetimes are owned by their streams and control server.
   } else {
     let result
-    if (command === 'create') result = await createProject(project, value(args, '--name', undefined))
+    if (command === 'create') result = await createProject(project, value(args, '--name', undefined), value(args, '--kind', undefined))
     else if (command === 'init') result = await initProject(project)
     else if (command === 'inspect') result = await inspectProject(project)
-    else if (command === 'build') result = await callTool('container_build', { projectPath: project, platform: value(args, '--platform', 'weapp'), wvBin: value(args, '--wv-bin', undefined), out: value(args, '--out', undefined) })
+    else if (command === 'build') result = await callTool('container_build', { projectPath: project, platform: value(args, '--platform', 'weapp'), gameDirectory: value(args, '--game-dir', undefined), wvBin: value(args, '--wv-bin', undefined), out: value(args, '--out', undefined) })
+    else if (command === 'app' && args[1] === 'export') {
+      const version = value(args, '--version', undefined)
+      result = await exportApp({
+        platform: value(args, '--platform', undefined),
+        pack: value(args, '--pack', undefined),
+        release: version ? { project, version } : undefined,
+        out: value(args, '--out', undefined),
+        bundleId: value(args, '--bundle-id', undefined),
+        name: value(args, '--name', undefined),
+        sdkVersion: value(args, '--sdk-version', undefined),
+        iosSdk: value(args, '--ios-sdk', undefined),
+      })
+    }
+    else if (command === 'app' && args[1] === 'build') result = await buildNativeApp({
+      project, out: value(args, '--out', undefined),
+      gradle: value(args, '--gradle', undefined), androidSdk: value(args, '--android-sdk', undefined),
+      androidRepository: value(args, '--android-repository', undefined),
+      androidKeystore: value(args, '--android-keystore', undefined), androidKeyAlias: value(args, '--android-key-alias', undefined),
+      iosExportOptions: value(args, '--ios-export-options', undefined), iosTeam: value(args, '--ios-team', undefined),
+      iosArchiveXcconfig: value(args, '--ios-archive-xcconfig', undefined),
+    })
     else if (command === 'preview') {
     const action = args[1]
-    if (action === 'start') result = await callTool('container_preview_start', { projectPath: project, packDirectory: value(args, '--pack', undefined), hostFixtures: value(args, '--host-fixtures', undefined), wvBin: value(args, '--wv-bin', undefined), surface: value(args, '--surface', 'web'), renderer: value(args, '--renderer', 'webview'), port: Number(value(args, '--port', '0')), timeoutMs: Number(value(args, '--timeout-ms', '120000')), simulatorCommand: value(args, '--simulator-bin', undefined), simulatorPrefix: JSON.parse(value(args, '--simulator-prefix', '[]')) })
+    if (action === 'start') result = await callTool('container_preview_start', { projectPath: project, packDirectory: value(args, '--pack', undefined), gameDirectory: value(args, '--game-dir', undefined), hostFixtures: value(args, '--host-fixtures', undefined), wvBin: value(args, '--wv-bin', undefined), surface: value(args, '--surface', 'web'), renderer: value(args, '--renderer', undefined), port: Number(value(args, '--port', '0')), timeoutMs: Number(value(args, '--timeout-ms', '120000')), simulatorCommand: value(args, '--simulator-bin', undefined), simulatorPrefix: JSON.parse(value(args, '--simulator-prefix', '[]')) })
     else if (action === 'status') result = await callTool('container_preview_status', { projectPath: project })
     else if (action === 'stop') result = await callTool('container_preview_stop', { projectPath: project })
     else throw new Error('preview requires start, status or stop')
@@ -69,12 +93,13 @@ try {
     } else if (command === 'release') {
     const action = args[1]
     const version = value(args, '--version', undefined)
-    if (action === 'prepare') result = await prepareRelease(project, version)
+    if (action === 'prepare') result = await prepareRelease(project, version, { gameDirectory: value(args, '--game-dir', undefined), wvBin: value(args, '--wv-bin', undefined) })
+    else if (action === 'preview') result = await stageReleasePreview(project, version, { out: value(args, '--out', undefined) })
     else if (action === 'commit') result = await commitRelease(project, version, { confirmed: args.includes('--confirm') })
     else if (action === 'list') result = await listReleases(project)
     else if (action === 'rollback') result = await rollbackRelease(project, version, { confirmed: args.includes('--confirm') })
     else if (action === 'publish') result = await publishRelease(project, version, { confirmed: args.includes('--confirm'), platform: value(args, '--platform', 'weapp'), description: value(args, '--desc', undefined), privateKeyPath: value(args, '--private-key', undefined), wvBin: value(args, '--wv-bin', undefined), timeoutMs: Number(value(args, '--timeout-ms', '120000')) })
-    else throw new Error('release requires prepare, commit, list, rollback or publish')
+    else throw new Error('release requires prepare, preview, commit, list, rollback or publish')
     } else if (command === 'job') {
     const job = value(args, '--job', undefined)
     const action = args[1]

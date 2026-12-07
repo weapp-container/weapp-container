@@ -136,6 +136,10 @@ impl ContainerSession {
                 "input is disabled while hidden",
             ));
         }
+        if active.pack.manifest.is_game() {
+            active.game_input(&events)?;
+            return self.finish_operation();
+        }
         for event in &mut events {
             if matches!(
                 event.get("type").and_then(Value::as_str),

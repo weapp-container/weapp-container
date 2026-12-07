@@ -16,6 +16,7 @@ class MainActivity : Activity() {
     private lateinit var surface: WeappContainerView
     private lateinit var status: TextView
     private lateinit var restart: Button
+    private lateinit var exit: Button
     private var session: WeappContainerSession? = null
     @Volatile private var rejectProfile = false
 
@@ -26,6 +27,10 @@ class MainActivity : Activity() {
         restart = Button(this).apply {
             text = "Reopen"
             setOnClickListener { reopen() }
+        }
+        exit = Button(this).apply {
+            text = "Return to host"
+            setOnClickListener { transition(reopen = false) }
         }
         val rejection = Button(this).apply {
             text = "Reject profile"
@@ -39,6 +44,7 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 addView(restart)
                 addView(rejection)
+                addView(exit)
             })
             addView(status)
             addView(surface, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -66,12 +72,20 @@ class MainActivity : Activity() {
     }
 
     private fun reopen() {
+        transition(reopen = true)
+    }
+
+    private fun transition(reopen: Boolean) {
         restart.isEnabled = false
+        exit.isEnabled = false
         close().whenComplete { _, error ->
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 restart.isEnabled = true
-                if (error == null) open() else status.text = error.message
+                exit.isEnabled = reopen && error == null
+                if (error != null) status.text = error.message
+                else if (reopen) open()
+                else status.text = "Native host"
             }
         }
     }

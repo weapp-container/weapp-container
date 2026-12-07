@@ -28,4 +28,4 @@ android {
 }
 
 tasks.named("preBuild") { dependsOn(stagePack) }
-dependencies { implementation("io.github.weapp-container:weapp-container-android:0.1.0-preview.7.1") }
+dependencies { implementation("io.github.weapp-container:weapp-container-android:0.1.0-preview.7.2") }

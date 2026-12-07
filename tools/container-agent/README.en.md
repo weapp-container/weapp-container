@@ -25,6 +25,34 @@ npx weapp-container-agent release publish --project <project> --version 1.0.0 --
 
 `build --platform <target>` runs one compiler target. It creates a container portable pack only for `weapp`; other targets return their compiler output directory for validation with the matching platform tools.
 
+## Mini-games and standalone apps
+
+```sh
+npx weapp-container-agent create --kind minigame --project ./tap-game --name 'Tap Game'
+npx weapp-container-agent build --project ./tap-game --out ./tap-game-pack
+npx weapp-container-agent preview start --project ./tap-game --simulator-bin /abs/path/weapp-simulator
+npx weapp-container-agent preview stop --project ./tap-game
+npx weapp-container-agent app export --platform android --pack ./tap-game-pack --out ./tap-game-android --bundle-id dev.example.tapgame --name 'Tap Game'
+npx weapp-container-agent app export --platform ios --pack ./tap-game-pack --out ./tap-game-ios --bundle-id dev.example.tapgame --name 'Tap Game' --ios-sdk /abs/path/WeappContainer
+```
+
+For an existing game engine project, use `--game-dir <directory>` with `build`, `preview start`, or `release prepare` to provide the WeChat output containing `game.json` and `game.js`. Game preview builds a pack on startup. Restart the preview to apply edits.
+
+The Android project includes a Gradle 8.13 Wrapper and requires JDK 17 and Android SDK 36. `app build` uses the wrapper by default and accepts a Gradle executable override via `--gradle`. The iOS project opens in Xcode as `SDKConsumer.xcodeproj`. Both exporters also accept mini-program packs. Games require an SDK build with native schema v4 presentation support. Supply a source-built SDK through a local Maven repository on Android or `--ios-sdk` at iOS export time.
+
+Set `WEAPP_CONTAINER_ANDROID_STORE_PASSWORD` before signing on Android. Set `WEAPP_CONTAINER_ANDROID_KEY_PASSWORD` as well if the key password differs. For iOS, configure a signing identity and matching provisioning profile in Xcode and supply a test distribution `ExportOptions.plist`.
+
+Archiving uses `--ios-team` or the `teamID` in `ExportOptions.plist`. For manual signing, set `CODE_SIGN_STYLE`, `CODE_SIGN_IDENTITY`, and `PROVISIONING_PROFILE_SPECIFIER` in a local `.xcconfig` and pass it with `--ios-archive-xcconfig`. IPA export uses the distribution settings in `ExportOptions.plist`.
+
+```sh
+npx weapp-container-agent app build --project ./tap-game-android --out ./android-delivery \
+  --android-repository /abs/path/maven --android-keystore /abs/path/keystore.p12 --android-key-alias test
+npx weapp-container-agent app build --project ./tap-game-ios --out ./ios-delivery \
+  --ios-team ABCDE12345 --ios-export-options /abs/path/ExportOptions.plist
+```
+
+Omit signing options to produce `app-unsigned.apk` or `app.xcarchive`. A successful signed build produces `app.apk` or `app.ipa`. The `app-build.json` receipt records the bundle ID, portable pack integrity root, signing verification and SHA-256. For an unsigned iOS archive, the SHA-256 identifies the executable inside the archive.
+
 Run `inspect` first for an existing native WeChat mini-program. The `compatibility.findings` field scans the actual JavaScript/TypeScript, WXML, and WXSS use sites and reports a file, line, `full`/`partial`/`unsupported`/`unknown` status, evidence, and a recommendation for each finding. This is a migration preflight. Static findings are not official DevTools or device conformance results.
 
 The shortest local loop is:
@@ -55,7 +83,9 @@ Scenario steps support `state`, `snapshot`, `bridge`, `browser`, and `wait`. Bro
 }
 ```
 
-`release prepare` records the pack digest and simulator runtime smoke evidence. `release commit`, `release rollback`, and `release publish` require `--confirm`. Publish revalidates the committed source and pack, then calls `wv build --upload`. For WeChat, install `miniprogram-ci` in the mini-program project and set `WEAPP_CI_PRIVATE_KEY_PATH` to the code-upload key. The operation creates a developer upload. Review submission and public release still happen in the platform console.
+`release prepare` saves the portable pack, the WeChat project from the same build, and the simulator receipt. Use `release preview --version <version> --out ../wechat-preview` and import that verified copy in WeChat DevTools. Before preparing a release, configure the AppID for that project type, install `miniprogram-ci` in the project, and point `WEAPP_CI_PRIVATE_KEY_PATH` to the key outside the project. `release publish --confirm` verifies and uploads the committed WeChat artifact. After upload, select the build as a trial version in the WeChat developer console.
+
+Use `app export --project <project> --version <version>` to select a verified or committed release and specify the platform, output directory, bundle ID, and app name. The `release` field in `app-export.json` and `app-build.json` records the version, the portable pack digest, and the WeChat artifact digest when available. `app build` checks that the complete pack inside the native app matches the frozen release. To export an existing portable pack directly, use `--pack <directory>`.
 
 ## MCP
 

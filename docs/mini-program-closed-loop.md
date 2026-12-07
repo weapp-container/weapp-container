@@ -107,7 +107,15 @@ pnpm exec weapp-container-agent release prepare --project . --version 0.1.0
 pnpm exec weapp-container-agent release commit --project . --version 0.1.0 --confirm
 ```
 
-`prepare` 保存源码摘要、pack 摘要、编译器身份和运行时 smoke 证据。`commit` 会重新校验源码和 pack，并更新当前版本指针。需要撤回时执行：
+`prepare` 把同一次构建的 `pack/` 和 `wechat/` 保存到版本目录，对待交付的 `pack/` 运行模拟器 smoke，并将结果保存为 `runtime-smoke.json`。版本记录包含源码摘要、编译器身份和两个产物的摘要。`pack/` 可交给宿主 SDK。独立 App 可用 `app export --project <工程> --version <版本>` 直接选用冻结版本，`app build` 会校验包内的 pack 摘要并记录该版本的微信产物摘要。`commit` 重新校验源码和产物，更新当前版本指针。
+
+通过 `release preview` 导出校验后的副本，再把 `../wechat-preview/` 导入官方微信开发者工具。开发者工具保存的配置留在副本里。需要指定基础库时，在 `prepare` 前设置 `project.config.json` 的 `libVersion`。
+
+```sh
+pnpm exec weapp-container-agent release preview --project . --version 0.1.0 --out ../wechat-preview
+```
+
+需要撤回时执行：
 
 ```sh
 pnpm exec weapp-container-agent release rollback --project . --version 0.1.0 --confirm
@@ -120,7 +128,7 @@ export WEAPP_CI_PRIVATE_KEY_PATH=/secure/path/private.key
 pnpm exec weapp-container-agent release publish --project . --version 0.1.0 --confirm
 ```
 
-CLI 等待上传完成并返回回执。通过 MCP 调用 `container_release_publish` 时，使用返回的 job ID 查询任务状态。缺少上传私钥时，CLI 返回 `ERR_PUBLISH_CREDENTIALS`，MCP 任务显示 `blocked`。上传只代表开发者版本提交，审核和公开发布仍由平台控制台完成。
+微信上传直接使用该版本的 `wechat/`。准备前在 `project.config.json` 填写真实 AppID，并在项目内安装 `miniprogram-ci`。CLI 等待上传完成并返回回执。通过 MCP 调用 `container_release_publish` 时，使用返回的 job ID 查询任务状态。缺少上传私钥时，CLI 返回 `ERR_PUBLISH_CREDENTIALS`，MCP 任务显示 `blocked`。上传回执确认开发者版本提交，体验版需要在微信平台控制台选定。
 
 ## 6. 维护者检查
 

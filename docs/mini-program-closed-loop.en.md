@@ -107,7 +107,15 @@ pnpm exec weapp-container-agent release prepare --project . --version 0.1.0
 pnpm exec weapp-container-agent release commit --project . --version 0.1.0 --confirm
 ```
 
-`prepare` records source and pack digests, compiler identity, and runtime smoke evidence. `commit` revalidates the source and pack before updating the current-version pointer. Roll back with:
+`prepare` saves `pack/` and `wechat/` from the same build under the release directory. It runs the simulator smoke on the release copy of `pack/` and saves the result in `runtime-smoke.json`. The release record includes the source digest, compiler identity and both artifact digests. Hand `pack/` to a host SDK. For a standalone app, select the frozen version with `app export --project <project> --version <version>`. `app build` verifies the pack inside the app and records the WeChat artifact digest for that version. `commit` revalidates the source and artifacts before updating the current-version pointer.
+
+Use `release preview` to stage a verified copy, then import `../wechat-preview/` in WeChat DevTools. DevTools saves its local settings in the copy. For a pinned base library, set `libVersion` in `project.config.json` before preparing the release.
+
+```sh
+pnpm exec weapp-container-agent release preview --project . --version 0.1.0 --out ../wechat-preview
+```
+
+Roll back with the following command.
 
 ```sh
 pnpm exec weapp-container-agent release rollback --project . --version 0.1.0 --confirm
@@ -120,7 +128,7 @@ export WEAPP_CI_PRIVATE_KEY_PATH=/secure/path/private.key
 pnpm exec weapp-container-agent release publish --project . --version 0.1.0 --confirm
 ```
 
-The CLI waits for the upload receipt. When calling `container_release_publish` over MCP, query the returned job ID for its status. If the upload key is missing, the CLI returns `ERR_PUBLISH_CREDENTIALS` and the MCP job reports `blocked`. The upload is a developer-version submission. Review and public release remain platform-console operations.
+The WeChat upload uses the release's `wechat/` directory. Set the real AppID in `project.config.json` and install `miniprogram-ci` in your project before preparing the release. The CLI waits for an upload receipt. When calling `container_release_publish` over MCP, query the returned job ID for its status. If the upload key is missing, the CLI returns `ERR_PUBLISH_CREDENTIALS` and the MCP job reports `blocked`. The receipt confirms a developer upload. Select the uploaded build as a trial version in the WeChat developer console.
 
 ## 6. Maintainer checks
 
