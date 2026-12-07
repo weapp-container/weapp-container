@@ -318,9 +318,9 @@ impl AndroidHost {
     pub fn presentation_state_json(&self) -> Result<Vec<u8>, HostSessionError> {
         let session = self.session.session().ok_or(HostSessionError::NotLoaded)?;
         let pages = session.app_service().pages();
-        let page = pages.current().map(|page| {
-            serde_json::json!({"id": page.id.0, "route": page.path})
-        });
+        let page = pages
+            .current()
+            .map(|page| serde_json::json!({"id": page.id.0, "route": page.path}));
         let frame = session
             .accepted_page_observation()
             .map(|observation| observation.frame)

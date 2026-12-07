@@ -28,8 +28,8 @@ impl DeviceService {
         config: &DevConfig,
         options: &DeviceOptions,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let script = container_simulator::tool_distribution_root()
-            .join("scripts/device-dev-server.mjs");
+        let script =
+            container_simulator::tool_distribution_root().join("scripts/device-dev-server.mjs");
         if !script.is_file() {
             return Err("ERR_DEV_TOOLS: device-dev-server.mjs is absent".into());
         }

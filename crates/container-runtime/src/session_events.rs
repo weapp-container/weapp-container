@@ -206,7 +206,10 @@ impl Session {
                 CallTarget::Global {
                     name: "__container_enable_game_runtime".into(),
                 },
-                vec![json!(self.config.host.window_width), json!(self.config.host.window_height)],
+                vec![
+                    json!(self.config.host.window_width),
+                    json!(self.config.host.window_height),
+                ],
             )?;
         }
         // A host may include the content-addressed module bytes in the

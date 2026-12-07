@@ -220,7 +220,10 @@ impl RoutePerformanceFixture {
             json!({"id":"module:pages/replaced.js","source":ROUTE_PAGE}),
         ];
         let initialized = fixture.raw(op::APP_INIT, json!({"modules":modules}));
-        assert_eq!(initialized.messages[0].payload["ok"], true, "{initialized:?}");
+        assert_eq!(
+            initialized.messages[0].payload["ok"], true,
+            "{initialized:?}"
+        );
         fixture
     }
 
@@ -356,9 +359,15 @@ fn session_performance_records_committed_native_routes_and_discards_failed_route
         let initial_count = initial["entries"].as_array().unwrap().len();
 
         for (operation, payload) in [
-            (op::PAGE_PUSH, json!({"path":"pages/first","query":{"id":7}})),
+            (
+                op::PAGE_PUSH,
+                json!({"path":"pages/first","query":{"id":7}}),
+            ),
             (op::PAGE_PUSH, json!({"path":"pages/second"})),
-            (op::PAGE_REPLACE, json!({"path":"pages/replaced","query":{"mode":"fast"}})),
+            (
+                op::PAGE_REPLACE,
+                json!({"path":"pages/replaced","query":{"mode":"fast"}}),
+            ),
             (op::PAGE_POP, json!({})),
         ] {
             let batch = f.raw(operation, payload);
@@ -382,7 +391,9 @@ fn session_performance_records_committed_native_routes_and_discards_failed_route
         assert_eq!(entries.len(), initial_count + 5, "{after_relaunch:?}");
         let routes = entries
             .iter()
-            .filter(|entry| entry["entryType"] == "navigation" && entry["routeEventId"] != Value::Null)
+            .filter(|entry| {
+                entry["entryType"] == "navigation" && entry["routeEventId"] != Value::Null
+            })
             .collect::<Vec<_>>();
         assert_eq!(routes.len(), 5, "{routes:?}");
         assert_eq!(routes[0]["navigationType"], "appLaunch");
@@ -407,7 +418,10 @@ fn session_performance_records_committed_native_routes_and_discards_failed_route
         let failed = f.raw(op::PAGE_PUSH, json!({"path":""}));
         assert_eq!(failed.messages[0].payload["ok"], false, "{failed:?}");
         let unchanged = f.read();
-        assert_eq!(unchanged["entries"].as_array().unwrap().len(), entries.len());
+        assert_eq!(
+            unchanged["entries"].as_array().unwrap().len(),
+            entries.len()
+        );
     }
 }
 

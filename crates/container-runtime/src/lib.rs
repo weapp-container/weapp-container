@@ -788,21 +788,21 @@ impl fmt::Debug for Session {
     }
 }
 
-mod render_helpers;
-mod session_lifecycle;
-mod session_dispatch;
-mod session_events;
-mod session_pages;
-mod session_render;
-mod session_presentation;
-mod session_navigation;
-mod session_effects;
-mod session_engine;
 mod event_module_helpers;
 mod navigation_host_helpers;
-use render_helpers::*;
+mod render_helpers;
+mod session_dispatch;
+mod session_effects;
+mod session_engine;
+mod session_events;
+mod session_lifecycle;
+mod session_navigation;
+mod session_pages;
+mod session_presentation;
+mod session_render;
 use event_module_helpers::*;
 use navigation_host_helpers::*;
+use render_helpers::*;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

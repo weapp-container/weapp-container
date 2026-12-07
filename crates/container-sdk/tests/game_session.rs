@@ -1,8 +1,8 @@
 #![cfg(feature = "quickjs-native")]
 
 use container_ir::{
-    AppInfo, CapabilitySupport, CompilerInfo, ContainerManifestV1, GAME_MANIFEST_SCHEMA_VERSION,
-    Module, ModuleFormat, ModuleScope, hex_digest,
+    hex_digest, AppInfo, CapabilitySupport, CompilerInfo, ContainerManifestV1, Module,
+    ModuleFormat, ModuleScope, GAME_MANIFEST_SCHEMA_VERSION,
 };
 use container_sdk::{ContainerConfig, ContainerSession, LoadOptions, PackSource};
 use serde_json::json;

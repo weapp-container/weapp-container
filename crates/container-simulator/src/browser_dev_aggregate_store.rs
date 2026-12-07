@@ -36,4 +36,6 @@ mod runtime_input;
 pub(crate) use runtime_input::RuntimeInputLease;
 
 include!("browser_dev_aggregate_store_modules/mib.rs");
-include!("browser_dev_aggregate_store_modules/static_runtime_store_implementation_with_source_policy.rs");
+include!(
+    "browser_dev_aggregate_store_modules/static_runtime_store_implementation_with_source_policy.rs"
+);

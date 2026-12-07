@@ -211,7 +211,10 @@ fn schema_v4_game_starts_canvas_and_dispatches_touch() {
         state.messages[0].payload["result"][0]["value"]["globalAlias"],
         true
     );
-    assert_eq!(state.messages[0].payload["result"][0]["value"]["touches"], 0);
+    assert_eq!(
+        state.messages[0].payload["result"][0]["value"]["touches"],
+        0
+    );
 
     let touch = dispatch(
         &mut session,
