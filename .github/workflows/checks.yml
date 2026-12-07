@@ -207,8 +207,9 @@ jobs:
       - name: Install Linux native build dependencies
         uses: ./.github/actions/setup-linux-native
 
-      - name: Install Rust lint component and WebAssembly target
+      - name: Install Rust lint and WebAssembly build tools
         run: |
+          sudo apt-get install -y llvm
           rustup component add clippy --toolchain stable
           rustup target add wasm32-unknown-unknown --toolchain stable
 
@@ -221,10 +222,13 @@ jobs:
         run: cargo check --locked --no-default-features --features native-launcher -p container-simulator --bin weapp-devtools-native
 
       - name: Check WebAssembly host and QuickJS
-        env:
-          CC_wasm32_unknown_unknown: clang
-          AR_wasm32_unknown_unknown: llvm-ar
-        run: cargo check --locked -p container-host-web --target wasm32-unknown-unknown --no-default-features --features wasm,quickjs-native
+        run: |
+          CC_wasm32_unknown_unknown="$(command -v clang)"
+          AR_wasm32_unknown_unknown="$(command -v llvm-ar)"
+          test -x "$CC_wasm32_unknown_unknown"
+          test -x "$AR_wasm32_unknown_unknown"
+          export CC_wasm32_unknown_unknown AR_wasm32_unknown_unknown
+          cargo check --locked -p container-host-web --target wasm32-unknown-unknown --no-default-features --features wasm,quickjs-native
 
       - name: Build dynamic SDK library for C ABI tests
         run: cargo build -p container-sdk-ffi --locked
