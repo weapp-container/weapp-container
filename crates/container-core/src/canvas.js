@@ -24,7 +24,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
   }
   const state = {
     canvasId: String(canvasId || ""), commands: [], commandBytes: 0, admitting: false, recording: false,
-    bitmapReset: false,
+    bitmapReset: false, bitmapSubmitted: false,
     drawing: defaults(), stack: [], bitmaps: Object.create(null)
   };
   const api = {};
@@ -238,9 +238,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     }
     if (source.__containerCanvasId !== state.canvasId) {
       const context = source.getContext && source.getContext("2d");
-      // Sampling a clean canvas reuses its last bitmap. An empty draw would
-      // replace it with a transparent frame, erasing cached sprites and text.
-      if (context && context.__containerFlushGameFrame) context.__containerFlushGameFrame();
+      if (context && context.__containerFlushCanvasSource) context.__containerFlushCanvasSource();
     }
     return command("drawImage", ["canvas", String(source.__containerCanvasId), Number(source.width) || 0, Number(source.height) || 0, sx, sy, sw, sh, dx, dy, dw, dh]);
   };
@@ -330,6 +328,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       const result = owner ? __container_owned_canvases.draw(owner, options, callback)
         : __container_api_call("wx.canvas.draw", options);
       state.bitmapReset = false;
+      state.bitmapSubmitted = true;
       // reserve preserves renderer pixels/history, never the submitted JS
       // queue. Only consume the admitted prefix; synchronous enqueue failure
       // keeps it available for an explicit retry, and reentrant new work stays.
@@ -352,6 +351,11 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     configurable: false,
     enumerable: false,
     writable: false
+  });
+  Object.defineProperty(api, "__containerFlushCanvasSource", {
+    // The first read needs a transparent bitmap even if there is no drawing.
+    // Later reads reuse it until a draw or resize changes the source.
+    value: function() { api.__containerFlushGameFrame(!state.bitmapSubmitted); }
   });
   Object.defineProperty(api, "__containerResizeGameCanvas", {
     value: function() {

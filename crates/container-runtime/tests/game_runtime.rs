@@ -416,6 +416,14 @@ fn game_reuses_an_offscreen_bitmap_until_the_source_changes() {
             context.draw(true);
             exports.sample();
         };
+        exports.sampleBlank = function() {
+            const blank = wx.createOffscreenCanvas({width: 2, height: 2});
+            screen.fillStyle = '#ff0000';
+            screen.fillRect(0, 0, 4, 4);
+            screen.globalCompositeOperation = 'copy';
+            screen.drawImage(blank, 0, 0);
+            screen.draw();
+        };
         paint('#ff0000');
         exports.sample();
     "#;
@@ -451,6 +459,7 @@ fn game_reuses_an_offscreen_bitmap_until_the_source_changes() {
         ("resize", [0, 0, 0, 0]),
         ("repaint", [0, 255, 0, 255]),
         ("resetWithReserve", [0, 0, 0, 0]),
+        ("sampleBlank", [0, 0, 0, 0]),
     ] {
         let previous_source = session.canvas_snapshot("__offscreen_1").unwrap().frame_id;
         let result = dispatch(
@@ -471,4 +480,6 @@ fn game_reuses_an_offscreen_bitmap_until_the_source_changes() {
     }
     let resized = session.canvas_snapshot("__offscreen_1").unwrap();
     assert_eq!((resized.width, resized.height), (2, 3));
+    let display = session.canvas_snapshot("game").unwrap();
+    assert_eq!(&display.pixels[8..12], &[255, 0, 0, 255]);
 }
