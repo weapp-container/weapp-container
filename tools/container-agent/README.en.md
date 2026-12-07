@@ -38,7 +38,7 @@ npx weapp-container-agent app export --platform ios --pack ./tap-game-pack --out
 
 For an existing game engine project, use `--game-dir <directory>` with `build`, `preview start`, or `release prepare` to provide the WeChat output containing `game.json` and `game.js`. Game preview builds a pack on startup. Restart the preview to apply edits.
 
-The Android project includes a Gradle 8.13 Wrapper and requires JDK 17 and Android SDK 36. `app build` uses the wrapper by default and accepts a Gradle executable override via `--gradle`. The iOS project opens in Xcode as `SDKConsumer.xcodeproj`. Both exporters also accept mini-program packs. Games require an SDK build with native schema v4 presentation support. Supply a source-built SDK through a local Maven repository on Android or `--ios-sdk` at iOS export time.
+The Android project includes a Gradle 8.13 Wrapper and requires JDK 17 and Android SDK 36. `app build` uses the wrapper by default and accepts a Gradle executable override via `--gradle`. The iOS project opens in Xcode as `SDKConsumer.xcodeproj`. Both exporters also accept mini-program packs. Public SDK `0.1.0-preview.7.2` supports mini-program startup. To build a schema v4 mini-game, use an SDK with native game presentation support. Pass the source-built Maven repository to Android builds with `--android-repository`. Pass the source-built Swift package to iOS exports with `--ios-sdk`.
 
 Set `WEAPP_CONTAINER_ANDROID_STORE_PASSWORD` before signing on Android. Set `WEAPP_CONTAINER_ANDROID_KEY_PASSWORD` as well if the key password differs. For iOS, configure a signing identity and matching provisioning profile in Xcode and supply a test distribution `ExportOptions.plist`.
 

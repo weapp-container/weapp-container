@@ -38,7 +38,7 @@ npx weapp-container-agent app export --platform ios --pack ./tap-game-pack --out
 
 已有引擎项目可以在 `build`、`preview start` 或 `release prepare` 加上 `--game-dir <目录>`，指向包含 `game.json` 和 `game.js` 的微信构建产物。小游戏预览启动时生成一份包，修改后重启预览以加载新包。
 
-Android 工程自带 Gradle 8.13 Wrapper，需要 JDK 17 和 Android SDK 36。`app build` 默认使用该 Wrapper，也支持用 `--gradle` 指定可执行文件。iOS 工程使用 Xcode 打开 `SDKConsumer.xcodeproj`。两个工程也支持小程序包。小游戏需要支持 schema v4 原生呈现的 SDK 构建。Android 可传入本地 Maven 仓库，iOS 可在导出时用 `--ios-sdk` 指定源码构建的 Swift 包。
+Android 工程自带 Gradle 8.13 Wrapper，需要 JDK 17 和 Android SDK 36。`app build` 默认使用该 Wrapper，也支持用 `--gradle` 指定可执行文件。iOS 工程使用 Xcode 打开 `SDKConsumer.xcodeproj`。两个工程也支持小程序包。公开 SDK `0.1.0-preview.7.2` 支持小程序启动。构建 schema v4 小游戏时，请使用包含原生小游戏呈现支持的 SDK。Android 构建用 `--android-repository` 传入源码构建的 Maven 仓库，iOS 导出用 `--ios-sdk` 指定源码构建的 Swift 包。
 
 Android 签名构建从 `WEAPP_CONTAINER_ANDROID_STORE_PASSWORD` 读取仓库密码。密钥密码不同时额外设置 `WEAPP_CONTAINER_ANDROID_KEY_PASSWORD`。iOS 需要本机签名身份、匹配的 provisioning profile 和 Xcode 测试分发的 `ExportOptions.plist`。
 

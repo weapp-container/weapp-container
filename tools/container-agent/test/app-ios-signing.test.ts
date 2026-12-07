@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, vi } from 'vitest'
@@ -20,7 +20,10 @@ test.skipIf(process.platform !== 'darwin')('validates iOS signing options and pa
     await createProject(source, 'Tap Counter', 'minigame')
     const built = await buildProject(source)
     const project = join(directory, 'ios')
-    await exportApp({ platform: 'ios', pack: built.packDirectory, out: project, bundleId: 'dev.weapp.game', name: 'Tap Counter' })
+    const iosSdk = join(directory, 'WeappContainer')
+    await mkdir(iosSdk)
+    await writeFile(join(iosSdk, 'Package.swift'), '// Fixture SDK. The archive command is mocked.\n')
+    await exportApp({ platform: 'ios', pack: built.packDirectory, out: project, bundleId: 'dev.weapp.game', name: 'Tap Counter', iosSdk })
     const out = join(directory, 'delivery')
     const iosExportOptions = join(directory, 'Export Options.plist')
     const iosArchiveXcconfig = join(directory, 'Archive Signing.xcconfig')

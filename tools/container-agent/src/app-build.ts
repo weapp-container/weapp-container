@@ -9,6 +9,7 @@ import { AgentError } from './errors.ts'
 import { digestArtifact, exists, inside, readJson, writeJson } from './project-io.ts'
 
 const androidPasswords = ['WEAPP_CONTAINER_ANDROID_STORE_PASSWORD', 'WEAPP_CONTAINER_ANDROID_KEY_PASSWORD'] as const
+const publicSdkWithoutNativeGames = '0.1.0-preview.7.2'
 interface ExpectedApp {
   packRoot: string
   bundleId: string
@@ -74,6 +75,20 @@ export async function buildNativeApp(options: NativeAppBuildOptions) {
       throw new AgentError('ERR_APP_PACK', 'The portable pack differs from the export receipt. Export the desired pack again.')
     }
     if (receipt.release) await verifyFrozenPack(pack, receipt.release.packArtifactDigest)
+    if (identity.targetKind === 'minigame' && receipt.sdk === publicSdkWithoutNativeGames) {
+      if (!android || !options.androidRepository) {
+        const localSdk = android
+          ? 'Pass a source-built Maven repository with --android-repository.'
+          : 'Export again with a source-built Swift package via --ios-sdk.'
+        throw new AgentError('ERR_APP_SDK', `Public SDK ${receipt.sdk} cannot present a native mini-game. ${localSdk}`, { status: 'blocked' })
+      }
+      const artifact = join(resolve(options.androidRepository), 'io/github/weapp-container/weapp-container-android',
+        receipt.sdk, `weapp-container-android-${receipt.sdk}`)
+      const inputs = await Promise.all(['.pom', '.aar'].map(ext => stat(artifact + ext).catch(() => null)))
+      if (inputs.some(input => !input?.isFile())) {
+        throw new AgentError('ERR_APP_SDK', `The local Maven repository must contain the POM and AAR for SDK ${receipt.sdk}.`, { status: 'blocked' })
+      }
+    }
     staging = await mkdtemp(join(dirname(output), '.weapp-app-build-'))
     const scratch = join(staging, 'scratch')
     const delivery = join(staging, 'delivery')

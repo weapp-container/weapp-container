@@ -16,7 +16,7 @@ test('builds a starter game and exports its verified pack to Android and iOS', a
     const built = await buildProject(root)
     assert.ok('integrityRoot' in built)
     assert.equal(built.manifest.schemaVersion, 4)
-    const shared = { pack: built.packDirectory, name: 'Game & "Friends"', bundleId: 'dev.weapp.game' }
+    const shared = { pack: built.packDirectory, name: 'Game & "Friends"', bundleId: 'dev.weapp.game', sdkVersion: '0.1.0-preview.7.2' }
     const android = await exportApp({ ...shared, platform: 'android', out: join(directory, 'android') })
     const ios = await exportApp({ ...shared, platform: 'ios', out: join(directory, 'ios') })
     assert.equal(android.integrityRoot, built.integrityRoot)
@@ -25,11 +25,26 @@ test('builds a starter game and exports its verified pack to Android and iOS', a
     assert.match(await readFile(join(android.path, 'gradle/wrapper/gradle-wrapper.properties'), 'utf8'), /gradle-8\.13-bin\.zip/)
     assert.ok((await stat(join(android.path, 'gradle/wrapper/gradle-wrapper.jar'))).size > 0)
     assert.match(await readFile(join(android.path, 'src/main/res/values/strings.xml'), 'utf8'), /Game &amp;/)
+    assert.match(await readFile(join(android.path, 'settings.gradle.kts'), 'utf8'), /exclusiveContent\s*\{.*includeModule\("io\.github\.weapp-container", "weapp-container-android"\)/s)
     const xcodeProject = await readFile(join(ios.projectFile, 'project.pbxproj'), 'utf8')
     assert.match(xcodeProject, /kind = exactVersion/)
     assert.match(xcodeProject, /name = Debug; buildSettings = \{CLANG_ENABLE_MODULES = YES;[^}]*ONLY_ACTIVE_ARCH = YES;/)
     assert.doesNotMatch(xcodeProject, /name = Release; buildSettings = \{[^}]*ONLY_ACTIVE_ARCH/)
     await assert.rejects(exportApp({ ...shared, platform: 'ios', out: ios.path }), /Choose a new App output directory/)
+    for (const exported of [android, ios]) {
+      const out = join(directory, `unsupported-${exported.platform}`)
+      await assert.rejects(buildNativeApp({ project: exported.path, out }), {
+        code: 'ERR_APP_SDK',
+        status: 'blocked',
+        message: /Public SDK 0\.1\.0-preview\.7\.2 cannot present a native mini-game/,
+      })
+      await assert.rejects(stat(out), { code: 'ENOENT' })
+    }
+    await assert.rejects(buildNativeApp({ project: android.path, out: join(directory, 'missing-sdk-app'), androidRepository: join(directory, 'missing-sdk') }), {
+      code: 'ERR_APP_SDK',
+      status: 'blocked',
+      message: /must contain the POM and AAR/,
+    })
 
     const builtApp = join(directory, 'android-delivery')
     const copiedBlobs = join(android.path, 'src/main/assets/portable-pack/blobs/sha256')
