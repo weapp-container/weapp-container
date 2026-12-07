@@ -28,7 +28,7 @@ repository = "https://github.com/weapp-container/weapp-container"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 thiserror = "2"
 ctrlc = { version = "3.5", features = ["termination"] }
 sha2 = "0.11"
