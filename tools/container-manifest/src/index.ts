@@ -582,9 +582,10 @@ async function walk(root: string, current = ''): Promise<string[]> {
   const entries = await fs.readdir(absolute, { withFileTypes: true });
   const result = [];
   for (const entry of entries.sort((a, b) => compareUtf8(a.name, b.name))) {
-    // Build outputs may contain a previous pack directory. It must never be
-    // folded back into the next manifest.
-    if (entry.name === '.git' || entry.name === 'blobs' || entry.name === 'manifest.json' ||
+    // Managed build and release state can contain complete prior app trees.
+    // Only scan a generated payload when the caller selects it as the root.
+    if (entry.name === '.weapp-container' ||
+      entry.name === '.git' || entry.name === 'blobs' || entry.name === 'manifest.json' ||
       entry.name === 'capability-matrix.json' || entry.name === 'diagnostics.json') continue;
     const relative = normalizeRelative(path.posix.join(current.replaceAll('\\', '/'), entry.name));
     if (entry.isDirectory()) result.push(...await walk(root, relative));

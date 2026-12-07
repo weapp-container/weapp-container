@@ -101,6 +101,28 @@ test('game packs omit server-only cloudfunctions from the client module graph', 
   assert.equal(result.manifest.modules.some(module => module.id.includes('cloudfunctions/')), false);
 });
 
+test('packing a game ignores prior build state while accepting a selected build payload', async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-container-game-build-state-'));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const options = { mode: 'game', compilerCommit: 'game-build-state' };
+  await writeFile(path.join(root, 'game.json'), '{}\n');
+  await writeFile(path.join(root, 'game.js'), 'GameGlobal.score = 0;\n');
+  const clean = await buildManifest(root, options);
+
+  const payload = path.join(root, '.weapp-container', 'builds', 'previous', 'wechat', 'payload');
+  await mkdir(payload, { recursive: true });
+  await writeFile(path.join(payload, 'game.json'), '{}\n');
+  await writeFile(path.join(payload, 'game.js'), 'GameGlobal.score = 9;\n');
+  await writeFile(path.join(payload, 'sprite.png'), 'old asset');
+
+  const rebuilt = await buildManifest(root, options);
+  assert.deepEqual(rebuilt.manifest, clean.manifest);
+  assert.deepEqual(rebuilt.diagnostics, clean.diagnostics);
+  const selected = await buildManifest(payload, options);
+  assert.equal(selected.manifest.modules.find(module => module.id === 'module:game.js')?.sha256,
+    sha256(Buffer.from('GameGlobal.score = 9;\n')));
+});
+
 test('WXML accepts paired native control tags', () => {
   const parsed = parseWxml('<view><image></image><icon></icon></view>');
   assert.equal(parsed.nodes[0].children.length, 2);
