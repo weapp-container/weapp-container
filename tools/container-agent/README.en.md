@@ -44,6 +44,8 @@ Set `WEAPP_CONTAINER_ANDROID_STORE_PASSWORD` before signing on Android. Set `WEA
 
 Archiving uses `--ios-team` or the `teamID` in `ExportOptions.plist`. For manual signing, set `CODE_SIGN_STYLE`, `CODE_SIGN_IDENTITY`, and `PROVISIONING_PROFILE_SPECIFIER` in a local `.xcconfig` and pass it with `--ios-archive-xcconfig`. IPA export uses the distribution settings in `ExportOptions.plist`.
 
+Before delivering a test IPA, the build checks the Apple signature, signed application identifier, and the provisioning profile's expiration, device distribution eligibility, and certificate authorization. For development and testing distribution, confirm that the profile includes the target iPhone before installing.
+
 ```sh
 npx weapp-container-agent app build --project ./tap-game-android --out ./android-delivery \
   --android-repository /abs/path/maven --android-keystore /abs/path/keystore.p12 --android-key-alias test

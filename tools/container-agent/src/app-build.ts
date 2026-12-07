@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { cp, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir, stat } from 'node:fs/promises'
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, rmdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { verifyPack } from './app-export.ts'
@@ -260,9 +260,61 @@ async function buildIos(options: NativeAppBuildOptions, project: string, scratch
   const apps = (await readdir(payload)).filter(name => name.endsWith('.app'))
   if (apps.length !== 1) throw new AgentError('ERR_APP_BUILD', 'The IPA must contain exactly one application.')
   const app = join(payload, apps[0])
-  await run('codesign', ['--verify', '--deep', '--strict', app], project)
-  if (!await exists(join(app, 'embedded.mobileprovision'))) throw new AgentError('ERR_APP_SIGNING', 'The test IPA needs an embedded provisioning profile.')
   await verifyApplication(app)
+  await verifyIosDeviceSigning(app, expected.bundleId, scratch, project)
   await cp(ipa, join(delivery, 'app.ipa'))
   return { name: 'app.ipa', digestTarget: 'app.ipa', signing: 'verified' }
+}
+
+async function verifyIosDeviceSigning(app: string, bundleId: string, scratch: string, project: string) {
+  const profile = join(scratch, 'provisioning.plist')
+  const embedded = join(app, 'embedded.mobileprovision')
+  if (!await exists(embedded)) throw new AgentError('ERR_APP_SIGNING', 'The test IPA needs an embedded provisioning profile.')
+  async function signingCommand(command: string, args: string[], message: string) {
+    return run(command, args, project).catch(cause => {
+      if (cause.code !== 'ERR_APP_BUILD') throw cause
+      throw new AgentError('ERR_APP_SIGNING', message, { cause })
+    })
+  }
+  await signingCommand('security', ['cms', '-D', '-i', embedded, '-o', profile], 'Cannot decode the IPA provisioning profile.')
+  async function field(name: string, type: string, optional = false) {
+    return run('plutil', ['-extract', name, 'raw', '-expect', type, profile], project)
+      .then(value => value.trim())
+      .catch(cause => {
+        if (cause.code !== 'ERR_APP_BUILD') throw cause
+        if (optional) return undefined
+        throw new AgentError('ERR_APP_SIGNING', `The provisioning profile has an invalid or missing ${name} field.`, { cause })
+      })
+  }
+  const [expiration, allDevices, devices, authorizedId] = await Promise.all([
+    field('ExpirationDate', 'date'),
+    field('ProvisionsAllDevices', 'bool', true),
+    field('ProvisionedDevices', 'array', true),
+    field('Entitlements.application-identifier', 'string'),
+  ])
+  if (!(Date.parse(expiration) > Date.now())) throw new AgentError('ERR_APP_SIGNING', 'The IPA provisioning profile has expired.')
+  if (allDevices !== 'true' && !(Number(devices) > 0)) {
+    throw new AgentError('ERR_APP_SIGNING', 'The IPA provisioning profile does not permit device installation.')
+  }
+  const [prefix] = authorizedId.split('.', 1)
+  const signedId = `${prefix}.${bundleId}`
+  const coversApp = authorizedId.endsWith('.*') ? signedId.startsWith(authorizedId.slice(0, -1)) : signedId === authorizedId
+  if (!coversApp || !/^[A-Z0-9]{10}$/.test(prefix)) {
+    throw new AgentError('ERR_APP_SIGNING', 'The provisioning profile does not cover the IPA bundle identifier.')
+  }
+  const requirement = `anchor apple generic and entitlement["application-identifier"] = ${JSON.stringify(signedId)}`
+  await signingCommand('codesign', ['--verify', '--deep', '--strict', `-R=${requirement}`, app],
+    'The IPA failed verification of its Apple signature and application identifier.')
+
+  const certificatePrefix = join(scratch, 'signing-certificate')
+  await signingCommand('codesign', ['--display', `--extract-certificates=${certificatePrefix}`, app],
+    'Cannot extract the IPA signing certificate.')
+  const signingCertificate = await readFile(`${certificatePrefix}0`).then(bytes => bytes.toString('base64')).catch(cause => {
+    throw new AgentError('ERR_APP_SIGNING', 'Cannot read the IPA signing certificate.', { cause })
+  })
+  const certificateCount = Number(await field('DeveloperCertificates', 'array'))
+  for (let index = 0; index < certificateCount; index++) {
+    if (await field(`DeveloperCertificates.${index}`, 'data') === signingCertificate) return
+  }
+  throw new AgentError('ERR_APP_SIGNING', 'The provisioning profile does not authorize the IPA signing certificate.')
 }

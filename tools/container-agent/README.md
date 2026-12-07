@@ -44,6 +44,8 @@ Android 签名构建从 `WEAPP_CONTAINER_ANDROID_STORE_PASSWORD` 读取仓库密
 
 归档阶段使用 `--ios-team` 或 `ExportOptions.plist` 中的 `teamID`。手动签名时可将归档用的 `CODE_SIGN_STYLE`、`CODE_SIGN_IDENTITY` 和 `PROVISIONING_PROFILE_SPECIFIER` 写入本机 `.xcconfig`，再传入 `--ios-archive-xcconfig`。IPA 导出继续使用 `ExportOptions.plist` 中的分发设置。
 
+测试 IPA 交付前会校验 Apple 签名、已签名的应用标识以及描述文件的有效期、设备安装资格和签名证书。使用开发或测试分发签名时，在真机安装前确认目标 iPhone 已包含在描述文件中。
+
 ```sh
 npx weapp-container-agent app build --project ./tap-game-android --out ./android-delivery \
   --android-repository /abs/path/maven --android-keystore /abs/path/keystore.p12 --android-key-alias test
