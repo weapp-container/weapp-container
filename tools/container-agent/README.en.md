@@ -87,6 +87,8 @@ Scenario steps support `state`, `snapshot`, `bridge`, `browser`, and `wait`. Bro
 
 Use `app export --project <project> --version <version>` to select a verified or committed release and specify the platform, output directory, bundle ID, and app name. The `release` field in `app-export.json` and `app-build.json` records the version, the portable pack digest, and the WeChat artifact digest when available. `app build` checks that the complete pack inside the native app matches the frozen release. To export an existing portable pack directly, use `--pack <directory>`.
 
+An export from a frozen release uses the full release version for Android's `versionName` and its three numeric components for iOS's `CFBundleShortVersionString`. The `appVersion` field in the export receipt records the generated project's app version.
+
 ## MCP
 
 Run `pnpm container:agent mcp --project <project>` and connect an MCP client over newline-delimited JSON-RPC. The server implements `initialize`, `tools/list`, and `tools/call` for project inspection, build, preview, testing jobs, and local release lifecycle.

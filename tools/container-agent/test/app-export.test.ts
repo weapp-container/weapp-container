@@ -21,6 +21,8 @@ test('builds a starter game and exports its verified pack to Android and iOS', a
     const ios = await exportApp({ ...shared, platform: 'ios', out: join(directory, 'ios') })
     assert.equal(android.integrityRoot, built.integrityRoot)
     assert.equal(ios.integrityRoot, built.integrityRoot)
+    assert.equal(android.appVersion, '1.0.0')
+    assert.equal(ios.appVersion, '1.0.0')
     assert.match(await readFile(android.projectFile, 'utf8'), /applicationId = "dev.weapp.game"/)
     assert.match(await readFile(join(android.path, 'gradle/wrapper/gradle-wrapper.properties'), 'utf8'), /gradle-8\.13-bin\.zip/)
     assert.ok((await stat(join(android.path, 'gradle/wrapper/gradle-wrapper.jar'))).size > 0)
@@ -67,7 +69,7 @@ test('exports the frozen release pair and rejects drift before native build', as
   const directory = await mkdtemp(join(tmpdir(), 'container-app-release-'))
   try {
     const project = join(directory, 'game')
-    const version = '2.0.0'
+    const version = '2.0.0-rc.3'
     const out = join(directory, 'android')
     await createProject(project, 'Tap Counter', 'minigame')
     await prepareRelease(project, version, { evidence: [{ type: 'fixture', status: 'passed' }] })
@@ -82,6 +84,12 @@ test('exports the frozen release pair and rejects drift before native build', as
       wechatDigest: committed.wechatDigest,
     })
     assert.deepEqual(receipt.release, exported.release)
+    assert.equal(receipt.appVersion, version)
+    assert.match(await readFile(exported.projectFile, 'utf8'), /versionName = "2\.0\.0-rc\.3"/)
+    const ios = await exportApp({ ...options, platform: 'ios', out: join(directory, 'ios') })
+    assert.equal(ios.appVersion, '2.0.0')
+    assert.deepEqual(ios.release, exported.release)
+    assert.match(await readFile(join(ios.projectFile, 'project.pbxproj'), 'utf8'), /MARKETING_VERSION = "2\.0\.0";/)
 
     const copiedDiagnostics = join(out, 'src/main/assets/portable-pack/diagnostics.json')
     await writeFile(copiedDiagnostics, '{}')

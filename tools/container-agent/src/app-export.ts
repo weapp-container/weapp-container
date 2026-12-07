@@ -79,6 +79,9 @@ export async function exportApp(options: AppExportOptions) {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(sdkVersion)) throw new AgentError('ERR_APP_SDK', '--sdk-version must be an exact version.')
   const release = options.release && await readVerifiedRelease(await realpath(resolve(options.release.project)), options.release.version)
   const frozen = release && await verifyReleasePack(release.path, release)
+  const releaseVersion = release?.version ?? '1.0.0'
+  // CFBundleShortVersionString accepts only the three numeric version segments.
+  const appVersion = platform === 'ios' ? releaseVersion.split(/[-+]/, 1)[0] : releaseVersion
   const pack = frozen?.packPath ?? await realpath(resolve(options.pack)).catch(() => null)
   if (!pack) throw new AgentError('ERR_APP_PACK', 'The portable pack directory does not exist.')
   const source = release ? await realpath(release.path) : pack
@@ -121,7 +124,11 @@ export async function exportApp(options: AppExportOptions) {
       }
       await chmod(join(staging, 'gradlew'), 0o755)
       const gradle = join(staging, 'build.gradle.kts')
-      await writeFile(gradle, (await readFile(gradle, 'utf8')).replace('__BUNDLE_ID__', bundleId).replace('__SDK_VERSION__', sdkVersion))
+      const config = (await readFile(gradle, 'utf8'))
+        .replace('__BUNDLE_ID__', bundleId)
+        .replace('__SDK_VERSION__', sdkVersion)
+        .replace('__APP_VERSION__', appVersion)
+      await writeFile(gradle, config)
       const strings = join(staging, 'src', 'main', 'res', 'values')
       await mkdir(strings, { recursive: true })
       const label = escapeXml(name.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll("'", "\\'"))
@@ -131,7 +138,7 @@ export async function exportApp(options: AppExportOptions) {
       await writeFile(tests, (await readFile(tests, 'utf8')).replace('__BUNDLE_ID__', bundleId))
       const project = join(makeProject(staging, bundleId), 'project.pbxproj')
       let config: string = await readFile(project, 'utf8')
-      config = config.replaceAll(`PRODUCT_BUNDLE_IDENTIFIER = "${bundleId}";`, `PRODUCT_BUNDLE_IDENTIFIER = "${bundleId}"; INFOPLIST_KEY_CFBundleDisplayName = ${JSON.stringify(name)}; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0.0;`)
+      config = config.replaceAll(`PRODUCT_BUNDLE_IDENTIFIER = "${bundleId}";`, `PRODUCT_BUNDLE_IDENTIFIER = "${bundleId}"; INFOPLIST_KEY_CFBundleDisplayName = ${JSON.stringify(name)}; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = "${appVersion}";`)
       // Xcode derives simulator signing itself and accepts a caller-supplied team for device builds.
       config = config.replaceAll('CODE_SIGN_IDENTITY = "-"; ', '')
       if (iosSdk) {
@@ -149,6 +156,7 @@ export async function exportApp(options: AppExportOptions) {
       platform,
       bundleId,
       name,
+      appVersion,
       ...identity,
       sdk: iosSdk ? 'local' : sdkVersion,
       ...(frozen && { release: { version: release.version, packArtifactDigest: frozen.packArtifactDigest, wechatDigest: release.wechatDigest } }),

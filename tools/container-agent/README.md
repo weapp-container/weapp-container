@@ -87,6 +87,8 @@ Scenario steps support `state`, `snapshot`, `bridge`, `browser`, and `wait`. Bro
 
 用 `app export --project <工程> --version <版本>` 选择已验证或已提交的冻结版本，同时传入平台、输出位置、包标识和应用名。`app-export.json` 与 `app-build.json` 中的 `release` 记录版本、portable pack 摘要及该版本的微信产物摘要（如果存在）。`app build` 会校验生成的原生 App 内整份 pack 与冻结版本一致。已有 portable pack 可直接用 `--pack <目录>` 导出。
 
+从冻结版本导出时，Android 的 `versionName` 使用完整的冻结版本号，iOS 的 `CFBundleShortVersionString` 使用其中的三段数字。导出回执中的 `appVersion` 记录生成工程使用的应用版本。
+
 ## MCP
 
 Run `pnpm container:agent mcp --project <project>` and connect an MCP client over newline-delimited JSON-RPC. The server implements `initialize`, `tools/list`, and `tools/call` for project inspection, build, preview, testing jobs, and local release lifecycle.
