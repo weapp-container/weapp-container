@@ -1,3 +1,16 @@
+use super::{WebHost, WebRendererPolicy, WebSessionOptions};
+use container_host_common::HostSessionError;
+use container_ir::PresentationKey;
+use container_runtime::{engine_provider_compiled, SessionConfig};
+
+/// JavaScript-facing WASM wrapper. The wrapper exposes complete JSON bridge
+/// batches so a browser integration can keep the runtime on one thread.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub struct WebWasmHost {
+    inner: WebHost,
+}
+
+#[wasm_bindgen::prelude::wasm_bindgen]
 impl WebWasmHost {
     #[wasm_bindgen::prelude::wasm_bindgen(constructor)]
     pub fn new() -> Self {
@@ -558,4 +571,3 @@ impl Default for WebWasmHost {
         Self::new()
     }
 }
-

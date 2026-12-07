@@ -9,10 +9,10 @@ import { createServer } from 'node:http'
 import { basename, dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { WEB_SAMPLE_FILES } from './build-web-wasm.mjs'
 
 const exec = promisify(execFile)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
-const WORKER_FILES = ['runtime-worker.mjs', 'worker-runtime.mjs', 'worker-runtime-controller.mjs', 'worker-runtime-contracts.mjs', 'worker-runtime-loader.mjs', 'worker-runtime-turn.mjs', 'worker-session-client.mjs', 'render-inputs.mjs']
 const HEX = /^[0-9a-f]{64}$/
 const inside = (child, parent) => child === parent || child.startsWith(parent + sep)
 const save = (file, value) => writeFile(file, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' })
@@ -60,8 +60,7 @@ function canonical(value) {
 }
 
 /** Capture immutable served bytes from one clean commit and one passed build.
- * The default builder still stages a main-thread app; none of that app is
- * loaded here. All additional browser code has separate source hashes.
+ * The harness supplies its own entry page and tracks which modules it loads.
  */
 export async function stageWorkerSite(options, out) {
   const input = await realpath(options.siteDir), repository = await realpath(options.repository)
@@ -91,11 +90,11 @@ export async function stageWorkerSite(options, out) {
     await writeFile(destination, bytes, { flag: 'wx' })
     inventory[path] = { sha256: digest(bytes), size: bytes.length, provenance }
   }
-  for (const file of WORKER_FILES) {
+  for (const file of WEB_SAMPLE_FILES.filter(file => file.endsWith('.mjs'))) {
     const path = `examples/hosts/web-wasm/${file}`
     const committed = await git(repository, ['show', `${commit}:${path}`])
     assert.deepEqual(await regularBytes(repository, path), committed, `Worker checkout differs from commit: ${path}`)
-    if (build.source.sourceFiles[path]) assert.equal(digest(committed), build.source.sourceFiles[path])
+    assert.equal(digest(committed), build.source.sourceFiles[path])
     await retain(file, committed, { source: 'git', commit, path })
   }
   const copyPackage = async directory => {

@@ -287,19 +287,12 @@ pub struct WebHost {
 
 include!("web_host.rs");
 
-/// JavaScript-facing WASM wrapper. The wrapper exposes complete JSON bridge
-/// batches so a browser integration can keep the runtime on one thread.
 #[cfg(feature = "wasm")]
-#[wasm_bindgen::prelude::wasm_bindgen]
-pub struct WebWasmHost {
-    inner: WebHost,
-}
+mod web_wasm_host;
 
 #[cfg(feature = "wasm")]
-#[wasm_bindgen::prelude::wasm_bindgen]
-include!("web_wasm_host.rs");
+pub use web_wasm_host::WebWasmHost;
 
-#[cfg(test)]
 #[cfg(test)]
 #[path = "web_host_tests.rs"]
 mod tests;
