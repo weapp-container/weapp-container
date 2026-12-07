@@ -24,9 +24,22 @@ pnpm container:pack -- examples/apps/community/cocos2d-html5-lanterns --game --o
 cargo run -p container-simulator --features quickjs-native -- run --pack artifacts/lanterns --engine quickjs
 ```
 
-`pnpm e2e:linux-headless:engines` drives startup, animation frames, and a touch.
-That is headless simulator evidence. It does not certify WeChat DevTools, a
-GPU, or a device.
+`pnpm e2e:linux-headless:engines` checks startup, animation, and the painted
+score before and after a touch in the headless simulator.
+
+For native testing, export the same pack with `weapp-container-agent app export`
+and use an SDK with native mini-game presentation support. Check that the
+visible score reads `0 → 1 → 1 → 2` after launch, a tap, background and resume,
+and a second tap. Check that the remaining lanterns keep moving after resume.
+The [source SDK build guide](../../../../docs/sdk-source-build.en.md) covers
+building the Android and iOS SDKs.
+
+The runtime rasterizes the Canvas 2D frame, then presents its pixels through
+Skia GLES on Android or Skia Metal on iOS. To verify that presentation path,
+capture the Android session's `presented` event or the iOS view's
+`onPresented` callback before and after resume. Pair each with the renderer
+and surface state from session capabilities. Record the simulator's graphics
+backend separately from physical-device and WeChat results.
 
 ## What this path can and cannot run
 
@@ -64,12 +77,11 @@ canvas so the scene itself stays on the 2D renderer:
   steps or 128 nested calls. That is enough to instantiate a tiny wasm
   object. It is not enough to instantiate a Unity player.
 - `AudioContext` is absent. Bitmap `drawImage` covers decoded PNG, BMP, and
-  raw RGBA images up to 2048px on a side. Canvas-to-canvas copies use the last
-  committed snapshot of the source, not pixels still queued in the current
-  batch. Package-relative `Image.src` works only when that path is already in
-  the synchronous file snapshot. `getImageData` / `putImageData` are still
+  raw RGBA images up to 2048px on a side. When sampling a different canvas,
+  the runtime submits its pending commands and reuses the committed bitmap
+  while the source stays unchanged. Package-relative `Image.src` works only
+  when that path is already in the synchronous file snapshot.
+  `getImageData` / `putImageData` are still
   absent, so Cocos's blend-mode probe stays off.
 - Laya and Egret WeChat adapters were not vendored. A shader inside this
   subset could draw; anything outside it still fails at compile.
-
-Do not read a passing run as GPU or WeChat runtime parity.
