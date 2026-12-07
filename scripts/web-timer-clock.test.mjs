@@ -14,7 +14,8 @@ const epoch = 1_792_563_456_789
 // than copying its scheduling rules into the test. This is Node/JS evidence;
 // it is not execution of QuickJS/V8 native providers, WASM or a browser.
 async function engineTimers(engine, clock) {
-  const adapter = await readFile(new URL(`../crates/container-engine-${engine}/src/lib.rs`, import.meta.url), 'utf8')
+  const setup = engine === 'quickjs' ? 'quickjs_setup.rs' : 'map_core_error.rs'
+  const adapter = await readFile(new URL(`../crates/container-engine-${engine}/src/lib_modules/${setup}`, import.meta.url), 'utf8')
   assert.ok(adapter.includes('timer-tasks.js'), `${engine} uses the shared scheduling source`)
   const text = await readFile(new URL('../crates/container-core/src/timer-tasks.js', import.meta.url), 'utf8')
   const DateClock = class extends Date { static now() { return clock.now } }

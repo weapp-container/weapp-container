@@ -47,7 +47,7 @@ impl Session {
             // Canvas pixels are premultiplied. Frame image resources use
             // straight RGBA and get premultiplied at the presentation edge.
             let mut pixels = snapshot.pixels.clone();
-            for rgba in pixels.chunks_exact_mut(4) {
+            for rgba in pixels.as_chunks_mut::<4>().0 {
                 let alpha = u32::from(rgba[3]);
                 if (1..255).contains(&alpha) {
                     for channel in &mut rgba[..3] {

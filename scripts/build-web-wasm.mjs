@@ -50,9 +50,9 @@ export const RENDERER_DEPENDENCY_PINS = Object.freeze(Object.fromEntries(Object.
 export const WEB_SAMPLE_FILES = Object.freeze([
   'index.html', 'app.mjs', 'canvaskit-presenter.mjs', 'text-flow-plan.mjs', 'render-inputs.mjs', 'surface-input.mjs',
   'input-causal-ledger.mjs',
-  'runtime-worker.mjs', 'worker-runtime.mjs', 'worker-runtime-controller.mjs', 'worker-runtime-contracts.mjs', 'worker-runtime-loader.mjs', 'worker-runtime-turn.mjs', 'worker-session-client.mjs', 'worker-bridge-transport.mjs',
+  'runtime-worker.mjs', 'worker-runtime.mjs', 'worker-runtime-controller.mjs', 'worker-runtime-contracts.mjs', 'worker-runtime-faults.mjs', 'worker-runtime-loader.mjs', 'worker-runtime-turn.mjs', 'worker-session-client.mjs', 'worker-bridge-transport.mjs',
   'dom-presenter.mjs', 'dom-presenter-support.mjs', 'dom-view-presenter.mjs', 'dom-browser-candidate.mjs', 'dom-session-client.mjs', 'dom-animation-sample.mjs', 'legacy.html', 'worker-app.mjs',
-  'worker-web-session.mjs', 'worker-session-lifecycle.mjs', 'presentation-scheduler.mjs', 'worker-dom-adapter.mjs',
+  'worker-web-session.mjs', 'worker-session-lifecycle.mjs', 'worker-session-display-controls.mjs', 'presentation-scheduler.mjs', 'worker-dom-adapter.mjs',
   'worker-canvaskit-adapter.mjs', 'worker-admission-loader.mjs', 'browser-dev-owner-manager.mjs',
   'browser-file-digest.mjs', 'browser-host-services.mjs', 'browser-private-storage.mjs', 'browser-media-services.mjs', 'browser-host-account-manager.mjs', 'reference-identity-client.mjs', 'browser-bluetooth-owner.mjs',
   'browser-recorder-support.mjs', 'browser-wav-recorder.mjs', 'browser-wav-recorder-worklet.mjs',

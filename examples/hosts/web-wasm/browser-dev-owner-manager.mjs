@@ -811,16 +811,22 @@ export class BrowserDevOwnerManager {
       need(entry.key !== null, 'server did not register the inert wrapper'); this.#entry = entry
       this.#check(tx); this.#phase = 'loading'; this.#emit(); this.#check(tx)
       entry.constructAttempted = true
+      const publishDiagnostic = value => {
+        for (const diagnostic of diagnosticFacts(value)) this.#notify('onDiagnostic', Object.freeze({
+          identity: entry.identity, ownerKey: entry.key, stale: !this.#active(entry), ...diagnostic }))
+      }
       try {
         entry.session = tx.runtime.createSession({ surfaceRoot: this.#root, admitPack: tx.runtime.loader.admitWorkerPack,
           ...(this.#inputTiming ? { inputTiming: this.#inputTiming } : {}),
           loadRendererAssets: options => this.#borrowRenderer(tx, options),
           onState: value => this.#ownerState(entry, value), onError: error => this.#ownerFault(entry, error),
-          onBatch: batch => this.#notify('onBatch', Object.freeze({ identity: entry.identity, ownerKey: entry.key, stale: !this.#active(entry), batch })),
-          onDiagnostic: value => {
-            for (const diagnostic of diagnosticFacts(value)) this.#notify('onDiagnostic', Object.freeze({
-              identity: entry.identity, ownerKey: entry.key, stale: !this.#active(entry), ...diagnostic }))
+          onBatch: batch => {
+            this.#notify('onBatch', Object.freeze({ identity: entry.identity, ownerKey: entry.key, stale: !this.#active(entry), batch }))
+            for (const message of batch.messages ?? []) {
+              if (message.kind === 'event' && (message.op === 'error' || message.op === 'diagnostic')) publishDiagnostic(message)
+            }
           },
+          onDiagnostic: publishDiagnostic,
           onInput: value => { if (this.#active(entry) && !entry.fatal) this.#notify('onInput', Object.freeze({ identity: entry.identity, ownerKey: entry.key, value })) },
           onSurface: value => this.#ownerSurface(entry, value) })
         need(entry.session && typeof entry.session.load === 'function' && typeof entry.session.close === 'function', 'factory must transfer one synchronous real owner')

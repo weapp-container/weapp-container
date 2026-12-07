@@ -58,6 +58,12 @@ class RustSources {
       this.take('!'); this.take('('); const path = this.string(); this.take(')')
       const file = new URL(path, this.file); return { source: read(file), origin: file }
     }
+    if (identifier === 'concat') {
+      this.take('!'); this.take('(')
+      const parts = this.list(')')
+      if (parts.some(part => Array.isArray(part))) unsupported(this.file, 'concat! requires string sources')
+      return { source: parts.map(part => part.source).join(''), origin: this.file }
+    }
     if (Object.hasOwn(this.bindings, identifier)) {
       if (identifier === 'facade' && this.source.startsWith('.as_str()', this.offset)) this.offset += '.as_str()'.length
       return this.bindings[identifier]
@@ -99,10 +105,16 @@ class RustSources {
 export function productionAppServiceSources(engine) {
   if (!['quickjs', 'v8'].includes(engine)) throw new Error(`Unsupported native engine: ${engine}`)
   if (cache.has(engine)) return cache.get(engine)
-  const file = new URL(`crates/container-engine-${engine}/src/lib.rs`, root), parser = new RustSources(file)
-  const facade = new RustSources(environment).environment(parser.constant('MINI_PROGRAM_BOOTSTRAP'))
-  parser.bindings.facade = facade
-  const initialization = /let\s+facade\s*=\s*container_core::app_service_environment_bootstrap\(MINI_PROGRAM_BOOTSTRAP\);/.exec(parser.source)
+  const entry = new URL(`crates/container-engine-${engine}/src/lib.rs`, root)
+  const facade = new RustSources(environment).environment(new RustSources(entry).constant('MINI_PROGRAM_BOOTSTRAP'))
+  const initializationPattern = /let\s+facade\s*=\s*container_core::app_service_environment_bootstrap\(MINI_PROGRAM_BOOTSTRAP\);/
+  const candidates = [...read(entry).matchAll(/^include!\("(lib_modules\/[a-z_]+\.rs)"\);/gm)]
+    .map(([, path]) => new RustSources(new URL(path, entry), { facade }))
+    .filter(candidate => initializationPattern.test(candidate.source))
+  if (candidates.length !== 1) unsupported(entry, 'expected one included native bootstrap loader')
+  const [parser] = candidates
+  const file = parser.file
+  const initialization = initializationPattern.exec(parser.source)
   if (!initialization) unsupported(file, 'engine does not compile the production environment wrapper')
   const tail = parser.source.slice(initialization.index + initialization[0].length)
   const loading = /for\s*\((?:index|name),\s*source\)\s+in\s*\[/.exec(tail)

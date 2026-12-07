@@ -429,7 +429,7 @@ async function browserModuleGraph(entries) {
   return { visited, generated }
 }
 
-const hostServicesAuxiliaryFiles = new Set(['browser-file-digest.mjs', 'browser-host-account-manager.mjs', 'browser-host-services.mjs', 'reference-identity-client.mjs', 'browser-bluetooth-owner.mjs',
+const hostServicesAuxiliaryFiles = new Set(['browser-file-digest.mjs', 'browser-host-account-manager.mjs', 'browser-host-services.mjs', 'browser-media-services.mjs', 'browser-private-storage.mjs', 'reference-identity-client.mjs', 'browser-bluetooth-owner.mjs',
   'browser-recorder-support.mjs', 'browser-wav-recorder.mjs', 'browser-wav-recorder-worklet.mjs', 'worker-host-services.mjs',
   'host-services-browser-probe.mjs', 'host-services-media-browser-probe.mjs', 'host-services-audio-browser-probe.mjs', 'host-services-recorder-browser-probe.mjs'])
 test('default main, Worker and explicit legacy graphs have separate complete inventories', async () => {
@@ -455,6 +455,13 @@ test('default main, Worker and explicit legacy graphs have separate complete inv
   const app = parseModule(await readFile(new URL('app.mjs', root), 'utf8'), { sourceType: 'module', ecmaVersion: 'latest' })
   assert.ok(app.body.some(node => node.type === 'ImportDeclaration' && node.source.value === './pkg/container_host_web.js'),
     'The explicit legacy import preserves its old synchronous application host')
+})
+
+test('simulator receipt verifies the same browser files that the producer captures', async () => {
+  const source = await readFile(new URL('../crates/container-simulator/src/browser_dev_runtime_receipt.rs', import.meta.url), 'utf8')
+  const inventory = source.match(/^const WEB_FILES: &\[&str\] = &\[\n([\s\S]*?)^\];/m)
+  assert.ok(inventory, 'missing simulator browser asset inventory')
+  assert.deepEqual([...inventory[1].matchAll(/"([^"]+)"/g)].map(([, path]) => path), WEB_SAMPLE_FILES)
 })
 
 test('development manager graph is a distinct captured root without entering product or Worker execution graphs', async () => {
@@ -541,7 +548,7 @@ test('finite embedded Node tool static graph exactly matches its include members
   assert.deepEqual(edges['scripts/browser-dev-artifacts.mjs'].sort(), ['scripts/build-web-wasm.mjs', 'scripts/generated-package-closure.mjs', 'scripts/lib/showcase-policy.mjs'])
   assert.deepEqual(edges['scripts/build-web-wasm.mjs'].sort(), ['examples/hosts/web-wasm/renderer-dependency-pins.json', 'scripts/generated-package-closure.mjs', 'scripts/lib/showcase-policy.mjs'])
   assert.deepEqual(edges['scripts/generated-package-closure.mjs'], [])
-  const rust = await readFile(new URL('crates/container-simulator/src/browser_dev_artifact_job.rs', root), 'utf8')
+  const rust = await readFile(new URL('crates/container-simulator/src/browser_dev_artifact_job_modules/max_request_bytes.rs', root), 'utf8')
   const section = rust.match(/^const EMBEDDED_TOOL_FILES:[\s\S]*?=\s*&\[([\s\S]*?)^\];/m)
   assert.ok(section, 'missing embedded tool declaration')
   const member = /\(\s*"([^"]+)",\s*include_bytes!\(\s*"([^"]+)"\s*\),?\s*\),/g
@@ -549,7 +556,7 @@ test('finite embedded Node tool static graph exactly matches its include members
   assert.equal(section[1].replace(member, '').trim(), '', 'unclassified embedded member expression')
   assert.equal(includes.length, expected.size)
   assert.deepEqual(includes.map(value => value[1]).sort(), [...expected].sort())
-  for (const value of includes) assert.equal(value[2], `../../../${value[1]}`)
+  for (const value of includes) assert.equal(value[2], `../../../../${value[1]}`)
   const builder = parseModule(await readFile(new URL('scripts/build-web-wasm.mjs', root), 'utf8'), { sourceType: 'module', ecmaVersion: 'latest' })
   const inputs = builder.body.flatMap(node => node.type === 'VariableDeclaration' ? node.declarations : [])
     .find(node => node.id?.type === 'Identifier' && node.id.name === 'SOURCE_INPUTS')?.init
