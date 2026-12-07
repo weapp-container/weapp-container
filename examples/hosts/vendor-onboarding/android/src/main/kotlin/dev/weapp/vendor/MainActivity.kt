@@ -3,6 +3,7 @@ package dev.weapp.vendor
 import android.app.Activity
 import android.os.Bundle
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.sonofmagic.weapp.container.sdk.HostErrorCode
@@ -13,17 +14,18 @@ import com.sonofmagic.weapp.container.sdk.WeappContainerView
 import org.json.JSONObject
 
 class MainActivity : Activity() {
-    private lateinit var surface: WeappContainerView
+    private lateinit var content: FrameLayout
     private lateinit var status: TextView
     private lateinit var restart: Button
     private lateinit var exit: Button
     private var session: WeappContainerSession? = null
+    private var surface: WeappContainerView? = null
     @Volatile private var rejectProfile = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         status = TextView(this)
-        surface = WeappContainerView(this)
+        content = FrameLayout(this)
         restart = Button(this).apply {
             text = "Reopen"
             setOnClickListener { reopen() }
@@ -47,14 +49,16 @@ class MainActivity : Activity() {
                 addView(exit)
             })
             addView(status)
-            addView(surface, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         })
         open()
     }
 
     private fun open() {
         val next = WeappContainerSession(this, "vendor-demo")
+        val view = WeappContainerView(this)
         session = next
+        surface = view
         next.registerHostMethod("company.getProfile", HostMethod { _, reply ->
             if (rejectProfile) {
                 reply.reject(HostErrorCode.PERMISSION_DENIED, "Profile access denied")
@@ -62,7 +66,8 @@ class MainActivity : Activity() {
                 reply.resolve(JSONObject().put("displayName", "Android host"))
             }
         })
-        surface.bind(next)
+        content.addView(view, FrameLayout.LayoutParams(-1, -1))
+        view.bind(next)
         status.text = "Loading"
         next.load(PackSource.Asset("portable-pack")).whenComplete { _, error ->
             runOnUiThread {
@@ -92,8 +97,12 @@ class MainActivity : Activity() {
 
     private fun close(): java.util.concurrent.CompletableFuture<Unit> {
         val closing = session ?: return java.util.concurrent.CompletableFuture.completedFuture(Unit)
+        val retiring = checkNotNull(surface)
         session = null
-        return surface.unbindAsync().handle { _, detachError -> detachError }.thenCompose { detachError ->
+        surface = null
+        val detached = retiring.unbindAsync()
+        content.removeView(retiring)
+        return detached.handle { _, detachError -> detachError }.thenCompose { detachError ->
             closing.closeAsync().thenApply {
                 if (detachError != null) throw detachError
             }
