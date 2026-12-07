@@ -25,7 +25,10 @@ test('builds a starter game and exports its verified pack to Android and iOS', a
     assert.match(await readFile(join(android.path, 'gradle/wrapper/gradle-wrapper.properties'), 'utf8'), /gradle-8\.13-bin\.zip/)
     assert.ok((await stat(join(android.path, 'gradle/wrapper/gradle-wrapper.jar'))).size > 0)
     assert.match(await readFile(join(android.path, 'src/main/res/values/strings.xml'), 'utf8'), /Game &amp;/)
-    assert.match(await readFile(join(ios.projectFile, 'project.pbxproj'), 'utf8'), /kind = exactVersion/)
+    const xcodeProject = await readFile(join(ios.projectFile, 'project.pbxproj'), 'utf8')
+    assert.match(xcodeProject, /kind = exactVersion/)
+    assert.match(xcodeProject, /name = Debug; buildSettings = \{CLANG_ENABLE_MODULES = YES;[^}]*ONLY_ACTIVE_ARCH = YES;/)
+    assert.doesNotMatch(xcodeProject, /name = Release; buildSettings = \{[^}]*ONLY_ACTIVE_ARCH/)
     await assert.rejects(exportApp({ ...shared, platform: 'ios', out: ios.path }), /Choose a new App output directory/)
 
     const builtApp = join(directory, 'android-delivery')
