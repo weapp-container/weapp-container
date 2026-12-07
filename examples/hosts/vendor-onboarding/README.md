@@ -39,3 +39,7 @@ Choose an iOS Simulator in Xcode and run the `SDKConsumer` scheme. If you use a 
 小游戏也使用同样的接入方式。使用包含 schema v4 原生呈现支持的 SDK 构建，在 Android 加 `-PweappSdkRepository=/abs/path/maven`，在 iOS 将对应 Swift SDK 目录传给 `prepare-ios.mjs`。打开游戏后验证触摸，再返回原生宿主并重新打开。
 
 The same integration accepts mini-game packs with an SDK build that supports native schema v4 presentation. Supply its local Maven repository with `-PweappSdkRepository=/abs/path/maven` on Android or pass its Swift package directory to `prepare-ios.mjs` on iOS. Test touch input, return to the native host, and reopen the game.
+
+在同一个宿主中测试两个 pack 时，Android 额外传入 `-PsecondaryPortablePack=/abs/path/to/second-pack`，iOS 在输出目录参数后追加第二份 pack 的路径。点击 **Switch pack** 会关闭当前会话，然后使用独立的存储键打开另一份 pack。点击 **Reopen** 会重新打开当前选中的 pack。
+
+To try two packs in the same host, pass `-PsecondaryPortablePack=/abs/path/to/second-pack` on Android or append the second pack path after the output-directory argument on iOS. **Switch pack** closes the current session and opens the other pack under its own storage key. **Reopen** opens the selected pack again.

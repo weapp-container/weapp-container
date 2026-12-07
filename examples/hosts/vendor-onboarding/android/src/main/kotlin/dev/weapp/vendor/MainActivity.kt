@@ -14,10 +14,17 @@ import com.sonofmagic.weapp.container.sdk.WeappContainerView
 import org.json.JSONObject
 
 class MainActivity : Activity() {
+    private enum class Pack(val directory: String, val storageKey: String) {
+        PRIMARY("primary", "vendor-demo"),
+        SECONDARY("secondary", "vendor-demo-secondary"),
+    }
+
     private lateinit var content: FrameLayout
     private lateinit var status: TextView
     private lateinit var restart: Button
     private lateinit var exit: Button
+    private var switchPack: Button? = null
+    private var pack = Pack.PRIMARY
     private var session: WeappContainerSession? = null
     private var surface: WeappContainerView? = null
     @Volatile private var rejectProfile = false
@@ -28,11 +35,19 @@ class MainActivity : Activity() {
         content = FrameLayout(this)
         restart = Button(this).apply {
             text = "Reopen"
-            setOnClickListener { reopen() }
+            setOnClickListener { transition(pack) }
         }
         exit = Button(this).apply {
             text = "Return to host"
-            setOnClickListener { transition(reopen = false) }
+            setOnClickListener { transition(null) }
+        }
+        if (assets.list("portable-pack/secondary")?.contains("manifest.json") == true) {
+            switchPack = Button(this).apply {
+                text = "Switch pack"
+                setOnClickListener {
+                    transition(if (pack == Pack.PRIMARY) Pack.SECONDARY else Pack.PRIMARY)
+                }
+            }
         }
         val rejection = Button(this).apply {
             text = "Reject profile"
@@ -48,6 +63,7 @@ class MainActivity : Activity() {
                 addView(rejection)
                 addView(exit)
             })
+            switchPack?.let { addView(it) }
             addView(status)
             addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         })
@@ -55,7 +71,7 @@ class MainActivity : Activity() {
     }
 
     private fun open() {
-        val next = WeappContainerSession(this, "vendor-demo")
+        val next = WeappContainerSession(this, pack.storageKey)
         val view = WeappContainerView(this)
         session = next
         surface = view
@@ -69,28 +85,32 @@ class MainActivity : Activity() {
         content.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.bind(next)
         status.text = "Loading"
-        next.load(PackSource.Asset("portable-pack")).whenComplete { _, error ->
+        val asset = if (switchPack == null) "portable-pack" else "portable-pack/${pack.directory}"
+        next.load(PackSource.Asset(asset)).whenComplete { _, error ->
             runOnUiThread {
                 if (session === next) status.text = error?.message ?: "Ready"
             }
         }
     }
 
-    private fun reopen() {
-        transition(reopen = true)
-    }
-
-    private fun transition(reopen: Boolean) {
+    private fun transition(target: Pack?) {
         restart.isEnabled = false
         exit.isEnabled = false
+        switchPack?.isEnabled = false
         close().whenComplete { _, error ->
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 restart.isEnabled = true
-                exit.isEnabled = reopen && error == null
-                if (error != null) status.text = error.message
-                else if (reopen) open()
-                else status.text = "Native host"
+                exit.isEnabled = target != null && error == null
+                switchPack?.isEnabled = true
+                when {
+                    error != null -> status.text = error.message
+                    target == null -> status.text = "Native host"
+                    else -> {
+                        pack = target
+                        open()
+                    }
+                }
             }
         }
     }

@@ -4,10 +4,17 @@ plugins {
 }
 
 val pack = file(providers.gradleProperty("portablePack").get())
+val secondaryPack = providers.gradleProperty("secondaryPortablePack").orNull?.let { file(it) }
+require(pack.resolve("manifest.json").isFile) { "Pass a portable pack with -PportablePack" }
+require(secondaryPack == null || secondaryPack.resolve("manifest.json").isFile) {
+    "Pass a portable pack with -PsecondaryPortablePack"
+}
 val stagedAssets = layout.buildDirectory.dir("vendor-assets")
 val stagePack by tasks.registering(Sync::class) {
-    doFirst { require(pack.resolve("manifest.json").isFile) { "Pass a portable pack with -PportablePack" } }
-    from(pack) { into("portable-pack") }
+    from(pack) { into(if (secondaryPack == null) "portable-pack" else "portable-pack/primary") }
+    if (secondaryPack != null) {
+        from(secondaryPack) { into("portable-pack/secondary") }
+    }
     into(stagedAssets)
 }
 
@@ -25,6 +32,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // Keep the published native runtime inputs byte-identical inside the APK.
+    packaging { jniLibs.keepDebugSymbols += setOf("**/libweapp_container_sdk.so", "**/libc++_shared.so") }
 }
 
 tasks.named("preBuild") { dependsOn(stagePack) }

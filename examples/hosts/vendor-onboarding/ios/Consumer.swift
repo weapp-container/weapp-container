@@ -29,6 +29,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 @MainActor final class VendorHost: UIViewController {
+    private enum Pack: String {
+        case primary
+        case secondary
+
+        var storageKey: String { self == .primary ? "vendor-demo" : "vendor-demo-secondary" }
+    }
+
     private var session: WeappContainerSession?
     private var surface: WeappContainerView?
     private let content = UIView()
@@ -36,6 +43,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private var rejectProfile = false
     private var busy = false
     private var foreground = false
+    private var pack = Pack.primary
+    private let packRoot = Bundle.main.bundleURL.appendingPathComponent("portable-pack", isDirectory: true)
+    private lazy var hasSecondaryPack = FileManager.default.fileExists(
+        atPath: packRoot.appendingPathComponent("secondary/manifest.json").path
+    )
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -56,7 +68,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         exit.addAction(UIAction { [weak self] _ in self?.returnToHost() }, for: .touchUpInside)
         let buttons = UIStackView(arrangedSubviews: [reopen, rejection, exit])
         buttons.distribution = .fillEqually
-        let layout = UIStackView(arrangedSubviews: [buttons, status, content])
+        let layout = UIStackView(arrangedSubviews: [buttons])
+        if hasSecondaryPack {
+            let switchPack = UIButton(type: .system)
+            switchPack.setTitle("Switch pack", for: .normal)
+            switchPack.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                open(pack == .primary ? .secondary : .primary)
+            }, for: .touchUpInside)
+            layout.addArrangedSubview(switchPack)
+        }
+        layout.addArrangedSubview(status)
+        layout.addArrangedSubview(content)
         layout.axis = .vertical
         layout.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(layout)
@@ -70,15 +93,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         open()
     }
 
-    private func open() {
+    private func open(_ target: Pack? = nil) {
         guard !busy else { return }
         busy = true
         Task {
             defer { busy = false }
             do {
                 try await close()
+                if let target { pack = target }
                 status.text = "Loading"
-                let next = WeappContainerSession(configuration: .init(storageKey: "vendor-demo"))
+                let next = WeappContainerSession(configuration: .init(storageKey: pack.storageKey))
                 try next.registerHostMethod("company.getProfile") { [weak self] _ in
                     guard let self else { throw WeappHostError(code: .cancelled, message: "Host closed") }
                     if self.rejectProfile {
@@ -96,8 +120,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 surface.frame = content.bounds
                 surface.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 content.addSubview(surface)
-                let pack = Bundle.main.resourceURL!.appendingPathComponent("portable-pack")
-                try await next.load(packURL: pack)
+                let directory = hasSecondaryPack ? packRoot.appendingPathComponent(pack.rawValue) : packRoot
+                try await next.load(packURL: directory)
                 try next.setForeground(foreground)
                 if session === next { status.text = "Ready" }
             } catch {
