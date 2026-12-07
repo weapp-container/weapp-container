@@ -100,6 +100,8 @@ These are independent single-target builds. The portable pack entry point and co
 
 ## 5. Auditable release
 
+The repository's WeChat acceptance projects are the [mini-program](../examples/apps/devtools-loop-app) and the [Tap Counter mini-game](../examples/apps/tap-counter-game). Each `project.config.json` records its AppID and base library version.
+
 Prepare and commit a local version:
 
 ```sh

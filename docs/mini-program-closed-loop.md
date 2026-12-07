@@ -100,6 +100,8 @@ pnpm exec weapp-container-agent build --project . --platform xhs
 
 ## 5. 可审计发布
 
+仓库的微信验收工程为 [小程序](../examples/apps/devtools-loop-app) 和 [Tap Counter 小游戏](../examples/apps/tap-counter-game)。各自的 `project.config.json` 记录了对应的 AppID 和基础库版本。
+
 先准备并提交本地版本：
 
 ```sh
