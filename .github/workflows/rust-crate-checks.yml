@@ -1,0 +1,44 @@
+name: Rust crate package verification
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build and verify packaged crates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install build dependencies
+        uses: ./.github/actions/setup-linux-native
+
+      - name: Install pinned Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm rust:assets:check
+      - run: node --test scripts/rust-crates.test.ts
+      - run: pnpm rust:package:check

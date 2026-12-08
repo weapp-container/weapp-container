@@ -9,16 +9,9 @@
 //! side effects are appended to queues and can be drained in one bridge batch.
 
 #[allow(unused_macros)]
-macro_rules! include_guest_source {
-    ($path:literal) => {
-        include_str!(concat!(env!("OUT_DIR"), "/container-core/src/", $path))
-    };
-}
-
-#[allow(unused_macros)]
 macro_rules! include_engine_source {
     ($path:literal) => {
-        include_str!(concat!(env!("OUT_DIR"), "/container-engine-quickjs/src/", $path))
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/guest/", $path))
     };
 }
 

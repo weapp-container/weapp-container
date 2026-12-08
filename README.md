@@ -12,6 +12,8 @@
 
 在应用中集成时，从对应平台的公开 SDK 包或发行归档开始，见下方[SDK 发行状态](docs/public-sdk-release.md)。
 
+Rust 和 C ABI 嵌入的 Cargo 包、安装方式及版本发布流程见 [Rust crate 发布指南](docs/rust-crate-release.md)。
+
 ### Node 测试集成
 
 Node 测试绑定可以直接从 npm 安装。支持 Node `22.23.4+` 和 `24.22.1+`，npm 会自动选择当前平台的 QuickJS runtime，不需要 Rust。

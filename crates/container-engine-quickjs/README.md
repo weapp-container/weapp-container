@@ -6,7 +6,7 @@
 稳定版 QuickJS 适配器边界，包含批量模块加载 API。默认 CI 构建使用显式元数据占位符，该占位符从执行方法中返回 `NativeBackendUnavailable`。启用 `quickjs-native` 以使用捆绑的 QuickJS-NG 运行时：
 
 ```bash
-cargo test -p container-engine-quickjs --features quickjs-native
+cargo test -p weapp-container-engine-quickjs --features quickjs-native
 ```
 
 原生适配器应用内存/栈限制，安装中断处理程序，批量边界内评估 CommonJS 风格模块，使用 JSON 值批量调用全局或模块导出，并处理待处理任务。其启动程序暴露注册全局（`App`、`Page`、`Component`、`getApp`）和确定性的 `wx` 代理，用于存储、导航、定时器、能力检测和 `setData`。副作用被排队，并可通过 `QuickJsEngine::drain_host_events` 消费；宿主适配器应将这些记录通过正常的桥接/提供者边界路由。不支持的 API 返回结构化的 `ERR_UNSUPPORTED_CAPABILITY` 拒绝，并且永远不会静默执行无操作。运行时是线程相关的；宿主必须代理调用，而不是在不同线程间移动运行时。

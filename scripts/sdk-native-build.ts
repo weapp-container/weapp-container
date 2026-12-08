@@ -182,7 +182,7 @@ if (['ios', 'macos'].includes(platform)) {
   env[cppFlags] = [env[cppFlags], '-fno-exceptions'].filter(Boolean).join(' ');
   toolchain.cppExceptions = 'disabled-at-rust-ffi-boundary';
 }
-const cargoArgs = ['build', '-p', 'container-sdk-ffi', '--no-default-features', '--features', features, '--target', target, '--target-dir', targetDir, '--profile', profile, '--locked', '--message-format=json-render-diagnostics'];
+const cargoArgs = ['build', '-p', 'weapp-container-sdk-ffi', '--no-default-features', '--features', features, '--target', target, '--target-dir', targetDir, '--profile', profile, '--locked', '--message-format=json-render-diagnostics'];
 if (options['--offline']) cargoArgs.push('--offline');
 const receipt = {
   schemaVersion: 1, sdkVersion: SDK_RELEASE_VERSION, abiVersion: 1, ...captureNativeSource(root),

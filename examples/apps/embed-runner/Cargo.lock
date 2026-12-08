@@ -139,103 +139,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
-name = "container-bridge"
-version = "0.1.0"
-dependencies = [
- "container-core",
- "container-ir",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "container-core"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "ryu-js",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "container-engine-quickjs"
-version = "0.1.0"
-dependencies = [
- "container-core",
- "rquickjs",
- "serde_json",
- "web-time",
-]
-
-[[package]]
 name = "container-host-common"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "serde_json",
  "thiserror",
-]
-
-[[package]]
-name = "container-ir"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "container-render-skia"
-version = "0.1.0"
-dependencies = [
- "container-core",
- "container-ir",
- "serde",
- "serde_json",
- "sha2",
- "skia-safe",
- "taffy",
- "ttf-parser",
- "unicode-linebreak",
- "unicode-segmentation",
- "web-time",
-]
-
-[[package]]
-name = "container-runtime"
-version = "0.1.0"
-dependencies = [
- "container-bridge",
- "container-core",
- "container-engine-quickjs",
- "container-ir",
- "container-render-skia",
- "getrandom",
- "image",
- "md-5",
- "serde",
- "serde_json",
- "sha1",
- "thiserror",
- "web-time",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
 ]
 
 [[package]]
 name = "container-simulator"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
  "container-host-common",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "ctrlc",
  "getrandom",
  "mio",
@@ -244,6 +164,11 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
  "windows-sys",
 ]
 
@@ -873,9 +798,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -1159,13 +1084,88 @@ dependencies = [
 ]
 
 [[package]]
+name = "weapp-container-bridge"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "weapp-container-core",
+ "weapp-container-ir",
+]
+
+[[package]]
+name = "weapp-container-core"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "getrandom",
+ "ryu-js",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "weapp-container-engine-quickjs"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "rquickjs",
+ "serde_json",
+ "weapp-container-core",
+ "web-time",
+]
+
+[[package]]
+name = "weapp-container-ir"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "weapp-container-render-skia"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "skia-safe",
+ "taffy",
+ "ttf-parser",
+ "unicode-linebreak",
+ "unicode-segmentation",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "web-time",
+]
+
+[[package]]
+name = "weapp-container-runtime"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "getrandom",
+ "image",
+ "md-5",
+ "serde",
+ "serde_json",
+ "sha1",
+ "thiserror",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-engine-quickjs",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "web-time",
+]
+
+[[package]]
 name = "weapp-embedded-app-example"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
  "container-simulator",
  "serde_json",
+ "weapp-container-bridge",
+ "weapp-container-core",
 ]
 
 [[package]]

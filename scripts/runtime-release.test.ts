@@ -23,7 +23,7 @@ test('Rust package and lock versions agree before compiling a new C ABI candidat
   assertCoreVersions(manifests, lock, policy.runtimeVersion);
   for (const crate of crates) {
     assert.throws(() => assertCoreVersions({ ...manifests, [crate]: manifests[crate].replace(policy.runtimeVersion, policy.publishedRuntimeVersion) }, lock, policy.runtimeVersion), /candidate version/);
-    assert.throws(() => assertCoreVersions(manifests, lock.replace(`name = "${crate}"\nversion = "${policy.runtimeVersion}"`, `name = "${crate}"\nversion = "${policy.publishedRuntimeVersion}"`), policy.runtimeVersion), /Cargo.lock version/);
+    assert.throws(() => assertCoreVersions(manifests, lock.replace(`name = "weapp-${crate}"\nversion = "${policy.runtimeVersion}"`, `name = "weapp-${crate}"\nversion = "${policy.publishedRuntimeVersion}"`), policy.runtimeVersion), /Cargo.lock version/);
   }
 });
 function manifest() {

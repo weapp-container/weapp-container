@@ -476,81 +476,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
-name = "container-bridge"
-version = "0.1.0"
-dependencies = [
- "container-core",
- "container-ir",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "container-core"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.4.3",
- "libc",
- "ryu-js",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "container-engine-quickjs"
-version = "0.1.0"
-dependencies = [
- "container-core",
- "rquickjs",
- "serde_json",
- "web-time",
-]
-
-[[package]]
-name = "container-engine-v8"
-version = "0.1.0"
-dependencies = [
- "container-core",
- "serde_json",
- "v8",
-]
-
-[[package]]
 name = "container-host-android"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
  "container-host-common",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "serde_json",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
 ]
 
 [[package]]
 name = "container-host-common"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "serde_json",
  "thiserror 2.0.21",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
 ]
 
 [[package]]
 name = "container-host-desktop"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
  "container-host-common",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "glow",
  "glutin",
  "glutin-winit",
@@ -562,6 +517,11 @@ dependencies = [
  "serde_json",
  "softbuffer",
  "thiserror 2.0.21",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
  "winit",
 ]
 
@@ -569,133 +529,50 @@ dependencies = [
 name = "container-host-harmony"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
  "container-host-common",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "fs2",
  "serde_json",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
 ]
 
 [[package]]
 name = "container-host-ios"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
  "container-host-common",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "serde_json",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
 ]
 
 [[package]]
 name = "container-host-web"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
  "container-host-common",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "serde",
  "serde_json",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "container-ir"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2 0.11.3",
-]
-
-[[package]]
-name = "container-render-skia"
-version = "0.1.0"
-dependencies = [
- "container-core",
- "container-ir",
- "objc2 0.6.5",
- "objc2-metal 0.3.2",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "skia-safe",
- "taffy",
- "ttf-parser",
- "unicode-linebreak",
- "unicode-segmentation",
- "web-time",
-]
-
-[[package]]
-name = "container-runtime"
-version = "0.1.0"
-dependencies = [
- "container-bridge",
- "container-core",
- "container-engine-quickjs",
- "container-engine-v8",
- "container-ir",
- "container-render-skia",
- "getrandom 0.4.3",
- "image",
- "md-5",
- "objc2 0.6.5",
- "objc2-metal 0.3.2",
- "serde",
- "serde_json",
- "sha1",
- "thiserror 2.0.21",
- "web-time",
-]
-
-[[package]]
-name = "container-sdk"
-version = "0.1.0-preview.7.2"
-dependencies = [
- "container-bridge",
- "container-core",
- "container-ir",
- "container-render-skia",
- "container-runtime",
- "fs2",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "container-sdk-ffi"
-version = "0.1.0-preview.7.2"
-dependencies = [
- "container-render-skia",
- "container-sdk",
- "serde_json",
- "tempfile",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
 ]
 
 [[package]]
 name = "container-simulator"
 version = "0.1.0"
 dependencies = [
- "container-bridge",
- "container-core",
  "container-host-common",
  "container-host-desktop",
- "container-ir",
- "container-render-skia",
- "container-runtime",
  "ctrlc",
  "getrandom 0.4.3",
  "gtk",
@@ -706,6 +583,11 @@ dependencies = [
  "sha2 0.11.3",
  "tao",
  "thiserror 2.0.21",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
  "windows-sys 0.61.2",
  "winit",
  "wry",
@@ -5005,6 +4887,124 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
+]
+
+[[package]]
+name = "weapp-container-bridge"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "weapp-container-core",
+ "weapp-container-ir",
+]
+
+[[package]]
+name = "weapp-container-core"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
+ "ryu-js",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "weapp-container-engine-quickjs"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "rquickjs",
+ "serde_json",
+ "weapp-container-core",
+ "web-time",
+]
+
+[[package]]
+name = "weapp-container-engine-v8"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "serde_json",
+ "v8",
+ "weapp-container-core",
+]
+
+[[package]]
+name = "weapp-container-ir"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "weapp-container-render-skia"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-metal 0.3.2",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "skia-safe",
+ "taffy",
+ "ttf-parser",
+ "unicode-linebreak",
+ "unicode-segmentation",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "web-time",
+]
+
+[[package]]
+name = "weapp-container-runtime"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "getrandom 0.4.3",
+ "image",
+ "md-5",
+ "objc2 0.6.5",
+ "objc2-metal 0.3.2",
+ "serde",
+ "serde_json",
+ "sha1",
+ "thiserror 2.0.21",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-engine-quickjs",
+ "weapp-container-engine-v8",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "web-time",
+]
+
+[[package]]
+name = "weapp-container-sdk"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "fs2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "weapp-container-bridge",
+ "weapp-container-core",
+ "weapp-container-ir",
+ "weapp-container-render-skia",
+ "weapp-container-runtime",
+]
+
+[[package]]
+name = "weapp-container-sdk-ffi"
+version = "0.1.0-preview.7.2"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "weapp-container-render-skia",
+ "weapp-container-sdk",
 ]
 
 [[package]]

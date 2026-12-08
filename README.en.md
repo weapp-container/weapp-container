@@ -14,6 +14,8 @@ Use the desktop DevTools from the [download page](https://container.weapp.dev/do
 
 For application integration, start with the public SDK package or release archive for your platform. See the [SDK release status](docs/public-sdk-release.en.md).
 
+For Rust and C ABI embedding, see the Cargo packages and installation instructions in the [Rust crate release guide](docs/rust-crate-release.en.md).
+
 ### Node test integration
 
 Install the Node bindings directly from npm. Supported Node versions are `22.23.4+` and `24.22.1+`. npm selects the matching QuickJS runtime for the current platform without Rust.

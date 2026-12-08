@@ -300,10 +300,10 @@ impl QuickJsEngine {
             let mut rejection_collector = None;
             let mut flush_rejections = None;
             for (index, source) in [
-                include_guest_source!("timer-tasks.js"),
-                include_guest_source!("api-owner.js"),
+                container_core::TIMER_TASKS_BOOTSTRAP,
+                container_core::API_OWNER_BOOTSTRAP,
                 facade.as_str(),
-                include_guest_source!("host-data-mirror.js"),
+                container_core::HOST_DATA_MIRROR_BOOTSTRAP,
                 container_core::HOST_BRIDGE_BOOTSTRAP,
             ]
             .into_iter()

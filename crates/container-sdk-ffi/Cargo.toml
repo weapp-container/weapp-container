@@ -1,11 +1,13 @@
 [package]
-name = "container-sdk-ffi"
+name = "weapp-container-sdk-ffi"
 version = "0.1.0-preview.7.2"
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
 repository.workspace = true
 description = "Versioned C embedding ABI for Weapp Container"
+publish = ["crates-io"]
+readme = "README.md"
+include = ["src/**", "README*", "LICENSE*", "NOTICE", "include/*.h"]
 
 [lib]
 name = "weapp_container_sdk"
@@ -25,8 +27,8 @@ view-batch-diagnostics = ["container-sdk/view-batch-diagnostics"]
 android-view-atrace = ["view-batch-diagnostics", "container-sdk/android-view-atrace"]
 
 [dependencies]
-container-sdk = { path = "../container-sdk", default-features = false }
-container-render-skia = { path = "../container-render-skia", default-features = false }
+container-sdk = { path = "../container-sdk", package = "weapp-container-sdk", version = "=0.1.0-preview.7.2", default-features = false }
+container-render-skia = { path = "../container-render-skia", package = "weapp-container-render-skia", version = "=0.1.0-preview.7.2", default-features = false }
 serde_json.workspace = true
 
 [dev-dependencies]

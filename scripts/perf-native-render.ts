@@ -37,7 +37,7 @@ const runJson = (command, commandArgs, options = {}) => {
 }
 
 const native = runJson('cargo', [
-  'run', '--quiet', '-p', 'container-render-skia',
+  'run', '--quiet', '-p', 'weapp-container-render-skia',
   '--example', 'native-perf', '--features', 'skia-backend', '--',
   '--iterations', iterations,
 ])

@@ -13,7 +13,7 @@ debug = 1
 debug = 1
 
 [dependencies]
-container-bridge = { path = "../../../crates/container-bridge" }
-container-core = { path = "../../../crates/container-core" }
+container-bridge = { path = "../../../crates/container-bridge", package = "weapp-container-bridge" }
+container-core = { path = "../../../crates/container-core", package = "weapp-container-core" }
 container-simulator = { path = "../../../crates/container-simulator" }
 serde_json = "1"

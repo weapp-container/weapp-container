@@ -14,7 +14,7 @@ assert(values.font && values.canvaskit, '--font <original pinned TTF> --canvaski
 const fontPath = resolve(values.font), kit = resolve(values.canvaskit), bytes = await readFile(fontPath)
 const digest = createHash('sha256').update(bytes).digest('hex')
 assert.equal(digest, 'a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da', 'Use the original Noto font from the diagnosed release')
-const actual = JSON.parse(execFileSync('rtk', ['proxy', 'cargo', 'run', '--quiet', '--locked', '-p', 'container-render-skia', '--example', 'portable_font_probe', '--', fontPath], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }))
+const actual = JSON.parse(execFileSync('rtk', ['proxy', 'cargo', 'run', '--quiet', '--locked', '-p', 'weapp-container-render-skia', '--example', 'portable_font_probe', '--', fontPath], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }))
 assert.equal(actual.fontSha256, digest); assert(actual.missingRejected)
 const CK = await createRequire(import.meta.url)(resolve(kit, 'canvaskit.js'))({ locateFile: () => resolve(kit, 'canvaskit.wasm') })
 const face = CK.Typeface.MakeTypefaceFromData(bytes), font = new CK.Font(face, 16), paint = new CK.Paint()

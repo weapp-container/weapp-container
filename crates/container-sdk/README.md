@@ -1,6 +1,9 @@
-# container-sdk
+# weapp-container-sdk
 
 **简体中文** · [English](README.en.md)
+
+Cargo 包名为 `weapp-container-sdk`，代码中通过 `container_sdk` 导入。
+安装和版本发布流程见 [Rust crate 发布指南](../../docs/rust-crate-release.md)。
 
 
 Weapp 容器的原生嵌入边界。该 crates 拥有一个经过验证的可移植包、一个真实的 JavaScript 运行时、导航、异步 HTTP 以及可选的持久化存储。平台适配器拥有其 UI 绘制表面，并在一条固定线程上调用 SDK。`ContainerSession` 故意既不实现 Send 也不实现 Sync。
@@ -67,7 +70,7 @@ let events = session.command("takeEvents", json!({}))?;
 
 `operation` 为 `unload`、`cancelNavigation` 或 `cancelHostCalls`。SDK 在销毁前会冻结该身份，因此在成功加载后 draining 一个错误，不能将旧的清理归因于新接受的会话，包括完全相同的 pack root 重启情况。宿主可以在验证完整版本的来源（包括匹配的会话 ID 以及与当前接受身份的区别）后，将此类错误标记为历史错误。它仍被视为可观察的清理失败，而非成功的销毁。缺失、格式错误、不支持或无法归因的来源必须保持宿主的普通容错错误行为；绝不能以 `ERR_ENGINE` 过滤或丢弃所有清理失败。运行时错误在退休之外不会获得退休来源。此诊断元数据或成功的包接受均不能证明 GPU 呈现。
 
-运行 `cargo test -p container-sdk` 以测试真实的 QuickJS 包、交易、HTTP、持久化和多实例合约。这些测试不声明拥有原生 GPU 绘制表面或设备认证。
+运行 `cargo test -p weapp-container-sdk` 以测试真实的 QuickJS 包、交易、HTTP、持久化和多实例合约。这些测试不声明拥有原生 GPU 绘制表面或设备认证。
 
 
 <a id="host-navigation-chrome"></a>

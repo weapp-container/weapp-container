@@ -1,9 +1,16 @@
 [package]
-name = "container-ir"
-version = "0.1.0"
+name = "weapp-container-ir"
+version = "0.1.0-preview.7.2"
 edition = "2021"
 description = "Versioned portable IR and manifest types for Weapp Container"
 license = "MIT OR Apache-2.0"
+repository.workspace = true
+publish = ["crates-io"]
+readme = "README.md"
+include = ["src/**", "README*", "LICENSE*", "NOTICE"]
+
+[lib]
+name = "container_ir"
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }

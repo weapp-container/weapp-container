@@ -8,4 +8,6 @@ docs/sdk-migration/preview2-validation/** -text whitespace=-blank-at-eol,-blank-
 docs/dev-player/evidence/** -text whitespace=-blank-at-eol,-blank-at-eof
 # Content-addressed pack blobs must retain their exact bytes on every host.
 **/blobs/sha256/* -text
+# The Rust crate generator writes LF with the original guest fragment spacing.
+crates/*/generated/guest/** text eol=lf whitespace=-blank-at-eof,-blank-at-eol
 # Reviewed upstream legal inputs retain their original whitespace and line endings.

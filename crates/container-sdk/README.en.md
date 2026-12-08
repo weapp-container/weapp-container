@@ -1,6 +1,9 @@
-# container-sdk
+# weapp-container-sdk
 
 [简体中文](README.md) · **English**
+
+The Cargo package is `weapp-container-sdk` and the Rust import is `container_sdk`.
+See the [Rust crate release guide](../../docs/rust-crate-release.en.md) for installation.
 
 
 The native embedding boundary for Weapp Container. This crate owns a verified
@@ -133,7 +136,7 @@ never filter by `ERR_ENGINE` or discard all cleanup failures. Runtime errors
 outside retirement do not acquire a retirement origin. Neither this diagnostic
 metadata nor a successful pack acceptance proves GPU presentation.
 
-Run `cargo test -p container-sdk` for real QuickJS pack, transaction, HTTP,
+Run `cargo test -p weapp-container-sdk` for real QuickJS pack, transaction, HTTP,
 persistence and multi-instance contracts. These tests do not claim native GPU
 surface or device certification.
 

@@ -9,7 +9,7 @@ const fixtures = {
   'package.json': JSON.stringify({ name: '@weapp-container/weapp-container' }),
   'tools/container-manifest/package.json': JSON.stringify({ name: '@weapp-container/container-manifest', bin: { 'container-pack': './dist/cli.mjs' } }),
   'crates/container-simulator/Cargo.toml': '[package]\nname = "container-simulator"\n[[bin]]\nname = "weapp-simulator"\npath = "src/main.rs"\n[[bin]]\nname = "weapp-devtools-native"\npath = "src/devtools_native.rs"\n',
-  'crates/container-sdk-ffi/Cargo.toml': '[package]\nname = "container-sdk-ffi"\n[lib]\nname = "weapp_container_sdk"\n',
+  'crates/container-sdk-ffi/Cargo.toml': '[package]\nname = "weapp-container-sdk-ffi"\n[lib]\nname = "weapp_container_sdk"\n',
   'crates/container-sdk-ffi/src/lib.rs': '#[no_mangle]\npub extern "C" fn weapp_container_sdk_abi_version() -> u32 { 1 }\n',
   'README.md': '# Weapp Container\n\nPublic embedding interfaces.\n',
 }
@@ -92,7 +92,7 @@ test('rejects a missing or linked declaration instead of borrowing another check
 
 test('accepts literal TOML strings and ignores unrelated helper declarations', async () => {
   await withSource({
-    'crates/container-sdk-ffi/Cargo.toml': "[package]\nname = 'container-sdk-ffi' # package\n[lib]\nname = 'weapp_container_sdk'\n",
+    'crates/container-sdk-ffi/Cargo.toml': "[package]\nname = 'weapp-container-sdk-ffi' # package\n[lib]\nname = 'weapp_container_sdk'\n",
     'crates/container-sdk-ffi/src/lib.rs': fixtures['crates/container-sdk-ffi/src/lib.rs'] + 'pub fn sample_helper() {}\n',
   }, async root => assert.equal((await auditProductNaming({ root })).status, 'passed'))
 })

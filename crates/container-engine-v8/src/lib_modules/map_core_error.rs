@@ -103,19 +103,10 @@ impl NativeV8 {
         // no host callbacks, so a failure indicates a broken provider setup.
         let facade = container_core::app_service_environment_bootstrap(MINI_PROGRAM_BOOTSTRAP);
         for (name, source) in [
-            (
-                "timer-tasks",
-                include_guest_source!("timer-tasks.js"),
-            ),
-            (
-                "api-owner",
-                include_guest_source!("api-owner.js"),
-            ),
+            ("timer-tasks", container_core::TIMER_TASKS_BOOTSTRAP),
+            ("api-owner", container_core::API_OWNER_BOOTSTRAP),
             ("mini-program", facade.as_str()),
-            (
-                "host-data-mirror",
-                include_guest_source!("host-data-mirror.js"),
-            ),
+            ("host-data-mirror", container_core::HOST_DATA_MIRROR_BOOTSTRAP),
             ("host-bridge", container_core::HOST_BRIDGE_BOOTSTRAP),
         ] {
             if name == "mini-program" {

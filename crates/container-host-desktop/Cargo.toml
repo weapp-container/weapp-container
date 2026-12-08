@@ -44,12 +44,12 @@ v8-native = ["container-runtime/v8-native"]
 quickjs-native = ["container-runtime/quickjs-native"]
 
 [dependencies]
-container-render-skia = { path = "../container-render-skia" }
-container-ir = { path = "../container-ir" }
-container-core = { path = "../container-core" }
-container-bridge = { path = "../container-bridge" }
+container-render-skia = { path = "../container-render-skia", package = "weapp-container-render-skia" }
+container-ir = { path = "../container-ir", package = "weapp-container-ir" }
+container-core = { path = "../container-core", package = "weapp-container-core" }
+container-bridge = { path = "../container-bridge", package = "weapp-container-bridge" }
 container-host-common = { path = "../container-host-common" }
-container-runtime = { path = "../container-runtime" }
+container-runtime = { path = "../container-runtime", package = "weapp-container-runtime" }
 serde_json.workspace = true
 thiserror.workspace = true
 softbuffer = { version = "0.4", optional = true }

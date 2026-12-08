@@ -1,0 +1,835 @@
+
+	const __container_canvas_intrinsics = (function() {
+		const define = Object.defineProperty;
+		return {
+			isArray: Array.isArray,
+			descriptor: Object.getOwnPropertyDescriptor,
+			hasOwn: Function.prototype.call.bind(Object.prototype.hasOwnProperty),
+			append: function(array, value) {
+				define(array, array.length, {
+					__proto__: null,
+					value,
+					writable: true,
+					enumerable: true,
+					configurable: true
+				});
+			},
+			finite: Number.isFinite,
+			fround: Math.fround
+		};
+	})();
+	function __container_canvas_context(canvasId, component) {
+		if (__container_capability("wx.createCanvasContext") === "unsupported") {
+			throw __container_error("wx.createCanvasContext", "unsupported");
+		}
+		const id = String(canvasId || "");
+		return __container_canvas_context_impl(id, null, __container_owned_canvases.context(id, component));
+	}
+	function __container_canvas_context_impl(canvasId, canvasSize, owner) {
+		if (__container_capability("wx.createCanvasContext") === "unsupported") {
+			throw __container_error("wx.createCanvasContext", "unsupported");
+		}
+		const state = {
+			canvasId: String(canvasId || ""),
+			commands: [],
+			commandBytes: 0,
+			admitting: false,
+			recording: false,
+			bitmapReset: false,
+			bitmapSubmitted: false,
+			drawing: defaults(),
+			stack: [],
+			bitmaps: Object.create(null)
+		};
+		const api = {};
+		function invalid(message, code) {
+			throw {
+				errMsg: "wx.canvas.draw:fail " + message,
+				code: code || "ERR_INVALID_REQUEST",
+				api: "wx.canvas.draw"
+			};
+		}
+		function defaults() {
+			return {
+				fillStyle: "#000000",
+				strokeStyle: "#000000",
+				lineWidth: 1,
+				globalAlpha: 1,
+				globalCompositeOperation: "source-over",
+				imageSmoothingEnabled: true,
+				fontSize: 10,
+				font: "10px sans-serif",
+				lineCap: "butt",
+				lineJoin: "miter",
+				miterLimit: 10,
+				lineDash: [],
+				lineDashOffset: 0,
+				textAlign: "start",
+				textBaseline: "alphabetic"
+			};
+		}
+		function saved(drawing) {
+			return {
+				fillStyle: drawing.fillStyle,
+				strokeStyle: drawing.strokeStyle,
+				lineWidth: drawing.lineWidth,
+				globalAlpha: drawing.globalAlpha,
+				globalCompositeOperation: drawing.globalCompositeOperation,
+				imageSmoothingEnabled: drawing.imageSmoothingEnabled,
+				fontSize: drawing.fontSize,
+				font: drawing.font,
+				lineCap: drawing.lineCap,
+				lineJoin: drawing.lineJoin,
+				miterLimit: drawing.miterLimit,
+				lineDash: drawing.lineDash,
+				lineDashOffset: drawing.lineDashOffset,
+				textAlign: drawing.textAlign,
+				textBaseline: drawing.textBaseline
+			};
+		}
+		function scalar(value) {
+			if (typeof value !== "number" || !__container_canvas_intrinsics.finite(value) || !__container_canvas_intrinsics.finite(__container_canvas_intrinsics.fround(value))) invalid("canvas state requires a finite native scalar");
+			return value;
+		}
+		function normalize(op, args) {
+			const value = args[0];
+			if (op === "fillText" || op === "strokeText") {
+				args[0] = String(value);
+			} else if (op === "setTransform" || op === "transform") {
+				if (args.length < 6) invalid("canvas transform requires six scalars");
+				for (let index = 0; index < 6; index += 1) scalar(args[index]);
+			} else if (op === "arcTo") {
+				if (args.length < 5) invalid("canvas arcTo requires five scalars");
+				for (let index = 0; index < 5; index += 1) scalar(args[index]);
+				if (args[4] < 0) invalid("canvas arcTo radius must be non-negative");
+			} else if (op === "setFillStyle" || op === "setStrokeStyle") {
+				if (typeof value !== "string") invalid("canvas paint requires a color string");
+			} else if (op === "setLineCap") {
+				if (value !== "butt" && value !== "round" && value !== "square") invalid("invalid line cap");
+			} else if (op === "setLineJoin") {
+				if (value !== "miter" && value !== "round" && value !== "bevel") invalid("invalid line join");
+			} else if (op === "setLineWidth" || op === "setMiterLimit") {
+				args[0] = scalar(value) < 0 ? 0 : value;
+			} else if (op === "setGlobalAlpha") {
+				scalar(value);
+				args[0] = value < 0 ? 0 : value > 1 ? 1 : value;
+			} else if (op === "setFontSize") {
+				args[0] = scalar(value) < 1 ? 1 : value;
+			} else if (op === "setLineDash") {
+				if (!__container_canvas_intrinsics.isArray(value)) invalid("line dash requires an array");
+				let period = 0;
+				const copies = value.length % 2 === 1 ? 2 : 1;
+				for (let copy = 0; copy < copies; copy += 1) {
+					for (let index = 0; index < value.length; index += 1) {
+						const interval = scalar(value[index]);
+						if (interval < 0) invalid("line dash intervals must be non-negative");
+						period = __container_canvas_intrinsics.fround(period + __container_canvas_intrinsics.fround(interval));
+						if (!__container_canvas_intrinsics.finite(period)) invalid("line dash period must fit a native scalar");
+					}
+				}
+				if (args.length > 1) args[1] = scalar(args[1]);
+				else __container_canvas_intrinsics.append(args, 0);
+			} else if (op === "setTextAlign") {
+				if (value !== "start" && value !== "end" && value !== "left" && value !== "right" && value !== "center") invalid("invalid text alignment");
+			} else if (op === "setTextBaseline") {
+				if (value !== "top" && value !== "hanging" && value !== "middle" && value !== "alphabetic" && value !== "ideographic" && value !== "bottom") invalid("invalid text baseline");
+			} else if (op === "save" && state.stack.length >= 256) {
+				invalid("canvas save depth exceeded", "ERR_RESOURCE_LIMIT");
+			}
+		}
+		function applyState(entry) {
+			const drawing = state.drawing, args = entry.args;
+			switch (entry.op) {
+				case "setFillStyle":
+					drawing.fillStyle = args[0];
+					break;
+				case "setStrokeStyle":
+					drawing.strokeStyle = args[0];
+					break;
+				case "setLineWidth":
+					drawing.lineWidth = args[0];
+					break;
+				case "setGlobalAlpha":
+					drawing.globalAlpha = args[0];
+					break;
+				case "setGlobalCompositeOperation":
+					drawing.globalCompositeOperation = args[0];
+					break;
+				case "setImageSmoothing":
+					drawing.imageSmoothingEnabled = args[0];
+					break;
+				case "setFontSize":
+					drawing.fontSize = args[0];
+					drawing.font = String(args[0]) + "px sans-serif";
+					break;
+				case "setLineCap":
+					drawing.lineCap = args[0];
+					break;
+				case "setLineJoin":
+					drawing.lineJoin = args[0];
+					break;
+				case "setMiterLimit":
+					drawing.miterLimit = args[0];
+					break;
+				case "setLineDash":
+					drawing.lineDash = args[0];
+					drawing.lineDashOffset = args[1];
+					break;
+				case "setTextAlign":
+					drawing.textAlign = args[0];
+					break;
+				case "setTextBaseline":
+					drawing.textBaseline = args[0];
+					break;
+				case "save":
+					__container_canvas_intrinsics.append(state.stack, saved(drawing));
+					break;
+				case "restore":
+					if (state.stack.length) {
+						state.drawing = state.stack[state.stack.length - 1];
+						state.stack.length -= 1;
+					}
+					break;
+			}
+		}
+		function snapshot(args) {
+			let remaining = 65536;
+			let bytes = 0;
+			function copy(value, depth) {
+				if ((bytes += 8) + state.commandBytes > 4194304) invalid("canvas pending byte budget exceeded", "ERR_RESOURCE_LIMIT");
+				if (--remaining < 0 || depth > 8) invalid("canvas argument budget exceeded");
+				if (value === undefined || value === null) return null;
+				if (typeof value === "number") {
+					if (!__container_canvas_intrinsics.finite(value)) invalid("canvas arguments must be finite");
+					return value;
+				}
+				if (typeof value === "string") {
+					bytes += value.length * 2;
+					if (bytes + state.commandBytes > 4194304) invalid("canvas pending byte budget exceeded", "ERR_RESOURCE_LIMIT");
+					return value;
+				}
+				if (typeof value === "boolean") return value;
+				if (!__container_canvas_intrinsics.isArray(value)) invalid("canvas argument requires a primitive or array");
+				if (value.length > remaining) invalid("canvas argument budget exceeded");
+				const result = [];
+				for (let index = 0; index < value.length; index += 1) {
+					const descriptor = __container_canvas_intrinsics.descriptor(value, index);
+					if (descriptor && !__container_canvas_intrinsics.hasOwn(descriptor, "value")) invalid("canvas arguments cannot contain accessors");
+					__container_canvas_intrinsics.append(result, copy(descriptor ? descriptor.value : undefined, depth + 1));
+				}
+				return result;
+			}
+			const result = [];
+			for (let index = 0; index < args.length; index += 1) __container_canvas_intrinsics.append(result, copy(args[index], 0));
+			return {
+				values: result,
+				bytes
+			};
+		}
+		function fontSizeFromCss(value) {
+			if (typeof value !== "string") invalid("canvas font requires a string");
+			const match = /(\d+(?:\.\d+)?)px/i.exec(value);
+			if (!match) invalid("canvas font requires a px size");
+			return Number(match[1]);
+		}
+		function command(op, args) {
+			if (state.recording) invalid("cannot mutate a canvas while copying command arguments");
+			if (state.commands.length >= 16384) invalid("canvas command budget exceeded", "ERR_RESOURCE_LIMIT");
+			let values;
+			state.recording = true;
+			try {
+				values = snapshot(args);
+			} finally {
+				state.recording = false;
+			}
+			const originalLength = values.values.length;
+			normalize(op, values.values);
+			values.bytes += (values.values.length - originalLength) * 8;
+			if (values.bytes + state.commandBytes > 4194304) invalid("canvas pending byte budget exceeded", "ERR_RESOURCE_LIMIT");
+			const entry = {
+				op,
+				args: values.values
+			};
+			__container_canvas_intrinsics.append(state.commands, entry);
+			state.commandBytes += values.bytes;
+			applyState(entry);
+			return api;
+		}
+		[
+			"setFillStyle",
+			"setStrokeStyle",
+			"setLineWidth",
+			"setGlobalAlpha",
+			"setFontSize",
+			"setLineDash",
+			"setLineCap",
+			"setLineJoin",
+			"setMiterLimit",
+			"setShadow",
+			"setTextAlign",
+			"setTextBaseline"
+		].forEach(function(name) {
+			api[name] = function() {
+				command(name, arguments);
+			};
+		});
+		api.save = function() {
+			command("save", arguments);
+		};
+		api.restore = function() {
+			command("restore", arguments);
+		};
+		[
+			"setTransform",
+			"transform",
+			"clip"
+		].forEach(function(name) {
+			api[name] = function() {
+				command(name, arguments);
+			};
+		});
+		api.arcTo = function() {
+			command("arcTo", arguments);
+		};
+		[
+			"fillRect",
+			"strokeRect",
+			"clearRect",
+			"beginPath",
+			"closePath",
+			"moveTo",
+			"lineTo",
+			"arc",
+			"rect",
+			"fill",
+			"stroke",
+			"fillText",
+			"strokeText",
+			"translate",
+			"rotate",
+			"scale",
+			"quadraticCurveTo",
+			"bezierCurveTo"
+		].forEach(function(name) {
+			api[name] = function() {
+				return command(name, arguments);
+			};
+		});
+		const compositeNames = {
+			"source-over": true,
+			"source-in": true,
+			"source-out": true,
+			"source-atop": true,
+			"destination-over": true,
+			"destination-in": true,
+			"destination-out": true,
+			"destination-atop": true,
+			"lighter": true,
+			"copy": true,
+			"xor": true,
+			"multiply": true,
+			"screen": true,
+			"overlay": true,
+			"darken": true,
+			"lighten": true,
+			"color-dodge": true,
+			"color-burn": true,
+			"hard-light": true,
+			"soft-light": true,
+			"difference": true,
+			"exclusion": true,
+			"hue": true,
+			"saturation": true,
+			"color": true,
+			"luminosity": true
+		};
+		function bitmapSource(source) {
+			const bitmap = source && source.__containerBitmap;
+			if (bitmap && bitmap.width > 0 && bitmap.height > 0 && typeof bitmap.rgba === "string") return bitmap;
+			return null;
+		}
+		api.drawImage = function(source) {
+			const numeric = [];
+			for (let index = 1; index < arguments.length; index += 1) numeric.push(Number(arguments[index]));
+			const bitmap = bitmapSource(source);
+			let sx = 0, sy = 0, sw = 0, sh = 0, dx = 0, dy = 0, dw = 0, dh = 0;
+			if (bitmap) {
+				sw = bitmap.width;
+				sh = bitmap.height;
+			} else if (source && source.__containerCanvasId) {
+				sw = Number(source.width) || 0;
+				sh = Number(source.height) || 0;
+			} else return api;
+			if (numeric.length === 2) {
+				dx = numeric[0];
+				dy = numeric[1];
+				dw = sw;
+				dh = sh;
+			} else if (numeric.length === 4) {
+				dx = numeric[0];
+				dy = numeric[1];
+				dw = numeric[2];
+				dh = numeric[3];
+			} else if (numeric.length >= 8) {
+				sx = numeric[0];
+				sy = numeric[1];
+				sw = numeric[2];
+				sh = numeric[3];
+				dx = numeric[4];
+				dy = numeric[5];
+				dw = numeric[6];
+				dh = numeric[7];
+			} else invalid("drawImage requires 2, 4, or 8 numeric arguments");
+			if (bitmap) {
+				state.bitmaps[bitmap.id] = {
+					id: bitmap.id,
+					width: bitmap.width,
+					height: bitmap.height,
+					rgba: bitmap.rgba
+				};
+				return command("drawImage", [
+					"bitmap",
+					bitmap.id,
+					sx,
+					sy,
+					sw,
+					sh,
+					dx,
+					dy,
+					dw,
+					dh
+				]);
+			}
+			if (source.__containerCanvasId !== state.canvasId) {
+				const context = source.getContext && source.getContext("2d");
+				if (context && context.__containerFlushCanvasSource) context.__containerFlushCanvasSource();
+			}
+			return command("drawImage", [
+				"canvas",
+				String(source.__containerCanvasId),
+				Number(source.width) || 0,
+				Number(source.height) || 0,
+				sx,
+				sy,
+				sw,
+				sh,
+				dx,
+				dy,
+				dw,
+				dh
+			]);
+		};
+		function gradient() {
+			let color = "#000000";
+			return {
+				addColorStop: function(offset, value) {
+					if (typeof offset !== "number" || !Number.isFinite(offset) || typeof value !== "string") {
+						throw new TypeError("Canvas gradient color stop is invalid");
+					}
+					color = value;
+				},
+				toString: function() {
+					return color;
+				}
+			};
+		}
+		api.measureText = function(value) {
+			return { width: String(value == null ? "" : value).length * state.drawing.fontSize * .6 };
+		};
+		api.createLinearGradient = gradient;
+		api.createRadialGradient = gradient;
+		api.createImageData = function(width, height) {
+			const w = Math.max(0, Math.floor(Number(width) || 0));
+			const h = Math.max(0, Math.floor(Number(height) || 0));
+			return {
+				width: w,
+				height: h,
+				data: new Uint8ClampedArray(w * h * 4)
+			};
+		};
+		api.putImageData = function() {
+			return api;
+		};
+		if (canvasSize) {
+			api.setShadow = function() {
+				return api;
+			};
+		}
+		Object.defineProperties(api, {
+			fillStyle: {
+				get: function() {
+					return state.drawing.fillStyle;
+				},
+				set: function(value) {
+					command("setFillStyle", [String(value)]);
+				}
+			},
+			strokeStyle: {
+				get: function() {
+					return state.drawing.strokeStyle;
+				},
+				set: function(value) {
+					command("setStrokeStyle", [String(value)]);
+				}
+			},
+			lineWidth: {
+				get: function() {
+					return state.drawing.lineWidth;
+				},
+				set: function(value) {
+					command("setLineWidth", [Number(value)]);
+				}
+			},
+			globalAlpha: {
+				get: function() {
+					return state.drawing.globalAlpha;
+				},
+				set: function(value) {
+					command("setGlobalAlpha", [Number(value)]);
+				}
+			},
+			globalCompositeOperation: {
+				get: function() {
+					return state.drawing.globalCompositeOperation;
+				},
+				set: function(value) {
+					if (compositeNames[value]) command("setGlobalCompositeOperation", [value]);
+				}
+			},
+			imageSmoothingEnabled: {
+				get: function() {
+					return state.drawing.imageSmoothingEnabled;
+				},
+				set: function(value) {
+					command("setImageSmoothing", [!!value]);
+				}
+			},
+			fontSize: {
+				get: function() {
+					return state.drawing.fontSize;
+				},
+				set: function(value) {
+					command("setFontSize", [Number(value)]);
+				}
+			},
+			font: {
+				get: function() {
+					return state.drawing.font;
+				},
+				set: function(value) {
+					command("setFontSize", [fontSizeFromCss(value)]);
+					state.drawing.font = String(value);
+				}
+			},
+			textAlign: {
+				get: function() {
+					return state.drawing.textAlign;
+				},
+				set: function(value) {
+					command("setTextAlign", [value]);
+				}
+			},
+			textBaseline: {
+				get: function() {
+					return state.drawing.textBaseline;
+				},
+				set: function(value) {
+					command("setTextBaseline", [value]);
+				}
+			},
+			lineCap: {
+				get: function() {
+					return state.drawing.lineCap;
+				},
+				set: function(value) {
+					command("setLineCap", [value]);
+				}
+			},
+			lineJoin: {
+				get: function() {
+					return state.drawing.lineJoin;
+				},
+				set: function(value) {
+					command("setLineJoin", [value]);
+				}
+			},
+			miterLimit: {
+				get: function() {
+					return state.drawing.miterLimit;
+				},
+				set: function(value) {
+					command("setMiterLimit", [value]);
+				}
+			},
+			lineDashOffset: {
+				get: function() {
+					return state.drawing.lineDashOffset;
+				},
+				set: function(value) {
+					command("setLineDash", [state.drawing.lineDash, value]);
+				}
+			}
+		});
+		api.draw = function(reserve, callback) {
+			if (state.recording) invalid("cannot submit a canvas while copying command arguments");
+			if (state.admitting) invalid("cannot submit a canvas during draw admission");
+			if (typeof reserve === "function") {
+				callback = reserve;
+				reserve = false;
+			}
+			state.admitting = true;
+			try {
+				const count = state.commands.length, bytes = state.commandBytes;
+				const commands = [];
+				for (let index = 0; index < count; index += 1) __container_canvas_intrinsics.append(commands, state.commands[index]);
+				const options = {
+					canvasId: state.canvasId,
+					reserve: !!reserve && !state.bitmapReset,
+					commands
+				};
+				const bitmaps = [];
+				const seen = Object.create(null);
+				for (let index = 0; index < count; index += 1) {
+					const entry = commands[index];
+					if (entry.op === "drawImage" && entry.args[0] === "bitmap") {
+						const id = entry.args[1];
+						if (!seen[id] && state.bitmaps[id]) {
+							seen[id] = true;
+							__container_canvas_intrinsics.append(bitmaps, state.bitmaps[id]);
+						}
+					}
+				}
+				if (bitmaps.length) options.bitmaps = bitmaps;
+				if (canvasSize) {
+					options.width = canvasSize.width;
+					options.height = canvasSize.height;
+				}
+				if (typeof callback === "function") options.success = callback;
+				const result = owner ? __container_owned_canvases.draw(owner, options, callback) : __container_api_call("wx.canvas.draw", options);
+				state.bitmapReset = false;
+				state.bitmapSubmitted = true;
+				const retained = [];
+				for (let index = count; index < state.commands.length; index += 1) __container_canvas_intrinsics.append(retained, state.commands[index]);
+				state.commands = retained;
+				state.commandBytes -= bytes;
+				state.drawing = defaults();
+				state.stack = [];
+				for (let index = 0; index < retained.length; index += 1) applyState(retained[index]);
+				return result;
+			} finally {
+				state.admitting = false;
+			}
+		};
+		Object.defineProperty(api, "__containerFlushGameFrame", {
+			value: function(force) {
+				if (force || state.bitmapReset || state.commands.length) api.draw();
+			},
+			configurable: false,
+			enumerable: false,
+			writable: false
+		});
+		Object.defineProperty(api, "__containerFlushCanvasSource", { value: function() {
+			api.__containerFlushGameFrame(!state.bitmapSubmitted);
+		} });
+		Object.defineProperty(api, "__containerResizeGameCanvas", {
+			value: function() {
+				if (state.recording || state.admitting) invalid("cannot resize a canvas during draw admission");
+				state.commands = [];
+				state.commandBytes = 0;
+				state.drawing = defaults();
+				state.stack = [];
+				state.bitmapReset = true;
+			},
+			configurable: false,
+			enumerable: false,
+			writable: false
+		});
+		return api;
+	}
+	function __container_canvas_context_for(canvas, kind, context2d, webgl, current, setKind) {
+		const requested = String(kind || "2d");
+		const normalized = requested === "webgl" || requested === "experimental-webgl" ? "webgl" : requested;
+		if (normalized !== "2d" && normalized !== "webgl") return null;
+		const existing = current();
+		if (existing && existing !== normalized) return null;
+		setKind(normalized);
+		return normalized === "webgl" ? webgl() : context2d();
+	}
+	function __container_create_offscreen_canvas(options) {
+		const name = "wx.createOffscreenCanvas";
+		if (__container_capability(name) === "unsupported") throw __container_error(name, "unsupported");
+		const source = __container_options(options);
+		const type = source.type == null ? "2d" : String(source.type);
+		if (type !== "2d") {
+			const error = {
+				errMsg: name + ":fail type must be 2d",
+				code: "ERR_INVALID_REQUEST",
+				api: name
+			};
+			__container_errors.push(error);
+			throw error;
+		}
+		const width = source.width == null ? 300 : Number(source.width);
+		const height = source.height == null ? 150 : Number(source.height);
+		if (!isFinite(width) || !isFinite(height) || width < 0 || height < 0 || width > 16384 || height > 16384) {
+			const error = {
+				errMsg: name + ":fail width and height must be finite values in [0, 16384]",
+				code: "ERR_INVALID_REQUEST",
+				api: name
+			};
+			__container_errors.push(error);
+			throw error;
+		}
+		const canvasId = "__offscreen_" + ++globalThis.__container_offscreen_canvas_id;
+		const state = {
+			canvasId,
+			width: Math.floor(width),
+			height: Math.floor(height)
+		};
+		let context = null;
+		let contextKind = null;
+		let webgl = null;
+		function context2d() {
+			if (!context) context = __container_canvas_context_impl(canvasId, state, null);
+			return context;
+		}
+		const canvas = {
+			__containerCanvasId: canvasId,
+			get width() {
+				return state.width;
+			},
+			set width(value) {
+				const number = Number(value);
+				if (!isFinite(number) || number < 0 || number > 16384) throw {
+					errMsg: name + ":fail invalid width",
+					code: "ERR_INVALID_REQUEST",
+					api: name
+				};
+				if (context) context.__containerResizeGameCanvas();
+				state.width = Math.floor(number);
+			},
+			get height() {
+				return state.height;
+			},
+			set height(value) {
+				const number = Number(value);
+				if (!isFinite(number) || number < 0 || number > 16384) throw {
+					errMsg: name + ":fail invalid height",
+					code: "ERR_INVALID_REQUEST",
+					api: name
+				};
+				if (context) context.__containerResizeGameCanvas();
+				state.height = Math.floor(number);
+			},
+			getContext: function(kind) {
+				return __container_canvas_context_for(canvas, kind, function() {
+					const value = context2d();
+					if (!value.canvas) value.canvas = canvas;
+					return value;
+				}, function() {
+					return webgl || (webgl = __container_create_webgl_context(canvas));
+				}, function() {
+					return contextKind;
+				}, function(next) {
+					contextKind = next;
+				});
+			},
+			toDataURL: function() {
+				const error = {
+					errMsg: name + ":fail toDataURL requires a host snapshot provider",
+					code: "ERR_UNSUPPORTED_CAPABILITY",
+					api: name
+				};
+				__container_errors.push(error);
+				return Promise.reject(error);
+			}
+		};
+		return canvas;
+	}
+	function __container_create_game_canvas(width, height) {
+		const name = "wx.createCanvas";
+		if (__container_capability(name) === "unsupported") throw __container_error(name, "unsupported");
+		const dimension = function(value, fallback) {
+			const number = Number(value);
+			return isFinite(number) && number > 0 && number <= 16384 ? Math.floor(number) : fallback;
+		};
+		const resizeDimension = function(value, axis) {
+			const number = Number(value);
+			if (!isFinite(number) || number < 0 || number > 16384) {
+				throw {
+					errMsg: name + ":fail invalid " + axis,
+					code: "ERR_INVALID_REQUEST",
+					api: name
+				};
+			}
+			return Math.floor(number);
+		};
+		const size = {
+			width: dimension(width, 300),
+			height: dimension(height, 150)
+		};
+		const canvasId = "game";
+		let context = null;
+		let contextKind = null;
+		let webgl = null;
+		function context2d() {
+			if (!context) {
+				context = __container_canvas_context_impl(canvasId, size, null);
+			}
+			return context;
+		}
+		const canvasPrototype = Object.create(Object.prototype);
+		const canvas = Object.create(canvasPrototype);
+		Object.defineProperty(canvas, "__containerCanvasId", { value: canvasId });
+		Object.defineProperties(canvas, {
+			width: {
+				get: function() {
+					return size.width;
+				},
+				set: function(value) {
+					const width = resizeDimension(value, "width");
+					if (context) context.__containerResizeGameCanvas();
+					size.width = width;
+				}
+			},
+			height: {
+				get: function() {
+					return size.height;
+				},
+				set: function(value) {
+					const height = resizeDimension(value, "height");
+					if (context) context.__containerResizeGameCanvas();
+					size.height = height;
+				}
+			},
+			getContext: {
+				value: function(kind) {
+					return __container_canvas_context_for(canvas, kind, function() {
+						const value = context2d();
+						if (!value.canvas) value.canvas = canvas;
+						return value;
+					}, function() {
+						return webgl || (webgl = __container_create_webgl_context(canvas));
+					}, function() {
+						return contextKind;
+					}, function(next) {
+						contextKind = next;
+					});
+				},
+				enumerable: true
+			},
+			toDataURL: {
+				value: function() {
+					const error = {
+						errMsg: name + ":fail toDataURL requires a host snapshot provider",
+						code: "ERR_UNSUPPORTED_CAPABILITY",
+						api: name
+					};
+					__container_errors.push(error);
+					return Promise.reject(error);
+				},
+				enumerable: true
+			}
+		});
+		return canvas;
+	}

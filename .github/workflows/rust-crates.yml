@@ -1,0 +1,127 @@
+name: Publish Rust crates
+
+on:
+  push:
+    tags: ['crates-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io-release
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1
+
+jobs:
+  preflight:
+    if: github.repository == 'weapp-container/weapp-container'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.check.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - name: Verify tag and main checks
+        id: check
+        run: node scripts/rust-crates.ts release-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  packages:
+    needs: preflight
+    uses: ./.github/workflows/rust-crate-checks.yml
+
+  bootstrap:
+    name: Publish new crate names
+    if: needs.preflight.outputs.mode == 'bootstrap'
+    needs: [preflight, packages]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: crates-io-bootstrap
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - name: Publish with a short-lived publish-new token
+        run: node scripts/rust-crates.ts publish bootstrap
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_BOOTSTRAP_TOKEN }}
+
+  publish:
+    name: Publish with crates.io Trusted Publishing
+    if: needs.preflight.outputs.mode == 'oidc'
+    needs: [preflight, packages]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+
+      - run: node scripts/rust-crates.ts publish oidc
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  consumer:
+    name: Verify fresh crates.io consumers
+    if: always() && (needs.bootstrap.result == 'success' || needs.publish.result == 'success')
+    needs: [bootstrap, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+
+      - name: Install build dependencies
+        uses: ./.github/actions/setup-linux-native
+
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - run: node scripts/rust-crates.ts registry-smoke

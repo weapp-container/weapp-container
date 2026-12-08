@@ -6,16 +6,9 @@
 //! no host can silently turn a requested V8 runtime into a different engine.
 
 #[allow(unused_macros)]
-macro_rules! include_guest_source {
-    ($path:literal) => {
-        include_str!(concat!(env!("OUT_DIR"), "/container-core/src/", $path))
-    };
-}
-
-#[allow(unused_macros)]
 macro_rules! include_engine_source {
     ($path:literal) => {
-        include_str!(concat!(env!("OUT_DIR"), "/container-engine-v8/src/bootstrap/", $path))
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/guest/", $path))
     };
 }
 

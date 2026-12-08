@@ -1,11 +1,16 @@
 [package]
-name = "container-engine-v8"
-version.workspace = true
+name = "weapp-container-engine-v8"
+version = "0.1.0-preview.7.2"
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
 repository.workspace = true
 description = "Optional V8 adapter boundary for the container runtime"
+publish = ["crates-io"]
+readme = "README.md"
+include = ["src/**", "README*", "LICENSE*", "NOTICE", "generated/guest/**"]
+
+[lib]
+name = "container_engine_v8"
 
 [features]
 default = ["stub"]
@@ -21,7 +26,7 @@ view-batch-diagnostics = ["container-core/view-batch-diagnostics"]
 android-view-atrace = ["view-batch-diagnostics", "container-core/android-view-atrace"]
 
 [dependencies]
-container-core = { path = "../container-core" }
+container-core = { path = "../container-core", package = "weapp-container-core", version = "=0.1.0-preview.7.2" }
 serde_json = { workspace = true, features = ["unbounded_depth"] }
 v8 = { version = "=152.2.0", optional = true }
 

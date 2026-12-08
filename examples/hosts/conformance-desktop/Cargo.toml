@@ -23,12 +23,12 @@ debug = 1
 debug = 1
 
 [dependencies]
-container-bridge = { path = "../../../crates/container-bridge" }
-container-core = { path = "../../../crates/container-core" }
+container-bridge = { path = "../../../crates/container-bridge", package = "weapp-container-bridge" }
+container-core = { path = "../../../crates/container-core", package = "weapp-container-core" }
 container-host-common = { path = "../../../crates/container-host-common" }
-container-ir = { path = "../../../crates/container-ir" }
-container-render-skia = { path = "../../../crates/container-render-skia" }
-container-runtime = { path = "../../../crates/container-runtime" }
+container-ir = { path = "../../../crates/container-ir", package = "weapp-container-ir" }
+container-render-skia = { path = "../../../crates/container-render-skia", package = "weapp-container-render-skia" }
+container-runtime = { path = "../../../crates/container-runtime", package = "weapp-container-runtime" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ctrlc = { version = "3.5", features = ["termination"] }
 

@@ -6,13 +6,13 @@
 
 macro_rules! include_guest_source {
     ($path:literal) => {
-        include_str!(concat!(env!("OUT_DIR"), "/container-core/src/", $path))
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/guest/src/", $path))
     };
 }
 
 macro_rules! include_guest_bootstrap {
     ($path:literal) => {
-        include_str!(concat!(env!("OUT_DIR"), "/container-core/bootstrap/", $path))
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/guest/bootstrap/", $path))
     };
 }
 
@@ -77,6 +77,18 @@ pub const HOST_BRIDGE_BOOTSTRAP: &str = include_guest_source!("host-bridge.js");
 
 /// Shared component definitions, behavior identities and live relationship graph.
 pub const COMPONENT_RELATION_BOOTSTRAP: &str = include_guest_source!("component-relations.js");
+
+/// Shared guest timer task implementation installed by native engine adapters.
+#[doc(hidden)]
+pub const TIMER_TASKS_BOOTSTRAP: &str = include_guest_source!("timer-tasks.js");
+
+/// Shared guest API ownership implementation installed by native engine adapters.
+#[doc(hidden)]
+pub const API_OWNER_BOOTSTRAP: &str = include_guest_source!("api-owner.js");
+
+/// Shared guest host data mirror installed by native engine adapters.
+#[doc(hidden)]
+pub const HOST_DATA_MIRROR_BOOTSTRAP: &str = include_guest_source!("host-data-mirror.js");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

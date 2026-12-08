@@ -23,7 +23,7 @@ function run(command, args) {
   const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' });
   if (result.error || result.status !== 0) throw result.error ?? new Error(`${command} exited ${result.status}`);
 }
-run('cargo', ['build', '--locked', '--release', '--target', target, '--no-default-features', '-p', 'container-sdk', '--features', 'testing', '--bin', 'weapp-test-host']);
+run('cargo', ['build', '--locked', '--release', '--target', target, '--no-default-features', '-p', 'weapp-container-sdk', '--features', 'testing', '--bin', 'weapp-test-host']);
 const destination = join(root, 'packages/runtime', runtime.directory);
 await mkdir(join(destination, 'bin'), { recursive: true });
 const binary = join(destination, 'bin', runtime.binary);

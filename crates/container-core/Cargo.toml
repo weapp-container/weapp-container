@@ -1,9 +1,16 @@
 [package]
-name = "container-core"
-version = "0.1.0"
+name = "weapp-container-core"
+version = "0.1.0-preview.7.2"
 edition = "2021"
 description = "Host-independent lifecycle, page stack and data runtime for Weapp Container"
 license = "MIT OR Apache-2.0"
+repository.workspace = true
+publish = ["crates-io"]
+readme = "README.md"
+include = ["src/**", "README*", "LICENSE*", "NOTICE", "generated/guest/**"]
+
+[lib]
+name = "container_core"
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }

@@ -24,12 +24,12 @@ restricted-showcase = ["container-runtime/restricted-showcase"]
 
 [dependencies]
 serde.workspace = true
-container-render-skia = { path = "../container-render-skia" }
-container-ir = { path = "../container-ir" }
-container-core = { path = "../container-core" }
-container-bridge = { path = "../container-bridge" }
+container-render-skia = { path = "../container-render-skia", package = "weapp-container-render-skia" }
+container-ir = { path = "../container-ir", package = "weapp-container-ir" }
+container-core = { path = "../container-core", package = "weapp-container-core" }
+container-bridge = { path = "../container-bridge", package = "weapp-container-bridge" }
 container-host-common = { path = "../container-host-common" }
-container-runtime = { path = "../container-runtime" }
+container-runtime = { path = "../container-runtime", package = "weapp-container-runtime" }
 serde_json.workspace = true
 wasm-bindgen = { version = "0.2", optional = true }
 

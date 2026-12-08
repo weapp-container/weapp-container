@@ -55,7 +55,7 @@ export async function auditProductNaming({ root = ROOT } = {}) {
   await packageJson('tools/container-manifest/package.json', '@weapp-container/container-manifest', { 'container-pack': './dist/cli.mjs' })
   for (const [path, names] of [
     ['crates/container-simulator/Cargo.toml', { package: 'container-simulator', bin: ['weapp-simulator', 'weapp-devtools-native'] }],
-    ['crates/container-sdk-ffi/Cargo.toml', { package: 'container-sdk-ffi', lib: 'weapp_container_sdk' }],
+    ['crates/container-sdk-ffi/Cargo.toml', { package: 'weapp-container-sdk-ffi', lib: 'weapp_container_sdk' }],
   ]) {
     const text = await source(path)
     if (text === null) continue

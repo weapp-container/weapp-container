@@ -14,4 +14,4 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   cargo check -p container-host-ios --features ios,metal,quickjs-native-ios
 fi
 cargo check -p container-host-harmony --features harmony,arkui
-cargo test -p container-render-skia -p container-engine-quickjs -p container-engine-v8
+cargo test -p weapp-container-render-skia -p weapp-container-engine-quickjs -p weapp-container-engine-v8

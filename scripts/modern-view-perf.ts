@@ -55,9 +55,12 @@ const sourcePaths = [
 ]
 const sourceTrees = [
   'crates/container-core/src',
+  'crates/container-core/generated/guest',
   'crates/container-core/tests/support',
   'crates/container-engine-quickjs/src',
+  'crates/container-engine-quickjs/generated/guest',
   'crates/container-engine-v8/src',
+  'crates/container-engine-v8/generated/guest',
   'tools/container-manifest/src',
   'tools/container-manifest/test/fixtures/modern-perf',
 ]

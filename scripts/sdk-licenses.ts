@@ -44,7 +44,7 @@ if (run.error || run.status !== 0) throw new Error(run.error?.message || run.std
 const metadata = JSON.parse(run.stdout);
 const nodes = new Map(metadata.resolve.nodes.map(node => [node.id, node]));
 const packages = new Map(metadata.packages.map(pkg => [pkg.id, pkg]));
-const sdk = metadata.packages.find(pkg => pkg.name === packageName);
+const sdk = packages.get(metadata.resolve.root);
 if (!sdk) throw new Error('SDK package not resolved');
 
 const included = new Set();
@@ -94,7 +94,7 @@ try {
     if (workspaceMember && pkg.license === 'Apache-2.0') {
       for (const name of ['LICENSE', 'NOTICE']) {
         const notice = resolve(root, name);
-        if (existsSync(notice)) candidates.push(notice);
+        if (existsSync(notice) && !candidates.some(file => basename(file) === name)) candidates.push(notice);
       }
     }
     const notices = resolve(root, 'sdk/licenses', `${pkg.name}-${pkg.version}`);

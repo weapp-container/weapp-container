@@ -8,7 +8,7 @@ use the explicit metadata stub, which returns `NativeBackendUnavailable` from th
 execution methods. Enable `quickjs-native` for the bundled QuickJS-NG runtime:
 
 ```bash
-cargo test -p container-engine-quickjs --features quickjs-native
+cargo test -p weapp-container-engine-quickjs --features quickjs-native
 ```
 
 The native adapter applies memory/stack limits, installs an interrupt handler,

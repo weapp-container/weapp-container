@@ -3,6 +3,9 @@
 
 [简体中文](README.md) · **English**
 
+The Cargo package is `weapp-container-sdk-ffi`. It ships the
+[C ABI header](include/weapp_container_sdk.h) and [OpenGL ES header](include/weapp_container_sdk_gl.h).
+
 
 The public contract is `sdk/contract/include/weapp_container_sdk.h`. The Rust crate
 builds `weapp_container_sdk` as a static library, dynamic library, and Rust
@@ -30,7 +33,7 @@ slot and clears it on success, allowing idempotent cleanup. A failure leaves
 the slot intact. GPU entrypoints exist on every build and return a structured
 unsupported error when their backend is not compiled.
 
-`cargo test -p container-sdk-ffi --locked` runs transport/thread/frame tests
+`cargo test -p weapp-container-sdk-ffi --locked` runs transport/thread/frame tests
 and compiles, dynamically links, and executes a real C consumer on Unix.
 The C program references every public function, loads the checked-in Android
 portable pack, acquires its rendered frame, and reads that frame after destroying

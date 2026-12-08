@@ -95,7 +95,7 @@ jobs:
         with:
           key: sdk-contracts
       - name: Test real engine, persistence, asynchronous requests and C ABI
-        run: cargo test -p container-sdk -p container-sdk-ffi --no-default-features --features quickjs-native,skia-backend --locked -- --test-threads=1
+        run: cargo test -p weapp-container-sdk -p weapp-container-sdk-ffi --no-default-features --features quickjs-native,skia-backend --locked -- --test-threads=1
 
   native:
     needs: preflight

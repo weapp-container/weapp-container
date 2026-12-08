@@ -37,9 +37,10 @@ export function assertCoreVersions(manifests, lock, runtimeVersion) {
   const packages = lock.split(/^\[\[package\]\]\s*$/m).slice(1);
   for (const crate of crates) {
     const section = manifests[crate].split(/^\[package\]\s*$/m)[1]?.split(/^\[/m)[0] ?? '';
-    assert.equal(field(section, 'name'), crate, 'Unexpected Rust package identity');
+    const packageName = `weapp-${crate}`;
+    assert.equal(field(section, 'name'), packageName, 'Unexpected Rust package identity');
     assert.equal(field(section, 'version'), runtimeVersion, `${crate} must build the candidate version returned by the C ABI`);
-    const entries = packages.filter(entry => field(entry, 'name') === crate);
+    const entries = packages.filter(entry => field(entry, 'name') === packageName);
     assert.equal(entries.length, 1, `${crate} must have one Cargo.lock entry`);
     assert.equal(field(entries[0], 'version'), runtimeVersion, `${crate} Cargo.lock version differs`);
   }
