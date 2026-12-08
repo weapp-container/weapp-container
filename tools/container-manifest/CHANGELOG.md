@@ -1,5 +1,11 @@
 # @weapp-container/container-manifest
 
+## 1.0.2
+
+### Patch Changes
+
+- 统一可发布 TypeScript 包的 tsdown 构建边界，并为迁移后的 agent 与清单工具发布新的可验证构建产物。
+
 ## 1.0.0
 
 ### Major Changes

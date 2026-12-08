@@ -1,5 +1,12 @@
 # @weapp-container/vite
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-container/node@1.0.1
+
 ## 1.0.0
 
 ### Major Changes
