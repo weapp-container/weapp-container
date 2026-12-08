@@ -310,7 +310,7 @@ jobs:
         run: |
           pnpm build:boundaries:check
           pnpm build
-          pnpm build:boundaries:check -- --built
+          pnpm build:boundaries:built
           pnpm typecheck
           pnpm test:types
           pnpm lint

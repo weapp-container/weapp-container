@@ -53,6 +53,7 @@
     "embed:reference": "cargo run --manifest-path examples/apps/embed-runner/Cargo.toml --",
     "api:inventory:verify": "node scripts/verify-api-inventory.ts && node scripts/verify-host-api-catalog.ts",
     "build:boundaries:check": "node scripts/check-build-boundaries.ts",
+    "build:boundaries:built": "node scripts/check-build-boundaries.ts --built",
     "conformance:index:generate": "node scripts/generate-conformance-case-index.ts",
     "submodule:verify": "node scripts/verify-submodule.ts",
     "naming:check": "node scripts/check-product-naming.ts",
