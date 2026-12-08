@@ -15,11 +15,11 @@
 4. 按当前中文逐项复核英文中的版本、参数、许可、平台状态、限制和代码，再记录摘要及源哈希。
 
 ```sh
-node tools/documentation/review.mjs --page docs/example.md --chinese-summary "本页已复核的中文内容摘要"
-node tools/documentation/check.mjs
+node tools/documentation/review.ts --page docs/example.md --chinese-summary "本页已复核的中文内容摘要"
+node tools/documentation/check.ts
 ```
 
-摘要是复核记录，不是机器翻译质量的保证。不要只刷新哈希来消除 CI 错误。核心 checkout 还可运行 `node tools/documentation/check-workspace.mjs` 检查固定 SDK 和网站；组织 `.github` 在自己的 CI 独立检查。
+摘要是复核记录，不是机器翻译质量的保证。不要只刷新哈希来消除 CI 错误。核心 checkout 还可运行 `node tools/documentation/check-workspace.ts` 检查固定 SDK 和网站；组织 `.github` 在自己的 CI 独立检查。
 
 <a id="website-snapshots"></a>
 ## 网站快照
@@ -32,8 +32,8 @@ node tools/documentation/check.mjs
 ## 检查与测试
 
 ```sh
-node --test tools/documentation/check.test.mjs
-node tools/documentation/check.mjs
+node --test tools/documentation/check.test.ts
+node tools/documentation/check.ts
 ```
 
 检查器拒绝缺少配对、过期中文身份、未分类文档、错误语言链接、失效相对链接、损坏章节和被修改的固定输入。网站另行验证完整路由、搜索、SEO、代码高亮与快照。需要平台工具链的示例按实际环境记录验证范围，不把文档修改描述为新增平台支持。

@@ -40,7 +40,7 @@ jobs:
         if: inputs.prepare_release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/runtime-release.mjs prepare
+        run: node scripts/runtime-release.ts prepare
       - uses: actions/upload-artifact@v4
         if: inputs.prepare_release
         with:
@@ -166,11 +166,11 @@ jobs:
         with:
           key: sdk-native-${{ matrix.target }}${{ matrix.target == 'x86_64-pc-windows-msvc' && '-source-mapped-skia-v1' || '' }}
       - name: Build versioned native SDK
-        run: node scripts/sdk-native-build.mjs --target ${{ matrix.target }}
+        run: node scripts/sdk-native-build.ts --target ${{ matrix.target }}
       - name: Collect notices for the exact native feature graph
         shell: bash
         run: |
-          node --input-type=module -e "import {nativeBuildPlan} from './scripts/lib/sdk-native-features.mjs'; import {spawnSync} from 'node:child_process'; const target='${{ matrix.target }}'; const result=spawnSync(process.execPath,['scripts/sdk-licenses.mjs','--target',target,'--features',nativeBuildPlan(target).features.join(',')],{stdio:'inherit'}); process.exit(result.status??1);"
+          node --input-type=module -e "import {nativeBuildPlan} from './scripts/lib/sdk-native-features.ts'; import {spawnSync} from 'node:child_process'; const target='${{ matrix.target }}'; const result=spawnSync(process.execPath,['scripts/sdk-licenses.ts','--target',target,'--features',nativeBuildPlan(target).features.join(',')],{stdio:'inherit'}); process.exit(result.status??1);"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -223,11 +223,11 @@ jobs:
           shutil.copyfile('LICENSE', 'artifacts/sdk/native/RUNTIME-LICENSE')
           PYTHON
       - name: Validate complete clean native target set
-        run: node scripts/public-runtime-inputs.mjs artifacts/sdk/native
+        run: node scripts/public-runtime-inputs.ts artifacts/sdk/native
       - name: Package immutable runtime archives
-        run: node tools/runtime-artifacts/tools/package-artifacts.mjs --source-commit "$GITHUB_SHA" --native-root artifacts/sdk/native --licenses-root artifacts/sdk/licenses --out-dir artifacts/public-runtime
+        run: node tools/runtime-artifacts/tools/package-artifacts.ts --source-commit "$GITHUB_SHA" --native-root artifacts/sdk/native --licenses-root artifacts/sdk/licenses --out-dir artifacts/public-runtime
       - name: Install and verify every archive offline
-        run: node tools/runtime-artifacts/tools/verify-offline.mjs --contract-dir sdk/contract --release-dir artifacts/public-runtime --work-dir artifacts/offline --report artifacts/offline/report.json
+        run: node tools/runtime-artifacts/tools/verify-offline.ts --contract-dir sdk/contract --release-dir artifacts/public-runtime --work-dir artifacts/offline --report artifacts/offline/report.json
       - uses: actions/upload-artifact@v4
         with:
           name: public-runtime

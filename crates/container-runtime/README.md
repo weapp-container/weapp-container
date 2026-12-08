@@ -72,7 +72,7 @@ JavaScript 提供商是显式的 Cargo 特性。`quickjs-native` 链接原生 rq
 可选的 `restricted-showcase` 特性会构建一个独立的演示版本。它在编译时需要一个绝对路径的 `WEAPP_SHOWCASE_POLICY`；缺少或无效的策略将导致构建失败。该策略恰好包含三个字段：`schemaVersion: 1`，一个非空的 `allowedPackRoots` 数组（包含清单完整性根路径），以及一个非空的 `allowedApis` 数组。包的完整性始终会被验证，运行时和 SDK 在执行前都会拒绝未经批准的包。API 列表是一个编译时的上限，宿主提供方无法覆盖。在该版本中，开发诊断、任意宿主方法调用、包替换和更新授权功能均被禁用。当相应应用 API 被允许时，宿主消息仍可使用。
 
 使用 `--distribution-profile restricted-showcase --showcase-policy /absolute/policy.json`
-配合 `scripts/build-web-wasm.mjs` 或 `scripts/sdk-native-build.mjs`。这些生成器需要在发布模式下运行，关闭视图诊断，保留私有的标准策略，并在编译后的产物中验证其身份。报告和归档文件将携带 `distributionProfile` 和 `policySha256`；消费者需要显式匹配的受限身份，因此展示用二进制文件无法满足完整 SDK 依赖。平台归档安装可接受相同的显式配置文件并使用 `--policy-sha256`。这一边界限制了交付的能力；编译后的二进制文件仍允许逆向工程，且不提供源码加密。
+配合 `scripts/build-web-wasm.ts` 或 `scripts/sdk-native-build.ts`。这些生成器需要在发布模式下运行，关闭视图诊断，保留私有的标准策略，并在编译后的产物中验证其身份。报告和归档文件将携带 `distributionProfile` 和 `policySha256`；消费者需要显式匹配的受限身份，因此展示用二进制文件无法满足完整 SDK 依赖。平台归档安装可接受相同的显式配置文件并使用 `--policy-sha256`。这一边界限制了交付的能力；编译后的二进制文件仍允许逆向工程，且不提供源码加密。
 
 原生 Skia 展示生产者还需要 `--showcase-font /absolute/NotoSansSC.ttf`
 和 `--showcase-font-license /absolute/OFL.txt`。生产者和 Rust 构建脚本都会验证固定的已审核哈希值；直接使用 Cargo 构建会提供与 `WEAPP_SHOWCASE_FONT` 和 `WEAPP_SHOWCASE_FONT_LICENSE` 相同的输入。原生二进制文件会嵌入这些字体字节，并在首次 Canvas 操作或页面布局之前安装一个独占的字体提供者。独立的 Canvas 所有者会将该提供者移入懒加载页面渲染器。Windows 字体注册和系统 CJK 字体对于此分发方式是不必要的。原生回执会验证编译后的字体身份和实际字体字节；归档文件会保留 OFL。完整的运行时保留宿主字体，Web 保留其明确的可移植字体。

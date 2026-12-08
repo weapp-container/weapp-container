@@ -1,5 +1,5 @@
 import type { WxmlDocument, WxmlNode, WxmlDirectives, ViewExpression } from "../types.ts";
-import { compareUtf8 } from "../json-integrity.mjs";
+import { compareUtf8 } from "../json-integrity.ts";
 
 export const WXML_IR_VERSION = 1;
 

@@ -4,7 +4,7 @@ Canvas-renderer mini-game built with [Cocos2d-html5](https://github.com/cocos2d/
 commit `c0324ad511b7e327a597d9a0d27e5a7d9f4fbc07` (MIT, see `LICENSE.upstream`).
 The vendored file `engine/cocos2d-html5.canvas.js` is `CCBoot.js` plus the
 `core`, `actions`, and `shape-nodes` modules. Rebuild it with
-`node scripts/vendor-cocos2d-html5-canvas.mjs <checkout>`.
+`node scripts/vendor-cocos2d-html5-canvas.ts <checkout>`.
 
 `game.js` is an original scene: a `cc.LayerColor` sky and ground, a `cc.DrawNode`
 moon and bobbing lanterns driven by the director scheduler, a `cc.LabelTTF`

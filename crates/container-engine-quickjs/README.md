@@ -22,7 +22,7 @@ ohos_sdk_native="$OHOS_SDK/openharmony/native" \
   --target aarch64-unknown-linux-ohos
 ```
 
-仓库 `scripts/build-native-hosts.mjs` 命令提供了目标编译器、归档工具、bindgen的目标/系统根目录和宿主编译器变量，从而确保 QuickJS 不会意外地从宿主 ABI 绑定构建。
+仓库 `scripts/build-native-hosts.ts` 命令提供了目标编译器、归档工具、bindgen的目标/系统根目录和宿主编译器变量，从而确保 QuickJS 不会意外地从宿主 ABI 绑定构建。
 
 原生定时器使用共享定时器调度器，从宿主获取Unix毫秒时间。显式零值被保留；时钟必须是非负的安全整数。到期的定时器按截止时间顺序运行，若存在平局，则按注册顺序运行。每个回调都是一个独立的原生任务，在下一次回调前有一个Promise/微任务检查点，因此从回调或其微任务中取消操作将在下一次定时器之前生效。在一次轮询期间创建的定时器将等待下一次轮询，包括由Promise创建的零延迟定时器。逾期间隔会合并为每次轮询一个时钟滴答，并将其下一次滴答相对该轮询的时钟进行调度。
 

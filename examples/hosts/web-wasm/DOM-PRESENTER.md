@@ -67,8 +67,8 @@ WeChat conformance oracle.
 Validation commands:
 
 ```bash
-node --test scripts/dom-presenter.test.mjs
-node scripts/dom-presenter-browser-smoke.mjs --out artifacts/dual-renderer/dom-browser-new
+node --test scripts/dom-presenter.test.ts
+node scripts/dom-presenter-browser-smoke.ts --out artifacts/dual-renderer/dom-browser-new
 ```
 
 The browser smoke uses a **synthetic evaluated ViewDocument**. It verifies actual

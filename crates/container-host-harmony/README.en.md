@@ -47,7 +47,7 @@ sample and CMake link boundary live in `examples/hosts/harmony`.
 2D layers without per-command FFI calls.
 
 For a fixed demonstration, build with
-`node scripts/build-native-hosts.mjs --build --platform harmony --profile release --distribution-profile restricted-showcase --showcase-policy /absolute/policy.json --out /private/build.json`.
+`node scripts/build-native-hosts.ts --build --platform harmony --profile release --distribution-profile restricted-showcase --showcase-policy /absolute/policy.json --out /private/build.json`.
 This forwards the runtime's compiled pack/API policy, records its identity in
 capabilities and verifies it in the actual Rust library. The private report
 also hashes both N-API integration libraries. Release debug information is

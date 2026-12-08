@@ -21,7 +21,7 @@ the active developer preview or reuse another task's build output.
 
 ```sh
 node scripts/fixtures/worker-dual-renderer/pack.mjs --out-dir /absolute/new/mixed-pack
-node scripts/build-web-wasm.mjs \
+node scripts/build-web-wasm.ts \
   --pack /absolute/new/mixed-pack \
   --out-dir /absolute/new/mixed-site \
   --execution worker --renderer canvaskit \
@@ -44,7 +44,7 @@ those independently recorded values; the consumer never invents expected pins
 by reading the file under test.
 
 ```sh
-node scripts/worker-dual-renderer-browser-smoke.mjs \
+node scripts/worker-dual-renderer-browser-smoke.ts \
   --site-dir /absolute/new/mixed-site \
   --index-sha256 EXACT_64_LOWERCASE_HEX_FROM_BUILD_RECEIPT \
   --expected-source-commit EXACT_40_LOWERCASE_HEX_CLEAN_BUILD_COMMIT \

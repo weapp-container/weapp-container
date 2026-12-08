@@ -139,7 +139,7 @@ Run the smallest repository baseline after changes:
 ```sh
 pnpm conformance:verify
 pnpm api:inventory:verify
-node scripts/check-toolchain.mjs --strict --json
+node scripts/check-toolchain.ts --strict --json
 ```
 
 Then run the affected packages' build, typecheck, test, test:types, and lint commands before expanding to workspace checks. Auxiliary runtimes, headless browsers, and local tests do not replace official developer-tool or physical-device evidence.

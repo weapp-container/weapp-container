@@ -13,15 +13,11 @@ use std::{
 };
 
 pub const VIEW_SCRIPT_BOOTSTRAP: &str = concat!(
-    include_str!("view/module_runtime.js"),
-    include_str!("view/document_evaluation.js"),
-    include_str!("view/document_rendering.js"),
+    include_guest_bootstrap!("legacy-view.js"),
 );
 /// Separate synchronous ECMAScript profile; legacy WXS retains its own realm.
 pub const MODERN_VIEW_SCRIPT_BOOTSTRAP: &str = concat!(
-    include_str!("modern_view/module_runtime.js"),
-    include_str!("modern_view/document_evaluation.js"),
-    include_str!("modern_view/document_rendering.js"),
+    include_guest_bootstrap!("modern-view.js"),
 );
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

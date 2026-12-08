@@ -10,7 +10,7 @@ property access, own constructor and `for-in` target overrides, and native Array
 observe constructor reads. Actual results are read from `#probe`'s dataset by
 the native QuickJS and V8 simulator engines.
 
-Run `node scripts/wxs-dialect-smoke.mjs --simulator-bin <fresh-dual-engine-bin>`.
+Run `node scripts/wxs-dialect-smoke.ts --simulator-bin <fresh-dual-engine-bin>`.
 The report preserves source/executable hashes, compiler ABI and both actual
 datasets. Source blobs remain unchanged and executable blobs are independent.
 

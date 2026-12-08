@@ -147,7 +147,7 @@ class PackagerBoundaryTests(unittest.TestCase):
 
     def test_packager_requires_the_actual_native_producer_feature_plan(self):
         result = subprocess.run(["node", "--input-type=module", "-e",
-            "import {NATIVE_TARGETS,nativeBuildPlan} from './scripts/lib/sdk-native-features.mjs'; console.log(JSON.stringify(Object.fromEntries(Object.keys(NATIVE_TARGETS).map(target=>[target,nativeBuildPlan(target).features]))));"],
+            "import {NATIVE_TARGETS,nativeBuildPlan} from './scripts/lib/sdk-native-features.ts'; console.log(JSON.stringify(Object.fromEntries(Object.keys(NATIVE_TARGETS).map(target=>[target,nativeBuildPlan(target).features]))));"],
             cwd=ROOT.parents[1], check=True, capture_output=True, text=True)
         plans = json.loads(result.stdout)
         self.assertEqual(set(plans), set(packager.TARGETS))
@@ -205,7 +205,7 @@ class PackagerBoundaryTests(unittest.TestCase):
         self.make_native(LINUX)
         inventory_path=self.licenses/LINUX/"licenses.json"
         inventory=json.loads(inventory_path.read_text())
-        collector={"algorithm":"sha256","sourceFiles":[{"path":"scripts/sdk-licenses.mjs","sha256":"b"*64}]}
+        collector={"algorithm":"sha256","sourceFiles":[{"path":"scripts/sdk-licenses.ts","sha256":"b"*64}]}
         inventory["collector"]=collector;self.write_json(inventory_path,inventory)
         self.package()
         provenance=json.loads((self.out/"provenance.json").read_text())

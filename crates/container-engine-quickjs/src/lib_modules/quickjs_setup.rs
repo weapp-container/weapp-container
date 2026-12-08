@@ -272,7 +272,7 @@ impl QuickJsEngine {
         #[cfg(feature = "testing")]
         let testing = context.with(|ctx| {
             let function = ctx
-                .eval::<rquickjs::Function, _>(include_str!("../testing.js"))
+                .eval::<rquickjs::Function, _>(include_engine_source!("testing.js"))
                 .map_err(|error| {
                     native_execution_error(execution, &ctx, error, EngineErrorCode::Call)
                 })?;
@@ -300,10 +300,10 @@ impl QuickJsEngine {
             let mut rejection_collector = None;
             let mut flush_rejections = None;
             for (index, source) in [
-                include_str!("../../../container-core/src/timer-tasks.js"),
-                include_str!("../../../container-core/src/api-owner.js"),
+                include_guest_source!("timer-tasks.js"),
+                include_guest_source!("api-owner.js"),
                 facade.as_str(),
-                include_str!("../../../container-core/src/host-data-mirror.js"),
+                include_guest_source!("host-data-mirror.js"),
                 container_core::HOST_BRIDGE_BOOTSTRAP,
             ]
             .into_iter()

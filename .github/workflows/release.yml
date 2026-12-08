@@ -402,7 +402,7 @@ jobs:
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            if node scripts/test-npm-consumer.mjs --installer "${{ matrix.installer }}" --version latest; then
+            if node scripts/test-npm-consumer.ts --installer "${{ matrix.installer }}" --version latest; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then sleep 15; fi

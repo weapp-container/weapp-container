@@ -282,7 +282,7 @@ jobs:
         run: |
           pnpm conformance:verify
           pnpm api:inventory:verify
-          node scripts/check-toolchain.mjs --json
+          node scripts/check-toolchain.ts --json
 
       - name: Cache cargo-audit
         id: cargo-audit-cache
@@ -351,4 +351,4 @@ jobs:
           node-version: ${{ matrix.node }}
 
       - name: Verify clean npm consumer
-        run: node scripts/test-npm-consumer.mjs --installer ${{ matrix.installer }} --version latest
+        run: node scripts/test-npm-consumer.ts --installer ${{ matrix.installer }} --version latest

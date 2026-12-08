@@ -56,8 +56,8 @@ N-API, with no per-node calls. Refresh the resource bundle after producing a new
 pack with:
 
 ```sh
-node scripts/sync-harmony-pack.mjs --pack artifacts/reference
-node scripts/sync-harmony-pack.mjs --pack artifacts/reference --check
+node scripts/sync-harmony-pack.ts --pack artifacts/reference
+node scripts/sync-harmony-pack.ts --pack artifacts/reference --check
 ```
 
 Each manifest `render.commit` carries that pack's verified resource closure,
@@ -85,7 +85,7 @@ The native library is supplied explicitly to CMake. The repository build
 entry discovers DevEco, the rustup target toolchain and OpenHarmony clang:
 
 ```sh
-node scripts/build-native-hosts.mjs --build --platform harmony \
+node scripts/build-native-hosts.ts --build --platform harmony \
   --out artifacts/native-host-build-harmony.json
 ```
 
@@ -104,7 +104,7 @@ To compile ArkTS and package an unsigned HAP with the official SDK, use a new
 output directory for each run:
 
 ```sh
-node scripts/build-harmony-hap.mjs \
+node scripts/build-harmony-hap.ts \
   --out artifacts/harmony-hap-local \
   --pack artifacts/reference \
   --bundle com.sonofmagic.weappcontainer.local \
@@ -163,7 +163,7 @@ surface logs, then stops the app:
 WEAPP_CONTAINER_HARMONY_HAP=/path/to/entry-default-unsigned.hap \
 WEAPP_CONTAINER_HARMONY_BUNDLE=com.example.container \
 WEAPP_CONTAINER_HARMONY_ABILITY=EntryAbility \
-node scripts/mobile-runtime-smoke.mjs --platform harmony --out /tmp/harmony-smoke.json
+node scripts/mobile-runtime-smoke.ts --platform harmony --out /tmp/harmony-smoke.json
 ```
 
 The report records the HAP digest, target identity, runtime operations, direct

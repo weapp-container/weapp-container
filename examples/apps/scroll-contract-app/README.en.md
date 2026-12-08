@@ -9,7 +9,7 @@ data-driven scroll commands, wheel and touch input, coordinate taps, selector ge
 intersection observation, page scrolling and navigation cleanup. Its colored
 rectangles make movement and clipping measurable in actual rendered pixels.
 
-Run `node scripts/scrolling-smoke.mjs --help` for the pinned compiler → portable
+Run `node scripts/scrolling-smoke.ts --help` for the pinned compiler → portable
 pack → native QuickJS/V8 regression. The smoke calls the compiled application's own
 event handlers. Observations are written by the app to `scroll:query` and
 `scroll:taps` storage keys, then read through the real `wx` provider. It never
@@ -23,7 +23,7 @@ uses `catchtouchmove` and records the handler without calling `preventDefault`;
 that drag must leave both C and its ancestors unchanged.
 
 ```sh
-node scripts/scrolling-smoke.mjs \
+node scripts/scrolling-smoke.ts \
   --simulator-bin target/debug/weapp-simulator \
   --compiler-root /path/to/isolated/pinned/weapp-vite \
   --compiler-dist-hashes /path/to/independent/compiler-dist-sha256.json \

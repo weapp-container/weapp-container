@@ -41,7 +41,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     (
         "/__weapp/dev/browser-dev-http-control.mjs",
         "text/javascript; charset=utf-8",
-        include_bytes!("browser-dev-http-control.mjs"),
+        include_bytes!(concat!(env!("OUT_DIR"), "/browser-dev-http-control.js")),
     ),
     (
         "/__weapp/dev/worker-session-client.mjs",

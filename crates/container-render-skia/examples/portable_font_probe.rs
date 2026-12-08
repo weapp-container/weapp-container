@@ -1,4 +1,4 @@
-//! Real face conformance input for scripts/test-web-font-metrics.mjs.
+//! Real face conformance input for scripts/test-web-font-metrics.ts.
 use container_render_skia::{
     CanvasService, DisplayMode, LayoutStyle, PageRenderMode, PortableFontData, Rect, RenderNode,
     SkiaRenderer, TextFlowStyle, TextStyle, ValidatedPageRenderMode, WordBreak,

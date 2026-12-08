@@ -52,10 +52,13 @@ export default await defineEslintConfig({
   },
 }, {
   // Legacy operational scripts include browser-evaluated closures and source oracles.
-  files: ['scripts/**/*.{mjs,cjs,ts}', 'tools/documentation/**/*.mjs', 'tools/runtime-artifacts/**/*.mjs', '**/test/**/*.{mjs,ts}', '**/scripts/**/*.mjs'],
+  files: ['scripts/**/*.{mjs,cjs,ts}', 'tools/documentation/**/*.{mjs,ts}', 'tools/runtime-artifacts/**/*.{mjs,ts}', '**/test/**/*.{mjs,ts}', '**/scripts/**/*.{mjs,ts}'],
   rules: {
     'no-undef': 'off',
     'no-unused-vars': 'off',
+    'ts/no-unused-vars': 'off',
+    'ts/consistent-type-definitions': 'off',
+    'ts/no-this-alias': 'off',
     'unused-imports/no-unused-imports': 'off',
     'no-unmodified-loop-condition': 'off',
     'no-restricted-globals': 'off',

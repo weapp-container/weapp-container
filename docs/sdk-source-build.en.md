@@ -34,10 +34,10 @@ The core repository has no `pnpm sdk:build:*` commands. Source builds use the ru
 ### Android
 
 ```sh
-node scripts/sdk-native-build.mjs --target aarch64-linux-android --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target aarch64-linux-android --features quickjs-native-android,skia-gpu-gles
-node scripts/sdk-native-build.mjs --target x86_64-linux-android --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target x86_64-linux-android --features quickjs-native-android,skia-gpu-gles
+node scripts/sdk-native-build.ts --target aarch64-linux-android --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target aarch64-linux-android --features quickjs-native-android,skia-gpu-gles
+node scripts/sdk-native-build.ts --target x86_64-linux-android --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target x86_64-linux-android --features quickjs-native-android,skia-gpu-gles
 node sdk/android/tools/build.mjs --native-root artifacts/sdk/native \
   --licenses-root artifacts/sdk/licenses --pack artifacts/hello-pack \
   --out artifacts/sdk/android
@@ -46,12 +46,12 @@ node sdk/android/tools/build.mjs --native-root artifacts/sdk/native \
 ### iOS
 
 ```sh
-node scripts/sdk-native-build.mjs --target aarch64-apple-ios --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target aarch64-apple-ios --features quickjs-native-ios,skia-gpu-metal
-node scripts/sdk-native-build.mjs --target aarch64-apple-ios-sim --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target aarch64-apple-ios-sim --features quickjs-native-ios,skia-gpu-metal
-node scripts/sdk-native-build.mjs --target x86_64-apple-ios --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target x86_64-apple-ios --features quickjs-native-ios,skia-gpu-metal
+node scripts/sdk-native-build.ts --target aarch64-apple-ios --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target aarch64-apple-ios --features quickjs-native-ios,skia-gpu-metal
+node scripts/sdk-native-build.ts --target aarch64-apple-ios-sim --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target aarch64-apple-ios-sim --features quickjs-native-ios,skia-gpu-metal
+node scripts/sdk-native-build.ts --target x86_64-apple-ios --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target x86_64-apple-ios --features quickjs-native-ios,skia-gpu-metal
 node sdk/ios/tools/build.mjs --native-root artifacts/sdk/native \
   --licenses-root artifacts/sdk/licenses --out artifacts/sdk/ios --install-framework
 ```
@@ -59,8 +59,8 @@ node sdk/ios/tools/build.mjs --native-root artifacts/sdk/native \
 ### Desktop on Apple Silicon
 
 ```sh
-node scripts/sdk-native-build.mjs --target aarch64-apple-darwin --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target aarch64-apple-darwin --features quickjs-native,skia-gpu-metal
+node scripts/sdk-native-build.ts --target aarch64-apple-darwin --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target aarch64-apple-darwin --features quickjs-native,skia-gpu-metal
 node sdk/desktop/tools/build.mjs --target macos-arm64 \
   --native-root artifacts/sdk/native --licenses-root artifacts/sdk/licenses \
   --pack artifacts/hello-pack --out artifacts/sdk/desktop --verify
@@ -92,7 +92,7 @@ flutter run -d <device-id>
 The Contract example consumes a C ABI static library built for the local target. The following commands use Apple Silicon macOS. Use the matching Rust target and output directory for another platform:
 
 ```sh
-node scripts/sdk-native-build.mjs --target aarch64-apple-darwin --out artifacts/sdk/native
+node scripts/sdk-native-build.ts --target aarch64-apple-darwin --out artifacts/sdk/native
 cmake -S sdk/contract/examples/consumer -B artifacts/sdk/contract-consumer \
   -DWEAPP_CONTAINER_SDK_INCLUDE_DIR="$PWD/artifacts/sdk/native/aarch64-apple-darwin" \
   -DWEAPP_CONTAINER_SDK_LIBRARY="$PWD/artifacts/sdk/native/aarch64-apple-darwin/libweapp_container_sdk.a"

@@ -691,12 +691,12 @@ impl ReportProjection {
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
-            "scripts/build-web-wasm.mjs",
-            "scripts/generated-package-closure.mjs",
+            "scripts/build-web-wasm.ts",
+            "scripts/generated-package-closure.ts",
             "examples/hosts/web-wasm/renderer-dependency-pins.json",
-            "scripts/portable-pack.mjs",
-            "scripts/modern-view-pack-resources.mjs",
-            "tools/container-manifest/src/json-integrity.mjs",
+            "scripts/portable-pack.ts",
+            "scripts/modern-view-pack-resources.ts",
+            "tools/container-manifest/src/json-integrity.ts",
         ] {
             need(
                 self.source.source_files.contains_key(required),

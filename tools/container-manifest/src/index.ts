@@ -4,13 +4,13 @@ export type { BuildResult, PackOptions, Diagnostic, Manifest, WxmlDocument, Wxml
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { parse as parseJavaScript } from '@babel/parser';
-import { canonicalize, compareUtf8, sha256 } from './json-integrity.mjs';
-import { buildRendererProfiles, RENDERING_MANIFEST_SCHEMA_VERSION } from './rendering.mjs';
+import { canonicalize, compareUtf8, sha256 } from './json-integrity.ts';
+import { buildRendererProfiles, RENDERING_MANIFEST_SCHEMA_VERSION } from './rendering.ts';
 import { extractWxsDependencySpecifiers } from './wxs-dependencies.ts';
 import { compileWxsModule, compileWxmlExpression, WXS_COMPILER_NAME, WXS_COMPILER_VERSION, WXS_HELPER_ABI_VERSION } from './wxs-compiler.ts';
 import { loadModernViewConfig, compileModernView } from './modern-view.ts';
 
-export { canonicalize, sha256 } from './json-integrity.mjs';
+export { canonicalize, sha256 } from './json-integrity.ts';
 
 /**
  * The portable manifest is deliberately kept independent of the Rust runtime.

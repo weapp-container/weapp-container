@@ -1,6 +1,6 @@
 // Inert bytes and the real producer receipt shape; never native execution evidence.
 import { createHash } from 'node:crypto';
-import { SDK_RELEASE_VERSION } from '../lib/sdk-current-release.mjs';
+import { SDK_RELEASE_VERSION } from '../lib/sdk-current-release.ts';
 
 export function nativeProducerFixture(target = 'aarch64-apple-darwin', { version = SDK_RELEASE_VERSION, sourceCommit = '1'.repeat(40), files = { 'libweapp_container_sdk.a': Buffer.from('inert native fixture only\n') } } = {}) {
   const platform = target.includes('android') ? 'android' : target.includes('ios') ? 'ios' : target.includes('darwin') ? 'macos' : target.includes('windows') ? 'windows' : 'linux';

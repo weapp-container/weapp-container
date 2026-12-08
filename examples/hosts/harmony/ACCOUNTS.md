@@ -135,7 +135,7 @@ Rust-managed namespace after its lock is released, not unrelated account data.
 ## Validation boundary
 
 `node --test scripts/harmony-account-manager.test.mjs
-scripts/harmony-host-services.test.mjs scripts/harmony-live-session.test.mjs
+scripts/harmony-host-services.test.mjs scripts/harmony-live-session.test.ts
 scripts/harmony-recorder-lifecycle.test.mjs scripts/harmony-bluetooth-lifecycle.test.mjs`
 exercises the production manager/session/service code against finite native
 boundaries. It covers sibling gates, rapid and reentrant switches, stale

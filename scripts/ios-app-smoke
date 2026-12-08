@@ -42,11 +42,11 @@ mkdir -p "$out_dir"
 # V8's published iOS simulator archive has a startup snapshot/runtime
 # mismatch. Require the statically verified archive and exact target binding.
 if [[ "$engine" == v8 ]]; then
-  node "$root/scripts/ios-v8-build-inputs.mjs" "$out_dir/v8-build-inputs.json" "$rust_target" "$arch"
+  node "$root/scripts/ios-v8-build-inputs.ts" "$out_dir/v8-build-inputs.json" "$rust_target" "$arch"
 fi
 # Use the locked Skia source cache when no caller-provided source/library path
 # exists. This avoids relying on a missing prebuilt release asset.
-skia_source_dir=$(node "$root/scripts/ios-app-execution-evidence.mjs" skia-inputs "$out_dir" "$root" "$rustup_cargo")
+skia_source_dir=$(node "$root/scripts/ios-app-execution-evidence.ts" skia-inputs "$out_dir" "$root" "$rustup_cargo")
 if [[ -n "$skia_source_dir" ]]; then
   export SKIA_SOURCE_DIR="$skia_source_dir"
   export SKIA_GN_COMMAND="${SKIA_GN_COMMAND:-$skia_source_dir/third_party/gn/gn}"
@@ -54,7 +54,7 @@ if [[ -n "$skia_source_dir" ]]; then
 fi
 # Resolve the environment once and override Cargo config explicitly. The
 # linker consumes only the exact archive selected from this build's messages.
-cargo_target_dir=$(node "$root/scripts/ios-app-execution-evidence.mjs" target-dir "$root" "${CARGO_TARGET_DIR:-}")
+cargo_target_dir=$(node "$root/scripts/ios-app-execution-evidence.ts" target-dir "$root" "${CARGO_TARGET_DIR:-}")
 python3 - "$bundle_id" <<'PY_BUNDLE'
 import re, sys
 if not re.fullmatch(r"[A-Za-z0-9.-]+", sys.argv[1]):
@@ -63,18 +63,18 @@ PY_BUNDLE
 
 # This validates/copies the same checked-in pack used by the Swift package.
 # Override the source to exercise another actual container-pack output.
-node "$root/scripts/sync-ios-portable-pack.mjs" \
+node "$root/scripts/sync-ios-portable-pack.ts" \
   --source "${WEAPP_CONTAINER_IOS_PACK:-$root/examples/hosts/ios/Sources/WeappContainerSmoke/Resources/portable-pack}" \
   --destination "$out_dir/portable-pack"
 
 echo "[ios-app] building Rust staticlib ($rust_target)"
-node "$root/scripts/ios-app-execution-evidence.mjs" begin "$out_dir"
+node "$root/scripts/ios-app-execution-evidence.ts" begin "$out_dir"
 PATH="$(dirname "$rustup_cargo"):$PATH" RUSTC="$rustup_rustc" RUSTDOC="$rustup_rustdoc" \
   IPHONEOS_DEPLOYMENT_TARGET="$deployment_target" \
   cargo build -p container-host-ios --no-default-features --features "ios,metal,$engine_feature" \
     --target "$rust_target" --target-dir "$cargo_target_dir" --locked \
     --message-format=json-render-diagnostics > "$out_dir/cargo-build.jsonl"
-native_archive=$(node "$root/scripts/ios-app-execution-evidence.mjs" archive "$out_dir" \
+native_archive=$(node "$root/scripts/ios-app-execution-evidence.ts" archive "$out_dir" \
   "$out_dir/cargo-build.jsonl" "$cargo_target_dir" "$rust_target" "$engine")
 
 app="$out_dir/WeappContainerApp.app"
@@ -136,7 +136,7 @@ cat > "$app/Info.plist" <<PLIST
 PLIST
 
 codesign --force --sign - "$app" >/dev/null
-node "$root/scripts/ios-app-execution-evidence.mjs" finish "$out_dir" "$app/WeappContainerApp" "$engine" "$app_mode"
+node "$root/scripts/ios-app-execution-evidence.ts" finish "$out_dir" "$app/WeappContainerApp" "$engine" "$app_mode"
 python3 - "$out_dir" "$app" "$run_id" "$bundle_id" "$session_id" "$engine" "$app_mode" <<'PY_PRODUCT'
 import hashlib, json, os, sys
 directory, app, run_id, bundle, session, engine, mode = sys.argv[1:]
@@ -166,7 +166,7 @@ fi
 
 # Borrow the booted simulator, and install a unique task bundle only. Even an
 # explicitly supplied identifier must be absent; never overwrite another app.
-node "$root/scripts/ios-simulator-apps.mjs" "$udid" "$bundle_id"
+node "$root/scripts/ios-simulator-apps.ts" "$udid" "$bundle_id"
 ownership="$out_dir/resources.json"
 write_ownership() {
   python3 - "$ownership" "$udid" "$bundle_id" "${1:-false}" "${2:-}" <<'PY_OWNERSHIP'
@@ -185,7 +185,7 @@ write_ownership false
 finish() {
   original_status=$1
   trap - EXIT INT TERM
-  if ! node "$root/scripts/ios-app-resource-cleanup.mjs" "$ownership" "$out_dir/cleanup.json"; then
+  if ! node "$root/scripts/ios-app-resource-cleanup.ts" "$ownership" "$out_dir/cleanup.json"; then
     echo "[ios-app] task app cleanup failed; resource identity: $ownership" >&2
     exit 1
   fi
@@ -209,7 +209,7 @@ launch_pid=$(python3 -c 'import re,sys; value=sys.stdin.read().strip(); match=re
 write_ownership true "$launch_pid"
 container=$(xcrun simctl get_app_container "$udid" "$bundle_id" data)
 evidence="$container/Library/Caches/weapp-ios-evidence.json"
-node "$root/scripts/ios-app-startup.mjs" "$ownership" "$evidence" "$out_dir" \
+node "$root/scripts/ios-app-startup.ts" "$ownership" "$evidence" "$out_dir" \
   "$session_id" "$engine" "${WEAPP_CONTAINER_IOS_APP_WAIT_SECONDS:-12}"
 if [[ -f "$container/Library/Caches/weapp-ios-frame.png" ]]; then
   cp "$container/Library/Caches/weapp-ios-frame.png" "$out_dir/frame.png"
@@ -217,9 +217,9 @@ fi
 if [[ -f "$container/Library/Caches/weapp-ios-embedding-trace.json" ]]; then
   cp "$container/Library/Caches/weapp-ios-embedding-trace.json" "$out_dir/embedding-trace.json"
 fi
-node "$root/scripts/ios-app-screen.mjs" "$ownership" "$out_dir/app-screen.png" "$out_dir/screen-capture.json"
+node "$root/scripts/ios-app-screen.ts" "$ownership" "$out_dir/app-screen.png" "$out_dir/screen-capture.json"
 cat "$evidence"
-node "$root/scripts/validate-ios-app-evidence.mjs" "$evidence" "$out_dir/portable-pack/manifest.json" "$app_mode"
-node "$root/scripts/ios-app-execution-evidence.mjs" collect "$out_dir" "$out_dir/portable-pack/manifest.json" \
+node "$root/scripts/validate-ios-app-evidence.ts" "$evidence" "$out_dir/portable-pack/manifest.json" "$app_mode"
+node "$root/scripts/ios-app-execution-evidence.ts" collect "$out_dir" "$out_dir/portable-pack/manifest.json" \
   "$udid" "${WEAPP_CONTAINER_IOS_FIXTURE_ID:-portable-pack-reference-v1}"
 echo "[ios-app] passed: direct Rust Skia CAMetalLayer probe emitted; evidence $out_dir/evidence.json"

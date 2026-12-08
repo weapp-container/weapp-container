@@ -8,6 +8,20 @@
 //! globals and a deterministic, host-independent subset of `wx`. Host-visible
 //! side effects are appended to queues and can be drained in one bridge batch.
 
+#[allow(unused_macros)]
+macro_rules! include_guest_source {
+    ($path:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/container-core/src/", $path))
+    };
+}
+
+#[allow(unused_macros)]
+macro_rules! include_engine_source {
+    ($path:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/container-engine-quickjs/src/", $path))
+    };
+}
+
 mod execution;
 mod view;
 use execution::ExecutionControl;
@@ -123,11 +137,11 @@ impl Drop for NativeQuickJs {
 /// registered hooks through the regular batch `Global` call target.
 #[cfg(feature = "quickjs-native")]
 const MINI_PROGRAM_BOOTSTRAP: &str = concat!(
-    include_str!("bootstrap/bootstrap_runtime.js"),
+    include_engine_source!("bootstrap/bootstrap_runtime.js"),
     "\n",
-    include_str!("bootstrap/bootstrap_observers.js"),
+    include_engine_source!("bootstrap/bootstrap_observers.js"),
     "\n",
-    include_str!("bootstrap/bootstrap_components.js"),
+    include_engine_source!("bootstrap/bootstrap_components.js"),
 );
 
 impl std::fmt::Debug for QuickJsEngine {

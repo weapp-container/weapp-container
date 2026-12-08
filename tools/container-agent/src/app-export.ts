@@ -2,7 +2,7 @@ import { chmod, cp, mkdir, mkdtemp, lstat, readFile, readdir, realpath, rename, 
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { makeProject } from '../../../sdk/ios/examples/consumer/make-project.mjs'
-import { SDK_RELEASE_VERSION } from '../../../scripts/lib/sdk-current-release.mjs'
+import { SDK_RELEASE_VERSION } from '../../../scripts/lib/sdk-current-release.ts'
 import { AgentError } from './errors.ts'
 import { copyDirectory, digestArtifact, inside, readJson, writeJson } from './project-io.ts'
 import { readVerifiedRelease, verifyReleasePack } from './release-artifacts.ts'

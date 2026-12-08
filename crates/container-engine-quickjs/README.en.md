@@ -35,7 +35,7 @@ ohos_sdk_native="$OHOS_SDK/openharmony/native" \
   --target aarch64-unknown-linux-ohos
 ```
 
-The repository `scripts/build-native-hosts.mjs` command supplies the target
+The repository `scripts/build-native-hosts.ts` command supplies the target
 compiler, archive tools, bindgen target/sysroot and host compiler variables so
 QuickJS is never built from a host-ABI binding by accident.
 

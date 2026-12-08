@@ -20,7 +20,7 @@ make the first group opaque. The dark control at (10, 240) hides it again.
 The grey control at (100, 240) records actual selector geometry, computed
 opacity, lifecycle, dataset and hits in `group-opacity:observation`.
 
-`node scripts/group-opacity-smoke.mjs --simulator-bin <native-dual-engine-binary>
+`node scripts/group-opacity-smoke.ts --simulator-bin <native-dual-engine-binary>
 --compiler-root <verified-pinned-compiler> --compiler-dist-hashes <dist-map.json>
 --out <report.json>` drives these four states in one session per engine:
 initial, restored, hidden-again, restored-again. The supervisor must publish
@@ -29,7 +29,7 @@ patches, `render.commit`, resolved layout or injected JavaScript. It archives
 and checks every RGBA channel against an independent rectangle plan with
 one byte of alpha-quantization tolerance, then compares engines exactly.
 
-`node scripts/group-opacity-browser-oracle.mjs --package <path/to/package.json>
+`node scripts/group-opacity-browser-oracle.ts --package <path/to/package.json>
 --out <report.json>` captures a separately implemented HTML/CSS model in an
 owned headless Chromium context. It records native computed CSS, real
 coordinate clicks, geometry, screenshots and decoded full RGBA. This is an

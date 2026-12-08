@@ -29,9 +29,9 @@ impl DeviceService {
         options: &DeviceOptions,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let script =
-            container_simulator::tool_distribution_root().join("scripts/device-dev-server.mjs");
+            container_simulator::tool_distribution_root().join("scripts/device-dev-server.ts");
         if !script.is_file() {
-            return Err("ERR_DEV_TOOLS: device-dev-server.mjs is absent".into());
+            return Err("ERR_DEV_TOOLS: device-dev-server.ts is absent".into());
         }
         let mut command = Command::new(&config.node_bin);
         command

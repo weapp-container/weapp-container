@@ -760,7 +760,7 @@ fn watch_adapter_command(
 ) -> Command {
     let mut command = Command::new(node_bin);
     command
-        .arg(workspace_root.join("scripts/simulator-watch.mjs"))
+        .arg(workspace_root.join("scripts/simulator-watch.ts"))
         .arg("--project")
         .arg(project)
         .arg("--wv-bin")

@@ -549,7 +549,7 @@ fn watch_command_uses_public_api_receipt_adapter() {
         args,
         vec![
             Path::new("/tmp/workspace")
-                .join("scripts/simulator-watch.mjs")
+                .join("scripts/simulator-watch.ts")
                 .into_os_string(),
             "--project".into(),
             "/tmp/reference-app".into(),
@@ -1451,9 +1451,9 @@ fn default_vendor_wv_cleanup_stops_wrapper_and_descendant() {
     fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(workspace.join("scripts")).unwrap();
     for script in [
-        "simulator-watch.mjs",
-        "simulator-source-credit.mjs",
-        "simulator-watch-diagnostics.mjs",
+        "simulator-watch.ts",
+        "simulator-source-credit.ts",
+        "simulator-watch-diagnostics.ts",
     ] {
         fs::copy(
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))

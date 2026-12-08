@@ -116,7 +116,7 @@ cargo run --release -p container-simulator -- \
 准备一次固定的公共渲染器/字体依赖项，然后通过 `--renderer-assets`（或 `WEAPP_CONTAINER_RENDERER_ASSETS`）传递资源包：
 
 ```sh
-node scripts/prepare-canvaskit-dev.mjs \
+node scripts/prepare-canvaskit-dev.ts \
   --canvaskit-dir <canvaskit-wasm-0.42.0> \
   --font-file <pinned-NotoSansSC.ttf> --font-license-file <OFL.txt> \
   --out-dir artifacts/dual-renderer-dev-assets

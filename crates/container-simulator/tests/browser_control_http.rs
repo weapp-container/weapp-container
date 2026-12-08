@@ -536,7 +536,7 @@ fn run() -> Result<(), String> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut harness = Harness::new()?;
     let child = Command::new(node)
-        .arg(root.join("scripts/browser-control-http-ledger-client.mjs"))
+        .arg(root.join("scripts/browser-control-http-ledger-client.ts"))
         .current_dir(&root)
         .env(
             "WEAPP_TEST_CONTROL_URL",

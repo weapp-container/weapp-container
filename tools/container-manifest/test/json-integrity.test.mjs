@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { canonicalize, compareUtf8, sha256 } from '../src/json-integrity.mjs';
+import { canonicalize, compareUtf8, sha256 } from '../src/json-integrity.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -79,8 +79,8 @@ test('SHA-256 hashes only the provided byte-view span without coercion', () => {
 test('integrity helper loads from an isolated file with no compiler dependency closure', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'container-json-integrity-'));
   try {
-    const modulePath = path.join(directory, 'json-integrity.mjs');
-    await copyFile(new URL('../src/json-integrity.mjs', import.meta.url), modulePath);
+    const modulePath = path.join(directory, 'json-integrity.ts');
+    await copyFile(new URL('../src/json-integrity.ts', import.meta.url), modulePath);
     const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '--eval', `
       import assert from 'node:assert/strict';
       const { canonicalize, sha256 } = await import(process.argv[1]);

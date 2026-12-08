@@ -17,7 +17,7 @@ module. Rusty V8 downloads the release archive for the target during the
 feature-enabled build. Set `RUSTY_V8_MIRROR`/`RUSTY_V8_ARCHIVE` and
 `RUSTY_V8_ARCHIVE_SHA256` in a reproducible build environment when the archive
 must come from an internal mirror. iOS simulator builds of V8 152.2.0 also
-must pass the repository input contract in `scripts/ios-v8-build-inputs.mjs`.
+must pass the repository input contract in `scripts/ios-v8-build-inputs.ts`.
 It pins the verified archive, `RUSTY_V8_SRC_BINDING_PATH`, snapshot magic, and
 the lite/jitless GN recipe, and explicitly blocks when any required input is
 missing.

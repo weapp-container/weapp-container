@@ -31,4 +31,4 @@ jobs:
           mkdir "$RUNNER_TEMP/source-scanner"
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/source-scanner" gitleaks
       - name: Scan complete fetched history with reviewed fixture policy
-        run: node scripts/scan-public-source.mjs --root . --scanner "$RUNNER_TEMP/source-scanner/gitleaks" --mode history
+        run: node scripts/scan-public-source.ts --root . --scanner "$RUNNER_TEMP/source-scanner/gitleaks" --mode history

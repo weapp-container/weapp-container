@@ -6,7 +6,7 @@ target_compile_features(weapp_container PRIVATE cxx_std_17)
 target_include_directories(weapp_container PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(weapp_container PRIVATE WEAPP_CONTAINER_ANDROID_SKIA_GPU_GLES=1)
 
-# The Rust cdylib is produced by scripts/build-native-hosts.mjs and copied into
+# The Rust cdylib is produced by scripts/build-native-hosts.ts and copied into
 # this directory before an Android Gradle build.  Keeping the location
 # explicit prevents Gradle from silently selecting a stale architecture.
 set(WEAPP_CONTAINER_ANDROID_RUST_LIB "" CACHE FILEPATH "Legacy arm64 path to libcontainer_host_android.so")

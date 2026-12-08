@@ -34,10 +34,10 @@ portable pack 必须是运行库支持的格式。普通小程序源目录不能
 ### Android
 
 ```sh
-node scripts/sdk-native-build.mjs --target aarch64-linux-android --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target aarch64-linux-android --features quickjs-native-android,skia-gpu-gles
-node scripts/sdk-native-build.mjs --target x86_64-linux-android --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target x86_64-linux-android --features quickjs-native-android,skia-gpu-gles
+node scripts/sdk-native-build.ts --target aarch64-linux-android --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target aarch64-linux-android --features quickjs-native-android,skia-gpu-gles
+node scripts/sdk-native-build.ts --target x86_64-linux-android --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target x86_64-linux-android --features quickjs-native-android,skia-gpu-gles
 node sdk/android/tools/build.mjs --native-root artifacts/sdk/native \
   --licenses-root artifacts/sdk/licenses --pack artifacts/hello-pack \
   --out artifacts/sdk/android
@@ -46,12 +46,12 @@ node sdk/android/tools/build.mjs --native-root artifacts/sdk/native \
 ### iOS
 
 ```sh
-node scripts/sdk-native-build.mjs --target aarch64-apple-ios --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target aarch64-apple-ios --features quickjs-native-ios,skia-gpu-metal
-node scripts/sdk-native-build.mjs --target aarch64-apple-ios-sim --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target aarch64-apple-ios-sim --features quickjs-native-ios,skia-gpu-metal
-node scripts/sdk-native-build.mjs --target x86_64-apple-ios --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target x86_64-apple-ios --features quickjs-native-ios,skia-gpu-metal
+node scripts/sdk-native-build.ts --target aarch64-apple-ios --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target aarch64-apple-ios --features quickjs-native-ios,skia-gpu-metal
+node scripts/sdk-native-build.ts --target aarch64-apple-ios-sim --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target aarch64-apple-ios-sim --features quickjs-native-ios,skia-gpu-metal
+node scripts/sdk-native-build.ts --target x86_64-apple-ios --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target x86_64-apple-ios --features quickjs-native-ios,skia-gpu-metal
 node sdk/ios/tools/build.mjs --native-root artifacts/sdk/native \
   --licenses-root artifacts/sdk/licenses --out artifacts/sdk/ios --install-framework
 ```
@@ -59,8 +59,8 @@ node sdk/ios/tools/build.mjs --native-root artifacts/sdk/native \
 ### Apple Silicon 上的 Desktop
 
 ```sh
-node scripts/sdk-native-build.mjs --target aarch64-apple-darwin --out artifacts/sdk/native
-node scripts/sdk-licenses.mjs --target aarch64-apple-darwin --features quickjs-native,skia-gpu-metal
+node scripts/sdk-native-build.ts --target aarch64-apple-darwin --out artifacts/sdk/native
+node scripts/sdk-licenses.ts --target aarch64-apple-darwin --features quickjs-native,skia-gpu-metal
 node sdk/desktop/tools/build.mjs --target macos-arm64 \
   --native-root artifacts/sdk/native --licenses-root artifacts/sdk/licenses \
   --pack artifacts/hello-pack --out artifacts/sdk/desktop --verify
@@ -92,7 +92,7 @@ flutter run -d <device-id>
 Contract 示例消费本机编译的 C ABI 静态库。以下命令以 Apple Silicon macOS 为例，其他目标使用对应的 Rust target 和生成目录：
 
 ```sh
-node scripts/sdk-native-build.mjs --target aarch64-apple-darwin --out artifacts/sdk/native
+node scripts/sdk-native-build.ts --target aarch64-apple-darwin --out artifacts/sdk/native
 cmake -S sdk/contract/examples/consumer -B artifacts/sdk/contract-consumer \
   -DWEAPP_CONTAINER_SDK_INCLUDE_DIR="$PWD/artifacts/sdk/native/aarch64-apple-darwin" \
   -DWEAPP_CONTAINER_SDK_LIBRARY="$PWD/artifacts/sdk/native/aarch64-apple-darwin/libweapp_container_sdk.a"

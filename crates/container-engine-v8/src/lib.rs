@@ -5,6 +5,20 @@
 //! modules in an actual isolate. The two modes are intentionally explicit:
 //! no host can silently turn a requested V8 runtime into a different engine.
 
+#[allow(unused_macros)]
+macro_rules! include_guest_source {
+    ($path:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/container-core/src/", $path))
+    };
+}
+
+#[allow(unused_macros)]
+macro_rules! include_engine_source {
+    ($path:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/container-engine-v8/src/bootstrap/", $path))
+    };
+}
+
 use std::fmt;
 #[cfg(feature = "v8-native")]
 use std::time::Instant as TurnSchedulerInstant;
@@ -21,11 +35,11 @@ pub enum EngineMode {
 
 #[cfg(feature = "v8-native")]
 const MINI_PROGRAM_BOOTSTRAP: &str = concat!(
-    include_str!("bootstrap/bootstrap_runtime.js"),
+    include_engine_source!("bootstrap_runtime.js"),
     "\n",
-    include_str!("bootstrap/bootstrap_observers.js"),
+    include_engine_source!("bootstrap_observers.js"),
     "\n",
-    include_str!("bootstrap/bootstrap_components.js"),
+    include_engine_source!("bootstrap_components.js"),
 );
 
 /// Whether this crate was compiled with the real rusty_v8 provider. Hosts can

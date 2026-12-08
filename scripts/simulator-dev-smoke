@@ -4,4 +4,4 @@
 # CI while allowing contributors to run `scripts/simulator-dev-smoke` directly.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-exec node "$root/scripts/simulator-dev-smoke.mjs" "$@"
+exec node "$root/scripts/simulator-dev-smoke.ts" "$@"

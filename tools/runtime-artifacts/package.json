@@ -6,10 +6,10 @@
   "description": "Local verified packaging tools for Weapp Container runtime distributions",
   "scripts": {
     "test": "python3 -m unittest discover -s test -p \"test_*.py\" -v && node --test test/*.test.mjs",
-    "check": "node --check tools/package-artifacts.mjs && node --check tools/verify-offline.mjs && node --check tools/publish.mjs",
-    "package:runtime": "node tools/package-artifacts.mjs",
-    "verify:offline": "node tools/verify-offline.mjs",
-    "typecheck": "node --check tools/package-artifacts.mjs && node --check tools/verify-offline.mjs && node --check tools/publish.mjs"
+    "check": "node --check tools/package-artifacts.ts && node --check tools/verify-offline.ts && node --check tools/publish.ts",
+    "package:runtime": "node tools/package-artifacts.ts",
+    "verify:offline": "node tools/verify-offline.ts",
+    "typecheck": "node --check tools/package-artifacts.ts && node --check tools/verify-offline.ts && node --check tools/publish.ts"
   },
   "engines": {
     "node": ">=24.22.2 <25"

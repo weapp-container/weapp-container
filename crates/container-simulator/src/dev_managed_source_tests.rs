@@ -463,7 +463,7 @@ fn legacy_supervisor_keeps_actual_child_owner_and_stops_it_before_cleanup() {
     let heartbeat = fixture.root.join("legacy-watcher-heartbeat");
     let quoted_heartbeat = format!("'{}'", heartbeat.to_string_lossy().replace('\'', "'\\''"));
     fs::write(
-        scripts.join("simulator-watch.mjs"),
+        scripts.join("simulator-watch.ts"),
         format!(
             "#!/bin/sh\nset -eu\ntrap 'exit 0' TERM INT\nwhile :; do printf tick >> {quoted_heartbeat}; sleep 0.02; done\n"
         ),

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const policy = JSON.parse(readFileSync(new URL('../policy.json', import.meta.url)));
-import { publishVerifiedRelease, publicationOptions } from '../tools/publish.mjs';
+import { publishVerifiedRelease, publicationOptions } from '../tools/publish.ts';
 
 const plan = { repository: 'weapp-container/weapp-container', tag: `runtime-v${policy.runtimeVersion}`,
   sourceCommit: 'a'.repeat(40), files: [{ name: 'manifest.json', size: 23, sha256: 'b'.repeat(64) }] };

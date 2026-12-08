@@ -139,7 +139,7 @@ pnpm exec weapp-container-agent release publish --project . --version 0.1.0 --co
 ```sh
 pnpm conformance:verify
 pnpm api:inventory:verify
-node scripts/check-toolchain.mjs --strict --json
+node scripts/check-toolchain.ts --strict --json
 ```
 
 随后运行相关包的 build、typecheck、test、test:types 和 lint，再扩展到工作区检查。辅助 runtime、headless 浏览器和本地测试不能替代官方开发者工具或物理设备证据。

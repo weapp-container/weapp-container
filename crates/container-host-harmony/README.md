@@ -20,5 +20,5 @@ HarmonyOS ArkTS/N-API/FFI 宿主边界。ArkTS 调用者使用共享的
 `weapp_container_harmony_host_canvas_snapshot` 通过 UTF-8 canvas id 读取独立提交的 `wx.canvas.draw` 绘制表面，从而使 ArkUI 在无需每次命令都调用 FFI 的情况下呈现页面和 Canvas 2D 图层。
 
 对于固定演示，使用以下命令构建：
-`node scripts/build-native-hosts.mjs --build --platform harmony --profile release --distribution-profile restricted-showcase --showcase-policy /absolute/policy.json --out /private/build.json`。
+`node scripts/build-native-hosts.ts --build --platform harmony --profile release --distribution-profile restricted-showcase --showcase-policy /absolute/policy.json --out /private/build.json`。
 该命令会转发运行时的编译包/API策略，将其身份记录在capabilities中，并在实际的Rust库中进行验证。私有报告还会对两个N-API集成库进行哈希处理。发布版本的调试信息已被剥离，构建路径也已重映射。受限状态观察仅暴露给原生呈现所有者所需的会话/页面身份以及视图/渲染修订信息；页面数据、开发细节以及诊断页面/Canvas快照均不可用。完整分发保留其原有的API。

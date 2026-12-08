@@ -105,16 +105,16 @@ impl NativeV8 {
         for (name, source) in [
             (
                 "timer-tasks",
-                include_str!("../../../container-core/src/timer-tasks.js"),
+                include_guest_source!("timer-tasks.js"),
             ),
             (
                 "api-owner",
-                include_str!("../../../container-core/src/api-owner.js"),
+                include_guest_source!("api-owner.js"),
             ),
             ("mini-program", facade.as_str()),
             (
                 "host-data-mirror",
-                include_str!("../../../container-core/src/host-data-mirror.js"),
+                include_guest_source!("host-data-mirror.js"),
             ),
             ("host-bridge", container_core::HOST_BRIDGE_BOOTSTRAP),
         ] {
@@ -935,10 +935,13 @@ fn exception_message(
 }
 
 #[cfg(all(test, feature = "v8-native"))]
+#[path = "../api_delivery_tests.rs"]
 mod api_delivery_tests;
 #[cfg(all(test, feature = "v8-native"))]
+#[path = "../console_tests.rs"]
 mod console_tests;
 #[cfg(all(test, feature = "v8-native"))]
+#[path = "../event_channel_tests.rs"]
 mod event_channel_tests;
 
 #[cfg(all(test, feature = "v8-native"))]
@@ -960,6 +963,7 @@ mod animation_tests {
 }
 
 #[cfg(all(test, feature = "v8-native"))]
+#[path = "../host_environment_tests.rs"]
 mod host_environment_tests;
 #[cfg(test)]
 #[path = "../lib_tests.rs"]
@@ -1020,5 +1024,6 @@ mod log_manager_tests {
 }
 
 #[cfg(all(test, feature = "v8-native"))]
+#[path = "../buffer_url_retirement_tests.rs"]
 mod buffer_url_retirement_tests;
 

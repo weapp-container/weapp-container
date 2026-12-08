@@ -23,7 +23,7 @@ template and live AppService data, including `onLoad/setData`; it does not
 substitute a test rectangle. Refresh the checked-in fixture with:
 
 ```sh
-node scripts/sync-android-portable-pack.mjs --source artifacts/reference
+node scripts/sync-android-portable-pack.ts --source artifacts/reference
 ```
 
 The pack is an input fixture for the host smoke. It does not turn an Android
@@ -150,7 +150,7 @@ Build a clean, source-bound APK and retain its build receipt outside the
 checkout. The default `dev` profile produces a debuggable APK:
 
 ```sh
-node scripts/build-android-apk.mjs \
+node scripts/build-android-apk.ts \
   --out-dir /absolute/path/to/android-build \
   --engine quickjs
 ```
@@ -160,7 +160,7 @@ release variant. The sample project leaves signing to the embedding application,
 so this output is explicitly unsigned and must be signed before distribution:
 
 ```sh
-node scripts/build-android-apk.mjs \
+node scripts/build-android-apk.ts \
   --out-dir /absolute/path/to/android-release \
   --engine quickjs \
   --profile release
@@ -177,7 +177,7 @@ When the Android native library was produced on another host, reuse its
 source-bound native receipt and exact `.so` instead of rebuilding it locally:
 
 ```sh
-node scripts/build-android-apk.mjs \
+node scripts/build-android-apk.ts \
   --out-dir /absolute/path/to/android-build \
   --engine v8 \
   --profile dev \
@@ -193,7 +193,7 @@ receipt hash in the APK build report.
 Run the source-bound APK on an explicitly selected target:
 
 ```sh
-node scripts/mobile-runtime-smoke.mjs --platform android \
+node scripts/mobile-runtime-smoke.ts --platform android \
   --android-apk /absolute/path/to/android-build/app-debug.apk \
   --build-receipt /absolute/path/to/android-build/android-apk-build.json \
   --expected-source-commit "$(git rev-parse HEAD)" \
@@ -206,7 +206,7 @@ inventory, Rust ABI, Gradle output and APK hash all match the executed APK.
 For lower-level native boundary diagnostics, build the native artifact directly:
 
 ```sh
-node scripts/build-native-hosts.mjs --build --platform android --engine quickjs \
+node scripts/build-native-hosts.ts --build --platform android --engine quickjs \
   --out /absolute/path/to/android-native-build.json
 ```
 
@@ -235,7 +235,7 @@ Build the 32-bit Rust host explicitly when it is needed outside the demo
 packager:
 
 ```sh
-node scripts/build-native-hosts.mjs --build --platform android \
+node scripts/build-native-hosts.ts --build --platform android \
   --android-abi armeabi-v7a --out artifacts/android-armv7.json
 ```
 
@@ -258,7 +258,7 @@ For the bundled reference fixture, add the explicit interaction plan on a
 selected official emulator and a debuggable APK:
 
 ```sh
-node scripts/mobile-runtime-smoke.mjs --platform android \
+node scripts/mobile-runtime-smoke.ts --platform android \
   --android-apk /absolute/path/to/app-debug.apk \
   --engine quickjs --out /absolute/path/to/android-reference-smoke.json
 ```

@@ -22,8 +22,8 @@ bundle step.
 Refresh or check that fixture from the repository root:
 
 ```sh
-node scripts/sync-ios-portable-pack.mjs
-node scripts/sync-ios-portable-pack.mjs --check
+node scripts/sync-ios-portable-pack.ts
+node scripts/sync-ios-portable-pack.ts --check
 scripts/test-ios-portable-pack
 scripts/test-ios-container-session
 ```

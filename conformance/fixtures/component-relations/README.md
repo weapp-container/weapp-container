@@ -21,7 +21,7 @@ cargo run -p container-simulator -- dev \
 
 ```sh
 cargo build -p container-simulator --features v8-native --locked
-node scripts/component-relations-smoke.mjs \
+node scripts/component-relations-smoke.ts \
   --simulator-bin target/debug/weapp-simulator \
   --out artifacts/component-relations.json
 ```

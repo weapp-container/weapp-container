@@ -15,11 +15,11 @@
 4. Review English versions, parameters, licensing, platform status, limitations, and code against the current Chinese page, then record its summary and source hash.
 
 ```sh
-node tools/documentation/review.mjs --page docs/example.md --chinese-summary "本页已复核的中文内容摘要"
-node tools/documentation/check.mjs
+node tools/documentation/review.ts --page docs/example.md --chinese-summary "本页已复核的中文内容摘要"
+node tools/documentation/check.ts
 ```
 
-The summary records a review; it does not guarantee machine translation quality. Do not refresh hashes merely to silence CI. The core checkout can also run `node tools/documentation/check-workspace.mjs` to check its pinned SDKs and website. The organization's `.github` repository runs its own checks.
+The summary records a review; it does not guarantee machine translation quality. Do not refresh hashes merely to silence CI. The core checkout can also run `node tools/documentation/check-workspace.ts` to check its pinned SDKs and website. The organization's `.github` repository runs its own checks.
 
 <a id="网站快照"></a>
 ## Website snapshots
@@ -32,8 +32,8 @@ An independent website build verifies original and derived hashes, resources, an
 ## Checks and tests
 
 ```sh
-node --test tools/documentation/check.test.mjs
-node tools/documentation/check.mjs
+node --test tools/documentation/check.test.ts
+node tools/documentation/check.ts
 ```
 
 The checker rejects missing pairs, stale Chinese identities, unclassified documents, wrong-language links, broken relative links or fragments, and modified fixed inputs. Website checks cover complete routing, search, SEO, code highlighting, and snapshots. Record the actual scope of examples that need platform toolchains. Documentation changes do not establish new platform support.

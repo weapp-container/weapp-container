@@ -32,53 +32,49 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         CONFORMANCE_GUEST_CAPTURE,
         RECEIVER_CAPTURE_BODY,
         facade,
-        include_str!("error-notifications.js"),
-        include_str!("page-not-found-notifications.js"),
-        include_str!("unhandled-rejections.js"),
-        include_str!("window-resize-notifications.js"),
-        include_str!("host-layout-notifications.js"),
-        include_str!("finite-notifications.js"),
-        include_str!("storage.js"),
-        include_str!("animation.js"),
-        include_str!("image-decode.js"),
-        include_str!("webgl-raster.js"),
-        include_str!("webgl.js"),
-        concat!(
-            include_str!("webassembly/binary_reader.js"),
-            include_str!("webassembly/execution_engine.js"),
-            include_str!("webassembly/api_wrappers.js"),
-        ),
-        include_str!("canvas.js"),
-        include_str!("owned-canvas.js"),
-        include_str!("dev-console.js"),
-        include_str!("log-manager.js"),
-        include_str!("event-channel.js"),
-        include_str!("tab-bar.js"),
-        include_str!("random-values.js"),
-        include_str!("buffer-url.js"),
+        include_guest_source!("error-notifications.js"),
+        include_guest_source!("page-not-found-notifications.js"),
+        include_guest_source!("unhandled-rejections.js"),
+        include_guest_source!("window-resize-notifications.js"),
+        include_guest_source!("host-layout-notifications.js"),
+        include_guest_source!("finite-notifications.js"),
+        include_guest_source!("storage.js"),
+        include_guest_source!("animation.js"),
+        include_guest_source!("image-decode.js"),
+        include_guest_source!("webgl-raster.js"),
+        include_guest_source!("webgl.js"),
+        include_guest_bootstrap!("webassembly.js"),
+        include_guest_source!("canvas.js"),
+        include_guest_source!("owned-canvas.js"),
+        include_guest_source!("dev-console.js"),
+        include_guest_source!("log-manager.js"),
+        include_guest_source!("event-channel.js"),
+        include_guest_source!("tab-bar.js"),
+        include_guest_source!("random-values.js"),
+        include_guest_source!("buffer-url.js"),
         "\nconst __receiver_page_table = __container_page_instances;\nconst __receiver_scope_table = __container_component_scopes;\n",
-        include_str!("app-service-environment-exports.js"),
-        include_str!("page-mirror.js"),
-        include_str!("turn-scheduler.js"),
+        include_guest_source!("app-service-environment-exports.js"),
+        include_guest_source!("page-mirror.js"),
+        include_guest_source!("turn-scheduler.js"),
         CONFORMANCE_GUEST_OBSERVER,
-        include_str!("component-events.js"),
-        include_str!("component-presentation.js"),
-        include_str!("component-relations.js"),
-        include_str!("media-query-observers.js"),
-        include_str!("intersection-observers.js"),
-        include_str!("selector-query.js"),
-        include_str!("route-transaction.js"),
-        include_str!("lifecycle-notifications.js"),
-        include_str!("game-runtime.js"),
-        include_str!("performance.js"),
-        include_str!("component-pages.js"),
-        include_str!("modules.js"),
+        include_guest_source!("component-events.js"),
+        include_guest_source!("component-presentation.js"),
+        include_guest_source!("component-relations.js"),
+        include_guest_source!("media-query-observers.js"),
+        include_guest_source!("intersection-observers.js"),
+        include_guest_source!("selector-query.js"),
+        include_guest_source!("route-transaction.js"),
+        include_guest_source!("lifecycle-notifications.js"),
+        include_guest_source!("game-runtime.js"),
+        include_guest_source!("performance.js"),
+        include_guest_source!("component-pages.js"),
+        include_guest_source!("modules.js"),
         "\nconst __host_install_environment = (function() {\n",
-        include_str!("host-environment-install.js"),
+        include_guest_source!("host-environment-install.js"),
         "\n})();\n",
-        include_str!("receiver-event-dispatch.js"),
+        include_guest_source!("receiver-event-dispatch.js"),
         "\nconst __host_batch_call = ",
-        include_str!("engine-batch-call.js"),
+        include_guest_source!("engine-batch-call.js"),
         ";\nreturn { batchCall: __host_batch_call, trackPromiseRejection: __container_unhandled_rejections.track, flushUnhandledRejections: __container_unhandled_rejections.flush, installHostEnvironment: __host_install_environment, captureReceiverIncarnations: __receiver_capture, createReceiverEventDispatcher: __receiver_event_dispatcher, bindEventChannel: __container_event_channels.bind, dispatchLifecycleNotification: __container_lifecycle_notifications.dispatch, dispatchRouteNotification: function(name,payload) { return name === 'before' ? __container_routes.before(payload) : name === 'after' ? __container_routes.after(payload) : false; } };\n})()",
     ]
     .concat()
@@ -434,7 +430,7 @@ const CONFORMANCE_GUEST_CAPTURE: &str = r#"
 const CONFORMANCE_GUEST_CAPTURE: &str = "";
 
 #[cfg(feature = "conformance-observation")]
-const CONFORMANCE_GUEST_OBSERVER: &str = include_str!("conformance-guest-observation.js");
+const CONFORMANCE_GUEST_OBSERVER: &str = include_guest_source!("conformance-guest-observation.js");
 #[cfg(not(feature = "conformance-observation"))]
 const CONFORMANCE_GUEST_OBSERVER: &str = "";
 
@@ -507,12 +503,12 @@ const RECEIVER_CAPTURE_BODY: &str = r#"
 "#;
 
 #[cfg(feature = "conformance-observation")]
-const CONFORMANCE_EXCEPTION_JOURNAL: &str = include_str!("conformance-exceptions.js");
+const CONFORMANCE_EXCEPTION_JOURNAL: &str = include_guest_source!("conformance-exceptions.js");
 #[cfg(not(feature = "conformance-observation"))]
 const CONFORMANCE_EXCEPTION_JOURNAL: &str = "const __container_conformance_exceptions = null;\n";
 
 #[cfg(feature = "conformance-observation")]
-const CONFORMANCE_RUNTIME_LOG_JOURNAL: &str = include_str!("conformance-runtime-logs.js");
+const CONFORMANCE_RUNTIME_LOG_JOURNAL: &str = include_guest_source!("conformance-runtime-logs.js");
 #[cfg(not(feature = "conformance-observation"))]
 const CONFORMANCE_RUNTIME_LOG_JOURNAL: &str =
     "const __container_conformance_runtime_logs = null;\n";

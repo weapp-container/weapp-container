@@ -33,7 +33,7 @@
   "sideEffects": false,
   "scripts": {
     "dev": "tsdown -w",
-    "build": "tsdown && node scripts/generate-compatibility-baseline.mjs",
+    "build": "tsdown && node scripts/generate-compatibility-baseline.ts",
     "test": "vitest run",
     "test:dev": "vitest",
     "typecheck": "tsc -p tsconfig.json",

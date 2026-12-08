@@ -62,7 +62,7 @@ Static products can explicitly negotiate same-Worker DOM/Skia transactions with
 [`rendererTransitions: {"version":"1.0"}`](../../../docs/worker-presenter-transactions.md).
 This opt-in does not enable ordinary simulator browser-auto.
 
-`node --test scripts/worker-product-entry.test.mjs` checks direct bootstrap and
+`node --test scripts/worker-product-entry.test.ts` checks direct bootstrap and
 wrong-realm contracts. These authored tests use owner doubles and do not stand
 in for the actual retained default-entry browser gate. The prior standalone
 Worker probe uses its own harness and does not establish product presentation.
@@ -132,7 +132,7 @@ on WebGL2. Neither mode establishes full WeChat parity or Web V8 support.
 Build a portable pack first, then build a new static output directory:
 
 ```sh
-node scripts/build-web-wasm.mjs \
+node scripts/build-web-wasm.ts \
   --execution legacy \
   --pack /absolute/path/to/portable-pack \
   --out-dir /absolute/path/to/new-web-output \
@@ -168,7 +168,7 @@ verification.
 The same pinned files can be prepared for the native development simulator:
 
 ```sh
-node scripts/prepare-canvaskit-dev.mjs \
+node scripts/prepare-canvaskit-dev.ts \
   --canvaskit-dir /absolute/path/to/canvaskit-wasm-0.42.0 \
   --font-file /absolute/path/to/NotoSansSC.ttf \
   --font-license-file /absolute/path/to/OFL.txt \
@@ -199,7 +199,7 @@ This confirms matching runtime and browser state, not physical GPU completion.
 Context loss pauses input, and recovery redraws before enabling input again.
 
 Run the owned development browser gate with
-`node scripts/simulator-canvaskit-browser-smoke.mjs --binary
+`node scripts/simulator-canvaskit-browser-smoke.ts --binary
 /absolute/path/to/release/weapp-simulator --renderer-assets
 /absolute/path/to/renderer-assets --out /absolute/path/to/new-evidence`.
 It copies the reference project into its own temporary directory, starts an
@@ -266,7 +266,7 @@ Cancellation or timeout terminates only that command's owned process group.
 
 The builder freezes source before validating or copying the portable pack. It
 imports the validator only from that snapshot: `portable-pack.mjs`, its modern
-View resource helper and the Node-only `json-integrity.mjs` helper. This closure
+View resource helper and the Node-only `json-integrity.ts` helper. This closure
 needs no npm compiler dependencies and never executes the original checkout's
 validator helpers. `build-report.json.packValidator` records its entry point,
 individual file hashes and combined source hash. The builder checks these bytes
@@ -427,7 +427,7 @@ and nearest sampling. Background images, non-solid border styles and shadow
 painting remain unsupported. Native renderer and DevTools visual
 agreement require independent conformance evidence.
 
-Run the contract tests with `node --test scripts/canvaskit-presenter.test.mjs`.
+Run the contract tests with `node --test scripts/canvaskit-presenter.test.ts`.
 The real CanvasKit CPU API preflight requires explicit
 `WEAPP_CONTAINER_TEST_CANVASKIT_DIR` (the unpacked package directory) and
 `WEAPP_CONTAINER_TEST_CANVASKIT_FONT` (the pinned Noto Sans SC file). It verifies
@@ -436,13 +436,13 @@ missing paths produce a blocked skip. This CPU preflight and test-double
 ownership tests do not establish browser, WebGL or GPU acceptance.
 
 Run the actual static embedding smoke on a completed build with
-`node scripts/web-wasm-browser-smoke.mjs --site-dir /absolute/path/to/new-web-output
+`node scripts/web-wasm-browser-smoke.ts --site-dir /absolute/path/to/new-web-output
 --out-dir /absolute/path/to/new-smoke-output`. It uses one owned headless browser
 and ephemeral localhost server, and saves screenshots, runtime traces, driver
 receipts and cleanup results. A headless WebGL driver may use software; its
 reported GPU surface does not establish physical hardware evidence.
 
-`scripts/border-box-browser-smoke.mjs` replays the exact accepted Rust frame
+`scripts/border-box-browser-smoke.ts` replays the exact accepted Rust frame
 exports from `container-runtime/tests/border_box.rs`; set
 `WEAPP_CONTAINER_BORDER_EVIDENCE_DIR` while running that test with both real
 engine features. The browser gate requires all 14 cases for both QuickJS and V8
@@ -450,7 +450,7 @@ engine features. The browser gate requires all 14 cases for both QuickJS and V8
 clips, transforms and the limited saved DevTools shared-style values:
 
 ```sh
-node scripts/border-box-browser-smoke.mjs \
+node scripts/border-box-browser-smoke.ts \
   --frames-dir /absolute/path/to/accepted-border-frames \
   --canvaskit-dir /absolute/path/to/canvaskit/bin/full \
   --font /absolute/path/to/NotoSansSC.ttf \

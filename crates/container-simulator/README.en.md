@@ -197,7 +197,7 @@ Prepare the pinned public renderer/font dependencies once, then pass the asset
 bundle with `--renderer-assets` (or `WEAPP_CONTAINER_RENDERER_ASSETS`):
 
 ```sh
-node scripts/prepare-canvaskit-dev.mjs \
+node scripts/prepare-canvaskit-dev.ts \
   --canvaskit-dir <canvaskit-wasm-0.42.0> \
   --font-file <pinned-NotoSansSC.ttf> --font-license-file <OFL.txt> \
   --out-dir artifacts/dual-renderer-dev-assets

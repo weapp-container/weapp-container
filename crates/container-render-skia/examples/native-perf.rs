@@ -3,7 +3,7 @@
 //! This is deliberately a small host-side probe rather than a synthetic Node
 //! benchmark. It owns the same `RenderFrame` batch that a host submits to the
 //! renderer and reports timings for the configured Skia backend. The JSON is
-//! consumed by `scripts/perf-native-render.mjs`, which combines it with the
+//! consumed by `scripts/perf-native-render.ts`, which combines it with the
 //! protocol measurements.
 
 use container_render_skia::{Color, Rect, RenderFrame, RenderNode, Renderer, SkiaRenderer};

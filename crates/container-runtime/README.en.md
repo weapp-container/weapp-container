@@ -235,7 +235,7 @@ update authorization are disabled in this distribution. Host messages remain
 available when the corresponding application APIs are allowed.
 
 Use `--distribution-profile restricted-showcase --showcase-policy /absolute/policy.json`
-with `scripts/build-web-wasm.mjs` or `scripts/sdk-native-build.mjs`. These
+with `scripts/build-web-wasm.ts` or `scripts/sdk-native-build.ts`. These
 producers require release mode with view diagnostics off, retain a canonical
 policy privately and verify its identity in the compiled artifact. Reports and
 archives carry `distributionProfile` and `policySha256`; consumers require an

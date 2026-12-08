@@ -320,11 +320,11 @@ mod tests {
                 .map(|(path, _)| *path)
                 .collect::<Vec<_>>(),
             vec![
-                "scripts/browser-dev-artifacts-cli.mjs",
-                "scripts/browser-dev-artifacts.mjs",
-                "scripts/build-web-wasm.mjs",
-                "scripts/generated-package-closure.mjs",
-                "scripts/lib/showcase-policy.mjs",
+                "scripts/browser-dev-artifacts-cli.ts",
+                "scripts/browser-dev-artifacts.ts",
+                "scripts/build-web-wasm.ts",
+                "scripts/generated-package-closure.ts",
+                "scripts/lib/showcase-policy.ts",
                 "examples/hosts/web-wasm/renderer-dependency-pins.json",
             ]
         );
@@ -362,7 +362,7 @@ mod tests {
         let fixture = Fixture::new(STATIC);
         let tools = ArtifactToolSnapshot::stage(&fixture.root, "tools").unwrap();
         fs::write(
-            tools.root().join("scripts/browser-dev-artifacts.mjs"),
+            tools.root().join("scripts/browser-dev-artifacts.ts"),
             "export {}\n",
         )
         .unwrap();

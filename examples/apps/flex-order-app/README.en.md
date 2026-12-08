@@ -15,7 +15,7 @@ in `flex-order:observation`. Row, column and wrapped items move; the overlapping
 square at (10, 150) changes its top painted item and coordinate tap target.
 Selectors keep declaration order in both states.
 
-`node scripts/flex-order-smoke.mjs --simulator-bin <native-dual-engine-binary>
+`node scripts/flex-order-smoke.ts --simulator-bin <native-dual-engine-binary>
 --compiler-root <verified-pinned-compiler> --compiler-dist-hashes <dist-map.json>
 --out <report.json>` drives the development HTTP surface without a browser.
 Each engine uses one session for both phases. The supervisor must automatically

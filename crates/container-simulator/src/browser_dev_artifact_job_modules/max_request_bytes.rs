@@ -7,24 +7,24 @@ const MAX_ENTRY_BYTES: u64 = 1024 * 1024;
 // changing workspace script after its initial hash check.
 const EMBEDDED_TOOL_FILES: &[(&str, &[u8])] = &[
     (
-        "scripts/browser-dev-artifacts-cli.mjs",
-        include_bytes!("../../../../scripts/browser-dev-artifacts-cli.mjs"),
+        "scripts/browser-dev-artifacts-cli.ts",
+        include_bytes!("../../../../scripts/browser-dev-artifacts-cli.ts"),
     ),
     (
-        "scripts/browser-dev-artifacts.mjs",
-        include_bytes!("../../../../scripts/browser-dev-artifacts.mjs"),
+        "scripts/browser-dev-artifacts.ts",
+        include_bytes!("../../../../scripts/browser-dev-artifacts.ts"),
     ),
     (
-        "scripts/build-web-wasm.mjs",
-        include_bytes!("../../../../scripts/build-web-wasm.mjs"),
+        "scripts/build-web-wasm.ts",
+        include_bytes!("../../../../scripts/build-web-wasm.ts"),
     ),
     (
-        "scripts/generated-package-closure.mjs",
-        include_bytes!("../../../../scripts/generated-package-closure.mjs"),
+        "scripts/generated-package-closure.ts",
+        include_bytes!("../../../../scripts/generated-package-closure.ts"),
     ),
     (
-        "scripts/lib/showcase-policy.mjs",
-        include_bytes!("../../../../scripts/lib/showcase-policy.mjs"),
+        "scripts/lib/showcase-policy.ts",
+        include_bytes!("../../../../scripts/lib/showcase-policy.ts"),
     ),
     (
         "examples/hosts/web-wasm/renderer-dependency-pins.json",

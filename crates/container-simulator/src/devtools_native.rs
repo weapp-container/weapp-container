@@ -69,7 +69,7 @@ fn node_path(root: &Path) -> PathBuf {
 
 fn start_launcher(root: &Path) -> Result<(LauncherProcess, String), String> {
     let mut child = Command::new(node_path(root))
-        .arg(root.join("scripts/devtools-launcher.mjs"))
+        .arg(root.join("scripts/devtools-launcher.ts"))
         .arg("native")
         .current_dir(root)
         .env("WEAPP_DEVTOOLS_ROOT", root)

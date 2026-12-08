@@ -134,7 +134,7 @@ jobs:
             *) exit 1 ;;
           esac
           cargo build --locked --release -p container-simulator --features desktop-window,native-launcher --target "$rust_target" --bin weapp-simulator --bin weapp-devtools-native
-          node scripts/package-devtools-release.mjs \
+          node scripts/package-devtools-release.ts \
             --target "${{ matrix.target }}" \
             --output "artifacts/weapp-container-devtools-${{ matrix.target }}" \
             --version "${GITHUB_REF_NAME#devtools-v}" \
@@ -188,7 +188,7 @@ jobs:
 
       - name: Package Linux DevTools
         if: matrix.target == 'linux-x86_64'
-        run: node scripts/package-devtools-release.mjs --target linux-x86_64 --output "artifacts/weapp-container-devtools-${{ matrix.target }}" --version "${GITHUB_REF_NAME#devtools-v}" --simulator-bin target/release/weapp-simulator --native-launcher-bin target/release/weapp-devtools-native
+        run: node scripts/package-devtools-release.ts --target linux-x86_64 --output "artifacts/weapp-container-devtools-${{ matrix.target }}" --version "${GITHUB_REF_NAME#devtools-v}" --simulator-bin target/release/weapp-simulator --native-launcher-bin target/release/weapp-devtools-native
 
       - name: Validate Linux DEB installation and launcher
         if: matrix.target == 'linux-x86_64'
@@ -253,7 +253,7 @@ jobs:
           try {
             $version = $env:GITHUB_REF_NAME -replace '^devtools-v', ''
             $output = "$drive\artifacts\weapp-container-devtools-${{ matrix.target }}"
-            node scripts/package-devtools-release.mjs --target windows-x86_64 --output $output --version $version --simulator-bin target/release/weapp-simulator.exe --native-launcher-bin target/release/weapp-devtools-native.exe
+            node scripts/package-devtools-release.ts --target windows-x86_64 --output $output --version $version --simulator-bin target/release/weapp-simulator.exe --native-launcher-bin target/release/weapp-devtools-native.exe
             if ($LASTEXITCODE -ne 0) { throw "Windows DevTools packaging failed with $LASTEXITCODE" }
           } finally {
             subst $drive /D
@@ -264,7 +264,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^devtools-v', ''
-          $productCode = node --input-type=module -e "import { msiProductCode } from './scripts/lib/devtools-installers.mjs'; console.log(msiProductCode(process.argv[1]))" $version
+          $productCode = node --input-type=module -e "import { msiProductCode } from './scripts/lib/devtools-installers.ts'; console.log(msiProductCode(process.argv[1]))" $version
           $msi = (Resolve-Path "artifacts/weapp-container-devtools-windows-x86_64.msi").Path
           $install = Join-Path $env:LOCALAPPDATA 'Weapp Container DevTools'
           $installResult = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
@@ -358,7 +358,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$WEAPP_DEVTOOLS_UPDATE_PRIVATE_KEY"
-          node scripts/create-devtools-update-manifest.mjs \
+          node scripts/create-devtools-update-manifest.ts \
             --assets artifacts \
             --version "${GITHUB_REF_NAME#devtools-v}" \
             --tag "$GITHUB_REF_NAME" \
@@ -432,7 +432,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$WEAPP_DEVTOOLS_UPDATE_PUBLIC_KEY"
-          node scripts/publish-devtools-update-channel.mjs \
+          node scripts/publish-devtools-update-channel.ts \
             --assets artifacts \
             --version "${GITHUB_REF_NAME#devtools-v}" \
             --tag "$GITHUB_REF_NAME" \
@@ -446,7 +446,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
         run: |
-          node scripts/devtools-r2-release.mjs \
+          node scripts/devtools-r2-release.ts \
             --assets artifacts \
             --version "${GITHUB_REF_NAME#devtools-v}" \
             --tag "$GITHUB_REF_NAME" \
@@ -541,7 +541,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#devtools-v}"
-          node scripts/devtools-r2-release.mjs \
+          node scripts/devtools-r2-release.ts \
             --assets artifacts \
             --version "$version" \
             --tag "$RELEASE_TAG" \

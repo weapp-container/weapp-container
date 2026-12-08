@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { readCoreBootstrap } from "../../../scripts/lib/core-bootstrap-source.mjs";
+import { readCoreBootstrap } from "../../../scripts/lib/core-bootstrap-source.ts";
 
 const modern = readCoreBootstrap("modern");
 const legacy = readCoreBootstrap("legacy");

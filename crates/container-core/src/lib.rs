@@ -4,6 +4,18 @@
 //! platform events and render commits; they do not maintain a second page
 //! stack or apply patches one node at a time.
 
+macro_rules! include_guest_source {
+    ($path:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/container-core/src/", $path))
+    };
+}
+
+macro_rules! include_guest_bootstrap {
+    ($path:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/container-core/bootstrap/", $path))
+    };
+}
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, fmt};
@@ -58,13 +70,13 @@ mod tests;
 pub type ValueBatch = Vec<Value>;
 
 /// Shared, host-independent CommonJS module cache used by both native engines.
-pub const COMMONJS_MODULE_BOOTSTRAP: &str = include_str!("modules.js");
+pub const COMMONJS_MODULE_BOOTSTRAP: &str = include_guest_source!("modules.js");
 
 /// Shared asynchronous business messages and host-method facade for AppService.
-pub const HOST_BRIDGE_BOOTSTRAP: &str = include_str!("host-bridge.js");
+pub const HOST_BRIDGE_BOOTSTRAP: &str = include_guest_source!("host-bridge.js");
 
 /// Shared component definitions, behavior identities and live relationship graph.
-pub const COMPONENT_RELATION_BOOTSTRAP: &str = include_str!("component-relations.js");
+pub const COMPONENT_RELATION_BOOTSTRAP: &str = include_guest_source!("component-relations.js");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
