@@ -51,6 +51,7 @@
   },
   "scripts": {
     "build": "tsdown",
+    "prepack": "pnpm run build",
     "dev": "tsdown -w",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint src tsdown.config.ts",

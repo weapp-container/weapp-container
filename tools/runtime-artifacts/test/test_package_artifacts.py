@@ -514,7 +514,7 @@ class PackagerBoundaryTests(unittest.TestCase):
     def test_publication_preflight_verifies_fresh_core_archives_offline_without_publishing(self):
         self.make_native(LINUX); self.package()
         notes = self.root / "notes.md"; notes.write_text("Structural fixtures only; never publish these bytes.\n")
-        command = ["node", str(ROOT / "tools/publish.mjs"), "--release-dir", str(self.out), "--notes-file", str(notes)]
+        command = ["node", str(ROOT / "tools/publish.ts"), "--release-dir", str(self.out), "--notes-file", str(notes)]
         # Fail and record any accidental GitHub call, even when the developer
         # running this test has live GitHub credentials in the environment.
         tools = self.root / "no-github"; tools.mkdir()
