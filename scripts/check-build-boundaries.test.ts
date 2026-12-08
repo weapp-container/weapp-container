@@ -28,7 +28,8 @@ test('accepts the repository package and Cargo build boundaries', async () => {
   assert.equal(report.status, 'passed')
   assert.ok(report.packages.some(packageReport => packageReport.name === '@weapp-container/node' && packageReport.kind === 'tsdown'))
   assert.ok(report.packages.some(packageReport => packageReport.name === '@weapp-container/runtime-linux-x64' && packageReport.kind === 'cargo'))
-  assert.ok(report.cargoHelpers.length >= 2)
+  assert.ok(report.cargoHelpers.some(helper => helper.path === join('crates', 'container-simulator', 'build-support', 'compile-browser-control.ts')))
+  assert.deepEqual(report.rustGuestGenerator, { path: 'scripts/generate-rust-package-files.ts', errors: [] })
 })
 
 test('rejects a publishable package without a tsdown build boundary', async () => {

@@ -734,9 +734,14 @@ mod tests {
             },
             0
         );
-        unsafe {
-            ffi::weapp_container_android_buffer_free(&mut canvas_dispatch);
-        }
+        let canvas_bytes = unsafe { slice::from_raw_parts(canvas_dispatch.data, canvas_dispatch.len) };
+        let canvas_batch: serde_json::Value = serde_json::from_slice(canvas_bytes).unwrap();
+        unsafe { ffi::weapp_container_android_buffer_free(&mut canvas_dispatch) };
+        let messages = canvas_batch["messages"].as_array().unwrap();
+        assert!(
+            messages.iter().any(|message| message["payload"]["ok"] == true),
+            "Canvas draw failed: {canvas_batch}"
+        );
         let canvas_id = b"main";
         let mut canvas_snapshot = FfiBuffer::empty();
         assert_eq!(

@@ -27,6 +27,7 @@ export type BuildBoundaryReport = {
   status: 'passed' | 'failed'
   packages: PackageReport[]
   cargoHelpers: Array<{ path: string; errors: string[] }>
+  rustGuestGenerator?: { path: string; errors: string[] }
   errors: string[]
 }
 
@@ -140,14 +141,18 @@ async function inspectCargoPackage(root: string, path: string, manifest: Package
   return { name: manifest.name, path, kind: 'cargo', errors }
 }
 
+async function inspectTsdownHelper(root: string, path: string) {
+  const source = await readFile(join(root, path), 'utf8')
+  const errors: string[] = []
+  if (!/from\s+['"]tsdown['"]/u.test(source)) errors.push('TypeScript helper must import tsdown')
+  if (!/\bbuild\s*\(/u.test(source)) errors.push('TypeScript helper must call tsdown build')
+  return { path, errors }
+}
+
 async function inspectCargoHelpers(root: string): Promise<Array<{ path: string; errors: string[] }>> {
   const reports: Array<{ path: string; errors: string[] }> = []
   for await (const path of glob('crates/**/build-support/*.ts', { cwd: root })) {
-    const source = await readFile(join(root, path), 'utf8')
-    const errors: string[] = []
-    if (!/from\s+['"]tsdown['"]/u.test(source)) errors.push('Cargo TypeScript helper must import tsdown')
-    if (!/\bbuild\s*\(/u.test(source)) errors.push('Cargo TypeScript helper must call tsdown build')
-    reports.push({ path, errors })
+    reports.push(await inspectTsdownHelper(root, path))
   }
   return reports.sort((a, b) => a.path.localeCompare(b.path))
 }
@@ -167,12 +172,17 @@ export async function inspectBuildBoundaries(root = ROOT, options: { built?: boo
   }
 
   const cargoHelpers = await inspectCargoHelpers(root)
+  const guestGeneratorPath = 'scripts/generate-rust-package-files.ts'
+  const rustGuestGenerator = await isFile(join(root, guestGeneratorPath))
+    ? await inspectTsdownHelper(root, guestGeneratorPath)
+    : undefined
   const errors = [
     ...discoveryErrors,
     ...packages.flatMap(report => report.errors.map(error => `${report.path}: ${error}`)),
     ...cargoHelpers.flatMap(report => report.errors.map(error => `${report.path}: ${error}`)),
+    ...rustGuestGenerator?.errors.map(error => `${rustGuestGenerator.path}: ${error}`) ?? [],
   ]
-  return { status: errors.length === 0 ? 'passed' : 'failed', packages, cargoHelpers, errors }
+  return { status: errors.length === 0 ? 'passed' : 'failed', packages, cargoHelpers, rustGuestGenerator, errors }
 }
 
 export async function runBuildBoundaryCheck(options: { root?: string; built?: boolean; json?: boolean } = {}): Promise<BuildBoundaryReport> {
