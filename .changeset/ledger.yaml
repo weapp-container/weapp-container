@@ -2,6 +2,14 @@
   dir: tools/container-agent
   intents:
     - unified-runtime-platforms
+"@weapp-container/agent@0.1.3":
+  dir: tools/container-agent
+  intents:
+    - preview-runtime-7-2
+"@weapp-container/agent@0.1.4":
+  dir: tools/container-agent
+  intents:
+    - tsdown-build-boundaries
 "@weapp-container/container-manifest@0.2.0":
   dir: tools/container-manifest
   intents:
@@ -10,6 +18,14 @@
   dir: tools/container-manifest
   intents:
     - production-consumer
+"@weapp-container/container-manifest@1.0.1":
+  dir: tools/container-manifest
+  intents:
+    - preview-runtime-7-2
+"@weapp-container/container-manifest@1.0.2":
+  dir: tools/container-manifest
+  intents:
+    - tsdown-build-boundaries
 "@weapp-container/node@0.2.0":
   dir: packages/node
   intents:
@@ -90,11 +106,3 @@
   dir: packages/vitest
   intents:
     - production-consumer
-"@weapp-container/agent@0.1.3":
-  dir: tools/container-agent
-  intents:
-    - preview-runtime-7-2
-"@weapp-container/container-manifest@1.0.1":
-  dir: tools/container-manifest
-  intents:
-    - preview-runtime-7-2

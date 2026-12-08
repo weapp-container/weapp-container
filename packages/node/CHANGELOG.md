@@ -1,5 +1,12 @@
 # @weapp-container/node
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-container/container-manifest@1.0.2
+
 ## 1.0.0
 
 ### Major Changes
