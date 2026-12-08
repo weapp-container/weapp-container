@@ -34,6 +34,7 @@
   "scripts": {
     "dev": "tsdown -w",
     "build": "tsdown && node scripts/generate-compatibility-baseline.ts",
+    "prepack": "pnpm run build",
     "test": "vitest run",
     "test:dev": "vitest",
     "typecheck": "tsc -p tsconfig.json",

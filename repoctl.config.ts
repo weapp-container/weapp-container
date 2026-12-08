@@ -8,6 +8,7 @@ export default {
         prerelease: [],
       },
       notes: { mode: 'summary' },
+      hooks: { verify: ['build:boundaries:built'] },
     },
     create: { defaultTemplate: 'tsdown', renameJson: false },
   },

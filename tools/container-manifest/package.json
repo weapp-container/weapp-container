@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build": "tsdown",
+    "prepack": "pnpm run build",
     "test": "node --test test/*.test.mjs",
     "dev": "tsdown -w",
     "typecheck": "tsc -p tsconfig.json",

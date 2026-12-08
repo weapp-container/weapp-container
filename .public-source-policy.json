@@ -14,6 +14,12 @@
       "reason": "Released local DevTools process ownership record in an anonymized inert fixture; not a service credential"
     },
     {
+      "path": "scripts/device-dev-server.test.mjs",
+      "rule": "generic-api-key",
+      "sha256": "15cef4b629cc2d07a4563df9516739d4c8d6097eb283e5260fd59299a3c99c56",
+      "reason": "RFC WebSocket example nonce; test Bearer authorization is generated at runtime"
+    },
+    {
       "path": "scripts/device-dev-server.test.ts",
       "rule": "generic-api-key",
       "sha256": "15cef4b629cc2d07a4563df9516739d4c8d6097eb283e5260fd59299a3c99c56",
@@ -28,14 +34,29 @@
   ],
   "allowedLocalPaths": [
     {
-      "path": "scripts/sdk-native-build.test.ts",
+      "path": "scripts/sdk-native-build.test.mjs",
       "sha256": "a201d2139b967c858d7bfeddfcd4a4fb188b58634fa2dc74d22899703de3015d",
       "reason": "Synthetic Windows cargo directory used only by the native path-mapping regression test"
     },
     {
       "path": "scripts/sdk-native-build.test.ts",
+      "sha256": "a201d2139b967c858d7bfeddfcd4a4fb188b58634fa2dc74d22899703de3015d",
+      "reason": "Synthetic Windows cargo directory used only by the native path-mapping regression test"
+    },
+    {
+      "path": "scripts/sdk-native-build.test.mjs",
       "sha256": "b3d083840d3ec3a3eaacacf723f006926155d08d8f264e3cdf016f0b01f02661",
       "reason": "Synthetic Linux cargo directory used only by the native path-mapping regression test"
+    },
+    {
+      "path": "scripts/sdk-native-build.test.ts",
+      "sha256": "b3d083840d3ec3a3eaacacf723f006926155d08d8f264e3cdf016f0b01f02661",
+      "reason": "Synthetic Linux cargo directory used only by the native path-mapping regression test"
+    },
+    {
+      "path": "scripts/sdk-native-build.test.mjs",
+      "sha256": "5413a3c0dd7c1c8d770ec4fdcf41897220564e2f40f098398fde39ef65787010",
+      "reason": "Synthetic Linux cargo flag used only by the native path-mapping regression test"
     },
     {
       "path": "scripts/sdk-native-build.test.ts",
@@ -223,8 +244,18 @@
       "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
     },
     {
+      "path": "scripts/lib/device-dev/source-maps.test.mjs",
+      "sha256": "8fb2c01b5673d1859a600f73d8acf67dab58da6cf76bd61f46aa5108706475b2",
+      "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
+    },
+    {
       "path": "scripts/lib/device-dev/source-maps.test.ts",
       "sha256": "8fb2c01b5673d1859a600f73d8acf67dab58da6cf76bd61f46aa5108706475b2",
+      "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
+    },
+    {
+      "path": "scripts/lib/sdk-darwin-hardening.test.mjs",
+      "sha256": "1b44a88f2aca14f583742ebe770d1fe94a0e0ac5dd3f84afa25355a764044591",
       "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
     },
     {
@@ -233,8 +264,18 @@
       "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
     },
     {
+      "path": "scripts/lib/sdk-darwin-hardening.test.mjs",
+      "sha256": "f2fc17decab7f803541ee4829db74cd9835c7329766e4967d71f6d8ff74f6ecb",
+      "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
+    },
+    {
       "path": "scripts/lib/sdk-darwin-hardening.test.ts",
       "sha256": "f2fc17decab7f803541ee4829db74cd9835c7329766e4967d71f6d8ff74f6ecb",
+      "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
+    },
+    {
+      "path": "scripts/lib/sdk-native-hardening.test.mjs",
+      "sha256": "0d9f74285dfd125ba0536fc6f1719fc58502de65ba596ef1700a01005ea0f42c",
       "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
     },
     {
@@ -243,13 +284,28 @@
       "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
     },
     {
+      "path": "scripts/lib/sdk-native-hardening.test.mjs",
+      "sha256": "b301f3c25c7cb3c1ea74aa0dee8db0d73857573743cbf4a9035d1bdd314d6b98",
+      "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
+    },
+    {
       "path": "scripts/lib/sdk-native-hardening.test.ts",
       "sha256": "b301f3c25c7cb3c1ea74aa0dee8db0d73857573743cbf4a9035d1bdd314d6b98",
       "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
     },
     {
+      "path": "scripts/scan-public-source.test.mjs",
+      "sha256": "ae2109b7c07c487fbbd54ada432483956118a428dd6986a890481fa2c893bbed",
+      "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
+    },
+    {
       "path": "scripts/scan-public-source.test.ts",
       "sha256": "ae2109b7c07c487fbbd54ada432483956118a428dd6986a890481fa2c893bbed",
+      "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
+    },
+    {
+      "path": "scripts/scan-public-source.test.mjs",
+      "sha256": "db3e9fa5c4f5354778d8dba082f6117012ee7fd98987fd19d133fd2e54c8140b",
       "reason": "Anonymized regression input or authored path-hardening test; third-party declaration examples retain their original bytes"
     },
     {
