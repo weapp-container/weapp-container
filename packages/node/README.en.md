@@ -75,3 +75,15 @@ Default turn execution budget is 1000 ms, guest bootstrap budget 5000 ms, test-h
 Optional npm platform packages provide macOS arm64/x64, Linux x64/arm64 glibc and musl, and Windows x64/arm64 binaries without requiring Rust. Linux selects the package for the libc used by the current Node process. Override with `binaryPath` or `WEAPP_CONTAINER_TEST_BINARY`. Source checkouts use `pnpm testing:build`; the SDK never invokes Cargo implicitly.
 
 Tests validate container logic and the logical tree. They do not certify external platforms or device capabilities. Node `vi.mock`, `vi.useFakeTimers` and default coverage do not automatically affect QuickJS business artifacts.
+
+## Diagnosing page canvas nodes
+
+A native `<canvas type="2d">` can appear in the logical tree, and `SelectorQuery.fields({ node: true, size: true })` can return valid dimensions, without providing `result.node.getContext('2d')`. A descriptor alone cannot initialize a renderer that requires a canvas node, such as `@wevu/pixijs`. This is separate from legacy `wx.createCanvasContext`, offscreen canvas, and mini-game canvas support.
+
+After building the Node package and test host in the source checkout, run this from the repository root:
+
+```sh
+WEAPP_CONTAINER_TEST_BINARY="$PWD/target/debug/weapp-test-host" node packages/node/test/probe-page-canvas.mjs
+```
+
+The probe packs and runs a dependency-free native page and checks the canvas node and its dimensions. It attempts 2D pixel readback only when `getContext` is present; otherwise it reports `paint: null`. Separately, `NodeHandle.trigger(type, detail)` sends synthetic `touchstart`, `touchmove`, `touchend`, and `touchcancel` events to a plain view and checks that the supplied touches arrive under `event.detail.changedTouches`. It does not verify touch coordinates on a device or game canvas interaction. Add `--require-2d` to fail unless the filled and cleared pixels both read back as expected.

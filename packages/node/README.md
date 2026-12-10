@@ -75,3 +75,15 @@ host handler 在业务执行前安装，覆盖 App 启动期请求。同步 API 
 npm 可选平台包提供 macOS arm64/x64、Linux x64/arm64 glibc/musl 和 Windows x64/arm64 二进制，安装不需要 Rust。Linux 会按当前 Node 进程使用的 libc 选择对应包。可通过 `binaryPath` 或 `WEAPP_CONTAINER_TEST_BINARY` 指定二进制。源码 checkout 使用 `pnpm testing:build`；SDK 不会隐式调用 Cargo。
 
 测试验证容器中的逻辑行为与逻辑树，不对外部平台或设备能力作认证。Node 的 `vi.mock`、`vi.useFakeTimers`、默认覆盖率不会自动作用于 QuickJS 业务产物。
+
+## 排查普通小程序的节点 Canvas
+
+原生 `<canvas type="2d">` 可以出现在逻辑树里，`SelectorQuery.fields({ node: true, size: true })` 也可以返回有效宽高，但这不保证 `result.node.getContext('2d')` 可用。返回的若是描述符，就不能用它初始化依赖节点 Canvas 的渲染器（例如 `@wevu/pixijs`）；这和旧版 `wx.createCanvasContext`、离屏 Canvas、小游戏 Canvas 是不同的能力。
+
+在源码仓库构建 Node 包和测试宿主后，从根目录运行：
+
+```sh
+WEAPP_CONTAINER_TEST_BINARY="$PWD/target/debug/weapp-test-host" node packages/node/test/probe-page-canvas.mjs
+```
+
+探针会打包并运行一个无依赖的原生页面，检查画布节点和尺寸。有 `getContext` 时才尝试 2D 像素读回，否则报告 `paint: null`。探针另用 `NodeHandle.trigger(type, detail)` 向普通 `view` 派发 `touchstart`、`touchmove`、`touchend`、`touchcancel`，确认 `event.detail.changedTouches` 保留触点；这不验证真机坐标或游戏画布的触摸。追加 `--require-2d` 时，只有读回期望的填色和清除像素才通过。
