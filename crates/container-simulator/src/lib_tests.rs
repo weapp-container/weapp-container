@@ -850,8 +850,9 @@ fn page_canvas_mounts_after_the_first_automatic_render() {
     assert_eq!(page.data["title"], "painted");
     assert!(snapshot
         .pixels
-        .chunks_exact(4)
-        .any(|p| p == [224, 16, 32, 255]));
+        .as_chunks::<4>()
+        .0
+        .contains(&[224, 16, 32, 255]));
 }
 
 #[test]
