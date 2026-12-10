@@ -34,7 +34,7 @@ fn run_desktop_dev(
     software: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use desktop::DesktopPresenter;
-    use desktop_mouse::{DesktopMouse, MouseInput, MousePresentation};
+    use desktop_mouse::{DesktopFrame, DesktopMouse, MouseInput, MousePresentation};
     use winit::event::{ElementState, Event, MouseScrollDelta, WindowEvent};
     use winit::event_loop::{ControlFlow, EventLoop};
     use winit::keyboard::ModifiersState;
@@ -107,6 +107,7 @@ fn run_desktop_dev(
             event: WindowEvent::Resized(size),
             window_id,
         } if window_id == presenter.window_id() => {
+            mouse.invalidate_geometry();
             if let Err(error) = presenter.resize(size) {
                 window_error = true;
                 if let Some(handle) = &web_handle {
@@ -130,13 +131,10 @@ fn run_desktop_dev(
         } if window_id == presenter.window_id() => {
             let revision = supervisor.revision();
             if let Some(simulator) = supervisor.simulator_mut() {
-                if simulator.host().render_revision() > 0 {
+                if let Some(frame) = DesktopFrame::current(simulator) {
                     match presenter.present(simulator.host_mut()) {
                         Ok(()) => {
-                            last_presented_frame = Some((
-                                simulator.session_id().to_owned(),
-                                simulator.host().render_revision(),
-                            ));
+                            last_presented_frame = Some(frame);
                             window_error |= report_mouse(
                                 revision,
                                 mouse.dispatch(
@@ -152,6 +150,7 @@ fn run_desktop_dev(
                             );
                         }
                         Err(error) => {
+                            mouse.invalidate_geometry();
                             window_error = true;
                             eprintln!("weapp-simulator: desktop presentation failed: {error}");
                         }
@@ -210,11 +209,11 @@ fn run_desktop_dev(
             let Ok(input_scale) = presenter.input_scale() else {
                 return;
             };
-            if supervisor
-                .simulator()
-                .map(|s| (s.session_id().to_owned(), s.host().render_revision()))
-                != last_presented_frame
-            {
+            if !supervisor.simulator().is_some_and(|simulator| {
+                last_presented_frame
+                    .as_ref()
+                    .is_some_and(|frame| frame.matches_snapshot(simulator))
+            }) {
                 return;
             }
             let (delta_x, delta_y, delta_mode) = match delta {
@@ -268,11 +267,11 @@ fn run_desktop_dev(
             let Ok(input_scale) = presenter.input_scale() else {
                 return;
             };
-            if supervisor
-                .simulator()
-                .map(|s| (s.session_id().to_owned(), s.host().render_revision()))
-                != last_presented_frame
-            {
+            if !supervisor.simulator().is_some_and(|simulator| {
+                last_presented_frame
+                    .as_ref()
+                    .is_some_and(|frame| frame.matches_snapshot(simulator))
+            }) {
                 return;
             }
             let event_type = match event.state {
@@ -440,11 +439,12 @@ fn run_desktop_dev(
                 presenter.set_title(&title);
                 last_title = title;
             }
-            let current_frame = supervisor.simulator().and_then(|simulator| {
-                let revision = simulator.host().render_revision();
-                (revision > 0).then(|| (simulator.session_id().to_owned(), revision))
-            });
-            if current_frame.is_some() && current_frame != last_presented_frame {
+            if supervisor.simulator().is_some_and(|simulator| {
+                simulator.host().render_revision() > 0
+                    && !last_presented_frame
+                        .as_ref()
+                        .is_some_and(|frame| frame.matches_snapshot(simulator))
+            }) {
                 presenter.request_redraw();
             }
         }

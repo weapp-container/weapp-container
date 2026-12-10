@@ -2,7 +2,8 @@
 
 use super::dispatch_logical_desktop_events;
 use container_bridge::BridgeBatch;
-use container_render_skia::RenderFrame;
+use container_render_skia::{PageRenderMode, RenderFrame};
+use container_runtime::{RasterPresentationPolicy, Session};
 use container_simulator::Simulator;
 use serde_json::{json, Value};
 
@@ -39,18 +40,65 @@ struct MouseTouch {
 struct TerminalTouch {
     contact: MouseTouch,
     // Logical position in the geometry visible when the button was released.
-    // Without a release position, cancel at the last dispatched touch point.
-    release: Option<(f64, f64)>,
+    // A different scene must not receive coordinates from that geometry.
+    release: Option<((f64, f64), InputFrame)>,
+}
+
+#[derive(Clone, Copy)]
+struct InputFrame {
+    snapshot_revision: u64,
+    scene_revision: Option<u64>,
+    input_lifetime: Option<u64>,
+}
+
+impl InputFrame {
+    fn current(session: &Session) -> Self {
+        Self {
+            snapshot_revision: session.render_revision(),
+            scene_revision: session.skia_input_scene_revision(),
+            input_lifetime: session.input_lifetime_revision(),
+        }
+    }
+
+    fn same_scene(self, other: Self) -> bool {
+        self.input_lifetime == other.input_lifetime
+            && match (self.scene_revision, other.scene_revision) {
+                (Some(current), Some(shown)) => current == shown,
+                (None, None) => self.snapshot_revision == other.snapshot_revision,
+                _ => false,
+            }
+    }
+}
+
+pub(super) struct DesktopFrame {
+    session_id: String,
+    input: InputFrame,
+}
+
+impl DesktopFrame {
+    pub(super) fn current(simulator: &Simulator) -> Option<Self> {
+        let input = InputFrame::current(simulator.host().session()?);
+        (input.snapshot_revision > 0).then(|| Self {
+            session_id: simulator.session_id().to_owned(),
+            input,
+        })
+    }
+
+    #[cfg(feature = "desktop-window")]
+    pub(super) fn matches_snapshot(&self, simulator: &Simulator) -> bool {
+        self.session_id == simulator.session_id()
+            && self.input.snapshot_revision == simulator.host().render_revision()
+    }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct MousePresentation<'a> {
-    frame: &'a (String, u64),
+    frame: &'a DesktopFrame,
     scale: (f64, f64),
 }
 
 impl<'a> MousePresentation<'a> {
-    pub(super) fn new(frame: Option<&'a (String, u64)>, scale: Option<(f64, f64)>) -> Option<Self> {
+    pub(super) fn new(frame: Option<&'a DesktopFrame>, scale: Option<(f64, f64)>) -> Option<Self> {
         Some(Self {
             frame: frame?,
             scale: scale?,
@@ -62,6 +110,13 @@ impl DesktopMouse {
     #[cfg(feature = "desktop-window")]
     pub(super) fn cursor(&self) -> (f64, f64) {
         self.cursor.unwrap_or_default()
+    }
+
+    pub(super) fn invalidate_geometry(&mut self) {
+        self.cancel_primary();
+        if let Some(terminal) = &mut self.pending_terminal {
+            terminal.release = None;
+        }
     }
 
     pub(super) fn dispatch(
@@ -82,18 +137,24 @@ impl DesktopMouse {
         if matches!(input, MouseInput::Presented) && self.pending_terminal.is_none() {
             return Ok(None);
         }
-        let presentation = presentation.filter(|p| p.frame.0 == session_id);
+        let presentation = presentation.filter(|p| p.frame.session_id == session_id);
         let presented = simulator.as_ref().and_then(|sim| {
-            let revision = presentation?.frame.1;
+            let shown = presentation?.frame.input;
             let session = sim.host().session()?;
-            if session.render_revision() != revision || !session.is_current_frame_presented() {
+            let current = InputFrame::current(session);
+            let software = session.page_render_mode() == PageRenderMode::Raster
+                && session.raster_presentation_policy() == RasterPresentationPolicy::Synchronous;
+            if !shown.same_scene(current)
+                || (!software && shown.snapshot_revision != current.snapshot_revision)
+                || !session.is_current_frame_presented()
+            {
                 return None;
             }
             session
                 .accepted_page_observation()
-                .map(|observation| observation.frame)
+                .map(|observation| (observation.frame, current))
         });
-        let events = self.events(input, presented, presentation.map(|p| p.scale), modifiers);
+        let events = self.events(input, presented, presentation, modifiers);
         if events.is_empty() {
             return Ok(None);
         }
@@ -104,8 +165,8 @@ impl DesktopMouse {
     fn events(
         &mut self,
         input: MouseInput,
-        presented: Option<&RenderFrame>,
-        scale: Option<(f64, f64)>,
+        presented: Option<(&RenderFrame, InputFrame)>,
+        presentation: Option<MousePresentation<'_>>,
         modifiers: Value,
     ) -> Vec<Value> {
         if let MouseInput::Move(position) = input {
@@ -114,9 +175,9 @@ impl DesktopMouse {
         }
         let position = self
             .cursor
-            .zip(scale)
-            .map(|((x, y), (sx, sy))| (x / sx, y / sy));
-        let visible = presented.zip(position);
+            .zip(presentation)
+            .map(|((x, y), p)| (x / p.scale.0, y / p.scale.1));
+        let visible = presented.map(|(frame, _)| frame).zip(position);
         let mut events = Vec::new();
         match input {
             MouseInput::Move(_) => {
@@ -139,7 +200,8 @@ impl DesktopMouse {
                 }
             }
             MouseInput::Button { index, pressed } => {
-                events.extend(self.button(index, pressed, visible, position, modifiers));
+                let release = position.zip(presentation.map(|p| p.frame.input));
+                events.extend(self.button(index, pressed, visible, release, modifiers));
             }
             MouseInput::Leave => {
                 self.cursor_inside = false;
@@ -151,16 +213,16 @@ impl DesktopMouse {
             }
             MouseInput::Presented => {}
         }
-        // Window events can race a redraw. Only deliver a terminal event
-        // when the current frame is authorized, even for a captured contact.
-        if let Some(frame) = presented {
+        // Wait for input authority and preserve capture. If the release
+        // coordinates belong to a retired scene, only cancel the contact.
+        if let Some((frame, current)) = presented {
             if let Some(terminal) = self.pending_terminal.take() {
-                let release = terminal
-                    .release
-                    .filter(|&position| in_viewport(frame, position));
+                let release = terminal.release.filter(|&(position, source)| {
+                    current.same_scene(source) && in_viewport(frame, position)
+                });
                 let contact = terminal.contact;
                 let event = match release {
-                    Some(position) => contact.event("touchend", position),
+                    Some((position, _)) => contact.event("touchend", position),
                     None => contact.event("touchcancel", contact.last_position),
                 };
                 events.insert(0, event);
@@ -174,7 +236,7 @@ impl DesktopMouse {
         index: u8,
         pressed: bool,
         visible: Option<(&RenderFrame, (f64, f64))>,
-        position: Option<(f64, f64)>,
+        release: Option<((f64, f64), InputFrame)>,
         modifiers: Value,
     ) -> Option<Value> {
         let bit = 1_u16.checked_shl(u32::from(index)).unwrap_or(0);
@@ -191,10 +253,7 @@ impl DesktopMouse {
         if !pressed {
             return match self.primary.take()? {
                 PrimaryPress::Canvas(contact) => {
-                    self.pending_terminal = Some(TerminalTouch {
-                        contact,
-                        release: position,
-                    });
+                    self.pending_terminal = Some(TerminalTouch { contact, release });
                     None
                 }
                 PrimaryPress::Pointer => {

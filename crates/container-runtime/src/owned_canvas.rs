@@ -660,6 +660,7 @@ impl Session {
             ));
         }
         let provenance = self.last_frame_input(self.render_revision()).cloned();
+        let previous_target = self.accepted_page_observation().map(|frame| frame.target);
         let page_frame_id = self
             .skia_backend
             .renderer
@@ -682,7 +683,7 @@ impl Session {
         let retired_page = prepared.accept();
         self.canvas_frame_sequence = frame_id;
         self.record_last_frame_input(provenance);
-        self.carry_retained_skia_frame_authority(authority);
+        self.carry_canvas_repaint_authority(authority, previous_target);
         self.suspend_dev_raster_presentation();
         if self.page_render_mode() != PageRenderMode::Raster
             || self.dev_raster_presentation_required()

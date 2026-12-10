@@ -7,6 +7,7 @@ use super::*;
 #[derive(Clone)]
 pub(super) struct SkiaFrameAuthority {
     pub(super) revision: u64,
+    scene_revision: u64,
     pub(super) page: Option<PageId>,
     pub(super) input_lifetime: u64,
     pub(super) host_width: u32,
@@ -41,6 +42,7 @@ impl SkiaFrameAuthority {
         }
         Some(Self {
             revision,
+            scene_revision: revision,
             page,
             input_lifetime,
             host_width,
@@ -62,6 +64,14 @@ impl SkiaFrameAuthority {
 }
 
 impl Session {
+    /// Identity of the accepted Skia input scene. Pixel-only Canvas repaints
+    /// preserve it. Pair it with the session and input lifetime, and require
+    /// presentation separately before using the scene for hit testing.
+    pub fn skia_input_scene_revision(&self) -> Option<u64> {
+        self.current_skia_frame_authority()
+            .map(|authority| authority.scene_revision)
+    }
+
     pub(super) fn skia_frame_authority_required(&self) -> bool {
         self.app_service.pages().current().is_some()
             // The original no-chrome, headless Raster embedding permits
@@ -117,6 +127,23 @@ impl Session {
                     authority.viewport,
                 )
             });
+    }
+
+    /// An owned Canvas draw replaces the image in a retained scene. Other
+    /// retained-frame commits, including scrolling and animation samples,
+    /// may change hit geometry and get a new scene revision.
+    pub(super) fn carry_canvas_repaint_authority(
+        &mut self,
+        previous: Option<SkiaFrameAuthority>,
+        previous_target: Option<RenderTargetSize>,
+    ) {
+        let scene = previous.as_ref().map(|authority| authority.scene_revision);
+        self.carry_retained_skia_frame_authority(previous);
+        if previous_target == self.accepted_page_observation().map(|frame| frame.target) {
+            if let Some((authority, scene)) = self.skia_frame_authority.as_mut().zip(scene) {
+                authority.scene_revision = scene;
+            }
+        }
     }
 
     /// Retire before host-environment preparation can run any application job.

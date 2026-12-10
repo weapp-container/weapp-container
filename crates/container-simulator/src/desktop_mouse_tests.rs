@@ -1,8 +1,8 @@
-use super::{DesktopMouse, MouseInput, MousePresentation};
+use super::{DesktopFrame, DesktopMouse, MouseInput, MousePresentation};
 use container_bridge::{op, BridgeEnvelope};
 use container_ir::{
-    hex_digest, parse_wxml, ContainerManifestV1, Module, ModuleFormat, ModuleScope, Route,
-    RouteKind, Template,
+    hex_digest, parse_wxml, CapabilitySupport, ContainerManifestV1, Module, ModuleFormat,
+    ModuleScope, Route, RouteKind, Template,
 };
 use container_simulator::{Simulator, SimulatorConfig};
 use serde_json::{json, Value};
@@ -36,7 +36,7 @@ impl Drop for PackDir {
 struct Fixture {
     simulator: Simulator,
     mouse: DesktopMouse,
-    frame: (String, u64),
+    frame: Option<DesktopFrame>,
     request_id: u64,
     pack: PackDir,
 }
@@ -84,15 +84,32 @@ impl Fixture {
             (
                 "module:app.js".to_owned(),
                 ModuleScope::App,
-                "App({events:[]}); exports.events=function(){return {events:getApp().events};};",
+                r#"App({events:[]});
+                exports.events=function(){return {events:getApp().events};};
+                exports.repaint=function(){
+                  var node = getApp().canvas;
+                  setTimeout(function(){
+                    var ctx = node.getContext('2d');
+                    ctx.fillStyle = '#ff0000';
+                    ctx.fillRect(0, 0, 20, 20);
+                  }, 16);
+                  return true;
+                };"#,
             ),
             (
                 format!("module:{route}.js"),
                 ModuleScope::Page,
-                r#"Page({record:function(e) {
-                  getApp().events.push({type:e.type,target:e.target.id,detail:e.detail,
-                    touches:e.touches,changedTouches:e.changedTouches});
-                }});"#,
+                r#"Page({
+                  onReady:function() {
+                    wx.createSelectorQuery().select('#canvas').fields({node:true}, function(result){
+                      getApp().canvas = result.node;
+                    }).exec();
+                  },
+                  record:function(e) {
+                    getApp().events.push({type:e.type,target:e.target.id,detail:e.detail,
+                      touches:e.touches,changedTouches:e.changedTouches});
+                  }
+                });"#,
             ),
         ] {
             manifest.modules.push(Module {
@@ -103,6 +120,16 @@ impl Fixture {
                 dependencies: vec![],
             });
         }
+        for name in [
+            "wx.canvas.draw",
+            "wx.createCanvasContext",
+            "wx.createSelectorQuery",
+            "wx.timer",
+        ] {
+            manifest
+                .capabilities
+                .insert(name.into(), CapabilitySupport::Full);
+        }
         manifest.refresh_integrity().unwrap();
         fs::write(
             pack.0.join("manifest.json"),
@@ -111,11 +138,7 @@ impl Fixture {
         .unwrap();
         let mut simulator = Simulator::from_pack_dir(&pack.0, SimulatorConfig::default()).unwrap();
         simulator.run().unwrap();
-        let frame = (
-            simulator.session_id().to_owned(),
-            simulator.host().render_revision(),
-        );
-        assert_ne!(frame.1, 0);
+        let frame = Some(DesktopFrame::current(&simulator).unwrap());
         Self {
             simulator,
             mouse: DesktopMouse::default(),
@@ -126,7 +149,7 @@ impl Fixture {
     }
 
     fn input(&mut self, input: MouseInput) -> bool {
-        let presentation = MousePresentation::new(Some(&self.frame), Some(SCALE));
+        let presentation = MousePresentation::new(self.frame.as_ref(), Some(SCALE));
         let batch = self
             .mouse
             .dispatch(
@@ -153,22 +176,58 @@ impl Fixture {
         self.input(MouseInput::Button { index, pressed })
     }
 
-    fn events(&mut self) -> Vec<Value> {
+    fn present(&mut self) -> bool {
+        self.frame = Some(DesktopFrame::current(&self.simulator).unwrap());
+        self.input(MouseInput::Presented)
+    }
+
+    fn call(&mut self, export: &str) -> Value {
         let batch = self
             .simulator
             .dispatch(BridgeEnvelope::request(
                 self.simulator.session_id(),
-                "read-desktop-events",
+                format!("fixture-{export}"),
                 op::MODULE_CALL,
-                json!({"moduleId":"module:app.js","export":"events","args":[]}),
+                json!({"moduleId":"module:app.js","export":export,"args":[]}),
             ))
             .unwrap();
         let response = &batch.messages[0].payload;
         assert_eq!(response["ok"], true, "{batch:?}");
-        response["result"][0]["events"]
-            .as_array()
-            .unwrap_or_else(|| panic!("{batch:?}"))
-            .clone()
+        response["result"][0].clone()
+    }
+
+    fn events(&mut self) -> Vec<Value> {
+        self.call("events")["events"].as_array().unwrap().clone()
+    }
+
+    fn move_canvas_in_new_layout(&mut self) {
+        let session = self.simulator.host().session().unwrap();
+        let lifetime = session.input_lifetime_revision();
+        let scene = session.skia_input_scene_revision().unwrap();
+        let mut frame = session.accepted_page_observation().unwrap().frame.clone();
+        let canvas = frame
+            .root
+            .children
+            .iter_mut()
+            .flat_map(|node| &mut node.children)
+            .find(|node| node.id == "canvas")
+            .unwrap();
+        canvas.bounds.y += 50.0;
+        let frame_id = frame.frame_id;
+        let batch = self
+            .simulator
+            .dispatch(BridgeEnvelope::request(
+                self.simulator.session_id(),
+                "fixture-move-canvas",
+                op::RENDER_COMMIT,
+                json!({"frame":frame}),
+            ))
+            .unwrap();
+        assert_eq!(batch.messages[0].payload["ok"], true, "{batch:?}");
+        let session = self.simulator.host().session().unwrap();
+        assert_eq!(session.view().last_frame_id, Some(frame_id));
+        assert_eq!(session.input_lifetime_revision(), lifetime);
+        assert_ne!(session.skia_input_scene_revision(), Some(scene));
     }
 }
 
@@ -299,39 +358,138 @@ fn desktop_canvas_touch_cancels_once_on_leave_blur_or_viewport_exit() {
 }
 
 #[test]
-fn desktop_canvas_touch_waits_for_presentation_and_discards_retired_sessions() {
+fn desktop_canvas_repaint_keeps_input_before_the_next_presentation() {
     let mut f = Fixture::new();
-    f.frame.1 -= 1;
-    assert!(!f.move_to(20.0, 30.0));
-    assert!(!f.button(0, true));
-    f.frame.1 += 1;
-    assert!(!f.button(0, false));
+    let session = f.simulator.host().session().unwrap();
+    let scene = session.skia_input_scene_revision().unwrap();
+    let before = f.simulator.host().render_snapshot().unwrap();
+    let revision = f.simulator.host().render_revision();
+    assert_eq!(f.call("repaint"), true);
+    let repaint = f.simulator.advance_host_clock(35).unwrap();
+    assert!(
+        repaint.messages.iter().all(|m| m.op != op::ERROR),
+        "{repaint:?}"
+    );
+    let after = f.simulator.host().render_snapshot().unwrap();
+    assert_eq!(before.frame_id, after.frame_id);
+    assert!(before.pixels != after.pixels);
+    assert!(f.simulator.host().render_revision() > revision);
+    assert_eq!(
+        f.simulator
+            .host()
+            .session()
+            .unwrap()
+            .skia_input_scene_revision(),
+        Some(scene)
+    );
+
+    assert!(f.move_to(20.0, 30.0));
     assert!(f.button(0, true));
-    f.frame.1 -= 1;
+    assert!(f.button(0, false));
+    assert_eq!(
+        route(&f.events()),
+        [("touchstart", "canvas"), ("touchend", "canvas")]
+    );
+}
+
+#[test]
+fn desktop_canvas_touch_waits_for_the_new_layout_and_cancels_old_coordinates() {
+    let mut f = Fixture::new();
+    assert!(f.move_to(20.0, 30.0));
+    assert!(f.button(0, true));
+    f.move_canvas_in_new_layout();
     assert!(!f.move_to(135.5, 40.5));
     assert!(!f.button(0, false));
     assert_eq!(route(&f.events()), [("touchstart", "canvas")]);
-    f.frame.1 += 1;
-    assert!(f.input(MouseInput::Presented));
+    assert!(f.present());
     let events = f.events();
     assert_eq!(
         route(&events),
+        [("touchstart", "canvas"), ("touchcancel", "canvas")]
+    );
+    assert_eq!(events[1]["detail"], events[0]["detail"]);
+    assert!(!f.input(MouseInput::Presented));
+
+    f.move_canvas_in_new_layout();
+    assert!(!f.move_to(20.0, 130.0));
+    assert!(!f.button(0, true));
+    assert!(!f.present());
+    assert!(!f.button(0, false));
+    assert!(f.button(0, true));
+    assert!(f.button(0, false));
+    assert_eq!(
+        route(&f.events())[2..],
         [("touchstart", "canvas"), ("touchend", "canvas")]
     );
-    assert_eq!(events[1]["detail"], json!({"x":135.5,"y":40.5}));
+}
+
+#[test]
+fn desktop_canvas_touch_requires_presentation_after_same_session_navigation() {
+    let mut f = Fixture::new();
+    let session = f.simulator.host().session().unwrap();
+    let old_lifetime = session.input_lifetime_revision();
+    let session_id = f.simulator.session_id().to_owned();
+    let batch = f
+        .simulator
+        .dispatch(BridgeEnvelope::request(
+            &session_id,
+            "fixture-push-page",
+            op::PAGE_PUSH,
+            json!({"path":"pages/index/index"}),
+        ))
+        .unwrap();
+    assert_eq!(batch.messages[0].payload["ok"], true, "{batch:?}");
+    f.simulator.advance_host_clock(0).unwrap();
+    assert_eq!(f.simulator.session_id(), session_id);
+    assert_ne!(
+        f.simulator
+            .host()
+            .session()
+            .unwrap()
+            .input_lifetime_revision(),
+        old_lifetime
+    );
+
+    assert!(!f.move_to(20.0, 30.0));
+    assert!(!f.button(0, true));
+    assert!(!f.present());
+    assert!(!f.button(0, false));
+    assert!(f.events().is_empty());
+    assert!(f.button(0, true));
+    assert!(f.button(0, false));
+    assert_eq!(
+        route(&f.events()),
+        [("touchstart", "canvas"), ("touchend", "canvas")]
+    );
+}
+
+#[test]
+fn desktop_canvas_touch_discards_geometry_and_retired_sessions() {
+    let mut f = Fixture::new();
+    f.frame = None;
+    assert!(!f.move_to(20.0, 30.0));
+    assert!(!f.button(0, true));
+    assert!(!f.present());
+    assert!(!f.button(0, false));
+    assert!(f.button(0, true));
+    f.mouse.invalidate_geometry();
+    f.frame = None;
+    assert_eq!(route(&f.events()), [("touchstart", "canvas")]);
+    assert!(f.present());
+    assert_eq!(route(&f.events())[1], ("touchcancel", "canvas"));
     assert!(!f.input(MouseInput::Presented));
+    assert!(!f.button(0, false));
 
     f.move_to(20.0, 30.0);
     assert!(f.button(0, true));
-    f.frame.1 -= 1;
+    f.frame = None;
     assert!(!f.input(MouseInput::Leave));
-    f.frame.1 += 1;
-    assert!(f.input(MouseInput::Presented));
+    assert!(f.present());
     assert_eq!(route(&f.events())[3], ("touchcancel", "canvas"));
 
     f.move_to(20.0, 30.0);
     assert!(f.button(0, true));
-    f.frame.1 -= 1;
+    f.frame = None;
     assert!(!f.input(MouseInput::Blur));
     let mut replacement = Simulator::from_pack_dir(
         &f.pack.0,
@@ -343,11 +501,7 @@ fn desktop_canvas_touch_waits_for_presentation_and_discards_retired_sessions() {
     .unwrap();
     replacement.run().unwrap();
     f.simulator = replacement;
-    f.frame = (
-        f.simulator.session_id().into(),
-        f.simulator.host().render_revision(),
-    );
-    assert!(!f.input(MouseInput::Presented));
+    assert!(!f.present());
     assert!(!f.button(0, false));
     assert!(f.events().is_empty());
 }
