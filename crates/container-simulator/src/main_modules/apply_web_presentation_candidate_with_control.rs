@@ -101,44 +101,6 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Dispatch one host pointer event through the live simulator session.  The
-/// runtime resolves `x`/`y` against the committed render tree and fills the
-/// target/path/dataset fields before invoking the page handlers, so desktop
-/// input follows the same hit-test path as Web input.
-#[cfg(feature = "desktop-window")]
-struct DesktopPointerEvent<'a> {
-    event_type: &'a str,
-    x: f32,
-    y: f32,
-    button: Option<u8>,
-    buttons: u16,
-    modifiers: winit::keyboard::ModifiersState,
-}
-
-#[cfg(feature = "desktop-window")]
-fn dispatch_pointer_event(
-    supervisor: &mut DevSupervisor,
-    request_id: &mut u64,
-    pointer: DesktopPointerEvent<'_>,
-    scale: (f64, f64),
-) -> Result<BridgeBatch, String> {
-    dispatch_input_event(
-        supervisor,
-        request_id,
-        json!({
-            "type": pointer.event_type,
-            "x": pointer.x,
-            "y": pointer.y,
-            "detail": {"x": pointer.x, "y": pointer.y},
-            "button": pointer.button,
-            "buttons": pointer.buttons,
-            "modifiers": modifier_value(pointer.modifiers),
-            "bubbles": true
-        }),
-        scale,
-    )
-}
-
 #[cfg(feature = "desktop-window")]
 fn dispatch_input_event(
     supervisor: &mut DevSupervisor,
@@ -176,12 +138,21 @@ fn dispatch_input_event(
             object.entry("detail").or_insert_with(|| json!({}));
         }
     }
+    dispatch_logical_desktop_events(simulator, request_id, vec![event])
+}
+
+#[cfg(any(feature = "desktop-window", all(test, feature = "quickjs-native")))]
+fn dispatch_logical_desktop_events(
+    simulator: &mut Simulator,
+    request_id: &mut u64,
+    events: Vec<Value>,
+) -> Result<BridgeBatch, String> {
     *request_id = request_id.saturating_add(1);
     let envelope = BridgeEnvelope::request(
         simulator.session_id(),
         format!("desktop-event-{request_id}"),
         op::EVENT_BATCH,
-        json!({"events": [event]}),
+        json!({"events": events}),
     );
     simulator
         .dispatch(envelope)

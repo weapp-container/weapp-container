@@ -34,6 +34,7 @@ fn run_desktop_dev(
     software: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use desktop::DesktopPresenter;
+    use desktop_mouse::{DesktopFrame, DesktopMouse, MouseInput, MousePresentation};
     use winit::event::{ElementState, Event, MouseScrollDelta, WindowEvent};
     use winit::event_loop::{ControlFlow, EventLoop};
     use winit::keyboard::ModifiersState;
@@ -69,15 +70,25 @@ fn run_desktop_dev(
             return Err(error.into());
         }
     };
-    let mut last_cursor = (0.0_f32, 0.0_f32);
+    let mut mouse = DesktopMouse::default();
     let mut pointer_request_id = 0_u64;
-    let mut pressed_buttons = 0_u16;
     let mut modifiers = ModifiersState::default();
     let mut last_presented_frame = None;
     let mut last_title = String::new();
     let mut shutdown_reason = "event-loop-exit";
     let mut web_error = None;
     let mut detach_result = None;
+    let report_mouse = |revision, result: Result<Option<BridgeBatch>, String>| match result {
+        Ok(Some(batch)) => publish_desktop_batch(&web_handle, revision, batch),
+        Ok(None) => false,
+        Err(error) => {
+            if let Some(handle) = &web_handle {
+                publish_diagnostic(handle, revision, "event", "EVENT_FAILED", &error);
+            }
+            eprintln!("weapp-simulator: pointer event failed: {error}");
+            true
+        }
+    };
     // winit 0.30 permits a borrowed callback. Retain ownership outside it so
     // a run error that skips LoopExiting still has the same cleanup barrier.
     let run_result = event_loop.run(|event, target| match event {
@@ -96,6 +107,7 @@ fn run_desktop_dev(
             event: WindowEvent::Resized(size),
             window_id,
         } if window_id == presenter.window_id() => {
+            mouse.invalidate_geometry();
             if let Err(error) = presenter.resize(size) {
                 window_error = true;
                 if let Some(handle) = &web_handle {
@@ -117,16 +129,28 @@ fn run_desktop_dev(
             event: WindowEvent::RedrawRequested,
             window_id,
         } if window_id == presenter.window_id() => {
+            let revision = supervisor.revision();
             if let Some(simulator) = supervisor.simulator_mut() {
-                if simulator.host().render_revision() > 0 {
+                if let Some(frame) = DesktopFrame::current(simulator) {
                     match presenter.present(simulator.host_mut()) {
                         Ok(()) => {
-                            last_presented_frame = Some((
-                                simulator.session_id().to_owned(),
-                                simulator.host().render_revision(),
-                            ));
+                            last_presented_frame = Some(frame);
+                            window_error |= report_mouse(
+                                revision,
+                                mouse.dispatch(
+                                    MouseInput::Presented,
+                                    Some(simulator),
+                                    MousePresentation::new(
+                                        last_presented_frame.as_ref(),
+                                        presenter.input_scale().ok(),
+                                    ),
+                                    Value::Null,
+                                    &mut pointer_request_id,
+                                ),
+                            );
                         }
                         Err(error) => {
+                            mouse.invalidate_geometry();
                             window_error = true;
                             eprintln!("weapp-simulator: desktop presentation failed: {error}");
                         }
@@ -136,51 +160,41 @@ fn run_desktop_dev(
         }
 
         Event::WindowEvent {
-            event: WindowEvent::CursorMoved { position, .. },
+            event:
+                event @ (WindowEvent::CursorMoved { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::CursorLeft { .. }
+                | WindowEvent::Focused(false)),
             window_id,
         } if window_id == presenter.window_id() => {
-            let Ok(input_scale) = presenter.input_scale() else {
-                return;
-            };
-            if supervisor
-                .simulator()
-                .map(|s| (s.session_id().to_owned(), s.host().render_revision()))
-                != last_presented_frame
-            {
-                return;
-            }
-            last_cursor = (position.x as f32, position.y as f32);
-            match dispatch_pointer_event(
-                &mut supervisor,
-                &mut pointer_request_id,
-                DesktopPointerEvent {
-                    event_type: "pointermove",
-                    x: last_cursor.0,
-                    y: last_cursor.1,
-                    button: None,
-                    buttons: pressed_buttons,
-                    modifiers,
+            let input = match event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    MouseInput::Move((position.x, position.y))
+                }
+                WindowEvent::MouseInput { state, button, .. } => MouseInput::Button {
+                    index: mouse_button_index(button),
+                    pressed: state == ElementState::Pressed,
                 },
-                input_scale,
-            ) {
-                Ok(batch) => {
-                    window_error |=
-                        publish_desktop_batch(&web_handle, supervisor.revision(), batch);
+                WindowEvent::CursorLeft { .. } => MouseInput::Leave,
+                WindowEvent::Focused(false) => {
+                    modifiers = ModifiersState::default();
+                    MouseInput::Blur
                 }
-                Err(error) => {
-                    window_error = true;
-                    if let Some(handle) = &web_handle {
-                        publish_diagnostic(
-                            handle,
-                            supervisor.revision(),
-                            "event",
-                            "EVENT_FAILED",
-                            &error,
-                        );
-                    }
-                    eprintln!("weapp-simulator: pointer event failed: {error}");
-                }
-            }
+                _ => unreachable!(),
+            };
+            window_error |= report_mouse(
+                supervisor.revision(),
+                mouse.dispatch(
+                    input,
+                    supervisor.simulator_mut(),
+                    MousePresentation::new(
+                        last_presented_frame.as_ref(),
+                        presenter.input_scale().ok(),
+                    ),
+                    modifier_value(modifiers),
+                    &mut pointer_request_id,
+                ),
+            );
         }
         Event::WindowEvent {
             event: WindowEvent::ModifiersChanged(next),
@@ -189,82 +203,17 @@ fn run_desktop_dev(
             modifiers = next.state();
         }
         Event::WindowEvent {
-            event: WindowEvent::MouseInput { state, button, .. },
-            window_id,
-        } if window_id == presenter.window_id() => {
-            let Ok(input_scale) = presenter.input_scale() else {
-                return;
-            };
-            if supervisor
-                .simulator()
-                .map(|s| (s.session_id().to_owned(), s.host().render_revision()))
-                != last_presented_frame
-            {
-                return;
-            }
-            let button_index = mouse_button_index(button);
-            let bit = 1_u16.checked_shl(u32::from(button_index)).unwrap_or(0);
-            if state == ElementState::Pressed {
-                pressed_buttons |= bit;
-            } else {
-                pressed_buttons &= !bit;
-            }
-            // Keep the mini-program-facing tap event for the common left
-            // button release while exposing pointer phases for other mouse
-            // buttons. This preserves existing bindtap fixtures and still
-            // gives desktop adapters the richer key/mouse stream.
-            let event_type = if state == ElementState::Pressed {
-                "pointerdown"
-            } else if button_index == 0 {
-                "tap"
-            } else {
-                "pointerup"
-            };
-            match dispatch_pointer_event(
-                &mut supervisor,
-                &mut pointer_request_id,
-                DesktopPointerEvent {
-                    event_type,
-                    x: last_cursor.0,
-                    y: last_cursor.1,
-                    button: Some(button_index),
-                    buttons: pressed_buttons,
-                    modifiers,
-                },
-                input_scale,
-            ) {
-                Ok(batch) => {
-                    window_error |=
-                        publish_desktop_batch(&web_handle, supervisor.revision(), batch);
-                }
-                Err(error) => {
-                    window_error = true;
-                    if let Some(handle) = &web_handle {
-                        publish_diagnostic(
-                            handle,
-                            supervisor.revision(),
-                            "event",
-                            "EVENT_FAILED",
-                            error,
-                        );
-                    } else {
-                        eprintln!("weapp-simulator: pointer event failed: {error}");
-                    }
-                }
-            }
-        }
-        Event::WindowEvent {
             event: WindowEvent::MouseWheel { delta, phase, .. },
             window_id,
         } if window_id == presenter.window_id() => {
             let Ok(input_scale) = presenter.input_scale() else {
                 return;
             };
-            if supervisor
-                .simulator()
-                .map(|s| (s.session_id().to_owned(), s.host().render_revision()))
-                != last_presented_frame
-            {
+            if !supervisor.simulator().is_some_and(|simulator| {
+                last_presented_frame
+                    .as_ref()
+                    .is_some_and(|frame| frame.matches_snapshot(simulator))
+            }) {
                 return;
             }
             let (delta_x, delta_y, delta_mode) = match delta {
@@ -273,10 +222,11 @@ fn run_desktop_dev(
                 MouseScrollDelta::LineDelta(x, y) => (-f64::from(x), -f64::from(y), 1_u8),
                 MouseScrollDelta::PixelDelta(position) => (-position.x, -position.y, 0_u8),
             };
+            let (cursor_x, cursor_y) = mouse.cursor();
             let payload = json!({
                 "type": "wheel",
-                "x": last_cursor.0,
-                "y": last_cursor.1,
+                "x": cursor_x,
+                "y": cursor_y,
                 "deltaX": delta_x,
                 "deltaY": delta_y,
                 "deltaMode": delta_mode,
@@ -317,11 +267,11 @@ fn run_desktop_dev(
             let Ok(input_scale) = presenter.input_scale() else {
                 return;
             };
-            if supervisor
-                .simulator()
-                .map(|s| (s.session_id().to_owned(), s.host().render_revision()))
-                != last_presented_frame
-            {
+            if !supervisor.simulator().is_some_and(|simulator| {
+                last_presented_frame
+                    .as_ref()
+                    .is_some_and(|frame| frame.matches_snapshot(simulator))
+            }) {
                 return;
             }
             let event_type = match event.state {
@@ -489,11 +439,12 @@ fn run_desktop_dev(
                 presenter.set_title(&title);
                 last_title = title;
             }
-            let current_frame = supervisor.simulator().and_then(|simulator| {
-                let revision = simulator.host().render_revision();
-                (revision > 0).then(|| (simulator.session_id().to_owned(), revision))
-            });
-            if current_frame.is_some() && current_frame != last_presented_frame {
+            if supervisor.simulator().is_some_and(|simulator| {
+                simulator.host().render_revision() > 0
+                    && !last_presented_frame
+                        .as_ref()
+                        .is_some_and(|frame| frame.matches_snapshot(simulator))
+            }) {
                 presenter.request_redraw();
             }
         }
@@ -526,4 +477,3 @@ fn run_desktop_dev(
 #[cfg(test)]
 #[path = "../main_tests.rs"]
 mod tests;
-
