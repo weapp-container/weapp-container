@@ -78,7 +78,7 @@ Tests validate container logic and the logical tree. They do not certify externa
 
 ## Diagnosing page canvas nodes
 
-A native `<canvas type="2d">` can appear in the logical tree, and `SelectorQuery.fields({ node: true, size: true })` can return valid dimensions, without providing `result.node.getContext('2d')`. A descriptor alone cannot initialize a renderer that requires a canvas node, such as `@wevu/pixijs`. This is separate from legacy `wx.createCanvasContext`, offscreen canvas, and mini-game canvas support.
+A page `<canvas type="2d">` is separate from legacy `wx.createCanvasContext`, offscreen canvas, and mini-game canvas. On the native page renderer with node Canvas 2D enabled, SelectorQuery provides a node with `getContext('2d')`; drawing is submitted to the page automatically. Finding the node with valid dimensions does not imply WebGL, synchronous `getImageData`, or browser presenter support.
 
 After building the Node package and test host in the source checkout, run this from the repository root:
 

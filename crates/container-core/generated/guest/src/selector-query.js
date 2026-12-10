@@ -173,6 +173,14 @@
 			chain(promise, undefined, function() {});
 			return promise;
 		}
+		function hydrateCanvas(value, receiver) {
+			if (__host_is_array(value)) {
+				for (let i = 0; i < value.length; i++) hydrateCanvas(value[i], receiver);
+				return;
+			}
+			const descriptor = own(value, "node");
+			if (descriptor) put(value, "node", __container_owned_canvases.node(descriptor, receiver));
+		}
 		function create(preferredReceiver) {
 			let scope = null, invalidScope = false, callbackOwner = owner(preferredReceiver) || owner(captureCurrent()), last = null;
 			const fallbackOwner = currentPageOwner();
@@ -290,6 +298,7 @@
 							if (selection.invalidScope) throw error("ERR_INVALID_REQUEST", "query scope is unavailable");
 							if (query.target !== "viewport" && (!query.selector || !trim(query.selector))) throw error("ERR_INVALID_REQUEST", "selector is required");
 							put(query, "scopeId", selection.scope ? selection.scope.scopeId : null);
+							put(batch[i], "canvasOwner", selection.scope || record.owner);
 							push(queries, query);
 						}
 						const result = batch.length ? submit(record, queries) : resolved(session ? {
@@ -300,6 +309,11 @@
 							const values = session ? outcome.values : outcome;
 							validate(record);
 							if (!__host_is_array(values) || values.length !== batch.length) throw error("ERR_INVALID_REQUEST", "provider returned an invalid result batch");
+							if (session && !record.dom && record.owner) {
+								for (let i = 0; i < batch.length; i++) {
+									hydrateCanvas(values[i], batch[i].canvasOwner.receiver);
+								}
+							}
 							for (let i = 0; i < batch.length; i++) callback(batch[i].callback, values[i], record);
 							callback(fn, values, record);
 							return values;

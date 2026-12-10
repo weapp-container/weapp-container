@@ -21,6 +21,7 @@ pub(super) struct OwnedCanvasState {
 #[derive(Clone)]
 struct Context {
     canvas_id: String,
+    node_generation: Option<u64>,
     owner: browser_query::QueryOwner,
     receivers: Value,
     binding: Option<CanvasOwnerKey>,
@@ -29,7 +30,8 @@ struct Context {
 #[derive(Clone)]
 struct Declaration {
     key: CanvasOwnerKey,
-    canvas_id: String,
+    canvas_id: Option<String>,
+    node_2d: bool,
     width: u32,
     height: u32,
 }
@@ -72,6 +74,8 @@ struct PendingDraw {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CapturedRequests {
     requests: Vec<CapturedRequest>,
+    #[serde(default)]
+    defer: bool,
 }
 
 #[derive(Deserialize)]
@@ -84,6 +88,8 @@ struct CapturedRequest {
     receivers: Value,
     #[serde(default)]
     canvas_id: Option<String>,
+    #[serde(default)]
+    node_generation: Option<String>,
     #[serde(default)]
     ticket: Option<String>,
     #[serde(default)]
@@ -136,9 +142,11 @@ impl Session {
                 let mut nodes = Vec::new();
                 declaration_nodes(&frame.root, &mut nodes);
                 nodes.retain(|node| {
-                    node.attributes
-                        .get("canvas-id")
-                        .is_some_and(|id| !id.is_empty())
+                    node.attributes.get("type").is_some_and(|kind| kind == "2d")
+                        || node
+                            .attributes
+                            .get("canvas-id")
+                            .is_some_and(|id| !id.is_empty())
                 });
                 // Ordinary pages without named Canvas nodes do not acquire a
                 // new receiver requirement merely by sharing the renderer.
@@ -152,15 +160,13 @@ impl Session {
                     let proof = self.owned_canvas_receiver_snapshot(page, &scopes)?;
                     let page_incarnation = token(&proof, None)?;
                     for node in nodes {
-                        let Some(canvas_id) =
-                            node.attributes.get("canvas-id").filter(|id| !id.is_empty())
-                        else {
-                            continue;
-                        };
+                        let canvas_id =
+                            node.attributes.get("canvas-id").filter(|id| !id.is_empty());
+                        let node_2d = node.attributes.get("type").is_some_and(|kind| kind == "2d");
                         let identity = node.event_identity.as_ref().ok_or_else(|| {
                             BridgeError::invalid("owned Canvas needs an evaluated node identity")
                         })?;
-                        if canvas_id.len() > 256 || identity.len() > 4096 {
+                        if canvas_id.is_some_and(|id| id.len() > 256) || identity.len() > 4096 {
                             return Err(BridgeError::invalid(
                                 "owned Canvas declaration identity exceeds its budget",
                             ));
@@ -184,7 +190,8 @@ impl Session {
                             .declarations
                             .get(&(page, identity.clone()));
                         let unchanged = previous.filter(|entry| {
-                            entry.canvas_id == *canvas_id
+                            entry.canvas_id.as_ref() == canvas_id
+                                && entry.node_2d == node_2d
                                 && entry.width == width
                                 && entry.height == height
                                 && entry.key.page_incarnation == page_incarnation
@@ -211,7 +218,8 @@ impl Session {
                                 (page, identity.clone()),
                                 Declaration {
                                     key: key.clone(),
-                                    canvas_id: canvas_id.clone(),
+                                    canvas_id: canvas_id.cloned(),
+                                    node_2d,
                                     width,
                                     height,
                                 },
@@ -481,6 +489,29 @@ impl Session {
         }
     }
 
+    /// Only the private native SelectorQuery result may carry this generation.
+    pub(super) fn canvas_node_descriptor(&self, node: &RenderNode) -> Option<Value> {
+        if self.effective_capability("wx.createCanvasContext") == CapabilitySupport::Unsupported
+            || self.effective_capability("wx.canvas.draw") == CapabilitySupport::Unsupported
+        {
+            return None;
+        }
+        let page = self.app_service.pages().current()?.id.0;
+        let identity = node.event_identity.as_ref()?;
+        let declaration = self
+            .owned_canvases
+            .declarations
+            .get(&(page, identity.clone()))?;
+        declaration.node_2d.then(|| {
+            json!({
+                "generation": declaration.key.node_generation.to_string(),
+                "scopeId": declaration.key.scope_id,
+                "width": declaration.width,
+                "height": declaration.height,
+            })
+        })
+    }
+
     fn bind_canvas_context(&mut self, id: u64) -> Result<bool, BridgeError> {
         let context = self
             .owned_canvases
@@ -515,7 +546,15 @@ impl Session {
             .filter(|entry| {
                 entry.key.page_id == page
                     && entry.key.scope_id == context.owner.scope_id
-                    && entry.canvas_id == context.canvas_id
+                    && match context.node_generation {
+                        Some(generation) => {
+                            entry.node_2d && entry.key.node_generation == generation
+                        }
+                        None => {
+                            !entry.node_2d
+                                && entry.canvas_id.as_deref() == Some(context.canvas_id.as_str())
+                        }
+                    }
                     && token(&context.receivers, None).ok() == Some(entry.key.page_incarnation)
                     && context
                         .owner
@@ -580,6 +619,7 @@ impl Session {
             .get(&context_id)
             .expect("context bound");
         let canvas_id = context.canvas_id.clone();
+        let node_2d = context.node_generation.is_some();
         let key = context.binding.clone().expect("binding exists");
         let declaration = self
             .owned_canvases
@@ -600,8 +640,10 @@ impl Session {
                 "wx.canvas.draw is unsupported",
             ));
         }
-        payload.insert("width".into(), json!(declaration.width));
-        payload.insert("height".into(), json!(declaration.height));
+        if !node_2d {
+            payload.insert("width".into(), json!(declaration.width));
+            payload.insert("height".into(), json!(declaration.height));
+        }
         let frame_id = self
             .canvas_frame_sequence
             .max(self.view.last_frame_id.unwrap_or_default())
@@ -626,12 +668,13 @@ impl Session {
             .frame_id;
         // Receiver proof has just been rechecked. No guest code or checkpoint
         // runs between this validation, native preparation and joint accept.
-        let prepared = self
-            .skia_backend
-            .renderer
-            .ensure_mut()
-            .prepare_owned_canvas_draw(&key, frame)
-            .map_err(render_bridge_error)?;
+        let renderer = self.skia_backend.renderer.ensure_mut();
+        let prepared = if node_2d {
+            renderer.prepare_owned_canvas_node_draw(&key, frame)
+        } else {
+            renderer.prepare_owned_canvas_draw(&key, frame)
+        }
+        .map_err(render_bridge_error)?;
         let snapshot = prepared
             .owned_canvas_snapshot()
             .ok_or_else(|| BridgeError::invalid("owned Canvas candidate omitted its snapshot"))?
@@ -671,6 +714,10 @@ impl Session {
         let snapshot: CapturedRequests = serde_json::from_value(raw).map_err(|error| {
             BridgeError::invalid(format!("invalid retained Canvas requests: {error}"))
         })?;
+        // A queued guest error handler runs before any draw can consume layout.
+        if snapshot.defer {
+            return Ok(true);
+        }
         if snapshot.requests.len() > MAX_PENDING {
             return Err(BridgeError::invalid("owned Canvas request count exceeded"));
         }
@@ -704,6 +751,11 @@ impl Session {
                 if canvas_id.is_empty() || canvas_id.len() > 256 {
                     return Err(BridgeError::invalid("owned Canvas name is invalid"));
                 }
+                let node_generation = request
+                    .node_generation
+                    .as_deref()
+                    .map(|value| number(value, "node generation"))
+                    .transpose()?;
                 // A stale/unavailable registration fails its later private draw
                 // rather than aborting unrelated accepted effects in this turn.
                 if self.owned_canvases.contexts.len() >= MAX_CONTEXTS {
@@ -713,6 +765,7 @@ impl Session {
                     context_id,
                     Context {
                         canvas_id,
+                        node_generation,
                         owner: request.owner,
                         receivers: request.receivers,
                         binding: None,
@@ -724,6 +777,7 @@ impl Session {
             } else if request.kind == "draw" {
                 if request.ticket.as_deref() != Some(format!("canvas:{sequence}").as_str())
                     || request.canvas_id.is_some()
+                    || request.node_generation.is_some()
                 {
                     return Err(BridgeError::invalid("invalid owned Canvas draw ticket"));
                 }

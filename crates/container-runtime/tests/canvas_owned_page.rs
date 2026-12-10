@@ -45,6 +45,11 @@ exports.callbackHideAndDraw=()=>{const current=page(),ctx=current.ctx;
   fillOwnedCanvas(ctx,'blue',1,1,true,'after-callback');return true;
 };
 exports.showCanvas=()=>{page().setData({showCanvas:true});return true;};
+exports.selectCanvasNode=color=>{page().selectCanvasNode(color);return true;};
+exports.inspectCanvasNode=()=>page().canvasSelection;
+exports.paintRetiredCanvasNode=fromNode=>page().paintRetiredCanvasNode(fromNode);
+exports.resetCanvasWithRejectedPaint=()=>page().resetCanvasWithRejectedPaint();
+exports.paintOneBackingCell=()=>page().paintOneBackingCell();
 exports.hideComponent=()=>{page().setData({showComponent:false});return true;};
 exports.showComponent=()=>{page().setData({showComponent:true});return true;};
 exports.recreate=()=>{page().createContext();return true;};
@@ -116,6 +121,71 @@ const COMPONENT_WXML: &str = r#"
 <canvas id="component-canvas" canvas-id="shared" width="3" height="2" style="width:3px;height:2px"/>
 "#;
 
+const SELECTOR_CANVAS_PAGE: &str = r#"
+Page({
+  data:{showCanvas:true},
+  selectCanvasNode(color){
+    const fail=error=>{this.canvasSelection={error:error.code||String(error)};};
+    wx.createSelectorQuery().select('#selector-canvas')
+      .fields({node:true,size:true,rect:true}).exec(([rect])=>{
+        wx.createSelectorQuery().select('#selector-canvas')
+          .node(({node})=>this.paintSelection(rect,node,color)).exec().catch(fail);
+      }).catch(fail);
+  },
+  paintSelection(rect,node,color){
+    const canvas=rect.node;
+    const ctx=canvas.getContext('2d');
+    this.canvasRect=rect;
+    this.canvasContext=ctx;
+    // Supersample independently of the page's logical and output sizes.
+    const scale=wx.getWindowInfo().pixelRatio*4;
+    canvas.width=rect.width*scale;
+    canvas.height=rect.height*scale;
+    this.canvasSelection={
+      sameNode:canvas===node,
+      sameContext:ctx===node.getContext('2d'),
+      replacement:!!this.firstCanvas && canvas!==this.firstCanvas && ctx!==this.firstContext,
+      rect:[rect.left,rect.top,rect.right,rect.bottom,rect.width,rect.height],
+      backing:[canvas.width,canvas.height]
+    };
+    if(!this.firstCanvas){this.firstCanvas=canvas;this.firstContext=ctx;}
+    ctx.scale(scale,scale);
+    ctx.fillStyle=color;
+    ctx.fillRect(0,0,rect.width,rect.height);
+  },
+  touchStart(event){this.paintTouch(event,'blue');},
+  touchCancel(event){this.paintTouch(event,'red');},
+  paintTouch(event,color){
+    const touch=event.changedTouches[0], rect=this.canvasRect, ctx=this.canvasContext;
+    ctx.fillStyle=color;
+    ctx.fillRect(Math.floor(touch.clientX-rect.left),Math.floor(touch.clientY-rect.top),1,1);
+  },
+  resetCanvasWithRejectedPaint(){
+    this.canvasRect.node.width=this.canvasRect.node.width;
+    this.canvasContext.fillStyle='not-a-color';
+    this.canvasContext.fillRect(0,0,12,8);
+  },
+  paintOneBackingCell(){
+    this.canvasContext.fillStyle='blue';
+    this.canvasContext.fillRect(4,0,4,4);
+  },
+  paintRetiredCanvasNode(fromNode){
+    try {
+      const ctx=fromNode?this.firstCanvas.getContext('2d'):this.firstContext;
+      if(ctx){ctx.fillStyle='blue';ctx.fillRect(0,0,12,8);}
+    } catch(error) {if(error.code!=='ERR_CANCELLED')throw error;}
+    return true;
+  }
+});
+"#;
+const SELECTOR_CANVAS_WXML: &str = r#"
+<view style="position:relative;width:8px;height:4px;background-color:#ffffff">
+  <canvas wx:if="{{showCanvas}}" id="selector-canvas" type="2d"
+    style="position:absolute;left:2px;top:1px;width:3px;height:2px"
+    bindtouchstart="touchStart" bindtouchcancel="touchCancel"/>
+</view>
+"#;
+
 fn engines() -> Vec<EngineKind> {
     vec![
         #[cfg(feature = "quickjs-native")]
@@ -140,6 +210,22 @@ impl Fixture {
         queue_before_first: bool,
         page_render_mode: PageRenderMode,
     ) -> Self {
+        Self::with_page(
+            engine,
+            queue_before_first,
+            page_render_mode,
+            PAGE,
+            PAGE_WXML,
+        )
+    }
+
+    fn with_page(
+        engine: EngineKind,
+        queue_before_first: bool,
+        page_render_mode: PageRenderMode,
+        page: &str,
+        wxml: &str,
+    ) -> Self {
         let mut manifest = ContainerManifestV1::default();
         manifest.compiler.commit = "owned-canvas-real-session-page-contract".into();
         manifest.app.app_json = "app.json".into();
@@ -160,7 +246,7 @@ impl Fixture {
         let mut modules = Vec::new();
         for (id, source, scope) in [
             ("module:app.js", APP, ModuleScope::App),
-            ("module:pages/index/index.js", PAGE, ModuleScope::Page),
+            ("module:pages/index/index.js", page, ModuleScope::Page),
             (
                 "module:components/panel/index.js",
                 COMPONENT,
@@ -178,7 +264,7 @@ impl Fixture {
         }
         let mut blobs = BTreeMap::new();
         for (id, source) in [
-            ("template:pages/index/index.wxml", PAGE_WXML),
+            ("template:pages/index/index.wxml", wxml),
             ("template:components/panel/index.wxml", COMPONENT_WXML),
         ] {
             let bytes = parse_wxml(source).unwrap().canonical_json().unwrap();
@@ -194,6 +280,8 @@ impl Fixture {
         for name in [
             "wx.createCanvasContext",
             "wx.canvas.draw",
+            "wx.createSelectorQuery",
+            "wx.getWindowInfo",
             "getCurrentPages",
             "Page.selectComponent",
             "wx.reLaunch",
@@ -296,6 +384,21 @@ impl Fixture {
             true
         );
     }
+
+    fn touch_selector_canvas(&mut self, kind: &str) {
+        let contact = json!({"identifier":7,"clientX":3.5,"clientY":1.5,"pageX":3.5,"pageY":1.5});
+        let touches = if kind == "touchstart" {
+            json!([&contact])
+        } else {
+            json!([])
+        };
+        let event = self.ok(
+            op::EVENT_BATCH,
+            json!({"events":[{"type":kind,"x":3.5,"y":1.5,"timeStamp":100,
+                "touches":touches,"changedTouches":[contact]}]}),
+        );
+        assert_eq!(event["events"], 1, "{kind}: {event}");
+    }
 }
 
 fn pixel(snapshot: &RenderSnapshot, x: usize, y: usize) -> [u8; 4] {
@@ -379,6 +482,110 @@ fn real_page_draw_publishes_pixels_without_relayout_or_page_frame_id_change() {
             "owned surfaces do not share the legacy canvasId map"
         );
         assert!(f.session.execution_fault().is_none());
+    }
+}
+
+#[test]
+fn native_selector_canvas_2d_paints_and_rejects_retired_nodes() {
+    const WHITE: [u8; 4] = [255, 255, 255, 255];
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREEN: [u8; 4] = [0, 128, 0, 255];
+
+    for engine in engines() {
+        let mut f = Fixture::with_page(
+            engine,
+            false,
+            PageRenderMode::Raster,
+            SELECTOR_CANVAS_PAGE,
+            SELECTOR_CANVAS_WXML,
+        );
+        f.render();
+        let initial_layout = f.accepted();
+        assert_eq!(pixel(&f.snapshot(), 3, 1), WHITE, "{engine:?}");
+
+        let assert_paint = |f: &Fixture, layout: &RenderFrame, expected| {
+            let frame = f.accepted();
+            let snapshot = f.snapshot();
+            assert_eq!(frame.frame_id, layout.frame_id, "{engine:?}");
+            assert_eq!(snapshot.frame_id, layout.frame_id, "{engine:?}");
+            assert_eq!(geometry(&frame), geometry(layout), "{engine:?}");
+            let image = canvas(&frame.root, false)
+                .unwrap()
+                .image
+                .as_ref()
+                .expect("painted canvas must carry an image");
+            let backing = &frame.images[&image.resource];
+            assert_eq!((backing.width, backing.height), (12, 8), "{engine:?}");
+            assert_eq!(
+                [
+                    pixel(&snapshot, 2, 1), // unchanged left column
+                    pixel(&snapshot, 3, 1), // touched cell
+                    pixel(&snapshot, 3, 2), // unchanged bottom row
+                    pixel(&snapshot, 5, 1), // outside the canvas
+                ],
+                expected,
+                "{engine:?}"
+            );
+        };
+        let selection = |replacement| {
+            json!({"sameNode":true,"sameContext":true,"replacement":replacement,
+                "rect":[2,1,5,3,3,2],"backing":[12,8]})
+        };
+
+        f.call("selectCanvasNode", json!(["red"]));
+        assert_eq!(
+            f.call("inspectCanvasNode", json!([])),
+            selection(false),
+            "{engine:?}"
+        );
+        assert_paint(&f, &initial_layout, [RED, RED, RED, WHITE]);
+
+        f.touch_selector_canvas("touchstart");
+        assert_paint(&f, &initial_layout, [RED, BLUE, RED, WHITE]);
+        f.touch_selector_canvas("touchcancel");
+        assert_paint(&f, &initial_layout, [RED, RED, RED, WHITE]);
+
+        let rejected = f.raw(
+            op::MODULE_CALL,
+            json!({"moduleId":"module:app.js","export":"resetCanvasWithRejectedPaint","args":[]}),
+        );
+        assert!(
+            rejected
+                .messages
+                .iter()
+                .any(|message| message.op == op::ERROR || message.payload["ok"] == false),
+            "invalid paint must be rejected: {rejected:?}",
+        );
+        assert_paint(&f, &initial_layout, [RED, RED, RED, WHITE]);
+        f.call("paintOneBackingCell", json!([]));
+        assert_paint(&f, &initial_layout, [WHITE, BLUE, WHITE, WHITE]);
+
+        f.call("hideCanvas", json!([]));
+        f.render();
+        assert!(canvas(&f.accepted().root, false).is_none(), "{engine:?}");
+        f.call("showCanvas", json!([]));
+        f.render();
+        let replacement_layout = f.accepted();
+        assert_eq!(pixel(&f.snapshot(), 3, 1), WHITE, "{engine:?}");
+        f.call("selectCanvasNode", json!(["green"]));
+        assert_eq!(
+            f.call("inspectCanvasNode", json!([])),
+            selection(true),
+            "{engine:?}"
+        );
+        assert_paint(&f, &replacement_layout, [GREEN, GREEN, GREEN, WHITE]);
+
+        let fresh_pixels = f.snapshot();
+        let fresh_revision = f.session.render_revision();
+        // Test both a retained context and one requested again from the old node.
+        for from_node in [false, true] {
+            assert_eq!(f.call("paintRetiredCanvasNode", json!([from_node])), true);
+            f.call("noop", json!([]));
+            assert_eq!(f.session.render_revision(), fresh_revision, "{engine:?}");
+            assert_eq!(f.snapshot(), fresh_pixels, "{engine:?}");
+        }
+        assert!(f.session.execution_fault().is_none(), "{engine:?}");
     }
 }
 

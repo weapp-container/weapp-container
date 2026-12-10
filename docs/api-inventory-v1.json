@@ -489,7 +489,7 @@
         "v8": "partial"
       },
       "permission": "graphics",
-      "difference": "createCanvasContext batches 2D commands and draw() crosses the bridge once; runtime replays CanvasFrame commands into an addressable canvasId RGBA8 snapshot with reserve history.",
+      "difference": "Legacy createCanvasContext batches commands with draw(). Native page Canvas 2D nodes selected with SelectorQuery submit automatically and attach pixels to their owning page; browser presentation, WebGL nodes, and synchronous pixel readback are not covered.",
       "conformance": [
         "canvas-001",
         "canvas-002"

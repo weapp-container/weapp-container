@@ -78,7 +78,7 @@ npm 可选平台包提供 macOS arm64/x64、Linux x64/arm64 glibc/musl 和 Windo
 
 ## 排查普通小程序的节点 Canvas
 
-原生 `<canvas type="2d">` 可以出现在逻辑树里，`SelectorQuery.fields({ node: true, size: true })` 也可以返回有效宽高，但这不保证 `result.node.getContext('2d')` 可用。返回的若是描述符，就不能用它初始化依赖节点 Canvas 的渲染器（例如 `@wevu/pixijs`）；这和旧版 `wx.createCanvasContext`、离屏 Canvas、小游戏 Canvas 是不同的能力。
+普通小程序 `<canvas type="2d">` 的节点与旧版 `wx.createCanvasContext`、离屏 Canvas、小游戏 Canvas 是不同能力。在支持节点 Canvas 2D 的原生页面渲染路径中，选择器返回的节点可用 `getContext('2d')`，绘制会自动提交到页面。能查询节点和尺寸仍不代表支持 WebGL 或同步 `getImageData`，也不代表浏览器呈现器支持该节点。
 
 在源码仓库构建 Node 包和测试宿主后，从根目录运行：
 
