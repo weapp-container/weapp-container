@@ -18,6 +18,88 @@ Node 版本应为 `22.23.4+` 或 `24.22.1+`。`weapp-vite` 必须安装在小程
 
 预览和发布前的运行时 smoke 需要单独准备 `weapp-simulator`。设置 `WEAPP_CONTAINER_SIMULATOR_BIN` 指向该可执行文件，或在预览命令中传入 `--simulator-bin`。
 
+### 用 Agent 查询小程序源码（可选）
+
+只查源码时，在 Container 仓库使用 Node 24.22.2+（24.x）执行 `pnpm install --frozen-lockfile` 即可。用 `pnpm --silent container:lsp` 启动只读 stdio LSP，或让客户端直接运行 Node，避免包管理器日志混入 stdout。无需构建、模拟器或 MCP。
+
+例如，在以原生小程序目录为工作目录的 OMP 会话中，使用 `.omp/lsp.json`（将路径换成 Container 源码的绝对路径）：
+
+```json
+{
+  "servers": {
+    "weapp-container": {
+      "command": "node",
+      "args": ["/path/to/weapp-container/tools/container-lsp/src/server.ts", "--stdio"],
+      "fileTypes": [".wxml", ".js", ".ts", ".json"],
+      "rootMarkers": ["app.json", "project.config.json"]
+    }
+  }
+}
+```
+
+以项目根 `file:` URI 初始化。对 WXML 字面量 `bind` / `catch` 处理器查 `textDocument/definition`，对返回的 JS/TS 方法名查 `textDocument/references`（`includeDeclaration: false` 仅返回模板绑定），对 WXML 主动查 `textDocument/diagnostic`。位置是从零开始的 UTF-16 半开范围。若宿主只选一个主服务，请在独立的小程序会话中路由这三类查询，不要全局替换 JS/TS 服务。Vue SFC 继续使用 Volar。
+
+支持 `bind`、`catch`、`mut-bind`、`capture-bind` 和 `capture-catch`。事件和数据绑定使用同名的 WXML 与唯一的 JS 或 TS。WXML 语法诊断不依赖脚本。只有能确定 `Page` 或 `Component.methods` 缺少静态处理器时才报 `missing-event-handler`。标准 LSP 诊断的 `data.hint` 提供修复建议。查询不跟随项目内的符号链接，不执行业务代码。
+
+- 在文本或属性的 `{{count}}`、`{{user.name}}` 上查定义；在 `Page.data`、`Component.data` 和 `Component.properties` 的声明键上反查模板引用。循环局部变量不应跳到同名的页面字段。运行时 `setData` 可能新增字段，找不到静态声明不能证明字段缺失。
+- 以包含 `app.json` 的源码目录为项目根。在 WXML 标签名或 `usingComponents` 的 JSON 键与路径上查组件定义。在 JSON 声明上反查标签名（起止标签分列）。同名局部配置优先；全局反查只遍历 `app.json` 声明的页面及分包，不扫描项目目录。插件和无法静态解析的包不猜路径。
+
+### 只读 MCP 与 JSON CLI
+
+在 Container 仓库根目录运行，`--file` 相对于 `--project`。行号和列号与 LSP 一致，从零开始。引用查询不含声明。
+
+```sh
+app=examples/apps/devtools-loop-app
+pnpm --silent container:source definition --project "$app" --file pages/index/index.wxml --line 3 --character 47
+pnpm --silent container:source references --project "$app" --file pages/index/index.js --line 5 --character 2
+pnpm --silent container:source diagnostics --project "$app" --file pages/index/index.wxml
+```
+
+**Agent 客户端**可以通过 stdio MCP 调用同一个语言服务。下面的 JSON 适用于 OMP 的 `.omp/mcp.json` 和 [Claude Code](https://code.claude.com/docs/en/mcp) 的项目级 `.mcp.json`。请替换两个绝对路径。
+
+```json
+{
+  "mcpServers": {
+    "weapp-source": {
+      "command": "node",
+      "args": ["/path/to/weapp-container/tools/container-lsp/src/cli.ts", "mcp", "--project", "/path/to/mini-program"]
+    }
+  }
+}
+```
+
+- [OpenCode v2](https://opencode.ai/docs/mcp-servers/)：在 `opencode.jsonc` 的 `mcp.servers.weapp-source` 下设置 `type: "local"`，将上面的 `command` 和各项 `args` 按顺序合成一个 `command` 数组。
+- [Codex App](https://developers.openai.com/codex/mcp/)：添加 STDIO 服务，分别填入上面的命令和参数，或在 `config.toml` 的 `[mcp_servers.weapp-source]` 下配置 `command` 和 `args`。
+
+**编辑器**也可以接入。例如，将上面的 JSON 放入 [Cursor](https://cursor.com/docs/mcp) 的 `.cursor/mcp.json`，供编辑器中的 Agent 调用。配置 MCP 不会自动启用编辑器的跳转或未保存缓冲同步。
+
+提供 `container_source_definition`、`container_source_references` 和 `container_source_diagnostics`，参数为 `file`，前两项还需要 `line` 和 `character`。另有 `container_source_trace` 反查错误位置。项目根在启动时固定，不接受请求覆盖。此服务与可写入、构建或发布的 `weapp-container-agent mcp` 分离。
+
+CLI 和 MCP 分别启动同一套 stdio LSP，查询已保存源码。若要分析未保存的修改，请在同步该缓冲的 LSP 连接上调用 `weapp/sourceQuery`，参数如 `{"operation":"definition","file":"pages/index/index.wxml","line":3,"character":47}`。三种入口共用以下结果：
+
+- `locations` 给出 `file`、`range` 和导航符号 `symbol` 或反查依据 `via`；`diagnostics` 给出 `file`、`range`、`code`、`severity`、`message` 和 `hint`。
+- `status: "ok"` 表示查询完成，仍须检查诊断；`not-found` 表示没有匹配的导航结果。`skipped` 表示无法确认，`partial` 表示有结果但分析不完整。查看 `skipped[]` 中的 `reason` 和 `message`，例如 `dynamic-event`、`has-behaviors`、`has-spread`。不要据此自动补方法；交互仍需场景测试验证。
+
+### 数据、组件和错误定位
+
+```sh
+app=examples/apps/devtools-loop-app
+pnpm --silent container:source definition --project "$app" --file pages/index/index.wxml --line 2 --character 42
+pnpm --silent container:source definition --project examples/apps/reference-app --file pages/home/index.wxml --line 6 --character 6
+pnpm --silent container:source references --project examples/apps/reference-app --file pages/home/index.json --line 2 --character 5
+```
+
+用 `trace`、MCP `container_source_trace` 或 `weapp/sourceQuery` 的 `operation: "trace"` 提交已有错误。`error` 是字符串，不是待执行的命令。反查不会触发构建、预览或模拟器。
+
+- `kind: "compile"`：传入 `container-pack --diagnostic-json` 报告内容、带 `loc` 的编译诊断或 `文件:行:列` / `文件(行,列)` 文本。文本坐标从 1 开始；Babel `loc` 和现代 View 的列从 0 开始。没有源码起点的内嵌表达式不直接套用片段行号。
+- `kind: "runtime"`：传入设备报告的 `sourceMapping`、带 `[generated …]` 的已映射栈，或原始栈及对应代次的 `pack` 相对目录。原始栈用包清单与 SHA-256 校验后的 source map 解析；现代 View 还校验源码摘要。没有映射或位置无效时看 `skipped`，不会按文件名猜行号。
+- `range` 是源码中的零基 UTF-16 位置；仅有点位置时起止相同。`generated` 保留原始栈的一基行列。
+
+```sh
+pnpm --silent container:source trace --project . --kind compile --error "$(cat diagnostics.json)"
+pnpm --silent container:source trace --project . --kind runtime --pack artifacts/pack --error "$(cat runtime-stack.txt)"
+```
+
 ## 2. 接入 Vite 和 Vitest
 
 在项目根目录创建或更新 `vite.config.ts`：

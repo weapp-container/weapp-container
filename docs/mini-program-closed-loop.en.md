@@ -18,6 +18,88 @@ Use Node `22.23.4+` or `24.22.1+`. `weapp-vite` must be installed in the mini-pr
 
 Preview and the release runtime smoke require a separate `weapp-simulator` executable. Set `WEAPP_CONTAINER_SIMULATOR_BIN` to its path, or pass `--simulator-bin` to the preview command.
 
+### Query mini-program source with an agent (optional)
+
+For source queries alone, run `pnpm install --frozen-lockfile` in the Container checkout with Node 24.22.2+ (24.x). Launch the read-only stdio LSP with `pnpm --silent container:lsp`, or run Node directly from the client to keep package manager logs off stdout. No build, simulator, or MCP server is needed.
+
+For example, start OMP in a native mini-program directory with this `.omp/lsp.json` (replace the path with the absolute path to your Container checkout):
+
+```json
+{
+  "servers": {
+    "weapp-container": {
+      "command": "node",
+      "args": ["/path/to/weapp-container/tools/container-lsp/src/server.ts", "--stdio"],
+      "fileTypes": [".wxml", ".js", ".ts", ".json"],
+      "rootMarkers": ["app.json", "project.config.json"]
+    }
+  }
+}
+```
+
+Initialize with the project root `file:` URI. Request `textDocument/definition` on a literal WXML `bind` / `catch` handler, `textDocument/references` on the returned JS/TS method name (`includeDeclaration: false` for bindings only), and `textDocument/diagnostic` on the WXML document. Ranges are zero-based, half-open UTF-16 positions. If the host picks only one primary server, route these queries in a dedicated mini-program session rather than replacing the global JS/TS service. Keep Volar for Vue SFCs.
+
+Supported event forms are `bind`, `catch`, `mut-bind`, `capture-bind` and `capture-catch`. Events and data use the same-stem WXML file and a single JS or TS sibling. WXML syntax diagnostics do not require a script. Only provably absent static handlers on `Page` or `Component.methods` produce `missing-event-handler`. Standard LSP diagnostics include a repair suggestion in `data.hint`. Queries do not follow links inside the project or execute project code.
+
+- Request definitions on `{{count}}` or `{{user.name}}` in text and attributes. Request references on declaration keys in `Page.data`, `Component.data` or `Component.properties`. Loop locals must not resolve to same-named page fields. Runtime `setData` can introduce fields; a missing static declaration is not proof of a missing field.
+- Use the source directory containing `app.json` as the project root. Request component definitions on WXML tag names or JSON `usingComponents` keys and paths. Request references on the JSON declaration to find opening and closing names separately. Local aliases take precedence; global references visit only pages and subpackages declared by `app.json`, without scanning the project directory. Plugin and unresolved package paths are not guessed.
+
+### Read-only MCP and JSON CLI
+
+Run these commands in the Container checkout. Paths passed to `--file` are relative to `--project`. Lines and columns are zero-based as in LSP. References exclude the declaration.
+
+```sh
+app=examples/apps/devtools-loop-app
+pnpm --silent container:source definition --project "$app" --file pages/index/index.wxml --line 3 --character 47
+pnpm --silent container:source references --project "$app" --file pages/index/index.js --line 5 --character 2
+pnpm --silent container:source diagnostics --project "$app" --file pages/index/index.wxml
+```
+
+**Agent clients** can use stdio MCP to query the same language server. The following JSON works with OMP's `.omp/mcp.json` and [Claude Code](https://code.claude.com/docs/en/mcp)'s project-level `.mcp.json`. Replace both absolute paths.
+
+```json
+{
+  "mcpServers": {
+    "weapp-source": {
+      "command": "node",
+      "args": ["/path/to/weapp-container/tools/container-lsp/src/cli.ts", "mcp", "--project", "/path/to/mini-program"]
+    }
+  }
+}
+```
+
+- [OpenCode v2](https://opencode.ai/docs/mcp-servers/): under `mcp.servers.weapp-source` in `opencode.jsonc`, set `type: "local"` and combine `command` followed by each entry in `args` into a single `command` array.
+- [Codex App](https://developers.openai.com/codex/mcp/): add a STDIO server with the command and arguments above, or configure `command` and `args` under `[mcp_servers.weapp-source]` in `config.toml`.
+
+**Editors** can also host the integration. For example, put the JSON above in [Cursor](https://cursor.com/docs/mcp)'s `.cursor/mcp.json` for its agent to use. Configuring MCP does not enable native editor navigation or unsaved buffer synchronization.
+
+`container_source_definition`, `container_source_references` and `container_source_diagnostics` accept `file`; the first two also require `line` and `character`. `container_source_trace` resolves errors to source positions. Requests cannot override the root set at startup. This service is separate from `weapp-container-agent mcp`, which can write, build, or publish.
+
+CLI and MCP each start the same stdio LSP implementation and query saved sources. To analyze unsaved edits, call `weapp/sourceQuery` on the LSP connection that synchronizes the buffer, for example with `{"operation":"definition","file":"pages/index/index.wxml","line":3,"character":47}`. All three interfaces share these results:
+
+- `locations` contain `file`, `range` and either a navigation `symbol` or the trace origin `via`; `diagnostics` contain `file`, `range`, `code`, `severity`, `message` and `hint`.
+- `status: "ok"` means the query completed; still check the diagnostics. `not-found` means no matching navigation result. `skipped` means the analysis was inconclusive; `partial` means some results are available but incomplete. Check `reason` and `message` in `skipped[]`, for example `dynamic-event`, `has-behaviors` or `has-spread`. Do not add methods based on these alone. Use scenario tests to verify interactions.
+
+### Data, components and error locations
+
+```sh
+app=examples/apps/devtools-loop-app
+pnpm --silent container:source definition --project "$app" --file pages/index/index.wxml --line 2 --character 42
+pnpm --silent container:source definition --project examples/apps/reference-app --file pages/home/index.wxml --line 6 --character 6
+pnpm --silent container:source references --project examples/apps/reference-app --file pages/home/index.json --line 2 --character 5
+```
+
+Pass existing errors to `trace`, MCP `container_source_trace` or `weapp/sourceQuery` with `operation: "trace"`. `error` is a string, not a command. Tracing never starts a build, preview or simulator.
+
+- `kind: "compile"`: supply the contents of a `container-pack --diagnostic-json` report, a compiler diagnostic with `loc`, or `file:line:column` / `file(line,column)` text. Text coordinates are one-based; Babel `loc` and modern View columns are zero-based. Embedded expressions without source offsets are not treated as document positions.
+- `kind: "runtime"`: supply a device report with `sourceMapping`, a mapped stack annotated with `[generated …]`, or the raw stack and the project-relative `pack` directory for that generation. Raw frames use the pack manifest and SHA-256-verified source maps. Modern View also checks the source digest. See `skipped` for missing mappings or invalid positions; filenames alone never establish source locations.
+- `range` is a zero-based UTF-16 source position; point locations have identical start and end. `generated` retains the original one-based stack coordinates.
+
+```sh
+pnpm --silent container:source trace --project . --kind compile --error "$(cat diagnostics.json)"
+pnpm --silent container:source trace --project . --kind runtime --pack artifacts/pack --error "$(cat runtime-stack.txt)"
+```
+
 ## 2. Configure Vite and Vitest
 
 Create or update `vite.config.ts`:
