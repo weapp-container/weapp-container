@@ -1,0 +1,61 @@
+name: Test Node SDK against one native runtime
+description: Build one packaged test runtime and run the Node SDK tests against it
+inputs:
+  target:
+    description: Rust target triple
+    required: true
+  package:
+    description: Runtime package directory under packages/runtime
+    required: true
+  binary:
+    description: Test host executable name inside the package bin directory
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 12.11.2
+        run_install: false
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24.22.2
+        cache: pnpm
+        cache-dependency-path: pnpm-lock.yaml
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ inputs.target }}
+
+    - name: Install Linux runtime build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y clang libclang-dev cmake pkg-config musl-tools
+
+    - name: Install workspace dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Cache Rust dependencies
+      uses: ./.github/actions/cache-rust-build
+      with:
+        key: node-runtime-${{ inputs.target }}
+
+    - name: Build the native runtime package
+      shell: bash
+      run: pnpm testing:package --target ${{ inputs.target }}
+
+    - name: Verify the packaged runtime metadata
+      shell: bash
+      run: node packages/runtime/${{ inputs.package }}/check.mjs
+
+    - name: Build Node SDK dependencies
+      shell: bash
+      run: pnpm --filter @weapp-container/node... build
+
+    - name: Test Node SDK against the native runtime
+      shell: bash
+      env:
+        WEAPP_CONTAINER_TEST_BINARY: ${{ github.workspace }}/packages/runtime/${{ inputs.package }}/bin/${{ inputs.binary }}
+      run: pnpm --filter @weapp-container/node test

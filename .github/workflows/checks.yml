@@ -15,97 +15,228 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      heavy: ${{ steps.scope.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether this diff needs compilation
+        id: scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          heavy=true
+          base=""
+          head="$HEAD_SHA"
+          case "$EVENT_NAME" in
+            workflow_dispatch)
+              ;;
+            pull_request)
+              base="$PR_BASE_SHA"
+              ;;
+            merge_group)
+              base="$MERGE_BASE_SHA"
+              ;;
+            push)
+              base="$PUSH_BEFORE_SHA"
+              if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
+                base=""
+              fi
+              ;;
+            *)
+              base=""
+              ;;
+          esac
+
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ -n "$base" ]; then
+            if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              git fetch --no-tags origin "$base" || base=""
+            fi
+          fi
+          if [ -n "$base" ] && ! git cat-file -e "$head^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$head" || base=""
+          fi
+
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null && git cat-file -e "$head^{commit}" 2>/dev/null; then
+            tmp="$(mktemp)"
+            git diff --name-only -z "$base" "$head" > "$tmp"
+            if [ -s "$tmp" ]; then
+              heavy=false
+              while IFS= read -r -d '' file; do
+                case "$file" in
+                  docs/*|*.md|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE*)
+                    ;;
+                  *)
+                    heavy=true
+                    break
+                    ;;
+                esac
+              done < "$tmp"
+            fi
+            rm -f "$tmp"
+          fi
+
+          case "$heavy" in
+            true|false) ;;
+            *) echo "invalid heavy scope: $heavy" >&2; exit 1 ;;
+          esac
+          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
+          echo "Heavy checks required: $heavy"
+
   rust-crate-packages:
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     uses: ./.github/workflows/rust-crate-checks.yml
 
-  node-runtime-platforms:
-    name: Node test runtime (${{ matrix.target }})
-    runs-on: ${{ matrix.runner }}
+  # Job-level if cannot read matrix, so each target is its own job. Pull
+  # requests run the three common platforms; the other five stay skipped,
+  # which keeps their existing check names from blocking branch protection.
+  # main, merge queue, and manual runs execute every target.
+  node-runtime-darwin-arm64:
+    name: Node test runtime (aarch64-apple-darwin)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: macos-15
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            package: darwin-arm64
-            binary: weapp-test-host
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            package: darwin-x64
-            binary: weapp-test-host
-          - runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            package: linux-x64
-            binary: weapp-test-host
-          - runner: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-            package: linux-x64-musl
-            binary: weapp-test-host
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            package: linux-arm64
-            binary: weapp-test-host
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            package: linux-arm64-musl
-            binary: weapp-test-host
-          - runner: windows-2022
-            target: x86_64-pc-windows-msvc
-            package: win32-x64
-            binary: weapp-test-host.exe
-          - runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            package: win32-arm64
-            binary: weapp-test-host.exe
-    env:
-      WEAPP_CONTAINER_TEST_BINARY: ${{ github.workspace }}/packages/runtime/${{ matrix.package }}/bin/${{ matrix.binary }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      - uses: pnpm/action-setup@v4
+      - uses: ./.github/actions/test-node-runtime
         with:
-          version: 12.11.2
-          run_install: false
+          target: aarch64-apple-darwin
+          package: darwin-arm64
+          binary: weapp-test-host
 
-      - uses: actions/setup-node@v4
+  node-runtime-darwin-x64:
+    name: Node test runtime (x86_64-apple-darwin)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true' && github.event_name != 'pull_request'
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
         with:
-          node-version: 24.22.2
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-
-      - uses: dtolnay/rust-toolchain@stable
+          persist-credentials: false
+      - uses: ./.github/actions/test-node-runtime
         with:
-          targets: ${{ matrix.target }}
+          target: x86_64-apple-darwin
+          package: darwin-x64
+          binary: weapp-test-host
 
-      - name: Install Linux runtime build dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang libclang-dev cmake pkg-config musl-tools
-
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Cache Rust dependencies
-        uses: ./.github/actions/cache-rust-build
+  node-runtime-linux-x64:
+    name: Node test runtime (x86_64-unknown-linux-gnu)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
         with:
-          key: node-runtime-${{ matrix.target }}
+          persist-credentials: false
+      - uses: ./.github/actions/test-node-runtime
+        with:
+          target: x86_64-unknown-linux-gnu
+          package: linux-x64
+          binary: weapp-test-host
 
-      - name: Build the native runtime package
-        run: pnpm testing:package --target ${{ matrix.target }}
+  node-runtime-linux-x64-musl:
+    name: Node test runtime (x86_64-unknown-linux-musl)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-node-runtime
+        with:
+          target: x86_64-unknown-linux-musl
+          package: linux-x64-musl
+          binary: weapp-test-host
 
-      - name: Verify the packaged runtime metadata
-        run: node packages/runtime/${{ matrix.package }}/check.mjs
+  node-runtime-linux-arm64:
+    name: Node test runtime (aarch64-unknown-linux-gnu)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-node-runtime
+        with:
+          target: aarch64-unknown-linux-gnu
+          package: linux-arm64
+          binary: weapp-test-host
 
-      - name: Build Node SDK dependencies
-        run: pnpm --filter @weapp-container/node... build
+  node-runtime-linux-arm64-musl:
+    name: Node test runtime (aarch64-unknown-linux-musl)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-node-runtime
+        with:
+          target: aarch64-unknown-linux-musl
+          package: linux-arm64-musl
+          binary: weapp-test-host
 
-      - name: Test Node SDK against the native runtime
-        run: pnpm --filter @weapp-container/node test
+  node-runtime-win32-x64:
+    name: Node test runtime (x86_64-pc-windows-msvc)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-node-runtime
+        with:
+          target: x86_64-pc-windows-msvc
+          package: win32-x64
+          binary: weapp-test-host.exe
+
+  node-runtime-win32-arm64:
+    name: Node test runtime (aarch64-pc-windows-msvc)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true' && github.event_name != 'pull_request'
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-node-runtime
+        with:
+          target: aarch64-pc-windows-msvc
+          package: win32-arm64
+          binary: weapp-test-host.exe
 
   simulator-smoke:
     name: Development simulator smoke
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -183,8 +314,50 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  verify:
-    name: Rust workspace verification
+  verify-test:
+    name: Rust workspace tests
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.2
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Linux native build dependencies
+        uses: ./.github/actions/setup-linux-native
+
+      - name: Cache Rust dependencies
+        uses: ./.github/actions/cache-rust-build
+        with:
+          key: checks-linux
+
+      - name: Build dynamic SDK library for C ABI tests
+        run: cargo build -p weapp-container-sdk-ffi --locked
+
+      - name: Test Rust workspace
+        run: cargo test --workspace --locked -- --test-threads=2
+
+  verify-lint:
+    name: Rust workspace lint
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -233,17 +406,41 @@ jobs:
           export CC_wasm32_unknown_unknown AR_wasm32_unknown_unknown
           cargo check --locked -p container-host-web --target wasm32-unknown-unknown --no-default-features --features wasm,quickjs-native
 
-      - name: Build dynamic SDK library for C ABI tests
-        run: cargo build -p weapp-container-sdk-ffi --locked
-
-      - name: Test Rust workspace
-        run: cargo test --workspace --locked -- --test-threads=2
-
       - name: Enforce Rust lint cleanliness
         run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
 
+  verify:
+    name: Rust workspace verification
+    needs: [changes, verify-test, verify-lint]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require Rust test and lint when this diff compiles
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          HEAVY: ${{ needs.changes.outputs.heavy }}
+          TEST_RESULT: ${{ needs.verify-test.result }}
+          LINT_RESULT: ${{ needs.verify-lint.result }}
+        run: |
+          set -eu
+          if [ "$CHANGES_RESULT" != success ]; then
+            echo "Change classification did not succeed: $CHANGES_RESULT" >&2
+            exit 1
+          fi
+          if [ "$HEAVY" != true ]; then
+            echo "Documentation-only diff; Rust test and lint were not required."
+            exit 0
+          fi
+          if [ "$TEST_RESULT" != success ] || [ "$LINT_RESULT" != success ]; then
+            echo "Rust test ($TEST_RESULT) or lint ($LINT_RESULT) did not succeed." >&2
+            exit 1
+          fi
+
   verify-typescript:
     name: TypeScript and package verification
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

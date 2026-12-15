@@ -64,9 +64,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Local gate in front of the repoctl release job. `repo release ci --stage plan`
+  # only reads git history and changesets. Runtime binaries are gitignored, and
+  # prepare/verify do not read packages/runtime/*/bin, so those archives are
+  # built only when plan already expects an npm publish.
+  release-plan:
+    name: Release plan
+    if: ${{ github.event_name != 'schedule' && inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.release-plan.outputs.run }}
+      publish: ${{ steps.release-plan.outputs.publish }}
+    steps:
+      - name: Validate GitHub App configuration
+        env:
+          APP_CLIENT_ID: ${{ vars.REPOCTL_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY_CONFIGURED: ${{ secrets.REPOCTL_APP_PRIVATE_KEY != '' }}
+        run: |
+          if { [ -n "$APP_CLIENT_ID" ] && [ "$APP_PRIVATE_KEY_CONFIGURED" != 'true' ]; } ||
+             { [ -z "$APP_CLIENT_ID" ] && [ "$APP_PRIVATE_KEY_CONFIGURED" = 'true' ]; }; then
+            echo 'Configure both REPOCTL_APP_CLIENT_ID and REPOCTL_APP_PRIVATE_KEY.' >&2
+            exit 1
+          fi
+
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+
+      - name: Setup Node.js environment
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          cache: pnpm
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Release plan
+        id: release-plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO_RELEASE_MODE: ${{ inputs.mode || 'auto' }}
+          REPO_RELEASE_PACKAGE: ${{ inputs.package }}
+          REPO_RELEASE_VERSION: ${{ inputs.version }}
+          REPO_RELEASE_DRY_RUN: ${{ inputs.dry-run }}
+          REPO_RELEASE_RECOVERY_SOURCE_SHA: ${{ inputs.source-sha }}
+        run: pnpm exec repo release ci --stage plan
+
   runtime-package-build:
     name: Build npm runtime (${{ matrix.target }})
-    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap') }}
+    needs: release-plan
+    if: needs.release-plan.outputs.publish == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -153,8 +208,8 @@ jobs:
           retention-days: 14
 
   release:
-    if: ${{ github.event_name != 'schedule' && inputs.mode != 'nightly' && inputs.mode != 'oidc-audit' && inputs.mode != 'bootstrap' }}
-    needs: runtime-package-build
+    if: ${{ always() && needs.release-plan.result == 'success' && needs.release-plan.outputs.run == 'true' && (needs.release-plan.outputs.publish != 'true' || needs.runtime-package-build.result == 'success') }}
+    needs: [release-plan, runtime-package-build]
     name: Release
     runs-on: ubuntu-latest
     outputs:
@@ -204,67 +259,83 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Restore macOS arm64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-runtime-darwin-arm64
           path: ${{ runner.temp }}/runtime-packages/darwin-arm64
       - name: Extract macOS arm64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         run: tar -xzf "$RUNNER_TEMP/runtime-packages/darwin-arm64/runtime-package.tar.gz" -C packages/runtime/darwin-arm64
 
       - name: Restore macOS x64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-runtime-darwin-x64
           path: ${{ runner.temp }}/runtime-packages/darwin-x64
       - name: Extract macOS x64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         run: tar -xzf "$RUNNER_TEMP/runtime-packages/darwin-x64/runtime-package.tar.gz" -C packages/runtime/darwin-x64
 
       - name: Restore Linux x64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-runtime-linux-x64
           path: ${{ runner.temp }}/runtime-packages/linux-x64
       - name: Extract Linux x64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         run: tar -xzf "$RUNNER_TEMP/runtime-packages/linux-x64/runtime-package.tar.gz" -C packages/runtime/linux-x64
 
       - name: Restore Linux x64 musl runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-runtime-linux-x64-musl
           path: ${{ runner.temp }}/runtime-packages/linux-x64-musl
       - name: Extract Linux x64 musl runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         run: tar -xzf "$RUNNER_TEMP/runtime-packages/linux-x64-musl/runtime-package.tar.gz" -C packages/runtime/linux-x64-musl
 
       - name: Restore Linux arm64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-runtime-linux-arm64
           path: ${{ runner.temp }}/runtime-packages/linux-arm64
       - name: Extract Linux arm64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         run: tar -xzf "$RUNNER_TEMP/runtime-packages/linux-arm64/runtime-package.tar.gz" -C packages/runtime/linux-arm64
 
       - name: Restore Linux arm64 musl runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-runtime-linux-arm64-musl
           path: ${{ runner.temp }}/runtime-packages/linux-arm64-musl
       - name: Extract Linux arm64 musl runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         run: tar -xzf "$RUNNER_TEMP/runtime-packages/linux-arm64-musl/runtime-package.tar.gz" -C packages/runtime/linux-arm64-musl
 
       - name: Restore Windows x64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-runtime-win32-x64
           path: ${{ runner.temp }}/runtime-packages/win32-x64
       - name: Extract Windows x64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         run: tar -xzf "$RUNNER_TEMP/runtime-packages/win32-x64/runtime-package.tar.gz" -C packages/runtime/win32-x64
 
       - name: Restore Windows arm64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: npm-runtime-win32-arm64
           path: ${{ runner.temp }}/runtime-packages/win32-arm64
       - name: Extract Windows arm64 runtime package
+        if: needs.release-plan.outputs.publish == 'true'
         run: tar -xzf "$RUNNER_TEMP/runtime-packages/win32-arm64/runtime-package.tar.gz" -C packages/runtime/win32-arm64
 
       - name: Release plan
@@ -304,7 +375,7 @@ jobs:
 
       - name: Release upload
         id: release-upload
-        if: ${{ steps.release-prepare.outputs.publish == 'true' }}
+        if: ${{ needs.release-plan.outputs.publish == 'true' && steps.release-prepare.outputs.publish == 'true' }}
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.REPOCTL_RELEASE_TOKEN || secrets.CHANGESETS_RELEASE_TOKEN || github.token }}
           REPO_RELEASE_MODE: ${{ inputs.mode || 'auto' }}
@@ -316,7 +387,7 @@ jobs:
 
       - name: Release confirm
         id: release-confirm
-        if: ${{ steps.release-prepare.outputs.publish == 'true' }}
+        if: ${{ needs.release-plan.outputs.publish == 'true' && steps.release-prepare.outputs.publish == 'true' }}
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.REPOCTL_RELEASE_TOKEN || secrets.CHANGESETS_RELEASE_TOKEN || github.token }}
           REPO_RELEASE_MODE: ${{ inputs.mode || 'auto' }}
@@ -328,7 +399,7 @@ jobs:
 
       - name: Release finalize
         id: release-finalize
-        if: ${{ steps.release-prepare.outputs.publish == 'true' }}
+        if: ${{ needs.release-plan.outputs.publish == 'true' && steps.release-prepare.outputs.publish == 'true' }}
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.REPOCTL_RELEASE_TOKEN || secrets.CHANGESETS_RELEASE_TOKEN || github.token }}
           REPO_RELEASE_MODE: ${{ inputs.mode || 'auto' }}

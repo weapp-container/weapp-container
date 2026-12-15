@@ -1,4 +1,7 @@
 self-hosted-runner:
-  # Existing Apple production runner with /Applications/Xcode_27.2.app.
+  # Existing Apple production runner with /Applications/Xcode_27.2.app,
+  # plus GitHub-hosted labels that actionlint's built-in catalog omits.
   labels:
     - xcode-27
+    - macos-15-intel
+    - windows-11-arm
