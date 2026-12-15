@@ -5,6 +5,8 @@ use container_render_skia::PageRenderMode;
 
 #[cfg(feature = "desktop-window")]
 mod desktop;
+#[cfg(any(feature = "desktop-window", all(test, feature = "quickjs-native")))]
+mod desktop_mouse;
 mod device_dev;
 use container_runtime::engine_provider_compiled;
 use container_simulator::browser_dev_runner::{

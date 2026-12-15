@@ -139,9 +139,9 @@ fn apply_canvas_path_command(
                 return true;
             }
             let steps = required_steps.max(1.0) as usize;
-            let first = state.transform.apply(CanvasPoint {
-                x: cx + radius * start.cos(),
-                y: cy + radius * start.sin(),
+            let first = circle.apply(CanvasPoint {
+                x: start.cos(),
+                y: start.sin(),
             });
             if state.path.current_mut().is_empty() {
                 state.path.move_to(first);
@@ -153,9 +153,9 @@ fn apply_canvas_path_command(
             }
             for step in 1..=steps {
                 let angle = start + sweep * (step as f32 / steps as f32);
-                state.path.line_to(state.transform.apply(CanvasPoint {
-                    x: cx + radius * angle.cos(),
-                    y: cy + radius * angle.sin(),
+                state.path.line_to(circle.apply(CanvasPoint {
+                    x: angle.cos(),
+                    y: angle.sin(),
                 }));
             }
         }
@@ -181,8 +181,55 @@ fn apply_canvas_path_command(
     true
 }
 
-/// Shared admission cost for the complete retained replay. This intentionally
-/// overestimates clipped work rather than allocating a target to measure it.
+/// Clip pixel work to the conservative device-space drawing bounds. Keep a
+/// guard band for native antialiasing and the admission path's curve flattening.
+fn canvas_covered_extent<'a>(
+    points: impl Iterator<Item = &'a CanvasPoint>,
+    margin: f64,
+    width: u32,
+    height: u32,
+) -> (u64, u64) {
+    let mut bounds = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for point in points {
+        let (x, y) = (f64::from(point.x), f64::from(point.y));
+        // At extreme coordinates float rounding can exceed the guard band.
+        if x.abs().max(y.abs()) > 1_048_576.0 || !margin.is_finite() {
+            return (u64::from(width), u64::from(height));
+        }
+        bounds[0] = bounds[0].min(x);
+        bounds[1] = bounds[1].min(y);
+        bounds[2] = bounds[2].max(x);
+        bounds[3] = bounds[3].max(y);
+    }
+    let extent = |low: f64, high: f64, limit: u32| {
+        let cap = f64::from(limit);
+        let lo = (low - margin).floor().clamp(0.0, cap) as u64;
+        let hi = (high + margin).ceil().clamp(0.0, cap) as u64;
+        hi.saturating_sub(lo)
+    };
+    (
+        extent(bounds[0], bounds[2], width),
+        extent(bounds[1], bounds[3], height),
+    )
+}
+
+fn canvas_work_margin(state: &CanvasRasterState, stroke: bool) -> f64 {
+    if !stroke {
+        return 2.0;
+    }
+    let transform = state.transform;
+    2.0 + f64::from(state.line_width)
+        * 0.5
+        * f64::from(state.miter_limit.max(1.0))
+        * f64::from(transform.a.abs() + transform.b.abs() + transform.c.abs() + transform.d.abs())
+}
+
+/// Charge the complete retained replay before opening a raster target.
 fn validate_canvas_geometry(
     commands: &mut [canvas_batch::PreparedCanvasCommand],
     width: u32,
@@ -280,11 +327,27 @@ fn validate_canvas_geometry(
             }
             PreparedCanvasCommand::Fill | PreparedCanvasCommand::Stroke => {
                 if state.path.vertices != 0 {
-                    charge_product(
-                        &mut work,
-                        pixels + 1,
-                        state.path.vertices as u64 + u64::from(clips.has_clip()),
-                    )?;
+                    let (columns, rows) = canvas_covered_extent(
+                        state.path.subpaths.iter().flatten(),
+                        canvas_work_margin(&state, stroke),
+                        width,
+                        height,
+                    );
+                    let edges = state.path.vertices as u64;
+                    let clipped = u64::from(clips.has_clip());
+                    if stroke {
+                        charge_product(&mut work, columns * rows + 1, edges + clipped)?;
+                    } else {
+                        // The rasterizer sorts edge crossings once per row.
+                        // Multiple subpaths can still overlap and blend repeatedly.
+                        let sort_work = edges * (8 * (u64::from(edges.ilog2()) + 1));
+                        charge_product(&mut work, rows + 1, sort_work)?;
+                        charge_product(
+                            &mut work,
+                            columns * rows + 1,
+                            state.path.subpaths.len() as u64 * (1 + clipped),
+                        )?;
+                    }
                 }
                 if stroke {
                     let inverse = state
@@ -317,13 +380,15 @@ fn validate_canvas_geometry(
             | PreparedCanvasCommand::ClearRect(rect)
             | PreparedCanvasCommand::StrokeRect(rect) => {
                 let [x, y, w, h] = *rect;
-                for (x, y) in [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] {
-                    let point = state.transform.apply(CanvasPoint { x, y });
-                    if !point.x.is_finite() || !point.y.is_finite() {
-                        return Err(RenderError::InvalidCanvas(
-                            "canvas rect exceeds finite scalar limits".into(),
-                        ));
-                    }
+                let points = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+                    .map(|(x, y)| state.transform.apply(CanvasPoint { x, y }));
+                if points
+                    .iter()
+                    .any(|point| !point.x.is_finite() || !point.y.is_finite())
+                {
+                    return Err(RenderError::InvalidCanvas(
+                        "canvas rect exceeds finite scalar limits".into(),
+                    ));
                 }
                 vertices += 5;
                 if vertices > PreparedCanvasBatch::MAX_GEOMETRY_VERTICES {
@@ -331,7 +396,13 @@ fn validate_canvas_geometry(
                         "canvas geometry vertex budget exceeded".into(),
                     ));
                 }
-                charge_product(&mut work, pixels + 1, 5)?;
+                let (columns, rows) = canvas_covered_extent(
+                    points.iter(),
+                    canvas_work_margin(&state, stroke),
+                    width,
+                    height,
+                );
+                charge_product(&mut work, columns * rows + 1, 5)?;
             }
             PreparedCanvasCommand::FillText { text, position }
             | PreparedCanvasCommand::StrokeText { text, position } => {
@@ -539,4 +610,3 @@ impl Renderer for SoftwareRenderer {
         false
     }
 }
-

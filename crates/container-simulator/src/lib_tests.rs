@@ -777,14 +777,6 @@ fn presentation_configuration_stays_lazy_until_the_normal_first_draw() {
         RenderTargetSize::for_viewport(viewport, 3.0).unwrap()
     );
     let revision = observation.render_revision;
-    // Simulator renders explicit page data, so a scene must not require a
-    // consumed-input proof to support a density-only repaint.
-    assert!(simulator
-        .host()
-        .session()
-        .unwrap()
-        .last_frame_input(revision)
-        .is_none());
     let trace_len = simulator.trace().len();
     simulator.apply_presentation(viewport, 2.0).unwrap();
     let observation = simulator
@@ -801,6 +793,66 @@ fn presentation_configuration_stays_lazy_until_the_normal_first_draw() {
     );
     assert_eq!(simulator.trace().len(), trace_len);
     let _ = fs::remove_dir_all(root);
+}
+
+#[cfg(feature = "quickjs-native")]
+#[test]
+fn page_canvas_mounts_after_the_first_automatic_render() {
+    let (root, _) = test_pack();
+    render_pack(
+        &root,
+        "pages/index/index",
+        r#"<view><canvas id="board" type="2d" width="40" height="40" style="display:block;width:40px;height:40px"/><text>{{title}}</text></view>"#,
+        "view { background: white; }",
+    );
+    install_app_modules(
+        &root,
+        "App({});",
+        r#"Page({
+            data: {title: 'loading'},
+            onReady() {
+                wx.createSelectorQuery().select('#board').fields({node:true,size:true}).exec(([row]) => {
+                    const ctx = row.node.getContext('2d');
+                    ctx.fillStyle = '#e01020';
+                    ctx.fillRect(0, 0, row.width, row.height);
+                    this.setData({title: 'painted'});
+                }).catch(error => this.setData({title: error.code + ' ' + (error.message || error.errMsg || error)}));
+            }
+        });"#,
+    );
+    let manifest_path = root.join("manifest.json");
+    let mut manifest: ContainerManifestV1 =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    for name in [
+        "wx.createSelectorQuery",
+        "wx.createCanvasContext",
+        "wx.canvas.draw",
+    ] {
+        manifest
+            .capabilities
+            .insert(name.into(), CapabilitySupport::Full);
+    }
+    manifest.refresh_integrity().unwrap();
+    fs::write(manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let mut simulator = Simulator::from_pack_dir(&root, SimulatorConfig::default()).unwrap();
+    simulator.run().unwrap();
+    simulator.advance_host_clock(20).unwrap();
+    let snapshot = simulator.host().render_snapshot().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    let page = simulator
+        .host()
+        .session()
+        .unwrap()
+        .app_service()
+        .pages()
+        .current()
+        .unwrap();
+    assert_eq!(page.data["title"], "painted");
+    assert!(snapshot
+        .pixels
+        .as_chunks::<4>()
+        .0
+        .contains(&[224, 16, 32, 255]));
 }
 
 #[test]

@@ -686,54 +686,14 @@ fn draw_canvas_polygon(
     color: [u8; 4],
     clip: Option<&[u64]>,
 ) {
-    if points.len() < 3 {
-        return;
-    }
-    let min_x = points
-        .iter()
-        .map(|point| point.x)
-        .fold(f32::INFINITY, f32::min)
-        .floor()
-        .max(0.0) as u32;
-    let max_x = points
-        .iter()
-        .map(|point| point.x)
-        .fold(f32::NEG_INFINITY, f32::max)
-        .ceil()
-        .min(width as f32) as u32;
-    let min_y = points
-        .iter()
-        .map(|point| point.y)
-        .fold(f32::INFINITY, f32::min)
-        .floor()
-        .max(0.0) as u32;
-    let max_y = points
-        .iter()
-        .map(|point| point.y)
-        .fold(f32::NEG_INFINITY, f32::max)
-        .ceil()
-        .min(height as f32) as u32;
-    if min_x >= max_x || min_y >= max_y {
-        return;
-    }
-    for y in min_y..max_y {
-        for x in min_x..max_x {
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let mut inside = false;
-            for index in 0..points.len() {
-                let a = points[index];
-                let b = points[(index + points.len() - 1) % points.len()];
-                if (a.y > py) != (b.y > py) && px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x {
-                    inside = !inside;
-                }
-            }
-            if inside && canvas_clip::allows(clip, y as usize * width as usize + x as usize) {
-                let offset = (y as usize * width as usize + x as usize) * 4;
-                blend_pixel(&mut pixels[offset..offset + 4], color);
+    canvas_polygon_spans(width, height, points, |row, start, end| {
+        for x in start..end {
+            let index = row + x;
+            if canvas_clip::allows(clip, index) {
+                blend_pixel(&mut pixels[index * 4..index * 4 + 4], color);
             }
         }
-    }
+    });
 }
 
 #[cfg(any(not(feature = "skia-backend"), test))]
@@ -744,48 +704,78 @@ fn clear_canvas_polygon(
     points: &[CanvasPoint],
     clip: Option<&[u64]>,
 ) {
+    canvas_polygon_spans(width, height, points, |row, start, end| {
+        if clip.is_none() {
+            pixels[(row + start) * 4..(row + end) * 4].fill(0);
+            return;
+        }
+        for x in start..end {
+            let index = row + x;
+            if canvas_clip::allows(clip, index) {
+                pixels[index * 4..index * 4 + 4].fill(0);
+            }
+        }
+    });
+}
+
+#[cfg(any(not(feature = "skia-backend"), test))]
+fn canvas_polygon_spans(
+    width: u32,
+    height: u32,
+    points: &[CanvasPoint],
+    mut span: impl FnMut(usize, usize, usize),
+) {
     if points.len() < 3 {
         return;
     }
-    let min_x = points
-        .iter()
-        .map(|point| point.x)
-        .fold(f32::INFINITY, f32::min)
-        .floor()
-        .max(0.0) as u32;
-    let max_x = points
-        .iter()
-        .map(|point| point.x)
-        .fold(f32::NEG_INFINITY, f32::max)
-        .ceil()
-        .min(width as f32) as u32;
-    let min_y = points
-        .iter()
-        .map(|point| point.y)
-        .fold(f32::INFINITY, f32::min)
-        .floor()
-        .max(0.0) as u32;
-    let max_y = points
-        .iter()
-        .map(|point| point.y)
-        .fold(f32::NEG_INFINITY, f32::max)
-        .ceil()
-        .min(height as f32) as u32;
-    for y in min_y..max_y {
-        for x in min_x..max_x {
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let mut inside = false;
-            for index in 0..points.len() {
-                let a = points[index];
-                let b = points[(index + points.len() - 1) % points.len()];
-                if (a.y > py) != (b.y > py) && px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x {
-                    inside = !inside;
+    let [mut left, mut top, mut right, mut bottom] = [
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    ];
+    for point in points {
+        left = left.min(point.x);
+        top = top.min(point.y);
+        right = right.max(point.x);
+        bottom = bottom.max(point.y);
+    }
+    let start_x = left.floor().clamp(0., width as f32) as usize;
+    let end_x = right.ceil().clamp(0., width as f32) as usize;
+    let start_y = top.floor().clamp(0., height as f32) as usize;
+    let end_y = bottom.ceil().clamp(0., height as f32) as usize;
+    if start_x >= end_x || start_y >= end_y {
+        return;
+    }
+
+    // Even-odd fill evaluates each intersecting edge once per scanline,
+    // instead of repeating the same crossing test for every pixel.
+    let mut crossings = Vec::with_capacity(points.len());
+    let pixel_boundary = |x: f32| ((f64::from(x) - 0.5).ceil() as usize).clamp(start_x, end_x);
+    for y in start_y..end_y {
+        crossings.clear();
+        let py = y as f32 + 0.5;
+        let mut b = points.last().unwrap();
+        for a in points {
+            if (a.y > py) != (b.y > py) {
+                let crossing = (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x;
+                if !crossing.is_nan() {
+                    crossings.push(crossing);
                 }
             }
-            if inside && canvas_clip::allows(clip, y as usize * width as usize + x as usize) {
-                let offset = (y as usize * width as usize + x as usize) * 4;
-                pixels[offset..offset + 4].fill(0);
+            b = a;
+        }
+        crossings.sort_unstable_by(f32::total_cmp);
+        let row = y * width as usize;
+        let pairs = crossings.rchunks_exact(2);
+        if let Some(&first) = pairs.remainder().first() {
+            span(row, start_x, pixel_boundary(first));
+        }
+        for pair in pairs {
+            let start = pixel_boundary(pair[0]);
+            let end = pixel_boundary(pair[1]);
+            if start < end {
+                span(row, start, end);
             }
         }
     }

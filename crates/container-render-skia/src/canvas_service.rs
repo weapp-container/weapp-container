@@ -175,7 +175,24 @@ impl CanvasService {
     pub(super) fn prepare_owned_update(
         &mut self,
         owner: &super::CanvasOwnerKey,
+        frame: CanvasFrame,
+    ) -> Result<super::owned_canvas::PreparedOwnedCanvasUpdate, RenderError> {
+        self.prepare_owned_update_with(owner, frame, false)
+    }
+
+    pub(super) fn prepare_owned_node_update(
+        &mut self,
+        owner: &super::CanvasOwnerKey,
+        frame: CanvasFrame,
+    ) -> Result<super::owned_canvas::PreparedOwnedCanvasUpdate, RenderError> {
+        self.prepare_owned_update_with(owner, frame, true)
+    }
+
+    fn prepare_owned_update_with(
+        &mut self,
+        owner: &super::CanvasOwnerKey,
         mut frame: CanvasFrame,
+        preserve_state: bool,
     ) -> Result<super::owned_canvas::PreparedOwnedCanvasUpdate, RenderError> {
         use super::owned_canvas::{self, OwnedCanvasSurface, PreparedOwnedCanvasUpdate};
         owner.validate()?;
@@ -187,45 +204,83 @@ impl CanvasService {
                 "owned canvas count budget exceeded".into(),
             ));
         }
-        let previous = self.owned.get(owner).cloned();
-        let mut history = if frame.reserve {
-            previous
-                .as_ref()
-                .map(|surface| surface.history.clone())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let mut batch_starts = if frame.reserve {
-            previous
-                .as_ref()
-                .map(|surface| surface.batch_starts.clone())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        if !history.is_empty() && !frame.commands.is_empty() {
-            batch_starts.push(history.len());
+        let previous = frame.reserve.then(|| self.owned.get(owner)).flatten();
+        if preserve_state
+            && previous.is_some_and(|surface| {
+                (surface.snapshot.width, surface.snapshot.height) != (frame.width, frame.height)
+            })
+        {
+            return Err(RenderError::InvalidCanvas(
+                "owned canvas node resize requires reserve=false".into(),
+            ));
         }
-        if history
+        let path_prefix = if preserve_state {
+            previous.and_then(|surface| surface.redraw_history(&frame))
+        } else {
+            None
+        };
+        let previous = previous.filter(|_| path_prefix.is_none());
+        let previous_commands = path_prefix
+            .as_deref()
+            .unwrap_or_else(|| previous.map_or(&[][..], |surface| surface.history.as_slice()));
+        let previous_starts = previous.map_or(&[][..], |surface| surface.batch_starts.as_slice());
+        let new_boundary =
+            !preserve_state && !previous_commands.is_empty() && !frame.commands.is_empty();
+        let Some(command_count) = previous_commands
             .len()
             .checked_add(frame.commands.len())
-            .and_then(|count| count.checked_add(batch_starts.len()))
-            .is_none_or(|count| count > PreparedCanvasBatch::MAX_COMMANDS)
-        {
+            .filter(|count| {
+                *count + previous_starts.len() + usize::from(new_boundary)
+                    <= PreparedCanvasBatch::MAX_COMMANDS
+            })
+        else {
             return Err(RenderError::InvalidCanvas(
                 "canvas command budget exceeded".into(),
             ));
+        };
+        // Node Canvas replay must not use mutable, service-wide image sources.
+        // Legacy image lookup and its publication behavior are unchanged.
+        if preserve_state
+            && (!frame.bitmaps.is_empty()
+                || previous_commands
+                    .iter()
+                    .chain(&frame.commands)
+                    .any(|command| command.op == "drawImage"))
+        {
+            return Err(RenderError::UnsupportedCanvasCommand("drawImage".into()));
         }
-        history.append(&mut frame.commands);
-        frame.commands = history.clone();
-        let known = bitmap_table(&self.bitmaps, &frame)?;
-        let prepared =
-            PreparedCanvasBatch::prepare_batches(&frame, &batch_starts, &known, &self.snapshots)?;
+        let mut batch_starts = previous_starts.to_vec();
+        if new_boundary {
+            batch_starts.push(previous_commands.len());
+        }
+        if !preserve_state || !previous_commands.is_empty() {
+            let mut history = if preserve_state {
+                let mut history = Vec::with_capacity(command_count);
+                history.extend_from_slice(previous_commands);
+                history
+            } else {
+                previous_commands.to_vec()
+            };
+            history.append(&mut frame.commands);
+            frame.commands = history;
+        }
+        let known = (!preserve_state)
+            .then(|| bitmap_table(&self.bitmaps, &frame))
+            .transpose()?;
+        let prepared = if let Some(known) = &known {
+            PreparedCanvasBatch::prepare_batches(&frame, &batch_starts, known, &self.snapshots)?
+        } else {
+            PreparedCanvasBatch::prepare_batches(
+                &frame,
+                &batch_starts,
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+            )?
+        };
         let retained_bytes = owned_canvas::retained_bytes(
             owner,
-            &history,
-            history.capacity(),
+            &frame.commands,
+            frame.commands.capacity(),
             batch_starts.capacity(),
             prepared.byte_len,
         )?;
@@ -245,7 +300,7 @@ impl CanvasService {
         let snapshot = self.render_prepared_canvas(&prepared)?;
         let image = owned_canvas::image_from_snapshot(&snapshot)?;
         let surface = std::sync::Arc::new(OwnedCanvasSurface {
-            history,
+            history: frame.commands,
             batch_starts,
             snapshot,
             image,
@@ -253,7 +308,9 @@ impl CanvasService {
         });
         let mut surfaces = self.owned.clone();
         surfaces.insert(owner.clone(), surface);
-        self.bitmaps = known;
+        if let Some(known) = known {
+            self.bitmaps = known;
+        }
         Ok(PreparedOwnedCanvasUpdate {
             owner: owner.clone(),
             surfaces,

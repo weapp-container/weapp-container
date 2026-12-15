@@ -18,13 +18,14 @@ function __container_canvas_context(canvasId, component) {
   const id = String(canvasId || "");
   return __container_canvas_context_impl(id, null, __container_owned_canvases.context(id, component));
 }
-function __container_canvas_context_impl(canvasId, canvasSize, owner) {
+function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNode) {
   if (__container_capability("wx.createCanvasContext") === "unsupported") {
     throw __container_error("wx.createCanvasContext", "unsupported");
   }
   const state = {
     canvasId: String(canvasId || ""), commands: [], commandBytes: 0, admitting: false, recording: false,
     bitmapReset: false, bitmapSubmitted: false,
+    nodeQueued: false, nodePending: false, nodeReset: 0,
     drawing: defaults(), stack: [], bitmaps: Object.create(null)
   };
   const api = {};
@@ -183,6 +184,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     normalize(op, values.values);
     values.bytes += (values.values.length - originalLength) * 8;
     if (values.bytes + state.commandBytes > 4194304) invalid("canvas pending byte budget exceeded", "ERR_RESOURCE_LIMIT");
+    schedule();
     const entry = { op: op, args: values.values };
     __container_canvas_intrinsics.append(state.commands, entry);
     state.commandBytes += values.bytes;
@@ -300,7 +302,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
     miterLimit: { get: function() { return state.drawing.miterLimit; }, set: function(value) { command("setMiterLimit", [value]); } },
     lineDashOffset: { get: function() { return state.drawing.lineDashOffset; }, set: function(value) { command("setLineDash", [state.drawing.lineDash, value]); } }
   });
-  api.draw = function(reserve, callback) {
+  function submit(reserve, callback) {
     if (state.recording) invalid("cannot submit a canvas while copying command arguments");
     if (state.admitting) invalid("cannot submit a canvas during draw admission");
     if (typeof reserve === "function") { callback = reserve; reserve = false; }
@@ -311,7 +313,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       for (let index = 0; index < count; index += 1) __container_canvas_intrinsics.append(commands, state.commands[index]);
       const options = { canvasId: state.canvasId, reserve: !!reserve && !state.bitmapReset, commands: commands };
       const bitmaps = [];
-      const seen = Object.create(null);
+      const seen = __host_create(null);
       for (let index = 0; index < count; index += 1) {
         const entry = commands[index];
         if (entry.op === "drawImage" && entry.args[0] === "bitmap") {
@@ -325,9 +327,14 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       if (bitmaps.length) options.bitmaps = bitmaps;
       if (canvasSize) { options.width = canvasSize.width; options.height = canvasSize.height; }
       if (typeof callback === "function") options.success = callback;
-      const result = owner ? __container_owned_canvases.draw(owner, options, callback)
-        : __container_api_call("wx.canvas.draw", options);
-      state.bitmapReset = false;
+      const reset = state.nodeReset;
+      const result = owner ? __container_owned_canvases.draw(owner, options, callback, scheduleNode ? function(accepted) {
+        state.nodePending = false;
+        if (accepted && state.nodeReset === reset) state.bitmapReset = false;
+        if (state.commands.length || state.nodeReset !== reset) schedule();
+      } : undefined) : __container_api_call("wx.canvas.draw", options);
+      if (scheduleNode) state.nodePending = true;
+      else state.bitmapReset = false;
       state.bitmapSubmitted = true;
       // reserve preserves renderer pixels/history, never the submitted JS
       // queue. Only consume the admitted prefix; synchronous enqueue failure
@@ -340,12 +347,25 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
       // a fresh drawing context (including paths/transforms/save stack). New
       // work enqueued reentrantly belongs to that next batch. Replay its owned
       // state commands; never evaluate application getters a second time.
-      state.drawing = defaults(); state.stack = [];
-      for (let index = 0; index < retained.length; index += 1) applyState(retained[index]);
+      if (!scheduleNode) {
+        state.drawing = defaults(); state.stack = [];
+        for (let index = 0; index < retained.length; index += 1) applyState(retained[index]);
+      }
       return result;
     }
     finally { state.admitting = false; }
   };
+  function schedule() {
+    if (scheduleNode && !state.nodeQueued && !state.nodePending) {
+      scheduleNode(flushNode);
+      state.nodeQueued = true;
+    }
+  }
+  function flushNode() {
+    state.nodeQueued = false;
+    if (state.bitmapReset || state.commands.length) submit(true);
+  }
+  if (!scheduleNode) api.draw = submit;
   Object.defineProperty(api, "__containerFlushGameFrame", {
     value: function(force) { if (force || state.bitmapReset || state.commands.length) api.draw(); },
     configurable: false,
@@ -360,11 +380,13 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner) {
   Object.defineProperty(api, "__containerResizeGameCanvas", {
     value: function() {
       if (state.recording || state.admitting) invalid("cannot resize a canvas during draw admission");
+      schedule();
       state.commands = [];
       state.commandBytes = 0;
       state.drawing = defaults();
       state.stack = [];
       state.bitmapReset = true;
+      if (scheduleNode) state.nodeReset += 1;
     },
     configurable: false,
     enumerable: false,

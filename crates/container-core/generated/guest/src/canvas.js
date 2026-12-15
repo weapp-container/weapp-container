@@ -25,7 +25,7 @@
 		const id = String(canvasId || "");
 		return __container_canvas_context_impl(id, null, __container_owned_canvases.context(id, component));
 	}
-	function __container_canvas_context_impl(canvasId, canvasSize, owner) {
+	function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNode) {
 		if (__container_capability("wx.createCanvasContext") === "unsupported") {
 			throw __container_error("wx.createCanvasContext", "unsupported");
 		}
@@ -37,6 +37,9 @@
 			recording: false,
 			bitmapReset: false,
 			bitmapSubmitted: false,
+			nodeQueued: false,
+			nodePending: false,
+			nodeReset: 0,
 			drawing: defaults(),
 			stack: [],
 			bitmaps: Object.create(null)
@@ -246,6 +249,7 @@
 			normalize(op, values.values);
 			values.bytes += (values.values.length - originalLength) * 8;
 			if (values.bytes + state.commandBytes > 4194304) invalid("canvas pending byte budget exceeded", "ERR_RESOURCE_LIMIT");
+			schedule();
 			const entry = {
 				op,
 				args: values.values
@@ -570,7 +574,7 @@
 				}
 			}
 		});
-		api.draw = function(reserve, callback) {
+		function submit(reserve, callback) {
 			if (state.recording) invalid("cannot submit a canvas while copying command arguments");
 			if (state.admitting) invalid("cannot submit a canvas during draw admission");
 			if (typeof reserve === "function") {
@@ -588,7 +592,7 @@
 					commands
 				};
 				const bitmaps = [];
-				const seen = Object.create(null);
+				const seen = __host_create(null);
 				for (let index = 0; index < count; index += 1) {
 					const entry = commands[index];
 					if (entry.op === "drawImage" && entry.args[0] === "bitmap") {
@@ -605,21 +609,41 @@
 					options.height = canvasSize.height;
 				}
 				if (typeof callback === "function") options.success = callback;
-				const result = owner ? __container_owned_canvases.draw(owner, options, callback) : __container_api_call("wx.canvas.draw", options);
-				state.bitmapReset = false;
+				const reset = state.nodeReset;
+				const result = owner ? __container_owned_canvases.draw(owner, options, callback, scheduleNode ? function(accepted) {
+					state.nodePending = false;
+					if (accepted && state.nodeReset === reset) state.bitmapReset = false;
+					if (state.commands.length || state.nodeReset !== reset) schedule();
+				} : undefined) : __container_api_call("wx.canvas.draw", options);
+				if (scheduleNode) state.nodePending = true;
+				else state.bitmapReset = false;
 				state.bitmapSubmitted = true;
 				const retained = [];
 				for (let index = count; index < state.commands.length; index += 1) __container_canvas_intrinsics.append(retained, state.commands[index]);
 				state.commands = retained;
 				state.commandBytes -= bytes;
-				state.drawing = defaults();
-				state.stack = [];
-				for (let index = 0; index < retained.length; index += 1) applyState(retained[index]);
+				if (!scheduleNode) {
+					state.drawing = defaults();
+					state.stack = [];
+					for (let index = 0; index < retained.length; index += 1) applyState(retained[index]);
+				}
 				return result;
 			} finally {
 				state.admitting = false;
 			}
-		};
+		}
+		;
+		function schedule() {
+			if (scheduleNode && !state.nodeQueued && !state.nodePending) {
+				scheduleNode(flushNode);
+				state.nodeQueued = true;
+			}
+		}
+		function flushNode() {
+			state.nodeQueued = false;
+			if (state.bitmapReset || state.commands.length) submit(true);
+		}
+		if (!scheduleNode) api.draw = submit;
 		Object.defineProperty(api, "__containerFlushGameFrame", {
 			value: function(force) {
 				if (force || state.bitmapReset || state.commands.length) api.draw();
@@ -634,11 +658,13 @@
 		Object.defineProperty(api, "__containerResizeGameCanvas", {
 			value: function() {
 				if (state.recording || state.admitting) invalid("cannot resize a canvas during draw admission");
+				schedule();
 				state.commands = [];
 				state.commandBytes = 0;
 				state.drawing = defaults();
 				state.stack = [];
 				state.bitmapReset = true;
+				if (scheduleNode) state.nodeReset += 1;
 			},
 			configurable: false,
 			enumerable: false,

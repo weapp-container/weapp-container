@@ -88,15 +88,10 @@ impl Simulator {
             .ok_or_else(|| SimulatorError::Config("no visible page to render".into()))?;
         let template_id = self.template_for_route(&page.path)?;
         let style_ids = self.manifest.route_style_ids(&page.path)?;
-        // The simulator owns this root-data clone and its scheduling token.
-        // Keep ordinary draws explicit; runtime input provenance is reserved
-        // for payloads whose clone boundary belongs to the runtime itself.
-        let data = page.data.clone();
         let rendered = self.dispatch_request(
             op::RENDER_COMMIT,
             json!({
                 "templateId": template_id,
-                "data": data,
                 // app.init and accepted reload commits verify and retain this
                 // immutable resource map; do not recopy every blob each frame.
                 "useSessionResources": true,
@@ -505,5 +500,4 @@ impl Simulator {
                 .collect(),
         )
     }
-
 }

@@ -141,7 +141,7 @@ fn cumulative_geometry_and_draw_work_reject_before_backend_and_preserve_pixels()
         frame.commands = vec![
             CanvasCommand {
                 op: op.into(),
-                args: vec![json!(0), json!(0), json!(1), json!(1)]
+                args: vec![json!(0), json!(0), json!(1024), json!(1024)]
             };
             60
         ];
@@ -153,9 +153,26 @@ fn cumulative_geometry_and_draw_work_reject_before_backend_and_preserve_pixels()
                 "canvas geometry work budget exceeded".into()
             ))
         );
+        let edge = style_frame(&[("translate", json!([1010, 1010]))]);
+        let mut small = CanvasFrame {
+            width: 1024,
+            height: 1024,
+            ..edge
+        };
+        small.commands.extend(vec![
+            CanvasCommand {
+                op: op.into(),
+                args: vec![json!(0), json!(0), json!(12), json!(12)]
+            };
+            600
+        ]);
+        assert!(
+            PreparedCanvasBatch::prepare(&small).is_ok(),
+            "bounded artwork must fit the unchanged budget"
+        );
     }
     for op in ["fill", "stroke"] {
-        let mut frame = style_frame(&[("rect", json!([0, 0, 1, 1]))]);
+        let mut frame = style_frame(&[("rect", json!([0, 0, 1024, 1024]))]);
         frame.width = 1024;
         frame.height = 1024;
         frame.commands.extend(vec![
@@ -163,7 +180,7 @@ fn cumulative_geometry_and_draw_work_reject_before_backend_and_preserve_pixels()
                 op: op.into(),
                 args: vec![]
             };
-            60
+            if op == "fill" { 300 } else { 60 }
         ]);
         assert_eq!(
             service.commit_with_backend(frame, |_, _| panic!("path work budget entered backend")),
@@ -186,6 +203,29 @@ fn cumulative_geometry_and_draw_work_reject_before_backend_and_preserve_pixels()
             ))
         );
     }
+    // Translate a large local-coordinate circle back onto the surface. The
+    // shared bounds must see the radius before the repeated fills are admitted.
+    let center = 1_u64 << 34;
+    let mut circle = style_frame(&[
+        ("translate", json!([-(center as i64), -(center as i64)])),
+        ("beginPath", json!([])),
+        (
+            "arc",
+            json!([center, center, 500, 0, std::f64::consts::TAU]),
+        ),
+    ]);
+    circle.width = 1024;
+    circle.height = 1024;
+    circle.commands.extend((0..32).map(|_| CanvasCommand {
+        op: "fill".into(),
+        args: Vec::new(),
+    }));
+    assert_eq!(
+        service.commit_with_backend(circle, |_, _| panic!("circle work budget entered backend")),
+        Err(RenderError::InvalidCanvas(
+            "canvas geometry work budget exceeded".into()
+        )),
+    );
     assert_eq!(service.snapshot("native-styles"), Some(image));
     assert_eq!(service.commands["native-styles"], accepted.commands);
     assert!(service.batch_starts["native-styles"].is_empty());

@@ -295,8 +295,11 @@ impl Session {
                     Ok(current) if current == waiting.receivers => {
                         if self.native_query_frame_is_current() {
                             Some(
-                                self.selector_query_result(&waiting.options)
-                                    .map(|(_, _, _, value)| value),
+                                self.selector_query_result_with_canvas(
+                                    &waiting.options,
+                                    waiting.api_id >= private_selector::FIRST_PRIVATE_ID,
+                                )
+                                .map(|(_, _, _, value)| value),
                             )
                         } else {
                             None

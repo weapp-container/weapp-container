@@ -649,6 +649,14 @@ impl Session {
         &self,
         payload: &Map<String, Value>,
     ) -> Result<(String, bool, usize, Value), BridgeError> {
+        self.selector_query_result_with_canvas(payload, false)
+    }
+
+    pub(super) fn selector_query_result_with_canvas(
+        &self,
+        payload: &Map<String, Value>,
+        allow_canvas_node: bool,
+    ) -> Result<(String, bool, usize, Value), BridgeError> {
         // Both bridge requests and native engine effects enter here. Native
         // effects do not pass through handle_api_call, so capability checks
         // must precede geometry access at this shared execution boundary.
@@ -678,7 +686,8 @@ impl Session {
                         "selector query batch entries must be unwrapped operations",
                     ));
                 }
-                let (_, _, matched, result) = self.selector_query_single_result(query)?;
+                let (_, _, matched, result) =
+                    self.project_selector_query(query, allow_canvas_node)?;
                 count = count.saturating_add(matched);
                 results.push(result);
             }
@@ -687,12 +696,21 @@ impl Session {
             // JavaScript can pair callbacks with the operation that queued it.
             return Ok(("batch".into(), true, count, Value::Array(results)));
         }
-        self.selector_query_single_result(payload)
+        self.project_selector_query(payload, allow_canvas_node)
     }
 
+    #[cfg(test)]
     pub(super) fn selector_query_single_result(
         &self,
         payload: &Map<String, Value>,
+    ) -> Result<(String, bool, usize, Value), BridgeError> {
+        self.project_selector_query(payload, false)
+    }
+
+    fn project_selector_query(
+        &self,
+        payload: &Map<String, Value>,
+        allow_canvas_node: bool,
     ) -> Result<(String, bool, usize, Value), BridgeError> {
         let query = payload
             .get("query")
@@ -762,6 +780,14 @@ impl Session {
             .iter()
             .map(|node| {
                 let mut result = selector_result(node, fields.as_ref(), operation);
+                if allow_canvas_node {
+                    if let (Some(descriptor), Some(canvas)) = (
+                        result.get_mut("node").and_then(Value::as_object_mut),
+                        self.canvas_node_descriptor(node),
+                    ) {
+                        descriptor.insert("canvas2d".into(), canvas);
+                    }
+                }
                 if target == "viewport" {
                     if let Some(object) = result.as_object_mut() {
                         // The page scroll model includes accepted content and at least

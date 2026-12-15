@@ -3,6 +3,13 @@
 		const captureCurrent = globalThis.__container_api_owner_for_observer;
 		const PromiseCtor = Promise;
 		const then = Function.prototype.call.bind(Promise.prototype.then);
+		const errorCheckpoint = new PromiseCtor(function(resolve) {
+			resolve();
+		});
+		__host_define(errorCheckpoint, "constructor", {
+			__proto__: null,
+			value: undefined
+		});
 		const push = Function.prototype.call.bind(Array.prototype.push);
 		const splice = Function.prototype.call.bind(Array.prototype.splice);
 		const parse = JSON.parse;
@@ -11,6 +18,9 @@
 		const setPrototype = Object.setPrototypeOf;
 		const pending = __host_create(null);
 		const queued = setPrototype([], null);
+		const dirty = setPrototype([], null);
+		const nodes = new WeakMap();
+		const nodeCacheLimit = 256;
 		const delivered = __host_create(null), deliveredOrder = setPrototype([], null);
 		let session = false, retired = false, sequence = 0n, contextSequence = 0n;
 		let bytes = 0, items = 0, count = 0;
@@ -119,7 +129,7 @@
 			bytes += entry.bytes;
 			items += entry.items;
 		}
-		function context(canvasId, receiver) {
+		function context(canvasId, receiver, generation) {
 			if (!session) return null;
 			if (retired) return {
 				__proto__: null,
@@ -139,7 +149,7 @@
 			if (typeof canvasId !== "string" || !canvasId || canvasId.length > 256) throw fail("invalid canvasId", "ERR_INVALID_REQUEST");
 			if (contextSequence >= 18446744073709551615n) throw fail("owned canvas context identity exhausted", "ERR_RESOURCE_LIMIT");
 			const id = __host_string(contextSequence + 1n);
-			const prepared = prepareAppend({
+			const registration = {
 				kind: "context",
 				context: id,
 				canvasId,
@@ -148,16 +158,94 @@
 					scopeId: captured.identity.scopeId
 				},
 				receivers: proof(captured)
-			});
+			};
+			if (generation !== undefined) put(registration, "nodeGeneration", generation);
+			const prepared = prepareAppend(registration);
 			commitAppend(prepared);
 			contextSequence += 1n;
 			return {
 				__proto__: null,
 				id,
-				owner: captured
+				owner: captured,
+				generation
 			};
 		}
-		function draw(context, options, callback) {
+		function node(descriptor, receiver) {
+			const details = __receiver_value(descriptor, "canvas2d");
+			if (!session || !details) return descriptor;
+			delete descriptor.canvas2d;
+			const captured = owner(receiver);
+			if (!captured || captured.identity.scopeId !== details.scopeId) return descriptor;
+			let cache = __receiver_get(nodes, receiver);
+			if (!cache) {
+				cache = {
+					values: __host_create(null),
+					keys: setPrototype([], null)
+				};
+				__receiver_set(nodes, receiver, cache);
+			}
+			const key = descriptor.id;
+			const stored = __receiver_value(cache.values, key);
+			if (stored && stored.generation === details.generation) return stored.canvas;
+			const canvasId = "__page_canvas_" + details.generation;
+			const size = {
+				width: details.width,
+				height: details.height
+			};
+			let ctx;
+			function resize(axis, value) {
+				const number = Number(value);
+				if (!Number.isInteger(number) || number < 0 || number > 16384) throw new RangeError("invalid Canvas " + axis);
+				if (ctx) ctx.__containerResizeGameCanvas();
+				size[axis] = number;
+			}
+			const canvas = {
+				get width() {
+					return size.width;
+				},
+				set width(value) {
+					resize("width", value);
+				},
+				get height() {
+					return size.height;
+				},
+				set height(value) {
+					resize("height", value);
+				},
+				getContext: function(kind) {
+					if (kind !== "2d" || !live(captured)) return null;
+					if (!ctx) {
+						const registration = context(canvasId, receiver, details.generation);
+						ctx = __container_canvas_context_impl(canvasId, size, registration, function(flush) {
+							if (dirty.length >= MAX_PENDING) throw fail("dirty Canvas budget exceeded", "ERR_RESOURCE_LIMIT");
+							push(dirty, {
+								owner: captured,
+								flush
+							});
+						});
+						__host_define(ctx, "canvas", {
+							__proto__: null,
+							value: canvas,
+							enumerable: true
+						});
+					}
+					return ctx;
+				}
+			};
+			if (!stored) {
+				if (cache.keys.length === nodeCacheLimit) {
+					delete cache.values[cache.keys[0]];
+					splice(cache.keys, 0, 1);
+				}
+				push(cache.keys, key);
+			}
+			put(cache.values, key, {
+				generation: details.generation,
+				canvas
+			});
+			return canvas;
+		}
+		function draw(context, options, callback, settle) {
 			if (retired || context.failure || !live(context.owner)) throw context.failure || fail("owned canvas receiver was retired");
 			const ticket = "canvas:" + __host_string(sequence + 1n);
 			const request = {
@@ -175,6 +263,11 @@
 					commands: options.commands
 				}
 			};
+			if (context.generation !== undefined) {
+				put(request.options, "width", options.width);
+				put(request.options, "height", options.height);
+				if (options.bitmaps) put(request.options, "bitmaps", options.bitmaps);
+			}
 			if (count >= MAX_PENDING) throw fail("owned canvas callback budget exceeded", "ERR_RESOURCE_LIMIT");
 			const prepared = prepareAppend(request);
 			let resolve, reject;
@@ -192,7 +285,8 @@
 				resolve,
 				reject,
 				callback,
-				owner: context.owner
+				owner: context.owner,
+				settle
 			});
 			count += 1;
 			commitAppend(prepared);
@@ -205,6 +299,22 @@
 				items -= queued[0].items;
 				splice(queued, 0, 1);
 			}
+			const ready = splice(dirty, 0, dirty.length);
+			let defer = false;
+			for (let i = 0; i < ready.length; i++) {
+				const entry = ready[i];
+				if (live(entry.owner)) {
+					try {
+						entry.flush();
+					} catch (error) {
+						defer = true;
+						then(errorCheckpoint, function() {
+							__container_report_error(error);
+						});
+					}
+				}
+			}
+			if (defer) return "{\"requests\":[],\"defer\":true}";
 			const requests = setPrototype([], null);
 			for (let i = 0; i < queued.length; i++) push(requests, queued[i].request);
 			return __receiver_snapshot_json(wireEnvelope(requests), MAX_ITEMS);
@@ -222,8 +332,13 @@
 				splice(deliveredOrder, 0, 1);
 			}
 			const error = __receiver_value(payload, "error");
-			if (error != null) record.reject(parse(__receiver_snapshot_json(error)));
-			else if (!live(record.owner)) record.reject(fail("owned canvas receiver was retired before delivery"));
+			const alive = !!live(record.owner);
+			if (record.settle && alive) record.settle(error == null);
+			if (error != null) {
+				const failure = parse(__receiver_snapshot_json(error));
+				record.reject(failure);
+				if (record.settle && alive && failure.code !== "ERR_CANCELLED") __container_report_error(failure);
+			} else if (!alive) record.reject(fail("owned canvas receiver was retired before delivery"));
 			else {
 				const result = parse(__receiver_snapshot_json(__receiver_value(payload, "result")));
 				record.resolve(result);
@@ -244,6 +359,7 @@
 			splice(queued, 0, queued.length);
 			bytes = 0;
 			items = 0;
+			splice(dirty, 0, dirty.length);
 			const keys = __host_keys(pending);
 			for (let i = 0; i < keys.length; i++) {
 				const record = __receiver_value(pending, keys[i]);
@@ -257,6 +373,7 @@
 		}
 		return {
 			context,
+			node,
 			draw,
 			capture,
 			deliver,
