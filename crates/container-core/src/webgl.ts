@@ -1,6 +1,7 @@
 // Software WebGL 1 context. clear, readPixels, and a GLSL ES 1.00 subset
 // (see webgl-raster.ts) paint real pixels in the drawing buffer. There is
-// no GPU, no depth or stencil buffer, and no WebGL 2 context.
+// no GPU. This object has no depth or stencil buffer. WebGL 2 is a separate
+// object from __container_create_webgl2_context in webgl2.ts.
 function __container_create_webgl_context(canvas) {
   const gl = {};
   const constants = {
@@ -181,7 +182,7 @@ function __container_create_webgl_context(canvas) {
     }
     const textures = [];
     for (let index = 0; index < textureUnits.length; index += 1) textures.push(textureUnits[index]);
-    return {
+    const drawn = {
       mode: mode,
       first: first,
       count: count,
@@ -205,8 +206,11 @@ function __container_create_webgl_context(canvas) {
       cullFace: cullFaceMode,
       frontFace: frontFaceMode,
       colorMask: colorMask,
-      framebufferBound: !!boundFramebuffer
+      framebufferBound: !!boundFramebuffer,
+      instanceId: gl.__webgl2InstanceId | 0
     };
+    if (typeof gl.__webgl2Annotate === "function") gl.__webgl2Annotate(drawn);
+    return drawn;
   }
   function paint(mode, first, count, indices) {
     if (blendEnabled && blendEquation !== gl.FUNC_ADD) { fail(gl.INVALID_OPERATION); return; }
@@ -730,7 +734,7 @@ function __container_create_webgl_context(canvas) {
   };
   gl.drawElements = function(mode, count, type, offset) {
     if ((count | 0) < 0 || (offset | 0) < 0) { fail(gl.INVALID_VALUE); return; }
-    if (type !== gl.UNSIGNED_SHORT && type !== gl.UNSIGNED_BYTE) { fail(gl.INVALID_ENUM); return; }
+    if (type !== gl.UNSIGNED_SHORT && type !== gl.UNSIGNED_BYTE && !(type === 5125 && gl.__webgl2UintIndices)) { fail(gl.INVALID_ENUM); return; }
     if (!elementBuffer || !elementBuffer.data) { fail(gl.INVALID_OPERATION); return; }
     paint(mode, 0, count | 0, { data: elementBuffer.data, type: type, offset: offset | 0 });
   };
@@ -751,5 +755,6 @@ function __container_create_webgl_context(canvas) {
   gl.isProgram = function(value) { return !!(value && value.__kind === "program"); };
   gl.isFramebuffer = function(value) { return !!(value && value.__kind === "framebuffer"); };
   gl.isRenderbuffer = function(value) { return !!(value && value.__kind === "renderbuffer"); };
+  Object.defineProperty(gl, "__webgl2Fail", { value: fail });
   return gl;
 }

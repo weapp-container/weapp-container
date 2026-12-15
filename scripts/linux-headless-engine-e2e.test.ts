@@ -20,6 +20,7 @@ const game = path.join(root, 'examples/apps/community/cocos2d-html5-lanterns')
 const bootScript = path.join(root, 'fixtures/linux-headless-e2e/cocos-lanterns-boot.script.jsonl')
 const script = path.join(root, 'fixtures/linux-headless-e2e/cocos-lanterns.script.jsonl')
 const evidencePng = process.env.WEAPP_ENGINE_E2E_PNG
+const webgl2Png = process.env.WEAPP_ENGINE_E2E_WEBGL2_PNG
 
 function run(command, args) {
   const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -200,7 +201,22 @@ test('linux headless e2e plays the cocos2d-html5 canvas lantern scene', { timeou
     assert.equal(started.spriteHeight, 32)
     assert.equal(started.spriteError, '')
     assert.equal(started.limits.webgl, 'software')
-    assert.equal(started.limits.webgl2, null)
+    assert.equal(started.limits.webgl2SameCanvas, null)
+    assert.equal(started.limits.webgl2, 'software')
+    assert.equal(started.limits.webgl2Error, null)
+    assert.equal(started.limits.webgl2Version, 'WebGL 2.0 (weapp-container software)')
+    assert.equal(started.limits.depthBits, 24)
+    assert.equal(started.limits.stencilBits, 8)
+    assert.deepEqual(started.limits.webgl2Left, [255, 0, 0, 255])
+    assert.deepEqual(started.limits.webgl2Right, [0, 255, 0, 255])
+    assert.equal(started.limits.webgl2Pixels.length, 8 * 8 * 4)
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) {
+        const offset = (y * 8 + x) * 4
+        const rgba = started.limits.webgl2Pixels.slice(offset, offset + 4)
+        assert.deepEqual(rgba, x < 4 ? [255, 0, 0, 255] : [0, 255, 0, 255], `webgl2 ${x},${y}`)
+      }
+    }
     assert.equal(started.limits.webglError, null)
     assert.deepEqual(started.limits.webglClear, [0, 255, 0, 255])
     assert.equal(started.limits.webglCompile, true)
@@ -236,6 +252,13 @@ test('linux headless e2e plays the cocos2d-html5 canvas lantern scene', { timeou
     assert.equal(report.engine, 'quickjs')
     assert.equal(report.route, null)
     if (evidencePng) await writeFile(evidencePng, scene.png)
+    if (webgl2Png) {
+      const raw = Buffer.from(started.limits.webgl2Pixels)
+      const flipped = Buffer.alloc(raw.length)
+      const stride = 8 * 4
+      for (let y = 0; y < 8; y += 1) raw.copy(flipped, (7 - y) * stride, y * stride, y * stride + stride)
+      await writeFile(webgl2Png, rgbaToPng(8, 8, flipped))
+    }
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

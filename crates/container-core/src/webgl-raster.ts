@@ -9,11 +9,12 @@
 // normalize, abs, floor, fract, min, max, clamp, mix, and step.
 // #ifdef / #ifndef / #if / #else / #endif and object-like #define are
 // expanded. if, loops, discard, arrays, and function-like macros fail
-// compilation with a log. Points, lines, depth, stencil, and mipmap
-// filtering are not executed. Triangles with a vertex at w <= 0 are
-// dropped instead of clipped. Texture sampling uses level 0 and the mag
-// filter; a mipmap min filter stays incomplete until generateMipmap, and
-// even then only level 0 is read.
+// compilation with a log. Points, lines, and mipmap filtering are not
+// executed. Depth and stencil run only when the draw carries those buffers
+// (the WebGL 2 context). Triangles with a vertex at w <= 0 are dropped
+// instead of clipped. Texture sampling uses level 0 and the mag filter; a
+// mipmap min filter stays incomplete until generateMipmap, and even then
+// only level 0 is read.
 function __container_webgl_compile_shader(stage, source) {
   const empty = { ok: false, log: "", kind: stage, attributes: [], uniforms: [], varyings: [], statements: [] };
   try {
@@ -887,7 +888,9 @@ function __webgl_vertex_env(draw, linked, index) {
   }
   for (let i = 0; i < linked.attributes.length; i += 1) {
     const attribute = linked.attributes[i];
-    const fetched = __webgl_read_attrib(draw.attribs[attribute.location], index);
+    const sourceAttrib = draw.attribs[attribute.location];
+    const fetchIndex = sourceAttrib && sourceAttrib.divisor ? Math.floor((draw.instanceId | 0) / sourceAttrib.divisor) : index;
+    const fetched = __webgl_read_attrib(sourceAttrib, fetchIndex);
     if (!fetched) return { error: 1282 };
     const data = [];
     const size = __webgl_type_size(attribute.type);
@@ -957,11 +960,12 @@ function __webgl_f32(bytes, offset) {
   return (sign ? -1 : 1) * Math.pow(2, exp - 127) * (1 + frac / 8388608);
 }
 function __webgl_read_index(indices, i) {
-  const stride = indices.type === 5123 ? 2 : indices.type === 5121 ? 1 : 0;
+  const stride = indices.type === 5125 ? 4 : indices.type === 5123 ? 2 : indices.type === 5121 ? 1 : 0;
   if (!stride || !indices.data) return -1;
   const offset = (indices.offset | 0) + i * stride;
   if (offset < 0 || offset + stride > indices.data.length) return -1;
   if (indices.type === 5121) return indices.data[offset];
+  if (indices.type === 5125) return (indices.data[offset] | (indices.data[offset + 1] << 8) | (indices.data[offset + 2] << 16) | (indices.data[offset + 3] << 24)) >>> 0;
   return indices.data[offset] | (indices.data[offset + 1] << 8);
 }
 function __webgl_raster_triangle(draw, linked, v0, v1, v2) {
@@ -1009,6 +1013,7 @@ function __webgl_raster_triangle(draw, linked, v0, v1, v2) {
       const w0 = b0 * invW0, w1 = b1 * invW1, w2 = b2 * invW2;
       const sum = w0 + w1 + w2;
       if (!(sum !== 0)) continue;
+      if ((draw.depthBuffer || draw.stencilBuffer) && __container_webgl_reject_fragment(draw, x, y, w0, w1, w2, v0, v1, v2)) continue;
       const interpolated = Object.create(null);
       for (let v = 0; v < linked.varyings.length; v += 1) {
         const name = linked.varyings[v].name;

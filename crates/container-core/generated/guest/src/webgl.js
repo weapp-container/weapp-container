@@ -416,7 +416,7 @@
 			}
 			const textures = [];
 			for (let index = 0; index < textureUnits.length; index += 1) textures.push(textureUnits[index]);
-			return {
+			const drawn = {
 				mode,
 				first,
 				count,
@@ -440,8 +440,11 @@
 				cullFace: cullFaceMode,
 				frontFace: frontFaceMode,
 				colorMask,
-				framebufferBound: !!boundFramebuffer
+				framebufferBound: !!boundFramebuffer,
+				instanceId: gl.__webgl2InstanceId | 0
 			};
+			if (typeof gl.__webgl2Annotate === "function") gl.__webgl2Annotate(drawn);
+			return drawn;
 		}
 		function paint(mode, first, count, indices) {
 			if (blendEnabled && blendEquation !== gl.FUNC_ADD) {
@@ -1495,7 +1498,7 @@
 				fail(gl.INVALID_VALUE);
 				return;
 			}
-			if (type !== gl.UNSIGNED_SHORT && type !== gl.UNSIGNED_BYTE) {
+			if (type !== gl.UNSIGNED_SHORT && type !== gl.UNSIGNED_BYTE && !(type === 5125 && gl.__webgl2UintIndices)) {
 				fail(gl.INVALID_ENUM);
 				return;
 			}
@@ -1543,5 +1546,6 @@
 		gl.isRenderbuffer = function(value) {
 			return !!(value && value.__kind === "renderbuffer");
 		};
+		Object.defineProperty(gl, "__webgl2Fail", { value: fail });
 		return gl;
 	}

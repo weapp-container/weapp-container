@@ -53,14 +53,37 @@ canvas so the scene itself stays on the 2D renderer:
   `drawArrays` / `drawElements` rasterize triangles into that buffer. The
   probe paints a red triangle and reads `[255, 0, 0, 255]` back. Shaders that
   use `if`, loops, `discard`, or arrays fail compilation with a log.
-- `getContext('webgl2')` returns `null`. There is no depth or stencil buffer,
-  so `DEPTH_BITS` is 0 and depth test does not change pixels. Points, lines,
-  and draws to a bound framebuffer are rejected. Mipmaps are not filtered.
-  Triangles with a vertex at `w <= 0` are dropped rather than clipped.
+- `getContext('webgl')` is unchanged: `DEPTH_BITS` is 0, depth and stencil
+  tests do not change pixels, and there is no vertex-array or instanced-draw
+  entry point. A second `getContext('webgl2')` on that same canvas returns
+  `null`.
+- `getContext('webgl2')` on its own canvas is a software WebGL 2 context on
+  the same rasterizer. It has a 24-bit depth buffer. An 8-bit stencil buffer
+  is created when the context attribute `stencil` is true. The engine probe
+  draws two depth-tested triangles through one VAO and `drawArraysInstanced`:
+  the left half stays red and the right half, which is closer, becomes green.
+  Also implemented: `vertexAttribDivisor`, `UNSIGNED_INT` indices, std140
+  uniform blocks (`bindBufferBase`, no arrays or instance names),
+  `texImage2D` / `texSubImage2D` for level 0 `UNSIGNED_BYTE` RGBA/RGB/RG/RED
+  and luminance formats plus RGB565, RGBA4, and RGB5_A1, and a GLSL ES 3.00
+  subset lowered onto the 1.00 compiler (`in`/`out`, one fragment `out vec4`,
+  `texture()`, `layout(location)` on vertex inputs).
+- Still absent on that WebGL 2 context: user framebuffers and render-to-texture,
+  multisample, 3D and array textures, float and compressed textures, pixel
+  buffer objects, transform feedback, queries, samplers, multiple draw
+  buffers, `gl_FragDepth`, and `discard`. `texImage3D` and the other stubs
+  set `INVALID_OPERATION`. Some limit queries return WebGL 2 minimums so a
+  startup check can continue; that is not a promise the feature works.
+  Points, lines, and draws to a bound framebuffer are rejected. Mipmaps are
+  not filtered. Triangles with a vertex at `w <= 0` are dropped rather than
+  clipped. Shaders that use `if`, loops, arrays, or user functions still fail
+  compilation.
 - That is enough for the sprite-shader shape used by Cocos2d and Cocos
-  Creator 2.x builtins (`CC_PMatrix * a_position`, `texture2D(CC_Texture0, …)`).
-  It is not enough to boot a Cocos Creator or Unity export. Creator 3.x
-  shaders and Unity's generated shaders use syntax this subset rejects.
+  Creator 2.x builtins (`CC_PMatrix * a_position`, `texture2D(CC_Texture0, …)`)
+  and for this small WebGL 2 probe. It is not enough to boot a Cocos Creator
+  3.x or Unity WeChat export. Those players render to framebuffers, ship
+  shaders outside this subset, and (for Unity) instantiate a wasm module this
+  interpreter cannot run.
 - `WebAssembly` and `WXWebAssembly` are a software interpreter, not a JIT and
   not WeChat's engine. They instantiate a small module, call an export, and
   read linear memory. The covered instruction set is WebAssembly 1.0 plus
@@ -81,7 +104,10 @@ canvas so the scene itself stays on the 2D renderer:
   the runtime submits its pending commands and reuses the committed bitmap
   while the source stays unchanged. Package-relative `Image.src` works only
   when that path is already in the synchronous file snapshot.
-  `getImageData` / `putImageData` are still
-  absent, so Cocos's blend-mode probe stays off.
+  A sized 2D canvas implements `getImageData` / `putImageData` for identity
+  `fillRect`, `clearRect`, and `putImageData` (hex and `rgb()`/`rgba()` fills).
+  Text, paths, images, transforms, and blend modes are not copied back.
+  The vendored Cocos blend-mode probe is still compiled out, so this sample
+  does not exercise it.
 - Laya and Egret WeChat adapters were not vendored. A shader inside this
   subset could draw; anything outside it still fails at compile.

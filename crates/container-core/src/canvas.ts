@@ -261,12 +261,181 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
   };
   api.createLinearGradient = gradient;
   api.createRadialGradient = gradient;
+  const ClampedArray = typeof Uint8ClampedArray === "function" ? Uint8ClampedArray : Uint8Array;
   api.createImageData = function(width, height) {
     const w = Math.max(0, Math.floor(Number(width) || 0));
     const h = Math.max(0, Math.floor(Number(height) || 0));
-    return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    return { width: w, height: h, data: new ClampedArray(w * h * 4) };
   };
-  api.putImageData = function() { return api; };
+  // Readback covers identity fillRect, clearRect, and putImageData on a sized
+  // canvas. Text, paths, images, transforms, and blend modes stay on the host
+  // rasterizer and are not copied back into this buffer.
+  let pixelWidth = -1;
+  let pixelHeight = -1;
+  let pixels = null;
+  let identity = true;
+  const identityStack = [];
+  let imageSerial = 0;
+  function pixelBuffer() {
+    if (!canvasSize) return null;
+    const width = Math.max(0, Math.floor(Number(canvasSize.width) || 0));
+    const height = Math.max(0, Math.floor(Number(canvasSize.height) || 0));
+    if (width > 2048 || height > 2048) return null;
+    if (!pixels || pixelWidth !== width || pixelHeight !== height) {
+      pixelWidth = width;
+      pixelHeight = height;
+      pixels = new ClampedArray(width * height * 4);
+    }
+    return pixels;
+  }
+  function parseColor(color) {
+    if (typeof color !== "string") return null;
+    const text = color.trim();
+    const hex = /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.exec(text);
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    let alpha = 255;
+    if (hex) {
+      let body = hex[1];
+      if (body.length <= 4) {
+        let expanded = "";
+        for (let index = 0; index < body.length; index += 1) expanded += body.charAt(index) + body.charAt(index);
+        body = expanded;
+      }
+      red = parseInt(body.slice(0, 2), 16);
+      green = parseInt(body.slice(2, 4), 16);
+      blue = parseInt(body.slice(4, 6), 16);
+      alpha = body.length === 8 ? parseInt(body.slice(6, 8), 16) : 255;
+    } else {
+      const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([0-9.]+)\s*)?\)$/.exec(text);
+      if (!rgb) return null;
+      red = Math.max(0, Math.min(255, Number(rgb[1]) | 0));
+      green = Math.max(0, Math.min(255, Number(rgb[2]) | 0));
+      blue = Math.max(0, Math.min(255, Number(rgb[3]) | 0));
+      alpha = rgb[4] == null ? 255 : Math.max(0, Math.min(255, Math.round(Number(rgb[4]) * 255)));
+    }
+    const factor = state.drawing.globalAlpha;
+    const scaled = !isFinite(factor) ? 0 : factor < 0 ? 0 : factor > 1 ? 1 : factor;
+    return [red, green, blue, Math.round(alpha * scaled)];
+  }
+  function paintRect(x, y, w, h, color) {
+    const buffer = pixelBuffer();
+    if (!buffer || !identity || !color || !(w > 0) || !(h > 0)) return;
+    const x0 = Math.max(0, Math.floor(Number(x)));
+    const y0 = Math.max(0, Math.floor(Number(y)));
+    const x1 = Math.min(pixelWidth, Math.ceil(Number(x) + Number(w)));
+    const y1 = Math.min(pixelHeight, Math.ceil(Number(y) + Number(h)));
+    for (let row = y0; row < y1; row += 1) {
+      for (let col = x0; col < x1; col += 1) {
+        const offset = (row * pixelWidth + col) * 4;
+        buffer[offset] = color[0];
+        buffer[offset + 1] = color[1];
+        buffer[offset + 2] = color[2];
+        buffer[offset + 3] = color[3];
+      }
+    }
+  }
+  const hostFillRect = api.fillRect;
+  api.fillRect = function(x, y, w, h) {
+    const result = hostFillRect.apply(api, arguments);
+    paintRect(x, y, w, h, parseColor(state.drawing.fillStyle));
+    return result;
+  };
+  const hostClearRect = api.clearRect;
+  api.clearRect = function(x, y, w, h) {
+    const result = hostClearRect.apply(api, arguments);
+    paintRect(x, y, w, h, [0, 0, 0, 0]);
+    return result;
+  };
+  const hostSetTransform = api.setTransform;
+  api.setTransform = function(a, b, c, d, e, f) {
+    const result = hostSetTransform.apply(api, arguments);
+    identity = a === 1 && b === 0 && c === 0 && d === 1 && e === 0 && f === 0;
+    return result;
+  };
+  ["transform", "translate", "rotate", "scale"].forEach(function(name) {
+    const host = api[name];
+    api[name] = function() {
+      const result = host.apply(api, arguments);
+      identity = false;
+      return result;
+    };
+  });
+  const hostSave = api.save;
+  const hostRestore = api.restore;
+  api.save = function() {
+    const result = hostSave.apply(api, arguments);
+    identityStack.push(identity);
+    return result;
+  };
+  api.restore = function() {
+    const result = hostRestore.apply(api, arguments);
+    if (identityStack.length) identity = identityStack.pop();
+    return result;
+  };
+  api.getImageData = function(sx, sy, sw, sh) {
+    const buffer = pixelBuffer();
+    if (!buffer) invalid("getImageData requires a sized canvas");
+    const width = Math.floor(Number(sw));
+    const height = Math.floor(Number(sh));
+    if (!(width > 0) || !(height > 0)) invalid("getImageData requires a positive width and height");
+    const data = new ClampedArray(width * height * 4);
+    const originX = Math.floor(Number(sx));
+    const originY = Math.floor(Number(sy));
+    for (let row = 0; row < height; row += 1) {
+      for (let col = 0; col < width; col += 1) {
+        const x = originX + col;
+        const y = originY + row;
+        if (x < 0 || y < 0 || x >= pixelWidth || y >= pixelHeight) continue;
+        const src = (y * pixelWidth + x) * 4;
+        const dst = (row * width + col) * 4;
+        data[dst] = buffer[src];
+        data[dst + 1] = buffer[src + 1];
+        data[dst + 2] = buffer[src + 2];
+        data[dst + 3] = buffer[src + 3];
+      }
+    }
+    return { width: width, height: height, data: data };
+  };
+  api.putImageData = function(image, dx, dy) {
+    if (!image || !image.data) return api;
+    const buffer = pixelBuffer();
+    if (!buffer) return api;
+    const source = image.data;
+    const width = image.width | 0;
+    const height = image.height | 0;
+    const originX = dx | 0;
+    const originY = dy | 0;
+    if (!(width > 0) || !(height > 0) || source.length < width * height * 4) return api;
+    for (let row = 0; row < height; row += 1) {
+      const y = originY + row;
+      if (y < 0 || y >= pixelHeight) continue;
+      for (let col = 0; col < width; col += 1) {
+        const x = originX + col;
+        if (x < 0 || x >= pixelWidth) continue;
+        const src = (row * width + col) * 4;
+        const dst = (y * pixelWidth + x) * 4;
+        buffer[dst] = source[src];
+        buffer[dst + 1] = source[src + 1];
+        buffer[dst + 2] = source[src + 2];
+        buffer[dst + 3] = source[src + 3];
+      }
+    }
+    if (typeof encodeBase64 !== "function" || width * height > 1024 * 1024) return api;
+    const bytes = new Uint8Array(width * height * 4);
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = source[index] & 255;
+    const id = state.canvasId + ":put:" + (++imageSerial);
+    state.bitmaps[id] = { id: id, width: width, height: height, rgba: encodeBase64(bytes) };
+    const composite = state.drawing.globalCompositeOperation;
+    const smoothing = state.drawing.imageSmoothingEnabled;
+    if (smoothing) command("setImageSmoothing", [false]);
+    if (composite !== "copy") command("setGlobalCompositeOperation", ["copy"]);
+    command("drawImage", ["bitmap", id, 0, 0, width, height, originX, originY, width, height]);
+    if (composite !== "copy") command("setGlobalCompositeOperation", [composite]);
+    if (smoothing) command("setImageSmoothing", [true]);
+    return api;
+  };
   if (canvasSize) {
     // Shadow blur is still not rasterized. Leaving the call as a command
     // would reject the whole frame, so game canvases ignore it.
@@ -398,16 +567,19 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
 // canvas, but allocates an isolated renderer surface id.  The provider still
 // owns native/GPU resources; the deterministic sandbox commits an RGBA raster
 // snapshot, so callers never observe a fabricated successful draw.
-function __container_canvas_context_for(canvas, kind, context2d, webgl, current, setKind) {
+function __container_canvas_context_for(canvas, kind, attributes, context2d, webgl, webgl2, current, setKind) {
   const requested = String(kind || "2d");
-  const normalized = requested === "webgl" || requested === "experimental-webgl" ? "webgl" : requested;
-  // webgl2 is intentionally absent. Creator 3 and some Unity exports ask for
-  // it; returning null is the honest answer until a second context exists.
-  if (normalized !== "2d" && normalized !== "webgl") return null;
+  let normalized = requested;
+  if (requested === "webgl" || requested === "experimental-webgl") normalized = "webgl";
+  else if (requested === "webgl2" || requested === "experimental-webgl2") normalized = "webgl2";
+  // webgl2 is the software context in webgl2.ts. Any other kind stays null.
+  if (normalized !== "2d" && normalized !== "webgl" && normalized !== "webgl2") return null;
   const existing = current();
   if (existing && existing !== normalized) return null;
-  setKind(normalized);
-  return normalized === "webgl" ? webgl() : context2d();
+  const created = normalized === "webgl2" ? webgl2(attributes) : normalized === "webgl" ? webgl() : context2d();
+  if (!created) return null;
+  if (!existing) setKind(normalized);
+  return created;
 }
 function __container_create_offscreen_canvas(options) {
   const name = "wx.createOffscreenCanvas";
@@ -451,12 +623,14 @@ function __container_create_offscreen_canvas(options) {
       if (context) context.__containerResizeGameCanvas();
       state.height = Math.floor(number);
     },
-    getContext: function(kind) {
-      return __container_canvas_context_for(canvas, kind, function() {
+    getContext: function(kind, attributes) {
+      return __container_canvas_context_for(canvas, kind, attributes, function() {
         const value = context2d();
         if (!value.canvas) value.canvas = canvas;
         return value;
-      }, function() { return webgl || (webgl = __container_create_webgl_context(canvas)); }, function() { return contextKind; }, function(next) { contextKind = next; });
+      }, function() { return webgl || (webgl = __container_create_webgl_context(canvas)); }, function(attribs) {
+        return webgl || (webgl = __container_create_webgl2_context(canvas, attribs));
+      }, function() { return contextKind; }, function(next) { contextKind = next; });
     },
     toDataURL: function() {
       const error = { errMsg: name + ":fail toDataURL requires a host snapshot provider", code: "ERR_UNSUPPORTED_CAPABILITY", api: name };
@@ -517,15 +691,17 @@ function __container_create_game_canvas(width, height) {
       }
     },
     getContext: {
-      value: function(kind) {
+      value: function(kind, attributes) {
         // A screen canvas exposes context.canvas so renderers can read its
         // bitmap size while applying transforms. The first context kind wins;
         // a later request for the other kind returns null, matching HTML.
-        return __container_canvas_context_for(canvas, kind, function() {
+        return __container_canvas_context_for(canvas, kind, attributes, function() {
           const value = context2d();
           if (!value.canvas) value.canvas = canvas;
           return value;
-        }, function() { return webgl || (webgl = __container_create_webgl_context(canvas)); }, function() { return contextKind; }, function(next) { contextKind = next; });
+        }, function() { return webgl || (webgl = __container_create_webgl_context(canvas)); }, function(attribs) {
+          return webgl || (webgl = __container_create_webgl2_context(canvas, attribs));
+        }, function() { return contextKind; }, function(next) { contextKind = next; });
       },
       enumerable: true
     },

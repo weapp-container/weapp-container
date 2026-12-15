@@ -50,9 +50,76 @@ var limits = (function() {
   } catch (error) {
     webglError = error && (error.code || error.message) || String(error);
   }
+  var webgl2SameCanvas = null;
+  try { webgl2SameCanvas = probe.getContext('webgl2'); }
+  catch (error) { webgl2SameCanvas = null; }
   var webgl2 = null;
-  try { webgl2 = probe.getContext('webgl2'); }
-  catch (error) { webgl2 = null; }
+  var webgl2Error = null;
+  var webgl2Version = null;
+  var depthBits = null;
+  var stencilBits = null;
+  var webgl2Left = null;
+  var webgl2Right = null;
+  var webgl2Pixels = null;
+  try {
+    var surface = wx.createOffscreenCanvas({ type: '2d', width: 8, height: 8 });
+    webgl2 = surface.getContext('webgl2', { depth: true, stencil: true });
+    if (webgl2) {
+      webgl2Version = webgl2.getParameter(webgl2.VERSION);
+      depthBits = webgl2.getParameter(webgl2.DEPTH_BITS);
+      stencilBits = webgl2.getParameter(webgl2.STENCIL_BITS);
+      var vs = webgl2.createShader(webgl2.VERTEX_SHADER);
+      webgl2.shaderSource(vs, '#version 300 es\nlayout(location=0) in vec2 a_position;\nlayout(location=1) in vec4 a_inst;\nlayout(location=2) in vec3 a_color;\nout vec3 v_color;\nvoid main(){gl_Position=vec4(a_position+a_inst.xy,a_inst.z,1.0);v_color=a_color;}');
+      webgl2.compileShader(vs);
+      var fs = webgl2.createShader(webgl2.FRAGMENT_SHADER);
+      webgl2.shaderSource(fs, '#version 300 es\nprecision mediump float;\nin vec3 v_color;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(v_color,1.0);}');
+      webgl2.compileShader(fs);
+      var program = webgl2.createProgram();
+      webgl2.attachShader(program, vs);
+      webgl2.attachShader(program, fs);
+      webgl2.linkProgram(program);
+      webgl2.useProgram(program);
+      var vao = webgl2.createVertexArray();
+      webgl2.bindVertexArray(vao);
+      var positions = webgl2.createBuffer();
+      webgl2.bindBuffer(webgl2.ARRAY_BUFFER, positions);
+      webgl2.bufferData(webgl2.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), webgl2.STATIC_DRAW);
+      webgl2.enableVertexAttribArray(0);
+      webgl2.vertexAttribPointer(0, 2, webgl2.FLOAT, false, 0, 0);
+      var instances = webgl2.createBuffer();
+      webgl2.bindBuffer(webgl2.ARRAY_BUFFER, instances);
+      webgl2.bufferData(webgl2.ARRAY_BUFFER, new Float32Array([0, 0, 0.5, 0, 1, 0, -0.5, 0]), webgl2.STATIC_DRAW);
+      webgl2.enableVertexAttribArray(1);
+      webgl2.vertexAttribPointer(1, 4, webgl2.FLOAT, false, 0, 0);
+      webgl2.vertexAttribDivisor(1, 1);
+      var colors = webgl2.createBuffer();
+      webgl2.bindBuffer(webgl2.ARRAY_BUFFER, colors);
+      webgl2.bufferData(webgl2.ARRAY_BUFFER, new Float32Array([1, 0, 0, 0, 1, 0]), webgl2.STATIC_DRAW);
+      webgl2.enableVertexAttribArray(2);
+      webgl2.vertexAttribPointer(2, 3, webgl2.FLOAT, false, 0, 0);
+      webgl2.vertexAttribDivisor(2, 1);
+      webgl2.bindVertexArray(null);
+      webgl2.bindBuffer(webgl2.ARRAY_BUFFER, webgl2.createBuffer());
+      webgl2.bindVertexArray(vao);
+      webgl2.clearColor(0, 0, 1, 1);
+      webgl2.clear(webgl2.COLOR_BUFFER_BIT | webgl2.DEPTH_BUFFER_BIT);
+      webgl2.enable(webgl2.DEPTH_TEST);
+      webgl2.drawArraysInstanced(webgl2.TRIANGLES, 0, 3, 2);
+      var pixels = new Uint8Array(8 * 8 * 4);
+      webgl2.readPixels(0, 0, 8, 8, webgl2.RGBA, webgl2.UNSIGNED_BYTE, pixels);
+      webgl2Pixels = [];
+      for (var p = 0; p < pixels.length; p++) webgl2Pixels.push(pixels[p]);
+      webgl2Left = [pixels[0], pixels[1], pixels[2], pixels[3]];
+      webgl2Right = [pixels[16], pixels[17], pixels[18], pixels[19]];
+      if (!webgl2.getShaderParameter(vs, webgl2.COMPILE_STATUS) || !webgl2.getShaderParameter(fs, webgl2.COMPILE_STATUS) || !webgl2.getProgramParameter(program, webgl2.LINK_STATUS)) {
+        webgl2Error = webgl2.getShaderInfoLog(vs) || webgl2.getShaderInfoLog(fs) || webgl2.getProgramInfoLog(program) || 'link';
+      }
+      var drawError = webgl2.getError();
+      if (!webgl2Error && drawError) webgl2Error = 'gl ' + drawError;
+    }
+  } catch (error) {
+    webgl2Error = error && (error.message || error.errMsg) || String(error);
+  }
   // clang-18 --target=wasm32 -c -O2 -nostdlib fixtures/linux-headless-e2e/clang-add.c
   // Relocatable object, not a linked player. Imports env memory and table.
   var WASM_B64 = 'AGFzbQEAAAABkYCAgAADYAJ/fwF/YAJ/fwBgAX8BfwK6gICAAAIDZW52D19fbGluZWFyX21lbW9yeQIAAANlbnYZX19pbmRpcmVjdF9mdW5jdGlvbl90YWJsZQFwAAADhICAgAADAAECB5aAgIAAAwNhZGQAAAVzdG9yZQABBGxvYWQAAgqbgICAAAMHACABIABqCwkAIAAgATYCAAsHACAAKAIACwCrgICAAAdsaW5raW5nAgicgICAAAMApAEAA2FkZACkAQEFc3RvcmUApAECBGxvYWQAuICAgAAJcHJvZHVjZXJzAQxwcm9jZXNzZWQtYnkBDFVidW50dSBjbGFuZxExOC4xLjMgKDF1YnVudHUxKQCsgICAAA90YXJnZXRfZmVhdHVyZXMCKw9tdXRhYmxlLWdsb2JhbHMrCHNpZ24tZXh0';
@@ -120,7 +187,15 @@ var limits = (function() {
     webglTriangle: webglTriangle,
     webglDrawError: webglDrawError,
     webglLog: webglLog,
-    webgl2: webgl2 ? 'present' : null,
+    webgl2SameCanvas: webgl2SameCanvas ? 'present' : null,
+    webgl2: webgl2 ? 'software' : null,
+    webgl2Error: webgl2Error,
+    webgl2Version: webgl2Version,
+    depthBits: depthBits,
+    stencilBits: stencilBits,
+    webgl2Left: webgl2Left,
+    webgl2Right: webgl2Right,
+    webgl2Pixels: webgl2Pixels,
     webAssembly: typeof WebAssembly,
     wxWebAssembly: typeof WXWebAssembly,
     wasmAdd: wasmAdd,
