@@ -1,24 +1,55 @@
 {
   "name": "@weapp-container/lsp",
-  "private": true,
+  "version": "0.1.0",
+  "private": false,
   "type": "module",
-  "description": "Read-only stdio language server for native mini-program bindings, component navigation and error locations",
+  "description": "Read-only language server for native mini-program bindings, component navigation and error locations",
+  "bin": {
+    "weapp-container-lsp": "./dist/server.mjs",
+    "weapp-container-source": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
   "scripts": {
-    "lint": "eslint src test",
+    "build": "tsdown",
+    "prepack": "pnpm run build",
+    "dev": "tsdown -w",
+    "test": "node --test test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test test/*.test.ts"
+    "lint": "eslint src test tsdown.config.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
     "@weapp-vite/wxml": "0.1.0-alpha.1",
     "typescript": "6.0.3",
-    "vscode-jsonrpc": "10.0.0",
-    "vscode-languageserver": "11.0.0",
+    "vscode-jsonrpc": "10.0.2",
+    "vscode-languageserver": "11.0.2",
     "vscode-languageserver-textdocument": "1.0.16",
     "zod": "4.6.7"
   },
   "engines": {
     "node": ">=24.22.2 <25"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/weapp-container/weapp-container/tree/main/tools/container-lsp",
+  "keywords": [
+    "weapp",
+    "mini-program",
+    "lsp",
+    "language-server"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weapp-container/weapp-container.git",
+    "directory": "tools/container-lsp"
+  }
 }

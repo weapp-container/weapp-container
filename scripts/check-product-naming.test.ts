@@ -8,6 +8,7 @@ import { auditProductNaming } from './check-product-naming.ts'
 const fixtures = {
   'package.json': JSON.stringify({ name: '@weapp-container/weapp-container' }),
   'tools/container-manifest/package.json': JSON.stringify({ name: '@weapp-container/container-manifest', bin: { 'container-pack': './dist/cli.mjs' } }),
+  'tools/container-lsp/package.json': JSON.stringify({ name: '@weapp-container/lsp', bin: { 'weapp-container-lsp': './dist/server.mjs', 'weapp-container-source': './dist/cli.mjs' } }),
   'crates/container-simulator/Cargo.toml': '[package]\nname = "container-simulator"\n[[bin]]\nname = "weapp-simulator"\npath = "src/main.rs"\n[[bin]]\nname = "weapp-devtools-native"\npath = "src/devtools_native.rs"\n',
   'crates/container-sdk-ffi/Cargo.toml': '[package]\nname = "weapp-container-sdk-ffi"\n[lib]\nname = "weapp_container_sdk"\n',
   'crates/container-sdk-ffi/src/lib.rs': '#[no_mangle]\npub extern "C" fn weapp_container_sdk_abi_version() -> u32 { 1 }\n',
@@ -30,7 +31,7 @@ test('accepts the package, executable and C ABI used by an embedding consumer', 
   await withSource({}, async root => {
     const report = await auditProductNaming({ root })
     assert.equal(report.status, 'passed')
-    assert.equal(report.checkedFiles, 6)
+    assert.equal(report.checkedFiles, 7)
     assert.deepEqual(report.findings, [])
   })
 })
