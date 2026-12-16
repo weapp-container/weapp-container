@@ -110,6 +110,9 @@ struct NativeQuickJs {
     context: rquickjs::Context,
     modules: std::collections::BTreeMap<u64, String>,
     // Drop the persistent function and context before their Runtime owner.
+    // rquickjs 0.15 no longer exposes one-step execution on Runtime, so this
+    // field is held only to keep that owner alive.
+    #[allow(dead_code)]
     runtime: rquickjs::Runtime,
 }
 
@@ -517,30 +520,50 @@ impl QuickJsEngine {
         }
         #[cfg(feature = "quickjs-native")]
         if let Some(native) = &self.native {
-            loop {
-                self.execution.check()?;
-                // Runtime::execute_pending_job preserves job exceptions. It
-                // must run outside Context::with, which holds its runtime lock.
-                let result = native.runtime.execute_pending_job();
-                match result {
-                    Ok(executed) => {
-                        self.execution.check()?;
-                        if !executed {
+            // rquickjs 0.15 runs one job through JS_ExecutePendingJob while
+            // Context::with holds the runtime lock. The host deadline is
+            // checked between jobs, so an infinite microtask chain still stops.
+            let execution = self.execution.clone();
+            native
+                .context
+                .with(|ctx| -> Result<(), container_core::EngineError> {
+                    loop {
+                        execution.check()?;
+                        let runtime =
+                            unsafe { rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()) };
+                        let mut job_context = std::ptr::null_mut();
+                        let status = unsafe {
+                            rquickjs::qjs::JS_ExecutePendingJob(runtime, &mut job_context)
+                        };
+                        if status == 0 {
                             break;
                         }
+                        if status == 1 {
+                            execution.check()?;
+                            continue;
+                        }
+                        let same_context =
+                            !job_context.is_null() && job_context == ctx.as_raw().as_ptr();
+                        let owned = if same_context {
+                            None
+                        } else {
+                            let Some(pointer) = std::ptr::NonNull::new(job_context) else {
+                                return Err(container_core::EngineError::new(
+                                    container_core::EngineErrorCode::Microtasks,
+                                    "QuickJS job failed without a context",
+                                ));
+                            };
+                            Some(unsafe { rquickjs::Ctx::from_raw(pointer) })
+                        };
+                        return Err(native_execution_error(
+                            &execution,
+                            owned.as_ref().unwrap_or(&ctx),
+                            rquickjs::Error::Exception,
+                            container_core::EngineErrorCode::Microtasks,
+                        ));
                     }
-                    Err(job) => {
-                        return Err(job.0.with(|ctx| {
-                            native_execution_error(
-                                &self.execution,
-                                &ctx,
-                                rquickjs::Error::Exception,
-                                container_core::EngineErrorCode::Microtasks,
-                            )
-                        }));
-                    }
-                }
-            }
+                    Ok(())
+                })?;
             if native.promise_rejections.failed.get() {
                 return Err(container_core::EngineError::new(
                     container_core::EngineErrorCode::Microtasks,
