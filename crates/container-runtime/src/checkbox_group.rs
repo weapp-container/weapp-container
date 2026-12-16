@@ -7,7 +7,9 @@
 //! service or draws a vendor icon.
 
 use super::{RenderNode, Session};
-use container_ir::{ViewNode, ViewOwnership};
+use container_ir::ViewNode;
+#[cfg(test)]
+use container_ir::ViewOwnership;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -152,25 +154,25 @@ fn control_value(typed: &BTreeMap<String, Value>, attrs: &BTreeMap<String, Strin
     attrs.get("value").cloned().unwrap_or_default()
 }
 
-fn push_control(
-    nodes: &mut Vec<ControlNode>,
-    parent: Option<usize>,
+struct ControlSpec {
     id: String,
     alias: Option<String>,
     tag: String,
     value: String,
     checked: bool,
     disabled: bool,
-) -> usize {
+}
+
+fn push_control(nodes: &mut Vec<ControlNode>, parent: Option<usize>, spec: ControlSpec) -> usize {
     let index = nodes.len();
     nodes.push(ControlNode {
-        id,
-        alias,
+        id: spec.id,
+        alias: spec.alias,
         parent,
-        tag,
-        value,
-        checked,
-        disabled,
+        tag: spec.tag,
+        value: spec.value,
+        checked: spec.checked,
+        disabled: spec.disabled,
         children: Vec::new(),
     });
     if let Some(parent) = parent {
@@ -191,12 +193,14 @@ fn checkbox_nodes_from_render(root: &RenderNode) -> Vec<ControlNode> {
         let index = push_control(
             nodes,
             parent,
-            identity,
-            alias,
-            node.tag.clone().unwrap_or_default(),
-            node.attributes.get("value").cloned().unwrap_or_default(),
-            string_flag(node.attributes.get("checked").map(String::as_str)),
-            string_flag(node.attributes.get("disabled").map(String::as_str)),
+            ControlSpec {
+                id: identity,
+                alias,
+                tag: node.tag.clone().unwrap_or_default(),
+                value: node.attributes.get("value").cloned().unwrap_or_default(),
+                checked: string_flag(node.attributes.get("checked").map(String::as_str)),
+                disabled: string_flag(node.attributes.get("disabled").map(String::as_str)),
+            },
         );
         for child in &node.children {
             walk(child, Some(index), nodes);
@@ -231,12 +235,14 @@ fn checkbox_nodes_from_document(roots: &[ViewNode]) -> Vec<ControlNode> {
         let index = push_control(
             nodes,
             parent,
-            occurrence_id.clone(),
-            None,
-            tag.clone(),
-            control_value(typed_attrs, attrs),
-            flag(typed_attrs, attrs, "checked"),
-            flag(typed_attrs, attrs, "disabled"),
+            ControlSpec {
+                id: occurrence_id.clone(),
+                alias: None,
+                tag: tag.clone(),
+                value: control_value(typed_attrs, attrs),
+                checked: flag(typed_attrs, attrs, "checked"),
+                disabled: flag(typed_attrs, attrs, "disabled"),
+            },
         );
         for child in children {
             walk(child, Some(index), nodes);
@@ -263,9 +269,8 @@ impl Session {
     ) -> BTreeMap<String, BTreeSet<String>> {
         self.checkbox_checked
             .iter()
-            .filter_map(|((page, group), values)| {
-                (*page == page_id).then(|| (group.clone(), values.clone()))
-            })
+            .filter(|((page, _), _)| *page == page_id)
+            .map(|((_, group), values)| (group.clone(), values.clone()))
             .collect()
     }
 
