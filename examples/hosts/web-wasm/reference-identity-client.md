@@ -75,6 +75,8 @@ receipt；旧 guest 的完成结果可由运行时正常丢弃。
 在 `error.backendCode`，供 wrapper 判断是否刷新快照。服务端必须遵守公开错误
 响应不包含凭据的契约；客户端不会附加 host-token provider 的原始异常内容。
 
+小程序支付由宿主另行传入 `payment.request` 与 `payment.requestLegacy`。渠道未提供时，`wx.requestPayment` 不注册。成交和确认规则见 [插件与支付](../../../docs/plugin-payment-boundary.md)。
+
 运行有限 Node 24 验证：
 
 ```sh

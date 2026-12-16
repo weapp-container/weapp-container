@@ -28,4 +28,6 @@ Open the `url` shown by preview. Host fixtures map names to responses, for examp
 
 `build --out` requires a fresh destination. Record the reported `integrityRoot` and give the full pack directory to each host. Register `company.getProfile` before loading the pack and let the host application handle identity and permissions. [Runnable Android and iOS examples](../examples/hosts/vendor-onboarding/README.md)
 
+Plugin purchases and `wx.requestPayment` stay with the host. Registration timing and the container boundary are in [Plugins and payment](plugin-payment-boundary.en.md).
+
 For an existing project, run `weapp-container-agent inspect --project /path/to/project --json`. Look at `diagnostics` for suggested fixes and `compatibility.findings` for source locations and evidence. Install the project's weapp-vite dependencies, then use the same preview and build commands. You can also open the existing project folder directly in DevTools.

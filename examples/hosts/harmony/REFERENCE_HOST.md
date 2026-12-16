@@ -106,6 +106,8 @@ shares an in-flight attempt.
 
 ## Explicit payment channels
 
+Paid plugins and payment channels are host-owned. The container boundary is [Plugins and payment](../../../docs/plugin-payment-boundary.en.md).
+
 Payment is registered only when the host supplies explicit
 `HarmonyNativePaymentChannel` implementations. Each channel names the provider,
 product and launch kind and invokes the corresponding official native SDK/UI.

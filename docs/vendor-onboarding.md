@@ -28,4 +28,6 @@ weapp-container-agent preview stop --project .
 
 `build --out` 要求目标目录尚不存在。记录输出中的 `integrityRoot`，并将整个 pack 目录交给宿主。宿主在加载前注册 `company.getProfile`，由应用处理身份和权限。 [Android 和 iOS 可运行示例](../examples/hosts/vendor-onboarding/README.md)
 
+插件购买和 `wx.requestPayment` 由宿主自己完成。注册时点和容器不承担的事项见 [插件与支付](plugin-payment-boundary.md)。
+
 已有项目先运行 `weapp-container-agent inspect --project /path/to/project --json`。查看 `diagnostics` 的修复提示和 `compatibility.findings` 的文件、行号及兼容性证据。按项目依赖安装 weapp-vite，再用同一套预览和出包命令。只预览已有源码也可直接在 DevTools 中打开项目目录。

@@ -86,6 +86,19 @@
       "legacyHeadingIds": []
     },
     {
+      "id": "docs/plugin-payment-boundary",
+      "zh": "docs/plugin-payment-boundary.md",
+      "en": "docs/plugin-payment-boundary.en.md",
+      "section": "overview",
+      "source": {
+        "repository": "weapp-container/weapp-container",
+        "path": "docs/plugin-payment-boundary.md"
+      },
+      "reviewedChineseSummary": "插件在仓库外成交后由宿主 register_plugin；支付只在宿主配置渠道后转发。容器不收款、不代持商户密钥，也不用客户端结果确认订单。",
+      "reviewedChineseSha256": "ce10bc12be7591b1ac0e1bbe274c1b960f77277e25acabcf1f625d505ee80d12",
+      "legacyHeadingIds": []
+    },
+    {
       "id": "SECURITY",
       "zh": "SECURITY.md",
       "en": "SECURITY.en.md",
