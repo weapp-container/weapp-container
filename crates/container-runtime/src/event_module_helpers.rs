@@ -510,14 +510,17 @@ pub(super) fn resolve_manifest_module_id(
     for base in bases {
         let base = normalize_module_path(&base);
         candidates.push(base.clone());
-        let has_known_extension = [".js", ".mjs", ".cjs", ".json"]
-            .iter()
-            .any(|suffix| base.ends_with(suffix));
-        if !has_known_extension {
-            for suffix in [".js", ".mjs", ".cjs", ".json"] {
+        // A TypeScript source satisfies the JavaScript specifier when the
+        // compiled sibling is absent. `.mjs` and `.cjs` are checked before
+        // `.js` because those names also end in `.js`.
+        if let Some(twin) = typescript_module_twin(&base) {
+            candidates.push(twin);
+        }
+        if !has_script_extension(&base) {
+            for suffix in SCRIPT_MODULE_SUFFIXES {
                 candidates.push(format!("{base}{suffix}"));
             }
-            for suffix in [".js", ".mjs", ".cjs", ".json"] {
+            for suffix in SCRIPT_MODULE_SUFFIXES {
                 candidates.push(format!("{base}/index{suffix}"));
             }
         }
@@ -531,6 +534,24 @@ pub(super) fn resolve_manifest_module_id(
         BridgeErrorCode::ModuleLoad,
         format!("module {from_module} cannot resolve ESM dependency {specifier}"),
     ))
+}
+
+const SCRIPT_MODULE_SUFFIXES: &[&str] = &[".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".json"];
+
+fn has_script_extension(value: &str) -> bool {
+    SCRIPT_MODULE_SUFFIXES
+        .iter()
+        .any(|suffix| value.ends_with(suffix))
+}
+
+fn typescript_module_twin(value: &str) -> Option<String> {
+    if let Some(stem) = value.strip_suffix(".mjs") {
+        Some(format!("{stem}.mts"))
+    } else if let Some(stem) = value.strip_suffix(".cjs") {
+        Some(format!("{stem}.cts"))
+    } else {
+        value.strip_suffix(".js").map(|stem| format!("{stem}.ts"))
+    }
 }
 
 pub(super) fn normalize_module_path(value: &str) -> String {
@@ -923,4 +944,52 @@ pub(super) fn set_query(
         })
         .collect();
     Ok(())
+}
+
+#[cfg(test)]
+mod script_resolution_tests {
+    use super::resolve_manifest_module_id;
+    use container_ir::{ContainerManifestV1, Module, ModuleFormat, ModuleScope};
+
+    fn module(id: &str) -> Module {
+        Module {
+            id: id.into(),
+            sha256: "abc".into(),
+            format: ModuleFormat::Commonjs,
+            scope: ModuleScope::Page,
+            dependencies: vec![],
+        }
+    }
+
+    #[test]
+    fn javascript_specifiers_resolve_esm_cjs_and_typescript_siblings() {
+        let mut manifest = ContainerManifestV1::default();
+        manifest.modules = vec![
+            module("module:utils/label.ts"),
+            module("module:utils/format.mjs"),
+            module("module:utils/count.cjs"),
+            module("module:utils/kept.js"),
+            module("module:utils/kept.ts"),
+        ];
+        assert_eq!(
+            resolve_manifest_module_id("module:app.ts", "./utils/label", &manifest).unwrap(),
+            "module:utils/label.ts"
+        );
+        assert_eq!(
+            resolve_manifest_module_id("module:app.ts", "./utils/label.js", &manifest).unwrap(),
+            "module:utils/label.ts"
+        );
+        assert_eq!(
+            resolve_manifest_module_id("module:app.ts", "./utils/format", &manifest).unwrap(),
+            "module:utils/format.mjs"
+        );
+        assert_eq!(
+            resolve_manifest_module_id("module:app.ts", "./utils/count", &manifest).unwrap(),
+            "module:utils/count.cjs"
+        );
+        assert_eq!(
+            resolve_manifest_module_id("module:app.ts", "./utils/kept", &manifest).unwrap(),
+            "module:utils/kept.js"
+        );
+    }
 }

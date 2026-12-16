@@ -354,7 +354,7 @@ async function runWebLoop({ pageUrl, token, project, sourceFiles, timeoutMs, exe
 
 async function discoverSourceFiles(project, appPath) {
   let appScript = null
-  for (const name of ['app.js', 'app.ts', 'app.mjs']) {
+  for (const name of ['app.js', 'app.mjs', 'app.cjs', 'app.ts', 'app.mts', 'app.cts']) {
     const candidate = join(dirname(appPath), name)
     if (await exists(candidate)) {
       appScript = candidate
@@ -362,7 +362,7 @@ async function discoverSourceFiles(project, appPath) {
     }
   }
   const wxss = await findFirstSource(project, ['.wxss'])
-  if (!appScript) throw new Error('project must provide app.js, app.ts, or app.mjs next to app.json')
+  if (!appScript) throw new Error('project must provide app.js, app.mjs, app.cjs, app.ts, app.mts, or app.cts next to app.json')
   if (!wxss) throw new Error('project must provide at least one source WXSS file')
   const originals = new Map()
   for (const path of [appPath, appScript, wxss]) originals.set(path, await readFile(path, 'utf8'))

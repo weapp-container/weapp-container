@@ -18,7 +18,8 @@
     "@babel/parser": "8.1.7",
     "@babel/traverse": "8.1.7",
     "acorn": "8.19.2",
-    "rolldown": "1.5.0"
+    "rolldown": "1.5.0",
+    "typescript": "6.0.3"
   },
   "license": "Apache-2.0",
   "version": "1.0.2",

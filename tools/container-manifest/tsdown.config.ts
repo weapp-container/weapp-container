@@ -8,4 +8,5 @@ export default defineConfig({
   target: 'node22',
   shims: true,
   failOnWarn: true,
+  external: ['typescript'],
 })

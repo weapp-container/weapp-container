@@ -693,14 +693,16 @@ impl Session {
     pub(super) fn component_module(&self, template: &str) -> Option<String> {
         let path = template.strip_prefix("template:").unwrap_or(template);
         let stem = path.strip_suffix(".wxml")?;
-        [
-            format!("module:{stem}.js"),
-            format!("{stem}.js"),
-            format!("module:{stem}.mjs"),
-            format!("{stem}.mjs"),
-        ]
-        .into_iter()
-        .find(|id| self.manifest.modules.iter().any(|module| module.id == *id))
+        [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
+            .into_iter()
+            .find_map(|extension| {
+                [
+                    format!("module:{stem}{extension}"),
+                    format!("{stem}{extension}"),
+                ]
+                .into_iter()
+                .find(|id| self.manifest.modules.iter().any(|module| module.id == *id))
+            })
     }
 
     pub(super) fn managed_module_ids(&self) -> Vec<String> {
@@ -830,5 +832,4 @@ impl Session {
         );
         Ok(())
     }
-
 }

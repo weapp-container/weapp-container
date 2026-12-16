@@ -40,16 +40,16 @@ await packContainer('./dist', './artifacts/reference');
 `buildManifest` 无副作用且返回 `{ manifest, blobs,
 diagnostics }`。`packContainer` 在任一诊断的严重性为 `error` 时拒绝写入输出，并报告结构化的 `ERR_INVALID_MANIFEST` 错误。
 
-未加密、已解包的小游戏目录可以使用 `--game` 打包。目录必须包含 `game.json` 和 `game.js`，小游戏清单使用 schema v4，不声明页面路由，也不接受 WXML、WXSS 或 WXS View 资源。
+未加密、已解包的小游戏目录可以使用 `--game` 打包。目录必须包含 `game.json` 和一个游戏脚本。入口按 `game.js`、`game.mjs`、`game.cjs`、`game.ts`、`game.mts`、`game.cts` 的顺序选择。小游戏清单使用 schema v4，不声明页面路由，也不接受 WXML、WXSS 或 WXS View 资源。
 
 ```bash
 node tools/container-manifest/bin/container-pack.mjs ./game-dist \
   --game --out ./artifacts/game
 ```
 
-扫描器识别 `.js/.mjs/.cjs/.json`、`.wxml`、`.wxss/.css`，并将其他所有文件作为资源保留。WXML 和 WXSS 源代码会被解析为版本化的、规范化的 JSON 块，然后进行哈希处理。WXML 块包含元素节点、文本节点和注释节点，排序后的属性、mustache 绑定以及与 Rust 的 `WxmlDirectives` 匹配的结构化控制流/事件指令。原始属性保持无损。Rust 解码器还对早期 v1 打包器生成的仅属性源块进行归一化处理；明确的指令和已评估的键/绑定元数据仍具权威性，因此不会重建重复项。WXSS 块使用 IR v2，包含选择器、声明（包括 `!important`）以及嵌套的 at-规则。每个导入都作为空体 at-规则存在于有序的 `rules` 数组中；旧版的 `imports` 数组保持为空。导入源位置和包含的组信息被保留，包括运行时在激活时会明确拒绝的放置位置。如 `@font-face` 等声明体仍与嵌套规则列表分离。解析 at-规则并不表示其执行或渲染被支持。清单模式仍保持 v1 以兼容旧版打包包；Rust 解码器继续读取旧版 WXSS IR v1。有关兼容性边界，请参见 [WXSS 合约](../../docs/wxss-ir.md)。`wxmlAst`/`wxssIr` 清单字段指向包含 `sha256:<digest>` 指针的这些块。来自应用/页面/组件配置的 `usingComponents` 条目将被输出为确定性关系记录。缺少可选的 `app.js` 会发出警告，而缺少或无效的 `app.json`、WXML 或 WXSS 则会报错。CommonJS 的 `require("./module")` 和 ESM 的 `import`/`export ... from` 引用将按词法扫描，并作为可选的 `modules[].dependencies` 数组输出，其中包含 `module:<path>` ID。相对路径、根路径相对路径以及生成的 `miniprogram_npm`/`node_modules` 路径将使用打包器使用的相同扩展名和 `index` 降级规则进行解析。无法解析到已生成模块的静态引用将产生 `ERR_UNDECLARED_MODULE_DEPENDENCY` 错误，并阻止打包操作；在依赖项提取之前生成的清单仍然有效，因为规范 JSON 中不会包含空的依赖项字段。
+扫描器把 `.js/.mjs/.cjs/.ts/.mts/.cts` 和 `.json` 当作 AppService 模块，识别 `.wxml`、`.wxss/.css`，并将其他文件作为资源保留。`.d.ts`、`.d.mts` 和 `.d.cts` 仍是资源，不会被执行。WXML 和 WXSS 源代码会被解析为版本化的、规范化的 JSON 块，然后进行哈希处理。WXML 块包含元素节点、文本节点和注释节点，排序后的属性、mustache 绑定以及与 Rust 的 `WxmlDirectives` 匹配的结构化控制流/事件指令。原始属性保持无损。Rust 解码器还对早期 v1 打包器生成的仅属性源块进行归一化处理；明确的指令和已评估的键/绑定元数据仍具权威性，因此不会重建重复项。WXSS 块使用 IR v2，包含选择器、声明（包括 `!important`）以及嵌套的 at-规则。每个导入都作为空体 at-规则存在于有序的 `rules` 数组中；旧版的 `imports` 数组保持为空。导入源位置和包含的组信息被保留，包括运行时在激活时会明确拒绝的放置位置。如 `@font-face` 等声明体仍与嵌套规则列表分离。解析 at-规则并不表示其执行或渲染被支持。清单模式仍保持 v1 以兼容旧版打包包；Rust 解码器继续读取旧版 WXSS IR v1。有关兼容性边界，请参见 [WXSS 合约](../../docs/wxss-ir.md)。`wxmlAst`/`wxssIr` 清单字段指向包含 `sha256:<digest>` 指针的这些块。来自应用/页面/组件配置的 `usingComponents` 条目将被输出为确定性关系记录。页面、组件、应用和小游戏入口按 `.js`、`.mjs`、`.cjs`、`.ts`、`.mts`、`.cts` 的顺序解析同名脚本；已有 `.js` 优先。这些入口都不存在时，缺少应用脚本会发出警告，而缺少或无效的 `app.json`、WXML 或 WXSS 则会报错。CommonJS 的 `require("./module")` 和 ESM 的 `import`/`export ... from` 引用将按词法扫描，并作为可选的 `modules[].dependencies` 数组输出，其中包含 `module:<path>` ID。相对路径、根路径相对路径以及生成的 `miniprogram_npm`/`node_modules` 路径将使用打包器使用的相同扩展名和 `index` 降级规则进行解析。无法解析到已生成模块的静态引用将产生 `ERR_UNDECLARED_MODULE_DEPENDENCY` 错误，并阻止打包操作；在依赖项提取之前生成的清单仍然有效，因为规范 JSON 中不会包含空的依赖项字段。
 
-AppService 的 `.js` 模块包含静态 `import` 或 `export` 声明时标记为 `esm`，其他 `.js` 模块仍标记为 `commonjs`。分类使用 JavaScript 解析器，因此注释、字符串、模板/正则表达式字面量、属性名和单独的动态 `import()` 不会触发 ESM 分类。无法解析的 `.js` 源码会在发布包之前产生包含 AppService 模块路径的 `ERR_INVALID_MANIFEST` 诊断。显式 `.mjs` 和 `.esm.js` 后缀仍为 ESM，`.cjs` 仍为 CommonJS，`.json` 仍为 JSON。模块原始字节不变，动态导入的支持范围不变。
+AppService 的 `.js` 和类型擦除后的 `.ts` 模块包含静态 `import` 或 `export` 声明时标记为 `esm`，其余仍标记为 `commonjs`。分类使用 JavaScript 解析器，因此注释、字符串、模板/正则表达式字面量、属性名和单独的动态 `import()` 不会触发 ESM 分类。无法解析的脚本会在发布包之前产生包含 AppService 模块路径的 `ERR_INVALID_MANIFEST` 诊断。显式 `.mjs`、`.mts` 和 `.esm.js` 后缀为 ESM，`.cjs` 和 `.cts` 为 CommonJS，`.json` 为 JSON。JavaScript 与 JSON 的原始字节不变。TypeScript 模块保存的是擦除类型后的 JavaScript，这一步不做类型检查。`import './helper.js'` 在缺少该 `.js` 文件时解析到同名 `.ts`；`.mjs` 与 `.cjs` 同样可以落到 `.mts` 和 `.cts`。动态导入的支持范围不变。
 
 WXS 使用一个独立的、感知语法的依赖传递，其使用的 Acorn 版本与 `pnpm-lock.yaml` 中完全一致。它通过 ECMAScript 2020 解析脚本语法，不执行或重写输入字节。除法和正则表达式字面量由解析器区分；形如 require 的字符串、注释和正则表达式无法生成虚幻的模块边。转义的标识符和字符串字面量在解析直接 `require("./dependency.wxs")` 调用前会被解码。内联和外部源使用相同的传递过程。依赖项会被去重、排序，并限制为标准的、声明的相对 `.wxs` 文件。
 

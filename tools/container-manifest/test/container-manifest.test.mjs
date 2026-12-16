@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import vm from 'node:vm';
 import {
   buildManifest,
   canonicalize,
@@ -757,6 +758,105 @@ test('extractStaticModuleSpecifiers ignores comments, strings and dynamic import
     './side-effect.js',
     './utils/shared',
   ]);
+});
+
+test('typescript, esm and cjs scripts are app service modules by default', async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-container-scripts-'));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'pages', 'home'), { recursive: true });
+  await mkdir(path.join(root, 'components', 'badge'), { recursive: true });
+  await mkdir(path.join(root, 'utils'), { recursive: true });
+  await writeFile(path.join(root, 'app.json'), JSON.stringify({ pages: ['pages/home/index'] }));
+  await writeFile(path.join(root, 'app.ts'), 'interface Ready { ok: boolean }\nconst state: Ready = { ok: true }\nApp({ globalData: state })\n');
+  await writeFile(path.join(root, 'pages/home/index.mts'), 'import { label } from "./label.js"\nexport const title: string = label\nPage({ data: { title } })\n');
+  await writeFile(path.join(root, 'pages/home/label.ts'), 'export enum Kind { Guest = "guest" }\nexport const label: Kind = Kind.Guest\n');
+  await writeFile(path.join(root, 'pages/home/index.json'), '{"usingComponents":{"badge":"../../components/badge/index"}}\n');
+  await writeFile(path.join(root, 'pages/home/index.wxml'), '<badge/>\n');
+  await writeFile(path.join(root, 'components/badge/index.cts'), 'interface Options { multipleSlots?: boolean }\nconst options: Options = { multipleSlots: true }\nComponent({ options })\n');
+  await writeFile(path.join(root, 'components/badge/index.wxml'), '<slot/>\n');
+  await writeFile(path.join(root, 'components/badge/index.json'), '{}\n');
+  await writeFile(path.join(root, 'utils/format.mjs'), 'export const format = (value) => value\n');
+  await writeFile(path.join(root, 'utils/count.cjs'), 'module.exports = { value: 1 }\n');
+  await writeFile(path.join(root, 'types.d.ts'), 'export type Unused = string\n');
+  const result = await buildManifest(root, { compilerCommit: 'abc123' });
+  assert.deepEqual(result.diagnostics.filter(item => item.severity === 'error'), []);
+  assert.equal(result.manifest.app.entryModule, 'app.ts');
+  assert.equal(result.manifest.routes[0].entryModule, 'pages/home/index.mts');
+  const sourceOf = (id) => {
+    const module = result.manifest.modules.find(item => item.id === id);
+    assert.ok(module, id);
+    return { module, source: result.blobs.get(module.sha256).toString('utf8') };
+  };
+  const app = sourceOf('module:app.ts');
+  assert.equal(app.module.format, 'commonjs');
+  assert.equal(app.module.scope, 'app');
+  assert.equal(app.source.includes('interface'), false);
+  assert.equal(app.source.includes(': Ready'), false);
+  const seen = {};
+  vm.runInNewContext(app.source, { App(options) { seen.options = JSON.parse(JSON.stringify(options)) } });
+  assert.deepEqual(seen.options, { globalData: { ok: true } });
+  const page = sourceOf('module:pages/home/index.mts');
+  assert.equal(page.module.format, 'esm');
+  assert.deepEqual(page.module.dependencies, ['module:pages/home/label.ts']);
+  assert.equal(page.source.includes(': string'), false);
+  const label = sourceOf('module:pages/home/label.ts');
+  assert.equal(label.module.format, 'esm');
+  assert.equal(label.source.includes('enum'), false);
+  assert.equal(label.source.includes('Guest'), true);
+  const badge = sourceOf('module:components/badge/index.cts');
+  assert.equal(badge.module.format, 'commonjs');
+  assert.equal(badge.module.scope, 'component');
+  assert.equal(result.manifest.components.find(item => item.owner === 'components/badge/index.json').multipleSlots, true);
+  const format = sourceOf('module:utils/format.mjs');
+  assert.equal(format.module.format, 'esm');
+  assert.equal(format.source, 'export const format = (value) => value\n');
+  const count = sourceOf('module:utils/count.cjs');
+  assert.equal(count.module.format, 'commonjs');
+  assert.equal(count.source, 'module.exports = { value: 1 }\n');
+  assert.equal(result.manifest.modules.some(item => item.id.includes('types.d.ts')), false);
+  assert.equal(result.manifest.assets.some(item => item.path === 'types.d.ts'), true);
+});
+
+test('an existing javascript entry stays ahead of its typescript sibling', async (context) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-container-script-priority-'));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'pages', 'home'), { recursive: true });
+  await writeFile(path.join(root, 'app.json'), JSON.stringify({ pages: ['pages/home/index'] }));
+  await writeFile(path.join(root, 'app.js'), 'App({ from: "js" })\n');
+  await writeFile(path.join(root, 'app.ts'), 'const from: string = "ts"\nApp({ from })\n');
+  await writeFile(path.join(root, 'pages/home/index.js'), 'Page({ data: { from: "js" } })\n');
+  await writeFile(path.join(root, 'pages/home/index.ts'), 'const from: string = "ts"\nPage({ data: { from } })\n');
+  await writeFile(path.join(root, 'pages/home/index.wxml'), '<view/>\n');
+  const result = await buildManifest(root, { compilerCommit: 'abc123' });
+  assert.deepEqual(result.diagnostics.filter(item => item.severity === 'error'), []);
+  assert.equal(result.manifest.app.entryModule, 'app.js');
+  assert.equal(result.manifest.routes[0].entryModule, 'pages/home/index.js');
+  const app = result.manifest.modules.find(item => item.id === 'module:app.js');
+  assert.equal(result.blobs.get(app.sha256).toString('utf8'), 'App({ from: "js" })\n');
+  assert.equal(result.diagnostics.some(item => item.code === 'APP_ENTRY_MISSING'), false);
+});
+
+test('invalid typescript blocks the pack and a game can start from game.ts', async (context) => {
+  const invalid = await mkdtemp(path.join(os.tmpdir(), 'weapp-container-bad-ts-'));
+  const game = await mkdtemp(path.join(os.tmpdir(), 'weapp-container-game-ts-'));
+  context.after(async () => {
+    await rm(invalid, { recursive: true, force: true });
+    await rm(game, { recursive: true, force: true });
+  });
+  await writeFile(path.join(invalid, 'app.json'), JSON.stringify({ pages: [] }));
+  await writeFile(path.join(invalid, 'app.ts'), 'const value: = 1\n');
+  const broken = await buildManifest(invalid, { compilerCommit: 'abc123' });
+  assert.ok(broken.diagnostics.some(item => item.code === 'ERR_TYPESCRIPT_MODULE' && item.path === 'app.ts'));
+  await assert.rejects(packContainer(invalid, path.join(invalid, 'out')), { code: 'ERR_INVALID_MANIFEST' });
+  await writeFile(path.join(game, 'game.json'), '{"deviceOrientation":"portrait"}\n');
+  await writeFile(path.join(game, 'game.ts'), 'const title: string = "play"\nGameGlobal.title = title\n');
+  const result = await buildManifest(game, { mode: 'game', compilerCommit: 'game-pack' });
+  assert.deepEqual(result.diagnostics.filter(item => item.severity === 'error'), []);
+  assert.equal(result.manifest.app.entryModule, 'game.ts');
+  assert.equal(result.diagnostics.some(item => item.code === 'GAME_ENTRY_MISSING'), false);
+  const source = result.blobs.get(result.manifest.modules.find(item => item.id === 'module:game.ts').sha256).toString('utf8');
+  assert.equal(source.includes(': string'), false);
+  assert.equal(source.includes('GameGlobal.title'), true);
 });
 
 test('static dependencies must resolve to emitted modules', async () => {

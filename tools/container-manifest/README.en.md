@@ -48,8 +48,9 @@ await packContainer('./dist', './artifacts/reference');
 diagnostics }`. `packContainer` refuses to write output when any diagnostic has
 severity `error` and reports the structured `ERR_INVALID_MANIFEST` error.
 
-The scanner recognizes `.js/.mjs/.cjs/.json`, `.wxml`, `.wxss/.css`, and
-preserves all other files as assets. WXML and WXSS sources are parsed into
+The scanner treats `.js/.mjs/.cjs/.ts/.mts/.cts` and `.json` as AppService
+modules, recognizes `.wxml` and `.wxss/.css`, and preserves every other file
+as an asset. `.d.ts`, `.d.mts`, and `.d.cts` stay assets and are not executed. WXML and WXSS sources are parsed into
 versioned, canonical JSON blobs before hashing. WXML blobs contain element,
 text and comment nodes, sorted attributes, mustache bindings, and structured
 control-flow/event directives matching Rust's `WxmlDirectives`. Original
@@ -67,9 +68,10 @@ remains v1 for legacy packs; the Rust decoder continues to read legacy WXSS IR v
 [the WXSS contract](../../docs/wxss-ir.en.md) for compatibility boundaries.
 The `wxmlAst`/`wxssIr` manifest fields point to those blobs with
 `sha256:<digest>` pointers. `usingComponents` entries from app/page/component
-config are emitted as deterministic relation records. Missing optional
-`app.js` is a warning, while missing or invalid `app.json`, WXML or WXSS is an
-error. CommonJS `require("./module")` and ESM `import`/`export ... from`
+config are emitted as deterministic relation records. Page, component, app, and game entries resolve a sibling script in the order
+`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`; an existing `.js` file wins.
+When none of those entries exist, a missing app script is a warning, while
+missing or invalid `app.json`, WXML or WXSS is an error. CommonJS `require("./module")` and ESM `import`/`export ... from`
 references are scanned lexically and emitted as optional `modules[].dependencies`
 arrays containing `module:<path>` IDs. Relative, root-relative and emitted
 `miniprogram_npm`/`node_modules` paths are resolved with the same extension and
@@ -79,7 +81,9 @@ writing a pack; manifests produced before dependency extraction remain valid
 because an empty dependencies field is omitted from canonical JSON.
 
 For an unpacked, unencrypted mini-game output directory, pass `--game`. The
-directory must contain `game.json` and `game.js`. The schema-v4 manifest has
+directory must contain `game.json` and a game script. The entry is chosen
+from `game.js`, `game.mjs`, `game.cjs`, `game.ts`, `game.mts`, and `game.cts`,
+in that order. The schema-v4 manifest has
 no page routes and rejects WXML, WXSS, and WXS View resources. This option does
 not decrypt platform packages or imply complete mini-game API compatibility.
 
@@ -88,14 +92,18 @@ node tools/container-manifest/bin/container-pack.mjs ./game-dist \
   --game --out ./artifacts/game
 ```
 
-AppService `.js` modules containing static `import` or `export` declarations
-are classified as `esm`; other `.js` modules remain `commonjs`. Classification
-uses the JavaScript parser, so comments, strings, template/regular-expression
-literals, property names and dynamic `import()` alone do not select ESM.
-Unparseable `.js` source produces an `ERR_INVALID_MANIFEST` diagnostic naming
-the AppService module before a pack can be published. Explicit `.mjs` and
-`.esm.js` suffixes remain ESM, `.cjs` remains CommonJS, and `.json` remains JSON.
-Module bytes are not rewritten, and dynamic import support is unchanged.
+AppService `.js` modules, and `.ts` modules after type erasure, are classified
+as `esm` when they contain static `import` or `export` declarations; the rest
+remain `commonjs`. Classification uses the JavaScript parser, so comments,
+strings, template/regular-expression literals, property names and dynamic
+`import()` alone do not select ESM. Unparseable script produces an
+`ERR_INVALID_MANIFEST` diagnostic naming the AppService module before a pack
+can be published. Explicit `.mjs`, `.mts`, and `.esm.js` suffixes are ESM,
+`.cjs` and `.cts` are CommonJS, and `.json` is JSON. JavaScript and JSON bytes
+are not rewritten. TypeScript modules store the erased JavaScript; erasure
+does not type-check. `import './helper.js'` resolves to the sibling `.ts`
+file when that `.js` file is absent, and the same pairing applies to `.mjs` /
+`.mts` and `.cjs` / `.cts`. Dynamic import support is unchanged.
 
 WXS uses a separate grammar-aware dependency pass with the exact Acorn version
 in `pnpm-lock.yaml`. It parses Script grammar through ECMAScript 2020, without

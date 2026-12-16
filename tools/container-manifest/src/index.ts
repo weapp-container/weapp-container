@@ -9,6 +9,7 @@ import { buildRendererProfiles, RENDERING_MANIFEST_SCHEMA_VERSION } from './rend
 import { extractWxsDependencySpecifiers } from './wxs-dependencies.ts';
 import { compileWxsModule, compileWxmlExpression, WXS_COMPILER_NAME, WXS_COMPILER_VERSION, WXS_HELPER_ABI_VERSION } from './wxs-compiler.ts';
 import { loadModernViewConfig, compileModernView } from './modern-view.ts';
+import { eraseTypeScriptModule, isTypeScriptModule, MODULE_SOURCE_EXTENSIONS, scriptEntry } from './script-modules.ts';
 
 export { canonicalize, sha256 } from './json-integrity.ts';
 
@@ -276,8 +277,8 @@ function normalizeRelative(value: string) {
 
 function scopeFor(file: string, gameMode = false) {
   const normalized = file.toLowerCase();
-  if (normalized === 'app.js' || normalized === 'app.json' || normalized === 'app.wxss'
-    || normalized === 'game.js' || normalized === 'game.json') return 'app';
+  if (normalized === 'app.json' || normalized === 'app.wxss' || normalized === 'game.json'
+    || /^(?:app|game)\.(?:js|mjs|cjs|ts|mts|cts)$/.test(normalized)) return 'app';
   if (gameMode && !normalized.endsWith('.wxml') && !normalized.endsWith('.wxss') && !normalized.endsWith('.wxs')) return 'app';
   if (normalized.startsWith('components/') || normalized.includes('/components/')) return 'component';
   return 'page';
@@ -286,8 +287,9 @@ function scopeFor(file: string, gameMode = false) {
 function formatFor(file: string, source: string) {
   const ext = path.posix.extname(file).toLowerCase();
   if (ext === '.json') return 'json';
-  if (ext === '.mjs' || file.toLowerCase().endsWith('.esm.js')) return 'esm';
-  if (ext === '.js') {
+  if (ext === '.mjs' || ext === '.mts' || file.toLowerCase().endsWith('.esm.js')) return 'esm';
+  if (ext === '.cjs' || ext === '.cts') return 'commonjs';
+  if (ext === '.js' || ext === '.ts') {
     const ast = parseJavaScript(source, {
       sourceType: 'unambiguous', allowReturnOutsideFunction: true, allowNewTargetOutsideFunction: true,
     });
@@ -298,7 +300,12 @@ function formatFor(file: string, source: string) {
   return 'commonjs';
 }
 
-const MODULE_SOURCE_EXTENSIONS = Object.freeze(['.js', '.mjs', '.cjs', '.json']);
+function typescriptTwin(file: string, extension: string) {
+  if (extension === '.mjs') return `${file.slice(0, -'.mjs'.length)}.mts`;
+  if (extension === '.cjs') return `${file.slice(0, -'.cjs'.length)}.cts`;
+  if (extension === '.js') return `${file.slice(0, -'.js'.length)}.ts`;
+  return null;
+}
 
 function isJsIdentifierStart(byte: string) {
   return byte === '_' || byte === '$' || /[A-Za-z]/.test(byte);
@@ -431,13 +438,17 @@ export function extractStaticModuleSpecifiers(source: string) {
 
 function moduleCandidates(base: string) {
   const normalized = normalizeRelative(base);
-  const extension = path.posix.extname(normalized);
-  if (extension) return [normalized];
-  return [
-    normalized,
-    ...MODULE_SOURCE_EXTENSIONS.map((suffix) => `${normalized}${suffix}`),
-    ...MODULE_SOURCE_EXTENSIONS.map((suffix) => `${normalized}/index${suffix}`),
-  ];
+  const extension = path.posix.extname(normalized).toLowerCase();
+  if (!extension) {
+    return [
+      normalized,
+      ...MODULE_SOURCE_EXTENSIONS.map((suffix) => `${normalized}${suffix}`),
+      ...MODULE_SOURCE_EXTENSIONS.map((suffix) => `${normalized}/index${suffix}`),
+    ];
+  }
+  // `import './helper.js'` is the TypeScript convention for `helper.ts`.
+  const twin = typescriptTwin(normalized, extension);
+  return twin ? [normalized, twin] : [normalized];
 }
 
 /** Resolve a static specifier against files emitted into the package root. */
@@ -645,8 +656,8 @@ function tabPages(appJson: JsonObject | null) {
   return new Set(list.filter((entry) => entry && typeof entry.pagePath === 'string').map((entry) => entry.pagePath));
 }
 
-function createRoute(id: string, route: string, kind: string, inputRoot: string, _diagnostics: Diagnostic[], _configPrefix = '') {
-  const entryModule = `${route}.js`;
+function createRoute(id: string, route: string, kind: string, inputRoot: string, files: Set<string>, _diagnostics: Diagnostic[], _configPrefix = '') {
+  const entryModule = scriptEntry(route, files) ?? `${route}.js`;
   const configPath = `${route}.json`;
   const absoluteConfig = path.join(inputRoot, configPath);
   const result: Route = { id, path: route, kind, entryModule };
@@ -656,7 +667,7 @@ function createRoute(id: string, route: string, kind: string, inputRoot: string,
   }).catch(() => result);
 }
 
-async function routeRecords(appJson: JsonObject | null, inputRoot: string, diagnostics: Diagnostic[]) {
+async function routeRecords(appJson: JsonObject | null, inputRoot: string, files: Set<string>, diagnostics: Diagnostic[]) {
   const { pages, subpackages } = validateAppJson(appJson, diagnostics);
   const tabs = tabPages(appJson);
   const routes: Route[] = [];
@@ -668,7 +679,7 @@ async function routeRecords(appJson: JsonObject | null, inputRoot: string, diagn
       return;
     }
     seen.add(normalized);
-    const record = await createRoute(`route:${normalized}`, normalized, kind, inputRoot, diagnostics);
+    const record = await createRoute(`route:${normalized}`, normalized, kind, inputRoot, files, diagnostics);
     routes.push(record);
     try {
       const entry = await fs.stat(path.join(inputRoot, record.entryModule));
@@ -752,7 +763,7 @@ function classifyFiles(files: string[], gameMode = false) {
   for (const file of files) {
     const ext = path.posix.extname(file).toLowerCase();
     if (ext === '.wxs') viewScripts.push(file);
-    else if (['.js', '.mjs', '.cjs', '.json'].includes(ext)) modules.push(file);
+    else if (isTypeScriptModule(file) || ['.js', '.mjs', '.cjs', '.json'].includes(ext)) modules.push(file);
     else if (ext === '.wxml') templates.push(file);
     else if ((ext === '.wxss' || ext === '.css') && !gameMode) styles.push(file);
     else assets.push(file);
@@ -839,7 +850,10 @@ export async function buildManifest(inputRoot: string, options: PackOptions = {}
     catch (caught) { const error = errorInfo(caught); diagnostics.push(diagnostic('error', error.code ?? 'ERR_MODERN_VIEW_CONFIG', error.message, error.path, error.location)); }
   }
   const configName = gameMode ? 'game.json' : 'app.json';
-  const entryName = gameMode ? 'game.js' : 'app.js';
+  const fileSet = new Set(files);
+  const entryStem = gameMode ? 'game' : 'app';
+  const resolvedEntry = scriptEntry(entryStem, fileSet);
+  const entryName = resolvedEntry ?? `${entryStem}.js`;
   const appJsonFile = path.join(root, configName);
   let appJson;
   let appJsonSource = '';
@@ -855,7 +869,7 @@ export async function buildManifest(inputRoot: string, options: PackOptions = {}
   if (gameMode && (!appJson || typeof appJson !== 'object' || Array.isArray(appJson))) {
     diagnostics.push(diagnostic('error', 'ERR_INVALID_MANIFEST', 'game.json 顶层必须是 JSON 对象', 'game.json'));
   }
-  const routeList = gameMode ? [] : await routeRecords(appJson, root, diagnostics);
+  const routeList = gameMode ? [] : await routeRecords(appJson, root, fileSet, diagnostics);
   const forbiddenGameViewFiles = gameMode
     ? files.filter((file) => ['.wxml', '.wxss', '.wxs'].includes(path.posix.extname(file).toLowerCase()))
     : [];
@@ -885,9 +899,28 @@ export async function buildManifest(inputRoot: string, options: PackOptions = {}
     return { bytes, hash };
   };
   const modules = [];
+  const executableSource = new Map<string, string>();
   for (const file of classified.modules) {
-    const { bytes, hash } = await contentFor(file);
-    const source = bytes.toString('utf8');
+    let source;
+    let hash;
+    if (isTypeScriptModule(file)) {
+      let original;
+      try {
+        original = new TextDecoder('utf-8', { fatal: true }).decode(await fs.readFile(path.join(root, file)));
+        source = eraseTypeScriptModule(original, file);
+      } catch (caught) { const error = errorInfo(caught);
+        diagnostics.push(diagnostic('error', error.code ?? 'ERR_TYPESCRIPT_MODULE', `Cannot compile TypeScript module: ${error.message}`, file, error.loc));
+        continue;
+      }
+      const erased = Buffer.from(source, 'utf8');
+      hash = sha256(erased);
+      if (!blobs.has(hash)) blobs.set(hash, erased);
+    } else {
+      const loaded = await contentFor(file);
+      hash = loaded.hash;
+      source = loaded.bytes.toString('utf8');
+    }
+    executableSource.set(file, source);
     let format;
     try {
       format = formatFor(file, source);
@@ -1023,18 +1056,10 @@ export async function buildManifest(inputRoot: string, options: PackOptions = {}
       && typeof config.usingComponents === 'object'
       && !Array.isArray(config.usingComponents);
     let multipleSlots = config.options?.multipleSlots ?? config.multipleSlots;
-    if (typeof multipleSlots !== 'boolean') {
-      const jsFile = file.endsWith('.json') ? file.slice(0, -'.json'.length) + '.js' : null;
-      if (jsFile && files.includes(jsFile)) {
-        try {
-          multipleSlots = extractStaticMultipleSlots(
-            (await fs.readFile(path.join(root, jsFile))).toString('utf8'),
-          );
-        } catch {
-          // The JS module is optional for malformed/incomplete fixtures; its
-          // diagnostics are reported by the regular module scan.
-        }
-      }
+    if (typeof multipleSlots !== 'boolean' && file.endsWith('.json')) {
+      const script = scriptEntry(file.slice(0, -'.json'.length), fileSet);
+      const source = script ? executableSource.get(script) : undefined;
+      if (source) multipleSlots = extractStaticMultipleSlots(source);
     }
     if (!hasUsingComponents && typeof multipleSlots !== 'boolean') continue;
     const entries = Object.entries(hasUsingComponents ? config.usingComponents : {})
@@ -1092,7 +1117,7 @@ export async function buildManifest(inputRoot: string, options: PackOptions = {}
     capabilities: Object.fromEntries(Object.keys(capabilities).sort(compareUtf8).map((name) => [name, capabilities[name]])),
     integrity: { algorithm: 'sha256', root: '' },
   };
-  if (!files.includes(entryName)) diagnostics.push(diagnostic(gameMode ? 'error' : 'warning', gameMode ? 'GAME_ENTRY_MISSING' : 'APP_ENTRY_MISSING', `微信产物缺少 ${entryName}; manifest reserves it as the entry module`, entryName));
+  if (!resolvedEntry) diagnostics.push(diagnostic(gameMode ? 'error' : 'warning', gameMode ? 'GAME_ENTRY_MISSING' : 'APP_ENTRY_MISSING', `微信产物缺少 ${entryName}; manifest reserves it as the entry module`, entryName));
   const rootInput = { ...manifest, integrity: { algorithm: 'sha256', root: '' } };
   manifest.integrity.root = sha256(Buffer.from(canonicalize(rootInput), 'utf8'));
   return { manifest, blobs, diagnostics, appJsonSource,

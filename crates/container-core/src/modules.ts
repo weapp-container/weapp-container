@@ -9,7 +9,7 @@ const __container_module_owner = (() => {
   const apply = Reflect.apply, create = Object.create, define = Object.defineProperty;
   const compile = Function, split = Function.call.bind(String.prototype.split);
   const replace = Function.call.bind(String.prototype.replace), slice = Function.call.bind(String.prototype.slice);
-  const starts = Function.call.bind(String.prototype.startsWith), includes = Function.call.bind(String.prototype.includes);
+  const starts = Function.call.bind(String.prototype.startsWith), ends = Function.call.bind(String.prototype.endsWith), includes = Function.call.bind(String.prototype.includes);
   const last = Function.call.bind(String.prototype.lastIndexOf), arrayIncludes = Function.call.bind(Array.prototype.includes);
   const isArray = Array.isArray, ownDescriptor = Object.getOwnPropertyDescriptor;
   const named = globalThis.__container_evaluate_named_module;
@@ -60,9 +60,14 @@ const __container_module_owner = (() => {
       const path = normalize(base);
       if (path == null) continue;
       const candidates = [path];
+      // `.mjs` and `.cjs` also end in `.js`, so those twins are chosen first.
+      const twin = ends(path, ".mjs") ? slice(path, 0, path.length - 4) + ".mts"
+        : ends(path, ".cjs") ? slice(path, 0, path.length - 4) + ".cts"
+        : ends(path, ".js") ? slice(path, 0, path.length - 3) + ".ts" : "";
+      if (twin) put(candidates, twin);
       if (!/\.[^/]+$/.test(path)) {
-        for (const suffix of [".js", ".mjs", ".cjs", ".json"]) put(candidates, path + suffix);
-        for (const suffix of [".js", ".mjs", ".cjs", ".json"]) put(candidates, path + "/index" + suffix);
+        for (const suffix of [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".json"]) put(candidates, path + suffix);
+        for (const suffix of [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".json"]) put(candidates, path + "/index" + suffix);
       }
       for (const candidate of candidates) {
         for (const id of ["module:" + candidate, candidate]) {

@@ -56,8 +56,8 @@ const source = wxssArg ? resolve(project, wxssArg) : files.find(path => path.end
 if (!source || !existsSync(source)) throw new Error('fixture has no source WXSS file')
 if (!source.startsWith(`${project}${sep}`)) throw new Error('--wxss must point inside the project')
 const appJson = files.find(path => path.endsWith(`${sep}app.json`))
-const appScript = appJson && ['app.js', 'app.ts', 'app.mjs'].map(name => resolve(dirname(appJson), name)).find(existsSync)
-if (!appJson || !appScript) throw new Error('smoke requires source app.json and app.js/app.ts/app.mjs')
+const appScript = appJson && ['app.js', 'app.mjs', 'app.cjs', 'app.ts', 'app.mts', 'app.cts'].map(name => resolve(dirname(appJson), name)).find(existsSync)
+if (!appJson || !appScript) throw new Error('smoke requires source app.json and app.js, app.mjs, app.cjs, app.ts, app.mts, or app.cts')
 const originals = new Map([source, appScript, appJson].map(path => [path, readFileSync(path, 'utf8')]))
 const expected = new Map(originals)
 function edit(path, text, restoring = false) {
