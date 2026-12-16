@@ -8,7 +8,7 @@ import { prepareAndroidV8SourceBuild, resolveRustyV8Source, RUSTY_V8_VERSION } f
 function fixture(t) {
   const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'weapp-v8-android-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const crateRoot = resolve(root, 'registry/src/v8-152.2.0')
+  const crateRoot = resolve(root, 'registry/src/v8-158.1.0')
   const ndkRoot = resolve(crateRoot, 'third_party/android_ndk')
   const compiler = resolve(ndkRoot, 'toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++')
   const header = resolve(ndkRoot, 'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/stdlib.h')
@@ -16,7 +16,7 @@ function fixture(t) {
   mkdirSync(dirname(header), { recursive: true })
   writeFileSync(compiler, '')
   writeFileSync(header, '')
-  writeFileSync(resolve(crateRoot, 'Cargo.toml'), '[package]\nname = "v8"\nversion = "152.2.0"\n')
+  writeFileSync(resolve(crateRoot, 'Cargo.toml'), '[package]\nname = "v8"\nversion = "158.1.0"\n')
   const metadata = {
     packages: [{
       name: 'v8',
@@ -62,5 +62,5 @@ test('accepts an existing correct NDK alias and rejects a conflicting path', t =
 test('fails clearly when the pinned Cargo source is unavailable', () => {
   const result = prepareAndroidV8SourceBuild({ packages: [] }, 26)
   assert.equal(result.status, 'failed')
-  assert.match(result.error, /Pinned rusty_v8 152\.2\.0 Cargo source is unavailable/)
+  assert.match(result.error, new RegExp(`Pinned rusty_v8 ${RUSTY_V8_VERSION.replaceAll('.', '\\.')} Cargo source is unavailable`))
 })

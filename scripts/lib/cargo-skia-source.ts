@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
-export const HARMONY_SKIA_BINDINGS_VERSION = '0.157.0'
+export const HARMONY_SKIA_BINDINGS_VERSION = '0.159.0'
 
 const REQUIRED_OFFLINE_SOURCE_PATHS = [
   '.gn',

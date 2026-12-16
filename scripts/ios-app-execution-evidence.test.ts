@@ -80,7 +80,7 @@ test('iOS Skia build selects the locked source and bundled GN when unconfigured'
     run: (command, args, options) => {
       calls.push({ command, args, options })
       return { status: 0, stdout: JSON.stringify({ packages: [{
-        name: 'skia-bindings', version: '0.157.0', source: 'registry+https://example.test',
+        name: 'skia-bindings', version: '0.159.0', source: 'registry+https://example.test',
         manifest_path: '/fixture/skia-bindings/Cargo.toml',
       }] }) }
     },

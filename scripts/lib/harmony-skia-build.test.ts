@@ -16,8 +16,8 @@ test('Harmony requires source-built FreeType, the custom-empty manager and no Ex
 })
 
 test('Harmony can use only the explicitly resolved Cargo-pinned source cache', () => {
-  const result = harmonySkiaBuild({}, { lockedSourceDir: '/cargo/cache/skia-bindings-0.157.0/skia' })
-  assert.equal(result.env.SKIA_SOURCE_DIR, '/cargo/cache/skia-bindings-0.157.0/skia')
+  const result = harmonySkiaBuild({}, { lockedSourceDir: '/cargo/cache/skia-bindings-0.159.0/skia' })
+  assert.equal(result.env.SKIA_SOURCE_DIR, '/cargo/cache/skia-bindings-0.159.0/skia')
   assert.equal(result.report.buildMode, 'cargo-lock-source-cache-offline')
 })
 

@@ -174,7 +174,7 @@ test('Android V8 fails before Cargo on non-Linux without pinned prebuilt inputs'
 
 test('Linux Android V8 source builds prepare the pinned NDK path and GN API before Cargo', { skip: process.platform !== 'linux' || unsupportedShell }, t => {
   const value = fixture(t)
-  const v8Root = resolve(value.dir, 'cargo-registry/v8-152.2.0')
+  const v8Root = resolve(value.dir, 'cargo-registry/v8-158.1.0')
   const compiler = resolve(v8Root, 'third_party/android_ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++')
   const header = resolve(v8Root, 'third_party/android_ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/stdlib.h')
   mkdirSync(dirname(compiler), { recursive: true })
@@ -184,7 +184,7 @@ test('Linux Android V8 source builds prepare the pinned NDK path and GN API befo
   const rustyLibclang = resolve(v8Root, 'third_party/rust-toolchain/lib/libclang.so.23.0.0git')
   mkdirSync(dirname(rustyLibclang), { recursive: true })
   writeFileSync(rustyLibclang, '')
-  writeFileSync(resolve(v8Root, 'Cargo.toml'), '[package]\nname = "v8"\nversion = "152.2.0"\n')
+  writeFileSync(resolve(v8Root, 'Cargo.toml'), '[package]\nname = "v8"\nversion = "158.1.0"\n')
   const fakeLinker = resolve(value.prebuilt, 'bin/aarch64-linux-android30-clang')
   const linkerArgsPath = resolve(value.dir, 'linker-args.json')
   const resourceDir = resolve(value.prebuilt, 'lib/clang/17')
@@ -204,7 +204,7 @@ else fs.writeFileSync(process.env.WEAPP_TEST_LINKER_ARGS, JSON.stringify(args))
   }
   const metadata = JSON.stringify({ packages: [{
     name: 'v8',
-    version: '152.2.0',
+    version: '158.1.0',
     source: 'registry+https://github.com/rust-lang/crates.io-index',
     manifest_path: resolve(v8Root, 'Cargo.toml'),
   }] })
@@ -454,7 +454,7 @@ function assertConfiguration(value, platform, api) {
   assert.equal(platform.toolchain.apiLevel, api)
   assert.equal(platform.toolchain.sampleMinSdk, 26)
   assert.equal(platform.toolchain.skiaMinimumApi, 26)
-  assert.equal(platform.toolchain.skiaApiSource, 'skia-bindings-0.157.0-pinned-default')
+  assert.equal(platform.toolchain.skiaApiSource, 'skia-bindings-0.159.0-pinned-default')
   assert.equal(platform.toolchain.compatibility, 'not-verified')
   const cargo = JSON.parse(readFileSync(resolve(value.dir, 'cargo.json'), 'utf8'))
   const linker = resolve(value.prebuilt, 'bin', `aarch64-linux-android${api}-clang`)
@@ -478,7 +478,7 @@ test('Android native default matches sample minSdk through Rust, bindgen and JNI
   const gradle = readFileSync(resolve(root, 'examples/hosts/android/app/build.gradle.kts'), 'utf8')
   assert.match(gradle, new RegExp(`^\\s*minSdk\\s*=\\s*${platform.toolchain.apiLevel}\\s*$`, 'm'))
   const lockfile = readFileSync(resolve(root, 'Cargo.lock'), 'utf8')
-  assert.match(lockfile, /name = "skia-bindings"\nversion = "0\.157\.0"/)
+  assert.match(lockfile, /name = "skia-bindings"\nversion = "0\.159\.0"/)
   assertConfiguration(value, platform, 26)
   assert.ok(report.notes.some(note => note.includes('not Android, iOS or Harmony emulator/device conformance')))
 })
@@ -604,7 +604,7 @@ test('Android missing API sysroot fails before Cargo can reuse an old artifact',
 
 test('Harmony forces its Skia source configuration without mutating the adjacent native host environments', { skip: unsupportedShell }, t => {
   const value = fixture(t)
-  const skiaRoot = resolve(value.dir, 'cargo-registry/skia-bindings-0.157.0/skia')
+  const skiaRoot = resolve(value.dir, 'cargo-registry/skia-bindings-0.159.0/skia')
   for (const path of [
     '.gn',
     'bin/gn',
@@ -617,7 +617,7 @@ test('Harmony forces its Skia source configuration without mutating the adjacent
     writeFileSync(file, '')
   }
   const cargoMetadata = JSON.stringify({ packages: [{
-    name: 'skia-bindings', version: '0.157.0',
+    name: 'skia-bindings', version: '0.159.0',
     source: 'registry+https://github.com/rust-lang/crates.io-index',
     manifest_path: resolve(dirname(skiaRoot), 'Cargo.toml'),
   }] })
@@ -661,9 +661,9 @@ test('native mobile hosts preserve caller-selected Skia configuration', { skip: 
   const { result, report } = run(value, undefined, {
     SKIA_SOURCE_DIR: '/caller/skia',
     WEAPP_NATIVE_TEST_CARGO_METADATA: JSON.stringify({ packages: [{
-      name: 'skia-bindings', version: '0.157.0',
+      name: 'skia-bindings', version: '0.159.0',
       source: 'registry+https://github.com/rust-lang/crates.io-index',
-      manifest_path: resolve(value.dir, 'cargo-registry/skia-bindings-0.157.0/Cargo.toml'),
+      manifest_path: resolve(value.dir, 'cargo-registry/skia-bindings-0.159.0/Cargo.toml'),
     }] }),
   }, ['ios'])
   assert.equal(result.status, 0, result.stderr)

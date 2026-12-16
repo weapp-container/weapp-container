@@ -82,7 +82,7 @@ thiserror.workspace = true
 md-5.workspace = true
 sha1.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 
 [build-dependencies]
 container-ir = { path = "../container-ir", package = "weapp-container-ir", version = "=0.1.0-preview.7.2" }
@@ -90,7 +90,7 @@ serde_json.workspace = true
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 web-time = "1.1.0"
-getrandom = { version = "=0.4.3", features = ["wasm_js"] }
+getrandom = { version = "=0.4.4", features = ["wasm_js"] }
 
 # Real-device Session integration test only; no production Metal API expansion.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

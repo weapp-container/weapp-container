@@ -1,4 +1,4 @@
-// skia-bindings 0.157.0 disables FreeType for OHOS. Its supported GN override
+// skia-bindings 0.159.0 disables FreeType for OHOS. Its supported GN override
 // hook runs after platform defaults, while the binary-cache key omits those
 // overrides. Force a source build so cached binaries cannot silently skip the
 // Harmony font-manager and C++ compatibility settings.
@@ -36,7 +36,7 @@ export function harmonySkiaBuild(environment = process.env, { lockedSourceDir = 
     },
     error,
     report: {
-      skiaBindingsVersion: '0.157.0',
+      skiaBindingsVersion: '0.159.0',
       buildMode: lockedSourceDir ? 'cargo-lock-source-cache-offline' : 'cargo-lock-pinned-source-sync',
       forceSourceBuild: true,
       fontDecoder: 'bundled-freetype',

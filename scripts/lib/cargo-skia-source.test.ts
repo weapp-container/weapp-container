@@ -3,8 +3,8 @@ import test from 'node:test'
 import { resolve } from 'node:path'
 import { nativeSkiaBuild, resolveLockedSkiaSource, HARMONY_SKIA_BINDINGS_VERSION } from './cargo-skia-source.ts'
 
-const manifest = '/cargo/registry/src/index/skia-bindings-0.157.0/Cargo.toml'
-const source = resolve('/cargo/registry/src/index/skia-bindings-0.157.0/skia')
+const manifest = '/cargo/registry/src/index/skia-bindings-0.159.0/Cargo.toml'
+const source = resolve('/cargo/registry/src/index/skia-bindings-0.159.0/skia')
 const required = [
   '.gn',
   'bin/gn',

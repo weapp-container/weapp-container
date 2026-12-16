@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 
-export const RUSTY_V8_VERSION = '152.2.0'
+export const RUSTY_V8_VERSION = '158.1.0'
 
 export function resolveRustyV8Source(metadata) {
   if (!Array.isArray(metadata?.packages)) return null
@@ -29,7 +29,7 @@ export function prepareAndroidV8SourceBuild(metadata, apiLevel, {
   const crateRoot = resolveRustyV8Source(metadata)
   if (!crateRoot) return {
     status: 'failed',
-    error: 'Pinned rusty_v8 152.2.0 Cargo source is unavailable for the Android V8 source build',
+    error: `Pinned rusty_v8 ${RUSTY_V8_VERSION} Cargo source is unavailable for the Android V8 source build`,
   }
 
   const sourceNdk = resolve(crateRoot, 'third_party/android_ndk')

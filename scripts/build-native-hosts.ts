@@ -13,8 +13,8 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { harmonySkiaBuild } from './lib/harmony-skia-build.ts'
-import { nativeSkiaBuild as resolveNativeSkiaBuild, resolveLockedSkiaSource } from './lib/cargo-skia-source.ts'
-import { prepareAndroidV8SourceBuild, resolveRustyV8Source } from './lib/android-v8-source-build.ts'
+import { nativeSkiaBuild as resolveNativeSkiaBuild, resolveLockedSkiaSource, HARMONY_SKIA_BINDINGS_VERSION } from './lib/cargo-skia-source.ts'
+import { prepareAndroidV8SourceBuild, resolveRustyV8Source, RUSTY_V8_VERSION } from './lib/android-v8-source-build.ts'
 import { createHash } from 'node:crypto'
 import { SDK_RELEASE_VERSION, assertCleanNativeSource, captureNativeSource } from './lib/sdk-current-release.ts'
 import { loadDistributionInput, verifyDistributionInput, verifyDistributionArtifact } from './lib/showcase-policy.ts'
@@ -121,7 +121,7 @@ function hasLibclang(directory) {
 function rustyV8LibclangPath(platform) {
   if (!androidV8SourceBuildRequested(platform)) return null
   const metadata = cargoMetadata({ allFeatures: true })
-  const packageEntry = metadata?.packages?.find(pkg => pkg.name === 'v8' && pkg.version === '152.2.0')
+  const packageEntry = metadata?.packages?.find(pkg => pkg.name === 'v8' && pkg.version === RUSTY_V8_VERSION)
   if (!packageEntry?.manifest_path) return null
   const directory = resolve(dirname(packageEntry.manifest_path), 'third_party/rust-toolchain/lib')
   return hasLibclang(directory) ? directory : null
@@ -879,10 +879,10 @@ function runPlatform(name) {
         apiSource: toolchain.apiSource,
         sampleMinSdk: toolchain.minimumApi,
         skia: toolchain.skia,
-        // Locked skia-bindings 0.157.0 keeps its internal ndk_api at 26;
+        // Locked skia-bindings 0.159.0 keeps its internal ndk_api at 26;
         // ANDROID_API_LEVEL selects Rust/QuickJS/JNI, not Skia internals.
         skiaMinimumApi: 26,
-        skiaApiSource: 'skia-bindings-0.157.0-pinned-default',
+        skiaApiSource: `skia-bindings-${HARMONY_SKIA_BINDINGS_VERSION}-pinned-default`,
         ...(v8SourceBuild?.report ? { androidV8SourceBuild: v8SourceBuild.report } : {}),
         ignoredSdkEnvironment: ['SDKROOT', 'SDKTARGETSYSROOT'].filter(key => process.env[key] !== undefined),
         compatibility: 'not-verified',
