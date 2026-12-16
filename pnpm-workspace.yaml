@@ -15,3 +15,4 @@ overrides:
 minimumReleaseAgeExclude:
   - '@icebreakers/monorepo@6.6.12'
   - repoctl@6.6.12
+  - vite@8.4.4
