@@ -963,14 +963,16 @@ mod script_resolution_tests {
 
     #[test]
     fn javascript_specifiers_resolve_esm_cjs_and_typescript_siblings() {
-        let mut manifest = ContainerManifestV1::default();
-        manifest.modules = vec![
-            module("module:utils/label.ts"),
-            module("module:utils/format.mjs"),
-            module("module:utils/count.cjs"),
-            module("module:utils/kept.js"),
-            module("module:utils/kept.ts"),
-        ];
+        let manifest = ContainerManifestV1 {
+            modules: vec![
+                module("module:utils/label.ts"),
+                module("module:utils/format.mjs"),
+                module("module:utils/count.cjs"),
+                module("module:utils/kept.js"),
+                module("module:utils/kept.ts"),
+            ],
+            ..Default::default()
+        };
         assert_eq!(
             resolve_manifest_module_id("module:app.ts", "./utils/label", &manifest).unwrap(),
             "module:utils/label.ts"
