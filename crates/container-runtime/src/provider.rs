@@ -746,6 +746,12 @@ pub struct UiState {
     /// persistence lives in `container-core::PageEntry`; this field is the
     /// host-visible presentation snapshot.
     pub navigation_bar_title: Option<String>,
+    /// Local share-menu flag. This is not a WeChat share sheet.
+    #[serde(default)]
+    pub share_menu: Option<Value>,
+    /// Local home-button flag. No home icon is drawn.
+    #[serde(default)]
+    pub home_button_hidden: bool,
 }
 
 /// A validated share request accepted by the deterministic provider.

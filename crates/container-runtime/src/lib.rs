@@ -72,6 +72,7 @@ mod browser_view;
 mod buffer_urls;
 #[cfg(test)]
 mod capability_policy_tests;
+mod checkbox_group;
 #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
 mod native_query;
 #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
@@ -634,6 +635,10 @@ pub struct Session {
     pub(crate) view: ViewState,
     pub(crate) skia_backend: SkiaPageBackend,
     pub(crate) accepted_view_document: Option<container_ir::ViewDocument>,
+    /// Checked checkbox values keyed by page id and group occurrence.
+    /// Values are the checkbox `value` strings, intersected with the boxes
+    /// still in that group, so a later `setData` cannot resurrect a stale id.
+    pub(crate) checkbox_checked: BTreeMap<(u64, String), BTreeSet<String>>,
     // Only a Session-owned manifest commit can associate the current concrete
     // renderer with its evaluated document. Legacy mutation retires this bit;
     // a replacement retains its own pixels/target but gains no page authority.

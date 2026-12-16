@@ -81,6 +81,10 @@ impl HostApiProvider for SandboxProvider {
             "wx.scanCode",
             "wx.showToast",
             "wx.hideToast",
+            "wx.showShareMenu",
+            "wx.hideShareMenu",
+            "wx.hideHomeButton",
+            "wx.getUserInfo",
             "wx.showLoading",
             "wx.hideLoading",
             "wx.showModal",
@@ -269,7 +273,10 @@ impl HostApiProvider for SandboxProvider {
             | "wx.showActionSheet"
             | "wx.pageScrollTo"
             | "wx.setNavigationBarColor"
-            | "wx.setNavigationBarTitle") => self.ui_call(name, payload, context),
+            | "wx.setNavigationBarTitle"
+            | "wx.showShareMenu"
+            | "wx.hideShareMenu"
+            | "wx.hideHomeButton") => self.ui_call(name, payload, context),
             "wx.setClipboardData" => {
                 if !self.permissions.get("clipboard").copied().unwrap_or(true) {
                     return Err(ProviderError::permission("clipboard"));
@@ -388,6 +395,30 @@ impl HostApiProvider for SandboxProvider {
                     "encryptedData": "",
                     "iv": "",
                 }))
+            }
+            "wx.getUserInfo" => {
+                // An explicit denial is a permission error. The sandbox default
+                // returns empty public fields and never a WeChat session,
+                // signature, or encrypted payload.
+                if self.permissions.get("profile") == Some(&false) {
+                    return Err(ProviderError::permission("profile"));
+                }
+                let user_info = if self.permissions.get("profile") == Some(&true)
+                    && self.user_profile != UserProfileSnapshot::default()
+                {
+                    self.user_profile.clone()
+                } else {
+                    UserProfileSnapshot {
+                        nick_name: String::new(),
+                        avatar_url: String::new(),
+                        gender: 0,
+                        country: String::new(),
+                        province: String::new(),
+                        city: String::new(),
+                        language: String::new(),
+                    }
+                };
+                Ok(json!({"userInfo": user_info, "errMsg": "getUserInfo:ok"}))
             }
             "wx.redirectToMiniProgram" => {
                 // Hosts may deny cross-mini-program navigation explicitly;

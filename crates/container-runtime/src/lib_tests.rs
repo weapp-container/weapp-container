@@ -6636,6 +6636,67 @@ fn pointer_event_uses_committed_hit_test_and_dataset() {
     );
 }
 
+#[test]
+fn checkbox_group_change_reports_checked_values_and_skips_disabled() {
+    let mut session = session();
+    session.dispatch(request("i", op::APP_INIT, json!({})));
+    let committed = session.dispatch(request(
+        "frame",
+        op::RENDER_COMMIT,
+        json!({
+            "frameId": 1,
+            "viewport": {"x":0.0,"y":0.0,"width":100.0,"height":120.0},
+            "root": {"id":"group","tag":"checkbox-group","attributes":{"bindchange":"onSelectTalents"},"bounds":{"x":0.0,"y":0.0,"width":100.0,"height":120.0},"opacity":1.0,"children":[
+                {"id":"label-0","tag":"label","bounds":{"x":0.0,"y":0.0,"width":100.0,"height":20.0},"opacity":1.0,"children":[
+                    {"id":"box-0","tag":"checkbox","attributes":{"value":"0,alpha"},"bounds":{"x":0.0,"y":0.0,"width":20.0,"height":20.0},"opacity":1.0,"children":[]}
+                ]},
+                {"id":"box-1","tag":"checkbox","attributes":{"value":"1,beta"},"bounds":{"x":0.0,"y":30.0,"width":20.0,"height":20.0},"opacity":1.0,"children":[]},
+                {"id":"box-2","tag":"checkbox","attributes":{"value":"2,gamma"},"bounds":{"x":0.0,"y":60.0,"width":20.0,"height":20.0},"opacity":1.0,"children":[]},
+                {"id":"box-3","tag":"checkbox","attributes":{"value":"3,delta","disabled":"true"},"bounds":{"x":0.0,"y":90.0,"width":20.0,"height":20.0},"opacity":1.0,"children":[]}
+            ]}
+        }),
+    ));
+    assert_eq!(committed.messages[0].payload["ok"], true);
+    let change_values = |session: &mut Session, id: &str, y: f64| {
+        let event = session.dispatch(request(
+            id,
+            op::EVENT_BATCH,
+            json!({"events":[{"type":"tap","x":10.0,"y":y}]}),
+        ));
+        event.messages[0].payload["dispatches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|dispatch| dispatch["type"] == "change")
+            .map(|dispatch| dispatch["detail"]["value"].clone())
+    };
+    assert_eq!(
+        change_values(&mut session, "tap-0", 10.0),
+        Some(json!(["0,alpha"]))
+    );
+    assert_eq!(
+        change_values(&mut session, "tap-1", 40.0),
+        Some(json!(["0,alpha", "1,beta"]))
+    );
+    assert_eq!(
+        change_values(&mut session, "tap-2", 70.0),
+        Some(json!(["0,alpha", "1,beta", "2,gamma"]))
+    );
+    assert_eq!(change_values(&mut session, "tap-3", 100.0), None);
+    assert_eq!(
+        session.checkbox_checked.values().next().map(|values| {
+            let mut values: Vec<_> = values.iter().cloned().collect();
+            values.sort();
+            values
+        }),
+        Some(vec![
+            "0,alpha".to_owned(),
+            "1,beta".to_owned(),
+            "2,gamma".to_owned()
+        ])
+    );
+}
+
 fn commit_pointer_input_test_frame(session: &mut Session) {
     let committed = session.dispatch(request(
             "pointer-frame",

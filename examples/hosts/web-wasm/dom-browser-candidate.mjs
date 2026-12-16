@@ -94,6 +94,12 @@ export async function createBrowserCandidate(container, viewport, signal) {
             if (control.maximum != null && control.maximum >= 0) element.maxLength = control.maximum;
             else element.removeAttribute('maxlength');
           }
+          if (node.icon) {
+            element.setAttribute('data-wc-icon', node.icon.type);
+            element.style.width = `${node.icon.size}px`;
+            element.style.height = `${node.icon.size}px`;
+            if (node.icon.color) element.style.color = node.icon.color;
+          }
           if (node.tag === 'button') {
             // WXML type controls appearance, never browser submit/reset.
             element.type = 'button'; element.disabled = node.button.disabled;

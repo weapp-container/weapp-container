@@ -923,6 +923,50 @@ impl SandboxProvider {
                 }));
                 Ok(json!({"errMsg": "setNavigationBarColor:ok"}))
             }
+            "wx.showShareMenu" => {
+                if let Some(value) = payload.get("withShareTicket") {
+                    if !value.is_boolean() {
+                        return Err(ProviderError::invalid(
+                            "wx.showShareMenu withShareTicket must be a boolean",
+                        ));
+                    }
+                }
+                let menus = if let Some(value) = payload.get("menus") {
+                    let list = value.as_array().ok_or_else(|| {
+                        ProviderError::invalid("wx.showShareMenu menus must be an array")
+                    })?;
+                    let mut menus = Vec::new();
+                    for item in list {
+                        let name = item.as_str().ok_or_else(|| {
+                            ProviderError::invalid("wx.showShareMenu menus must contain strings")
+                        })?;
+                        if !matches!(name, "shareAppMessage" | "shareTimeline") {
+                            return Err(ProviderError::invalid(
+                                "wx.showShareMenu menus must be shareAppMessage or shareTimeline",
+                            ));
+                        }
+                        if !menus.iter().any(|existing: &String| existing == name) {
+                            menus.push(name.to_owned());
+                        }
+                    }
+                    Some(menus)
+                } else {
+                    None
+                };
+                self.ui.share_menu = Some(json!({
+                    "withShareTicket": payload.get("withShareTicket").and_then(Value::as_bool).unwrap_or(false),
+                    "menus": menus,
+                }));
+                Ok(json!({"errMsg": "showShareMenu:ok"}))
+            }
+            "wx.hideShareMenu" => {
+                self.ui.share_menu = None;
+                Ok(json!({"errMsg": "hideShareMenu:ok"}))
+            }
+            "wx.hideHomeButton" => {
+                self.ui.home_button_hidden = true;
+                Ok(json!({"errMsg": "hideHomeButton:ok"}))
+            }
             "wx.setNavigationBarTitle" => {
                 let title = payload
                     .get("title")

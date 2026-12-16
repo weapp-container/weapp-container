@@ -372,6 +372,30 @@
     }
 
     #[test]
+    fn missing_wx_key_property_keeps_index_identity() {
+        let ast = parse_wxml(
+            r#"<view wx:for="{{items}}" wx:key="this"><text>{{item.name}}</text></view>"#,
+        )
+        .unwrap();
+        let evaluated = evaluate_wxml(
+            &ast,
+            &serde_json::json!({
+                "items": [{"name": "a"}, {"name": "b"}, {"this": "kept"}]
+            }),
+        )
+        .unwrap();
+        let keys = evaluated
+            .nodes
+            .iter()
+            .map(|node| match node {
+                WxmlNode::Element { key, .. } => key.clone(),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(keys, vec![None, None, Some("kept".into())]);
+    }
+
+    #[test]
     fn evaluates_wx_key_star_this_for_primitive_items_and_normalizes_mustache() {
         let ast =
             parse_wxml(r#"<text wx:for="{{items}}" wx:key="{{*this}}">{{item}}</text>"#).unwrap();

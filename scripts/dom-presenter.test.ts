@@ -14,6 +14,21 @@ const sheet = (id, rules, scopeId) => ({ id: `style:${id}`, ...(scopeId == null 
 const resource = path => ({ path, sha256: 'a'.repeat(64), mime: 'image/png', size: 12 })
 const binding = (handler, phase = 'bubble', catches = false, event = 'tap') => ({ event, handler, phase, catch: catches })
 
+test('checkbox, label and icon are presentable and icon marks stay local', () => {
+  const ownerFields = { eventOwner: null, componentScope: null, slotOwner: null, documentId: 'pages/talents.wxml' }
+  const node = (id, tag, extra = {}) => ({ kind: 'element', occurrenceId: id, tag, attrs: {}, typedAttrs: {}, ownership: ownerFields, events: [], children: [], ...extra })
+  const talents = document([node('group', 'checkbox-group', {
+    events: [binding('onSelectTalents', 'bubble', false, 'change')],
+    children: [node('row', 'label', { children: [
+      node('mark', 'icon', { attrs: { type: 'success', size: '23' } }),
+      node('box', 'checkbox', { attrs: { value: '0,alpha', disabled: 'false' } }),
+    ] })],
+  })])
+  validateDomViewDocument(talents)
+  const unknown = document([node('mark', 'icon', { attrs: { type: 'info' } })])
+  assert.throws(() => validateDomViewDocument(unknown), /icon type info/)
+})
+
 test('DOM input is a strict evaluated document, never a positioned RenderFrame', () => {
   validateDomViewDocument(document())
   for (const mutate of [value => value.nodes[0].bounds = { x: 1, y: 1, width: 1, height: 1 },

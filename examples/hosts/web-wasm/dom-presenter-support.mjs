@@ -20,9 +20,9 @@ const freeze = value => { if (value && typeof value === 'object') { for (const c
 const canonical = value => nonempty(value) && !/[\\#?:\x00-\x1f\x7f-\x9f]/.test(value)
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 const textControls = new Set(['input', 'textarea']);
-const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'camera', 'video']);
+const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon']);
 const domTag = tag => tag === 'image' ? 'img' : ['input', 'textarea', 'button'].includes(tag) ? tag : builtins.has(tag) || tag === 'page' ? `wx-${tag}` : 'wx-component';
-const supportedEvents = new Set(['tap', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'scroll', 'input', 'focus', 'blur', 'confirm', 'getphonenumber', 'initdone', 'error', 'stop', 'scancode', 'play', 'pause', 'ended', 'timeupdate', 'fullscreenchange', 'waiting', 'loadedmetadata', 'progress']);
+const supportedEvents = new Set(['tap', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'scroll', 'input', 'change', 'focus', 'blur', 'confirm', 'getphonenumber', 'initdone', 'error', 'stop', 'scancode', 'play', 'pause', 'ended', 'timeupdate', 'fullscreenchange', 'waiting', 'loadedmetadata', 'progress']);
 const touchEvents = new Set(['touchstart', 'touchmove', 'touchend', 'touchcancel']);
 const buttonInteractions = new Set(['tap', ...touchEvents, 'confirm']);
 const buttonEvents = new Set(['tap', ...touchEvents, 'focus', 'blur', 'getphonenumber']);
@@ -34,6 +34,10 @@ const evaluatedStructuralAttributes = new Set(['wx:if', 'wx:elif', 'wx:else', 'w
 const nativeAttributes = new Map([['text', ['selectable']], ['image', ['mode']], ['scroll-view', ['scroll-x', 'scroll-y']], ['input', ['value', 'placeholder', 'disabled', 'maxlength']], ['textarea', ['value', 'placeholder', 'disabled', 'maxlength']], ['button', ['size', 'plain', 'loading']]]);
 const tagAttributes = new Map([['text', ['selectable']], ['image', ['src', 'mode', 'alt']], ['scroll-view', ['scroll-x', 'scroll-y', 'scroll-top', 'scroll-left']], ['input', [...editAttributes, 'type', 'password']], ['textarea', editAttributes], ['button', ['type', 'size', 'plain', 'disabled', 'loading']]]);
 tagAttributes.get('button').push('open-type', 'phone-number-no-quota-toast', 'lang');
+tagAttributes.set('checkbox', ['value', 'disabled', 'checked', 'color']);
+tagAttributes.set('checkbox-group', []);
+tagAttributes.set('label', ['for']);
+tagAttributes.set('icon', ['type', 'size', 'color']);
 tagAttributes.set('camera', ['mode','device-position','flash','frame-size','resolution']);
 tagAttributes.set('video', ['src','duration','controls','danmu-list','danmu-btn','enable-danmu','autoplay','loop','muted','initial-time','direction','show-progress','show-fullscreen-btn','show-play-btn','show-center-play-btn','enable-progress-gesture','object-fit','poster','show-mute-btn','title','play-btn-position','enable-play-gesture','enable-auto-rotation','vslide-gesture','vslide-gesture-in-fullscreen','show-screen-lock-button','picture-in-picture-mode','enable-background-playback']);
 const imageMimes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -51,6 +55,40 @@ const clone = value => {
 
 function exact(value, allowed, name) {
   if (!record(value) || Object.keys(value).some(key => !allowed.includes(key))) fail(`invalid ${name} fields`);
+}
+function iconState(node) {
+  const type = scalar(attr(node, 'type') ?? 'success', 'icon type');
+  if (!['success', 'circle'].includes(type)) unsupported(`icon type ${type}`);
+  const raw = attr(node, 'size');
+  const size = raw == null ? 23 : Number(scalar(raw, 'icon size'));
+  if (!Number.isFinite(size) || size <= 0 || size > 1024) fail('invalid icon size');
+  const color = attr(node, 'color');
+  return { type, size, color: color == null ? null : scalar(color, 'icon color') };
+}
+/** A tap on a checkbox, or inside a label that contains one, must reach the
+ * runtime even when that node declares no other listener. The runtime owns
+ * the checked set and emits `change`. */
+export function declaresCheckboxToggle(tables, occurrenceId) {
+  const containsCheckbox = id => {
+    const pending = [id], seen = new Set();
+    while (pending.length) {
+      const current = pending.pop();
+      if (!seen.add(current)) continue;
+      for (const [childId, child] of tables.nodes) {
+        if (child.parent !== current) continue;
+        if (child.node.kind === 'element' && child.node.tag === 'checkbox') return true;
+        pending.push(childId);
+      }
+    }
+    return false;
+  };
+  let entry = tables.nodes.get(occurrenceId);
+  while (entry) {
+    if (entry.node.kind === 'element' && entry.node.tag === 'checkbox') return true;
+    if (entry.node.kind === 'element' && entry.node.tag === 'label' && containsCheckbox(entry.node.occurrenceId)) return true;
+    entry = tables.nodes.get(entry.parent);
+  }
+  return false;
 }
 function buttonState(node) {
   if (attr(node, 'open-type') != null && attr(node, 'open-type') !== 'getPhoneNumber') unsupported(`button open-type ${attr(node, 'open-type')}`);
@@ -126,6 +164,7 @@ export function validateDomViewDocument(document) {
     // evaluated graph before acquiring resources or creating a DOM candidate.
     if (buttonAncestor && (['button', 'input', 'textarea'].includes(node.tag) || attr(node, 'tabindex') != null)) unsupported(`interactive descendant of button ${buttonAncestor}`);
     if (node.tag === 'button') buttonState(node);
+    if (node.tag === 'icon') iconState(node);
     if (textControls.has(node.tag)) domTextControlState(node);
     const bindings = new Set();
     for (const binding of node.events) {
@@ -376,6 +415,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       }
       if (textControls.has(node.tag)) { planned.textControl = domTextControlState(node); if (node.tag === 'input') planned.inputType = planned.textControl.type; }
       if (node.tag === 'button') planned.button = buttonState(node);
+      if (node.tag === 'icon') planned.icon = iconState(node);
       allElements.set(node.occurrenceId, planned);
       planned.children = await nodes(node.children); output.push(planned);
     }
@@ -492,6 +532,10 @@ const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:1
 :where(button[data-wc-button-loading="true"])::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.4em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.1em;animation:wc-dom-button-spin .8s linear infinite;}
 @keyframes wc-dom-button-spin{to{transform:rotate(360deg);}}
 @media(prefers-reduced-motion:reduce){:where(button[data-wc-button-loading="true"])::before{animation:none;}}
+wx-checkbox-group,wx-label,wx-checkbox{display:block;}
+wx-icon{display:inline-block;position:relative;box-sizing:border-box;vertical-align:middle;color:inherit;}
+wx-icon[data-wc-icon="success"],wx-icon[data-wc-icon="circle"]{border:1px solid currentColor;border-radius:50%;}
+wx-icon[data-wc-icon="success"]::after{content:"";position:absolute;left:28%;top:46%;width:28%;height:14%;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);}
 [hidden]{display:none!important;}`;
 
 // Shared by the iframe and persistent-Document presenters so native controls

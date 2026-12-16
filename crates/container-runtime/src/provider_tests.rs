@@ -1862,6 +1862,76 @@ fn ui_provider_records_state_and_validates_public_shapes() {
         provider.ui_state().navigation_bar_title.as_deref(),
         Some("Saved")
     );
+
+    let share = provider
+        .call(
+            "wx.showShareMenu",
+            json!({"withShareTicket": true, "menus": ["shareAppMessage", "shareTimeline"]})
+                .as_object()
+                .unwrap(),
+            &context,
+        )
+        .unwrap();
+    assert_eq!(share["errMsg"], "showShareMenu:ok");
+    assert_eq!(
+        provider.ui_state().share_menu.as_ref().unwrap()["menus"],
+        json!(["shareAppMessage", "shareTimeline"])
+    );
+    let invalid_menu = provider.call(
+        "wx.showShareMenu",
+        json!({"menus": ["wechat"]}).as_object().unwrap(),
+        &context,
+    );
+    assert_eq!(
+        invalid_menu.unwrap_err().code,
+        ProviderErrorCode::InvalidRequest
+    );
+    provider
+        .call("wx.hideShareMenu", &Map::new(), &context)
+        .unwrap();
+    assert!(provider.ui_state().share_menu.is_none());
+    provider
+        .call("wx.hideHomeButton", &Map::new(), &context)
+        .unwrap();
+    assert!(provider.ui_state().home_button_hidden);
+}
+
+#[test]
+fn get_user_info_returns_empty_public_fields_without_a_wechat_session() {
+    let mut provider = SandboxProvider::new();
+    let context = ProviderContext::default();
+    let empty = provider
+        .call("wx.getUserInfo", &Map::new(), &context)
+        .unwrap();
+    assert_eq!(empty["errMsg"], "getUserInfo:ok");
+    assert_eq!(empty["userInfo"]["nickName"], "");
+    assert_eq!(empty["userInfo"]["avatarUrl"], "");
+    assert!(empty.get("signature").is_none());
+    assert!(empty.get("encryptedData").is_none());
+    assert!(empty.get("iv").is_none());
+
+    let mut denied = provider.deny("profile");
+    let error = denied
+        .call("wx.getUserInfo", &Map::new(), &context)
+        .expect_err("explicit profile denial");
+    assert_eq!(error.code, ProviderErrorCode::PermissionDenied);
+
+    let profile = UserProfileSnapshot {
+        nick_name: "Ada".into(),
+        avatar_url: "https://example.test/avatar.png".into(),
+        ..UserProfileSnapshot::default()
+    };
+    let provided = SandboxProvider::new()
+        .grant("profile")
+        .with_user_profile(profile)
+        .call("wx.getUserInfo", &Map::new(), &context)
+        .unwrap();
+    assert_eq!(provided["userInfo"]["nickName"], "Ada");
+    assert_eq!(
+        provided["userInfo"]["avatarUrl"],
+        "https://example.test/avatar.png"
+    );
+    assert!(provided.get("signature").is_none());
 }
 
 #[test]

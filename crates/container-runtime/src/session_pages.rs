@@ -896,6 +896,15 @@ impl Session {
             else {
                 continue;
             };
+            let checkbox_page = self.current_page_id();
+            let pending_checkbox = if value.get("type").and_then(Value::as_str) == Some("tap") {
+                value
+                    .get("target")
+                    .and_then(Value::as_str)
+                    .and_then(|target| self.preview_render_checkbox(target))
+            } else {
+                None
+            };
             let (event, event_dispatches, hook_result) =
                 self.dispatch_view_event(value.clone(), captured.as_deref())?;
             if event.event_type == "tap" {
@@ -912,6 +921,26 @@ impl Session {
             dispatches.extend(event_dispatches);
             if let Some(result) = hook_result {
                 hook_results.push(result);
+            }
+            if let Some(change) = pending_checkbox {
+                if self.current_page_id() == checkbox_page {
+                    let change_value = json!({
+                        "type": "change",
+                        "target": change.group_id,
+                        "detail": {"value": change.values},
+                        "bubbles": true
+                    });
+                    if let Ok((change_event, change_dispatches, change_hook)) =
+                        self.dispatch_view_event(change_value, None)
+                    {
+                        self.commit_checkbox(checkbox_page, &change);
+                        events.push(change_event);
+                        dispatches.extend(change_dispatches);
+                        if let Some(result) = change_hook {
+                            hook_results.push(result);
+                        }
+                    }
+                }
             }
         }
         self.view.record_event_batch(events.len());

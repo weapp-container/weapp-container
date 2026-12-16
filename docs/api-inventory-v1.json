@@ -678,6 +678,7 @@
       "names": [
         "wx.login",
         "wx.getUserProfile",
+        "wx.getUserInfo",
         "wx.shareAppMessage",
         "wx.checkSession",
         "wx.shareTimeline"
@@ -691,7 +692,7 @@
         "v8": "partial"
       },
       "permission": "account-profile-share",
-      "difference": "Identity and sharing calls use explicit provider permissions and sandbox responses; wx.login establishes a provider-owned account session and wx.checkSession fails with a stable expiry error until that session exists. wx.getUserProfile requires a non-empty desc consent purpose and returns documented userInfo fields plus deterministic envelope fields. wx.shareAppMessage and wx.shareTimeline validate string/object/array option shapes and record typed requests in the sandbox without opening a share sheet or claiming user completion. Real credentials, consent UI and share surfaces remain host-specific.",
+      "difference": "Identity and sharing calls use explicit provider permissions and sandbox responses; wx.login establishes a provider-owned account session and wx.checkSession fails with a stable expiry error until that session exists. wx.getUserProfile requires a non-empty desc consent purpose and returns documented userInfo fields plus deterministic envelope fields. wx.getUserInfo returns the host's public nickName and avatarUrl, or empty strings when the sandbox profile is still the default. It does not return signature, encryptedData, or iv, and it is not a WeChat session. An explicit profile denial is a permission error. wx.shareAppMessage and wx.shareTimeline validate string/object/array option shapes and record typed requests in the sandbox without opening a share sheet or claiming user completion. Real credentials, consent UI and share surfaces remain host-specific.",
       "conformance": [
         "api-unsupported-008",
         "provider-auth-001",
@@ -742,7 +743,10 @@
         "wx.showModal",
         "wx.showActionSheet",
         "wx.pageScrollTo",
-        "wx.setNavigationBarColor"
+        "wx.setNavigationBarColor",
+        "wx.showShareMenu",
+        "wx.hideShareMenu",
+        "wx.hideHomeButton"
       ],
       "support": "partial",
       "hostCoverage": {
@@ -753,7 +757,7 @@
         "v8": "partial"
       },
       "permission": "ui",
-      "difference": "The provider records toast/loading/dialog/action-sheet and navigation-bar state with deterministic result shapes. pageScrollTo is Session-owned and moves a live page's committed frame, with selector/offsetTop, clamping, cancellation/deadline checks and lifecycle callbacks. Positive duration explicitly returns ERR_UNSUPPORTED_CAPABILITY; absent committed frame returns ERR_RENDER. The standalone sandbox provider cannot pretend to scroll. Animation timing and native overlay/user-action timing remain unverified.",
+      "difference": "The provider records toast/loading/dialog/action-sheet and navigation-bar state with deterministic result shapes. pageScrollTo is Session-owned and moves a live page's committed frame, with selector/offsetTop, clamping, cancellation/deadline checks and lifecycle callbacks. Positive duration explicitly returns ERR_UNSUPPORTED_CAPABILITY; absent committed frame returns ERR_RENDER. The standalone sandbox provider cannot pretend to scroll. Animation timing and native overlay/user-action timing remain unverified. wx.showShareMenu and wx.hideShareMenu record a local share-menu flag after validating menus as shareAppMessage or shareTimeline. wx.hideHomeButton records a local flag. Neither opens a WeChat share sheet, draws a WeChat icon, nor contacts WeChat. This is not a WeChat session.",
       "conformance": [
         "ui-001",
         "ui-002"

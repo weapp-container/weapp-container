@@ -317,6 +317,7 @@ impl Session {
             view: ViewState::default(),
             skia_backend,
             accepted_view_document: None,
+            checkbox_checked: BTreeMap::new(),
             accepted_skia_scene: false,
             consumed_component_inputs: None,
             skia_frame_authority: None,

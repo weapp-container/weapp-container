@@ -208,7 +208,8 @@ fn evaluate_node(
                         .for_key
                         .as_deref()
                         .map(|expression| evaluate_loop_key(expression, &item, &loop_context))
-                        .transpose()?;
+                        .transpose()?
+                        .flatten();
                     let iteration_site = if let Some(key) = &resolved_key {
                         evaluation_source_site(source_site, "repeat-key", key)
                     } else {
@@ -460,11 +461,15 @@ fn expression_json_string(value: &Value) -> String {
 /// dotted expression is also accepted for compiler-generated WXML; it is
 /// evaluated against the loop context so `item.id` remains useful when the
 /// caller explicitly names the loop variable.
+///
+/// A missing object property returns `Ok(None)` so the repeat keeps its index
+/// identity. An explicit null is still an empty key and can collide with
+/// another empty key; that is a present value, not an absent field.
 fn evaluate_loop_key(
     expression: &str,
     item: &Value,
     context: &EvaluationContext,
-) -> Result<String, MarkupError> {
+) -> Result<Option<String>, MarkupError> {
     let expression = expression.trim();
     if expression.is_empty() {
         return Err(MarkupError::InvalidSyntax {
@@ -476,13 +481,16 @@ fn evaluate_loop_key(
         item.clone()
     } else if !expression.contains('.') {
         match item {
-            Value::Object(values) => values.get(expression).cloned().unwrap_or(Value::Null),
+            Value::Object(values) => match values.get(expression) {
+                Some(value) => value.clone(),
+                None => return Ok(None),
+            },
             _ => evaluate_expression(expression, context)?,
         }
     } else {
         evaluate_expression(expression, context)?
     };
-    Ok(value_to_string(&value))
+    Ok(Some(value_to_string(&value)))
 }
 
 fn truthy(value: &Value) -> bool {

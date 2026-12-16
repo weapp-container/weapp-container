@@ -52,6 +52,7 @@ function desiredAttributes(node) {
   if (truth(attr(node, 'hidden'))) output.hidden = ''
   if (node.tag === 'image') { output.alt = scalar(attr(node, 'alt')); if (node.imageUrl) output.src = node.imageUrl }
   if (node.textControl) output['aria-disabled'] = String(node.textControl.disabled)
+  if (node.icon) output['data-wc-icon'] = node.icon.type
   if (node.button) {
     if (attr(node, 'type') != null) output['data-wc-button-source-type'] = scalar(attr(node, 'type'))
     for (const name of ['type', 'size', 'plain', 'loading']) output[`data-wc-button-${name}`] = String(node.button[name])
@@ -65,6 +66,7 @@ function desiredStyle(node) {
   if (node.tag === 'text') append('user-select', truth(attr(node, 'selectable')) ? 'text' : 'none')
   if (node.tag === 'image') append('object-fit', { scaleToFill: 'fill', aspectFit: 'contain', aspectFill: 'cover' }[node.imageMode])
   if (node.tag === 'scroll-view') { append('overflow-x', truth(attr(node, 'scroll-x')) ? 'auto' : 'hidden'); append('overflow-y', truth(attr(node, 'scroll-y')) ? 'auto' : 'hidden') }
+  if (node.icon) { append('width', `${node.icon.size}px`); append('height', `${node.icon.size}px`); if (node.icon.color) append('color', node.icon.color) }
   return css
 }
 function stage(plan, runtimeIdentities, budget) {

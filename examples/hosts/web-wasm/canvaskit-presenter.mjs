@@ -877,6 +877,7 @@ export class CanvasKitFramePresenter {
       this.drawBorders(canvas,node,geometry,1,stats);
     }
     if(phase==='background')return;
+    if(node.tag==='icon')this.drawIconMark(canvas,node,foreground,stats);
     const content=geometry.content;
     if(node.image) {
       const image=images?.get(node.image.resource);
@@ -936,6 +937,35 @@ export class CanvasKitFramePresenter {
         }
       } finally {canvas.restore();paint.delete();}
     }
+  }
+  drawIconMark(canvas, node, foreground, stats) {
+    const type = node.attributes?.type ?? 'success';
+    if (type !== 'success' && type !== 'circle') return;
+    const CK = this.CK;
+    if (!CK.PaintStyle || typeof canvas.drawCircle !== 'function') return;
+    const requested = Number(node.attributes?.size);
+    const px = Number.isFinite(requested) && requested > 0 ? requested : 23;
+    const bounds = node.bounds ?? { x: 0, y: 0, width: 0, height: 0 };
+    const width = bounds.width > 0 ? bounds.width : px;
+    const height = bounds.height > 0 ? bounds.height : px;
+    const x = bounds.x ?? 0, y = bounds.y ?? 0;
+    const cx = x + width / 2, cy = y + height / 2;
+    const radius = Math.min(width, height) / 2 - Math.max(1, Math.min(width, height) * 0.08);
+    if (!(radius > 0)) return;
+    const paint = new CK.Paint();
+    try {
+      paint.setAntiAlias(true);
+      paint.setColor(color(CK, foreground, 1, node));
+      paint.setStyle(CK.PaintStyle.Stroke);
+      paint.setStrokeWidth(Math.max(1, radius * 0.16));
+      canvas.drawCircle(cx, cy, radius, paint);
+      stats.drawCommands++;
+      if (type === 'success' && typeof canvas.drawLine === 'function') {
+        canvas.drawLine(cx - radius * 0.45, cy + radius * 0.05, cx - radius * 0.1, cy + radius * 0.38, paint);
+        canvas.drawLine(cx - radius * 0.1, cy + radius * 0.38, cx + radius * 0.5, cy - radius * 0.32, paint);
+        stats.drawCommands += 2;
+      }
+    } finally { paint.delete(); }
   }
   drawBorders(canvas,node,geometry,opacity,stats) {
     const CK=this.CK,{sides,outer,outerRadii,inner,innerRadii,widths}=geometry;

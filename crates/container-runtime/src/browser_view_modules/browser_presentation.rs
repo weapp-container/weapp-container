@@ -427,6 +427,78 @@ impl Session {
             .ok_or_else(|| invalid("declared View resource bytes are missing"))
     }
 
+    fn preview_browser_checkbox(
+        &self,
+        target: &str,
+    ) -> Option<crate::checkbox_group::CheckboxChange> {
+        let presented = self.browser_view.presented.as_ref()?;
+        let state = self.checkbox_groups_for_page(presented.submission.key.page_id);
+        crate::checkbox_group::preview_document_checkbox(
+            &presented.submission.document.nodes,
+            &state,
+            target,
+        )
+    }
+
+    fn emit_browser_checkbox_change(
+        &mut self,
+        key: &PresentationKey,
+        receiver_snapshot: &Option<Arc<Value>>,
+        change: crate::checkbox_group::CheckboxChange,
+        time_stamp: Option<f64>,
+        messages: &mut Vec<BridgeEnvelope>,
+    ) -> Result<(), BridgeError> {
+        if !self.browser_key_is_current(key) {
+            return Ok(());
+        }
+        let event = BrowserEvent {
+            event_type: "change".into(),
+            target_occurrence_id: change.group_id.clone(),
+            detail: json!({"value": change.values}),
+            time_stamp,
+            touches: None,
+            changed_touches: None,
+        };
+        let value = {
+            let Some(presented) = self.browser_view.presented.as_ref() else {
+                return Ok(());
+            };
+            if presented.submission.key.page_id != key.page_id {
+                return Ok(());
+            }
+            match resolve_browser_event(&presented.topology, key, &event) {
+                Ok((value, _)) => value,
+                Err(_) => return Ok(()),
+            }
+        };
+        self.commit_checkbox(key.page_id, &change);
+        #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
+        if value
+            .get("dispatches")
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty())
+            && self.engine_provider_available()
+        {
+            if let Some(expected) = receiver_snapshot {
+                self.invoke_browser_receiver_event(
+                    key.page_id,
+                    expected,
+                    &value,
+                    EventHandlerErrorPolicy::Report,
+                )?;
+            } else {
+                self.invoke_page_event(
+                    self.event_page_registration_index(&Value::Null),
+                    value.clone(),
+                )?;
+            }
+        }
+        #[cfg(not(any(feature = "quickjs-native", feature = "v8-native")))]
+        let _ = (&value, receiver_snapshot);
+        self.append_engine_effects(messages)?;
+        Ok(())
+    }
+
     /// One batch of real DOM facts. Handler/path/owner/dataset fields are not
     /// accepted on the wire and cannot grant authority to invoke JavaScript.
     pub fn dispatch_browser_events(&mut self, payload: Value) -> Result<BridgeBatch, BridgeError> {
@@ -608,6 +680,14 @@ impl Session {
                 self.browser_view.contacts.remove(id);
             }
             let event = &input.event;
+            let pending_checkbox = if event.get("type").and_then(Value::as_str) == Some("tap") {
+                event
+                    .get("target")
+                    .and_then(Value::as_str)
+                    .and_then(|target| self.preview_browser_checkbox(target))
+            } else {
+                None
+            };
             let callback_result: Result<(), BridgeError> = {
                 #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
                 {
@@ -661,6 +741,18 @@ impl Session {
             }
             if failed || messages.iter().any(effect_continuation_stopped) {
                 break;
+            }
+            if let Some(change) = pending_checkbox {
+                if let Err(error) = self.emit_browser_checkbox_change(
+                    &batch.key,
+                    &receiver_snapshot,
+                    change,
+                    input.time_stamp,
+                    &mut messages,
+                ) {
+                    messages.push(self.error_envelope(&error, String::new(), op::ERROR));
+                    break;
+                }
             }
         }
         self.append_browser_retirement_messages(&mut messages);

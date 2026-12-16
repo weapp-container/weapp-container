@@ -292,9 +292,9 @@ globalThis.wx = {
 };
 [
   "saveFile", "removeSavedFile", "getFileInfo", "getSavedFileInfo", "getSavedFileList", "getSystemInfo", "getSystemInfoAsync", "getBatteryInfo", "getScreenBrightness", "setScreenBrightness", "getExtConfig", "getNetworkType", "setClipboardData", "getClipboardData",
-  "showToast", "hideToast", "showLoading", "hideLoading", "showModal", "showActionSheet", "showShareMenu", "hideShareMenu", "pageScrollTo", "setNavigationBarColor",
+  "showToast", "hideToast", "showLoading", "hideLoading", "showModal", "showActionSheet", "showShareMenu", "hideShareMenu", "hideHomeButton", "pageScrollTo", "setNavigationBarColor",
   "setKeepScreenOn", "vibrateShort", "vibrateLong", "chooseMedia", "chooseImage", "getLocation", "startLocationUpdate", "stopLocationUpdate", "scanCode",
-  "login", "checkSession", "getUserProfile", "authorize", "openSetting", "getSetting", "redirectToMiniProgram"
+  "login", "checkSession", "getUserProfile", "getUserInfo", "authorize", "openSetting", "getSetting", "redirectToMiniProgram"
 ].forEach(function(name) {
   wx[name] = function(options) {
     const capability = __container_capability("wx." + name);

@@ -322,7 +322,7 @@ mod host_services_contract {
               const log=[];
               const initial=wx.getAccountInfoSync(); initial.miniProgram.appId='guest-forged';
               const state=weappContainer.identity.getState(); state.displayName='guest-forged';
-              exports.snapshot=()=>({info:wx.getAccountInfoSync(),state:weappContainer.identity.getState(),login:wx.canIUse('login'),unregistered:wx.canIUse('getUserInfo')});
+              exports.snapshot=()=>({info:wx.getAccountInfoSync(),state:weappContainer.identity.getState(),login:wx.canIUse('login'),unregistered:wx.canIUse('missingCapability')});
               exports.start=()=>{
                 wx.login({context:{account:{principalId:'forged',epoch:'0'}},success:r=>log.push(['login',r.code]),complete:()=>log.push('complete')}).then(r=>log.push(['promise',r.code]));
                 wx.getUserProfile({desc:'Display profile',fail:e=>log.push([e.errCode,e.errMsg,e.extra,e.code]),complete:()=>log.push('profile-complete')}).catch(e=>log.push(['rejected',e.errCode]));
@@ -436,7 +436,7 @@ mod host_services_contract {
         }
 
         fn unsupported_and_validation(engine: EngineKind) {
-            let source = r#"const log=[]; exports.start=()=>{ wx.login({}).catch(e=>log.push(e.code)); wx.getUserProfile({desc:''}).catch(e=>log.push(e.code)); return [wx.canIUse('login'),wx.canIUse('getUserInfo')]; }; exports.read=()=>log;"#;
+            let source = r#"const log=[]; exports.start=()=>{ wx.login({}).catch(e=>log.push(e.code)); wx.getUserProfile({desc:''}).catch(e=>log.push(e.code)); return [wx.canIUse('login'),wx.canIUse('missingCapability')]; }; exports.read=()=>log;"#;
             let mut session = make(
                 engine,
                 source,

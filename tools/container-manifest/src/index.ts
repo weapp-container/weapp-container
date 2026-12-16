@@ -195,6 +195,9 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
   'wx.login': 'partial',
   'wx.checkSession': 'partial',
   'wx.getUserProfile': 'partial',
+  // Public nick and avatar only. The sandbox default is an empty profile,
+  // not a WeChat session, and never returns signature or encryptedData.
+  'wx.getUserInfo': 'partial',
   // Compatibility surface only. Private business integrations remain host-owned
   // from the portable runtime and this API always returns unsupported.
   'wx.shareAppMessage': 'partial',
@@ -214,6 +217,10 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
   'wx.hideLoading': 'partial',
   'wx.showModal': 'partial',
   'wx.showActionSheet': 'partial',
+  // Local flags only. No share sheet and no home icon.
+  'wx.showShareMenu': 'partial',
+  'wx.hideShareMenu': 'partial',
+  'wx.hideHomeButton': 'partial',
   'wx.pageScrollTo': 'partial',
   'wx.setNavigationBarColor': 'partial',
 });
@@ -228,6 +235,7 @@ const DEFAULT_PERMISSIONS: Readonly<Record<string, string>> = Object.freeze({
   'wx.scanCode': 'camera',
   'wx.login': 'account',
   'wx.getUserProfile': 'profile',
+  'wx.getUserInfo': 'profile',
   'wx.authorize': 'user-granted',
 });
 
