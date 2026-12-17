@@ -11,7 +11,8 @@ export interface SourceClient {
 }
 
 export async function withSourceClient<T>(project: string, run: (client: SourceClient) => Promise<T>) {
-  const server = fileURLToPath(new URL('./server.ts', import.meta.url))
+  const serverEntry = import.meta.url.endsWith('.ts') ? './server.ts' : './server.mjs'
+  const server = fileURLToPath(new URL(serverEntry, import.meta.url))
   const child = spawn(process.execPath, [server, '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] })
   await once(child, 'spawn')
   const { promise: closed, resolve: onClose } = Promise.withResolvers<number | null>()
