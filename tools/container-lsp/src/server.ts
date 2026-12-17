@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { createConnection, DocumentDiagnosticReportKind, ErrorCodes, PositionEncodingKind, ResponseError, TextDocumentSyncKind } from 'vscode-languageserver/node'
 import { navigate } from './navigation.ts'
 import { traceError } from './trace.ts'

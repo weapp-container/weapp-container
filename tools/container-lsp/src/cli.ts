@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { parseArgs } from 'node:util'
 import { withSourceClient } from './client.ts'
 import { serveMcp } from './mcp.ts'
