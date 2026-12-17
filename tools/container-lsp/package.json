@@ -1,6 +1,6 @@
 {
   "name": "@weapp-container/lsp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "type": "module",
   "description": "Read-only language server for native mini-program bindings, component navigation and error locations",

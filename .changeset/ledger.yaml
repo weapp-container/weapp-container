@@ -40,6 +40,10 @@
   dir: tools/container-lsp
   intents:
     - lsp-and-dependencies
+"@weapp-container/lsp@0.1.1":
+  dir: tools/container-lsp
+  intents:
+    - lsp-cli-bin
 "@weapp-container/node@0.2.0":
   dir: packages/node
   intents:
