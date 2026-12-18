@@ -1,6 +1,6 @@
 // @ts-nocheck
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
@@ -18,7 +18,7 @@ async function fixture() {
   return root
 }
 
-async function fakeSimulator(root) {
+async function fakeSimulator(root, options = {}) {
   const script = join(root, 'fake-simulator.mjs')
   await writeFile(script, `import { createServer } from 'node:http'
 let stateCalls = 0
@@ -36,7 +36,10 @@ const server = createServer(async (request, response) => {
   if (request.url === '/api/bridge' && request.method === 'POST') { const value = await body(request); const messages = (value.messages ?? [value]).map(message => ({ ...message, kind: 'response', payload: { ok: true, echoedPreview: value.preview ?? null } })); response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ queued: true })); setTimeout(() => broadcast({ messages }), 10); return }
   response.writeHead(404); response.end()
 })
-server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
+server.listen(0, '127.0.0.1', () => {
+  process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n')
+  if (${Number(options.exitAfterMs ?? 0)} > 0) setTimeout(() => process.exit(0), ${Number(options.exitAfterMs ?? 0)}).unref()
+})
 `)
   return script
 }
@@ -325,6 +328,47 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
     await preview.stop()
   }
   assert.equal((await preview.status()).status, 'closed')
+})
+
+test('PreviewStore never exposes an unauthenticated-session window when its simulator exits', async () => {
+  const root = await fixture()
+  const simulator = await fakeSimulator(root, { exitAfterMs: 800 })
+  const preview = new PreviewStore(root)
+  const started = await preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 })
+  assert.equal(started.status, 'ready')
+  const observed = []
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline) {
+    const state = await preview.status()
+    observed.push(state.status)
+    assert.notEqual(state.status, 'unknown', `Preview briefly exposed an unauthenticated session: ${observed.join(', ')}`)
+    if (state.status === 'closed') break
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 1))
+  }
+  assert.equal(observed.at(-1), 'closed', `Preview did not close after simulator exit: ${observed.join(', ')}`)
+})
+
+test('PreviewStore authenticates a project through its canonical filesystem path', async () => {
+  const root = await fixture()
+  const alias = join(root, '..', `${root.split(/[\\/]/).at(-1)}-alias`)
+  await symlink(root, alias, process.platform === 'win32' ? 'junction' : undefined)
+  const stateRoot = join(alias, '.weapp-container')
+  await mkdir(stateRoot, { recursive: true })
+  await writeFile(join(stateRoot, 'preview.json'), JSON.stringify({
+    schemaVersion: 2,
+    project: await realpath(root),
+    controlUrl: 'http://127.0.0.1:1234/',
+    token: 'a'.repeat(64),
+  }))
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({ status: 'ready', url: 'http://127.0.0.1:4321/' }), { status: 200 })
+  try {
+    assert.equal((await new PreviewStore(alias).status()).status, 'ready')
+  } finally {
+    globalThis.fetch = originalFetch
+    await rm(alias, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('PreviewStore rejects control targets outside loopback before making a request', async () => {

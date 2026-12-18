@@ -107,6 +107,8 @@ try {
     assert.equal(initial.status, 'ready');
     assert.equal(JSON.parse(script(project, 'test')).status, 'passed');
     if (kind === 'miniprogram') {
+      const previewStatus = cli(project, ['preview', 'status']);
+      assert.equal(previewStatus.status, 'ready', `Preview became unavailable after npm test: ${JSON.stringify(previewStatus)}`);
       const browserScenario = join(project, 'preview/browser.json');
       await writeFile(browserScenario, JSON.stringify({ browser: { headless: true }, steps: [
         { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#brand-title' },
@@ -142,6 +144,24 @@ try {
   report.error = error.stack ?? String(error);
   report.diagnostics = [];
   for (const project of ownedProjects) {
+    const session = JSON.parse(await readFile(join(project, '.weapp-container/preview.json'), 'utf8').catch(() => 'null'));
+    let previewStatus;
+    try { previewStatus = cli(project, ['preview', 'status']); } catch (statusError) { previewStatus = { error: statusError.message }; }
+    report.diagnostics.push({
+      project: project.slice(temp.length + 1),
+      expectedProject: resolve(project),
+      previewStatus,
+      session: session && {
+        pid: session.pid,
+        daemonPid: session.daemonPid,
+        project: session.project,
+        projectMatches: session.project === resolve(project),
+        controlUrl: session.controlUrl,
+        controlUrlValid: /^http:\/\/127\.0\.0\.1:\d+\/$/.test(session.controlUrl ?? ''),
+        tokenValid: /^[a-f0-9]{64}$/i.test(session.token ?? ''),
+        startedAt: session.startedAt,
+      },
+    });
     const directory = join(project, '.weapp-container/preview');
     for (const file of await readdir(directory).catch(() => [])) {
       if (file.endsWith('.log')) report.diagnostics.push({ project: project.slice(temp.length + 1), file, log: await readFile(join(directory, file), 'utf8') });

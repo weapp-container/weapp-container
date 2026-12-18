@@ -441,6 +441,11 @@ async function controlRequest(url, token, path, options = {}) {
   return value
 }
 
+async function removeOwnedPreviewSession(sessionPath, token) {
+  const session = await readJson(sessionPath, null)
+  if (session?.token === token) await rm(sessionPath, { force: true })
+}
+
 function ownedToken(value, expected) {
   const actual = Buffer.from(String(value ?? ''))
   const target = Buffer.from(String(expected ?? ''))
@@ -517,11 +522,17 @@ export async function runPreviewDaemon(options) {
     serverClosing = true
     server.close()
   }
-  const handleSignal = () => { void terminate().finally(closeServer) }
+  let childClosed = false
+  child.once('close', () => {
+    childClosed = true
+    void removeOwnedPreviewSession(sessionPath, token).finally(closeServer)
+  })
+  const handleSignal = () => { void terminate().then(() => removeOwnedPreviewSession(sessionPath, token)).finally(closeServer) }
   process.once('SIGINT', handleSignal)
   process.once('SIGTERM', handleSignal)
   try {
     await waitUntilReady()
+    if (childClosed) throw new AgentError('ERR_PREVIEW_START_FAILED', 'Simulator exited before the preview control endpoint started')
     server = createServer(async (request, response) => {
       if (!ownedToken(request.headers['x-weapp-container-token'], token)) {
         response.writeHead(401, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'unauthorized' })); return
@@ -533,7 +544,7 @@ export async function runPreviewDaemon(options) {
       }
       if (request.url === '/stop' && request.method === 'POST') {
         response.writeHead(202, { 'content-type': 'application/json' }); response.end(JSON.stringify({ stopping: true }));
-        await terminate(); closeServer(); return
+        await terminate(); await removeOwnedPreviewSession(sessionPath, token); closeServer(); return
       }
       response.writeHead(404, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'not found' }))
     })
@@ -541,7 +552,10 @@ export async function runPreviewDaemon(options) {
     const address = server.address()
     const session = { schemaVersion: 2, pid: child.pid, daemonPid: process.pid, controlUrl: `http://127.0.0.1:${address.port}/`, url, project: root, packDirectory: options.packDirectory ?? null, logPath, token, startedAt }
     await writeJson(sessionPath, session)
-    child.once('close', () => { closeServer(); void rm(sessionPath, { force: true }) })
+    if (childClosed) {
+      await removeOwnedPreviewSession(sessionPath, token)
+      throw new AgentError('ERR_PREVIEW_START_FAILED', 'Simulator exited while the preview control endpoint started')
+    }
     await new Promise(resolvePromise => server.once('close', resolvePromise))
   } catch (error) {
     await writeJson(errorPath, { code: error?.code ?? 'ERR_PREVIEW_START_FAILED', message: error?.message ?? String(error) }).catch(() => {})
@@ -551,7 +565,8 @@ export async function runPreviewDaemon(options) {
     process.removeListener('SIGTERM', handleSignal)
     await terminate()
     log.end()
-    await rm(sessionPath, { force: true })
+    await removeOwnedPreviewSession(sessionPath, token)
+    closeServer()
   }
 }
 
@@ -595,7 +610,17 @@ export class PreviewStore {
     const session = await readJson(this.file, null)
     if (!session) return { status: 'closed' }
     if (!session.controlUrl || !session.token) return { status: 'unknown', reason: 'legacy preview session has no ownership control' }
-    if (session.project !== this.root || !isLoopbackUrl(session.controlUrl) || !/^[a-f0-9]{64}$/i.test(session.token)) {
+    if (typeof session.project !== 'string' || !isAbsolute(session.project) || !isLoopbackUrl(session.controlUrl) || !/^[a-f0-9]{64}$/i.test(session.token)) {
+      return { status: 'unknown', reason: 'preview session ownership data is invalid' }
+    }
+    let expectedProject
+    let sessionProject
+    try {
+      [expectedProject, sessionProject] = await Promise.all([realpath(this.root), realpath(session.project)])
+    } catch {
+      return { status: 'unknown', reason: 'preview project path cannot be resolved' }
+    }
+    if (sessionProject !== expectedProject) {
       return { status: 'unknown', reason: 'preview session ownership data is invalid' }
     }
     try {

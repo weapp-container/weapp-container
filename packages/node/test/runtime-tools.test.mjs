@@ -29,7 +29,11 @@ test('installed runtime resolves verified tools and rejects missing, changed and
     await writeFile(join(root, 'package.json'), JSON.stringify({ name: meta.packageName, version: meta.version }));
     const save = () => writeFile(manifestPath, JSON.stringify(meta));
     await save();
-    assert.equal(resolveRuntimeTools({ manifestPath }).simulator, await realpath(binary));
+    // Resolve the expected path from the same canonical package root as the
+    // implementation. Windows may expose a temporary directory through an
+    // 8.3 alias in realpathSync, while the original mkdtemp path uses its long
+    // name. Both paths identify the same file, but their strings differ.
+    assert.equal(resolveRuntimeTools({ manifestPath }).simulator, join(await realpath(root), 'simulator'));
     meta.sourceDirty = true; await save();
     assert.throws(() => resolveRuntimeTools({ manifestPath }), { code: 'ERR_RUNTIME_INTEGRITY' });
     meta.sourceDirty = false; meta.version = '1.0.0'; await save();
