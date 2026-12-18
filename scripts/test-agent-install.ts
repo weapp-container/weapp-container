@@ -7,19 +7,30 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { runtimeTargetForHost, TEST_RUNTIME_TARGETS } from './lib/test-runtime-targets.ts';
+import { runtimeTargetForHost } from './lib/test-runtime-targets.ts';
+import { agentInstallPackagePaths, loadAgentInstallPackages, packAgentInstallPackages } from './lib/agent-install-packages.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const registry = args.includes('--registry');
 const value = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
-const temp = await mkdtemp(join(value('--work-dir') ?? tmpdir(), 'weapp-agent-install-'));
 const libc = process.report?.getReport?.().header?.glibcVersionRuntime ? 'glibc' : 'musl';
-const runtime = TEST_RUNTIME_TARGETS[runtimeTargetForHost(process.platform, process.arch, libc)];
-const paths = ['tools/container-manifest', `packages/runtime/${runtime.directory}`, 'packages/node', 'tools/container-agent'];
+const hostTarget = runtimeTargetForHost(process.platform, process.arch, libc);
+const archives = value('--archives');
+const packOnly = args.includes('--pack-only');
+assert.ok(!registry || !archives, '--registry and --archives cannot be combined');
+assert.ok(!value('--target') || packOnly, '--target is only supported when preparing archives');
+if (packOnly) {
+  assert.ok(archives, '--pack-only requires --archives');
+  await packAgentInstallPackages(root, value('--target') ?? hostTarget, archives);
+  console.log(`Prepared Agent installation archives under ${resolve(archives)}`);
+  process.exit(0);
+}
+const paths = agentInstallPackagePaths(hostTarget);
+const temp = await mkdtemp(join(value('--work-dir') ?? tmpdir(), 'weapp-agent-install-'));
 const env = { ...process.env, CARGO: join(temp, 'cargo-must-not-run') };
 for (const key of ['WEAPP_CONTAINER_TEST_BINARY', 'WEAPP_CONTAINER_SIMULATOR_BIN', 'WEAPP_CONTAINER_WV_BIN', 'WEAPP_CONTAINER_PLAYWRIGHT_MODULE', 'WEAPP_CONTAINER_RENDERER_ASSETS']) delete env[key];
-const report = { status: 'running', source: registry ? 'npm' : 'local-tarballs', platform: `${process.platform}-${process.arch}`, checks: [] };
+const report = { status: 'running', source: registry ? 'npm' : 'local-tarballs', platform: `${process.platform}-${process.arch}`, target: hostTarget, checks: [] };
 const ownedProjects = new Set();
 let failure;
 let cleanupFailure;
@@ -62,16 +73,16 @@ try {
   const cargo = join(guard, process.platform === 'win32' ? 'cargo.cmd' : 'cargo');
   await writeFile(cargo, process.platform === 'win32' ? '@echo Cargo must not run in the consumer >&2\r\n@exit /b 99\r\n' : '#!/bin/sh\necho "Cargo must not run in the consumer" >&2\nexit 99\n');
   await chmod(cargo, 0o755);
-  const dependencies = {};
-  for (const path of paths) {
-    const pkg = JSON.parse(await readFile(join(root, path, 'package.json'), 'utf8'));
-    if (registry) dependencies[pkg.name] = 'latest';
-    else {
-      const output = run(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['pack', '--pack-destination', temp], join(root, path), { shell: process.platform === 'win32' });
-      const archive = output.trim().split('\n').findLast(line => line.endsWith('.tgz'));
-      assert.ok(archive, output);
-      dependencies[pkg.name] = `file:${resolve(root, path, archive)}`;
+  let dependencies;
+  if (registry) {
+    dependencies = {};
+    for (const path of paths) {
+      const pkg = JSON.parse(await readFile(join(root, path, 'package.json'), 'utf8'));
+      dependencies[pkg.name] = 'latest';
     }
+  } else {
+    if (!archives) await packAgentInstallPackages(root, hostTarget, temp);
+    dependencies = await loadAgentInstallPackages(archives ?? temp, hostTarget);
   }
   // Packing is complete. The consumer can no longer discover Cargo through PATH.
   env.PATH = `${guard}${process.platform === 'win32' ? ';' : ':'}${env.PATH}`;

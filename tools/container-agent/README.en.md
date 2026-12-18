@@ -2,7 +2,7 @@
 
 MCP server and CLI for mini-program development. See the [vendor quickstart](https://github.com/weapp-container/weapp-container/blob/main/docs/vendor-onboarding.en.md) for standalone installation, branded projects, and host integration.
 
-Use Node.js `24.22.2+` (24.x) with optional dependencies enabled. The package includes a platform-specific QuickJS runtime, simulator and pinned renderer assets. Rust is unnecessary. Browser scenarios run headlessly, use installed Chrome when available, and download Chromium on first use when needed. Downloads require network access. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use a specific browser.
+Use Node.js `24.22.2+` (24.x) with optional dependencies enabled. The package includes a platform-specific QuickJS runtime, simulator and pinned renderer assets. Rust is unnecessary. Browser scenarios run headlessly, use installed Chrome or Linux system Chromium when available, and download Chromium on first use when needed. Downloads require network access. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use a specific browser. On Alpine/musl, install system Chromium before running browser scenarios (`apk add chromium font-noto`). It is detected automatically.
 
 ## CLI
 

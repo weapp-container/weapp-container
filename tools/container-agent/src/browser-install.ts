@@ -4,6 +4,19 @@ import { AgentError } from './errors.ts'
 
 const preparations = new Map<string, Promise<void>>()
 
+export async function systemBrowser(platform = process.platform, exists = (path: string) => access(path).then(() => true, () => false)) {
+  const chrome = platform === 'darwin'
+    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    : platform === 'win32' ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : '/usr/bin/google-chrome'
+  if (await exists(chrome)) return { channel: 'chrome' }
+  if (platform === 'linux') {
+    for (const executablePath of ['/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+      if (await exists(executablePath)) return { executablePath }
+    }
+  }
+  return {}
+}
+
 /** Playwright owns its versioned cache and download lock. Never install OS packages. */
 export async function prepareChromium(executable: string, cli: string, options: {
   exists?: (path: string) => Promise<boolean>

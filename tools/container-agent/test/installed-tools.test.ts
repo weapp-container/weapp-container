@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { it } from 'vitest'
-import { prepareChromium } from '../src/browser-install.ts'
+import { prepareChromium, systemBrowser } from '../src/browser-install.ts'
 import { waitForCliJob } from '../src/cli-job.ts'
 import { gameStarterFiles, starterFiles } from '../src/starter.ts'
 import compiler from '@weapp-container/container-manifest/compiler-compatibility' with { type: 'json' }
@@ -41,6 +41,14 @@ it('browser preparation skips an installed binary and shares an in-flight downlo
   await prepareChromium('browser', 'playwright-cli', options)
   assert.equal(runs, 1)
   assert.equal(messages.length, 2)
+})
+
+it('uses system Chromium on Linux including Alpine without downloading a glibc browser', async () => {
+  assert.deepEqual(await systemBrowser('linux', async path => path === '/usr/bin/chromium'), { executablePath: '/usr/bin/chromium' })
+  assert.deepEqual(await systemBrowser('linux', async path => path === '/usr/bin/chromium-browser'), { executablePath: '/usr/bin/chromium-browser' })
+  assert.deepEqual(await systemBrowser('linux', async () => true), { channel: 'chrome' })
+  assert.deepEqual(await systemBrowser('linux', async () => false), {})
+  assert.deepEqual(await systemBrowser('darwin', async path => path === '/usr/bin/chromium'), {})
 })
 
 it('browser download failures remain blocked and can be retried', async () => {

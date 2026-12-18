@@ -76,5 +76,31 @@ runs:
       run: pnpm --filter @weapp-container/agent... build
 
     - name: Test detached Agent installation
+      if: ${{ !endsWith(inputs.target, '-linux-musl') }}
       shell: bash
       run: pnpm agent:install:test
+
+    - name: Prepare detached musl Agent archives
+      if: endsWith(inputs.target, '-linux-musl')
+      shell: bash
+      run: pnpm agent:install:test --pack-only --target ${{ inputs.target }} --archives "$RUNNER_TEMP/agent-archives"
+
+    - name: Test detached Agent installation on Alpine musl
+      if: endsWith(inputs.target, '-linux-musl')
+      shell: bash
+      run: |
+        set -eu
+        container="weapp-agent-${{ inputs.package }}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        cleanup() {
+          if docker container inspect "$container" >/dev/null 2>&1; then
+            docker container rm --force "$container"
+          fi
+        }
+        trap cleanup EXIT
+        mkdir -p "$RUNNER_TEMP/agent-reports"
+        docker run --rm --name "$container" \
+          -v "$PWD/scripts:/validation/scripts:ro" \
+          -v "$RUNNER_TEMP/agent-archives:/archives:ro" \
+          -v "$RUNNER_TEMP/agent-reports:/reports" \
+          node:24.22.2-alpine \
+          sh -eu -c 'apk add --no-cache chromium font-noto && node /validation/scripts/test-agent-install.ts --archives /archives --out /reports/musl.json'

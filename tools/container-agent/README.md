@@ -2,7 +2,7 @@
 
 小程序开发 CLI 和 MCP 服务。独立安装、新建品牌项目和宿主接入见[厂商快速开始](https://github.com/weapp-container/weapp-container/blob/main/docs/vendor-onboarding.md)。
 
-使用 Node.js `24.22.2+`（24.x），并保留 npm 可选依赖。安装包包含当前平台的 QuickJS 运行库、模拟器与固定渲染资源，无需 Rust。浏览器测试默认无头运行，优先使用已安装的 Chrome，首次需要时自动下载 Chromium。下载需要联网，也可用 `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` 指定浏览器。
+使用 Node.js `24.22.2+`（24.x），并保留 npm 可选依赖。安装包包含当前平台的 QuickJS 运行库、模拟器与固定渲染资源，无需 Rust。浏览器测试默认无头运行，优先使用已安装的 Chrome 或 Linux 系统 Chromium，首次需要时自动下载 Chromium。下载需要联网，也可用 `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` 指定浏览器。Alpine/musl 用户运行浏览器场景前需安装系统 Chromium（`apk add chromium font-noto`），程序会自动识别。
 
 ## CLI
 
