@@ -54,7 +54,9 @@ runs:
 
     - name: Verify Agent preview process lifecycle
       shell: bash
-      run: pnpm --dir tools/container-agent exec vitest run test/agent.test.ts test/preview-process.test.ts -t 'PreviewStore|process'
+      run: |
+        node --test --test-name-pattern='direct execution' scripts/simulator-watch.test.ts
+        pnpm --dir tools/container-agent exec vitest run test/agent.test.ts test/preview-process.test.ts -t 'PreviewStore|process'
 
     - name: Build the native runtime package
       shell: bash

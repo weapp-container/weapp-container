@@ -638,16 +638,7 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   }
 }
 
-function invokedAsMain() {
-  if (!process.argv[1]) return false
-  try {
-    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))
-  } catch {
-    return false
-  }
-}
-
-if (invokedAsMain()) {
+if (import.meta.main) {
   main().then(code => { process.exitCode = code }).catch(error => {
     const code = error instanceof Error && error.code === 'ERR_SOURCE_CREDIT_CONTROL'
       ? ` ${error.code}` : ''

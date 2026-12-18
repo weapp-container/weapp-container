@@ -92,6 +92,10 @@ try {
   await writeFile(join(bootstrap, 'package.json'), JSON.stringify({ private: true, dependencies, overrides }));
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   run(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund'], bootstrap, { shell: process.platform === 'win32' });
+  const watchAdapter = join(bootstrap, 'node_modules/@weapp-container/agent/dist/toolchain/simulator-watch.mjs');
+  const watchEntry = spawnSync(process.execPath, [watchAdapter, '--invalid'], { cwd: bootstrap, env, encoding: 'utf8' });
+  assert.equal(watchEntry.status, 1, `Installed watcher did not execute its CLI: ${JSON.stringify(watchEntry)}`);
+  assert.match(watchEntry.stderr, /invalid watch adapter argument/);
 
   for (const kind of ['miniprogram', 'minigame']) {
     const project = join(temp, `${kind} with spaces`);

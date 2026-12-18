@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
@@ -14,6 +14,16 @@ import {
 } from './simulator-watch.ts'
 
 const tick = () => new Promise(resolveTick => setImmediate(resolveTick))
+
+test('direct execution uses Node entry identity for native Windows namespace paths too', () => {
+  const script = fileURLToPath(new URL('./simulator-watch.ts', import.meta.url))
+  const paths = process.platform === 'win32' ? [script, `\\\\?\\${script}`] : [script]
+  for (const path of paths) {
+    const result = spawnSync(process.execPath, [path, '--invalid'], { encoding: 'utf8' })
+    assert.equal(result.status, 1, JSON.stringify(result))
+    assert.match(result.stderr, /invalid watch adapter argument/)
+  }
+})
 
 test('watch backend defaults to polling on macOS and native elsewhere, with explicit overrides', () => {
   for (const platform of ['darwin', 'linux', 'win32']) {
