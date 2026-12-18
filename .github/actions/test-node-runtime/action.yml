@@ -50,6 +50,11 @@ runs:
       shell: bash
       run: node packages/runtime/${{ inputs.package }}/check.mjs
 
+    - name: Verify Windows Web readiness with standard sockets
+      if: runner.os == 'Windows'
+      shell: bash
+      run: cargo test --locked -p container-simulator --no-default-features --features quickjs-native repeated_readiness_waits_preserve_standard_socket_io -- --nocapture
+
     - name: Build Node SDK dependencies
       shell: bash
       run: pnpm --filter @weapp-container/node... build

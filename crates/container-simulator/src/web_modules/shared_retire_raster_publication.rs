@@ -513,7 +513,9 @@ pub struct WebSurface {
     has_accepted: bool,
     bridge_handler: Option<BridgeHandler>,
     local_bridge_handler: Option<LocalBridgeHandler>,
+    #[cfg(not(windows))]
     readiness: mio::Poll,
+    #[cfg(not(windows))]
     ready_events: mio::Events,
 }
 

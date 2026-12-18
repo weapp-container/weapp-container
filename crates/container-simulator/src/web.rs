@@ -45,6 +45,10 @@ mod resource_tests;
 #[path = "web_dev_app.rs"]
 mod dev_app;
 
+#[cfg(windows)]
+#[path = "web_windows_readiness.rs"]
+mod windows_readiness;
+
 #[path = "web_control_surface.rs"]
 mod control;
 pub use control::WebSurfaceDrainStatus;

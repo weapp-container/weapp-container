@@ -950,6 +950,30 @@
     }
 
     #[test]
+    fn repeated_readiness_waits_preserve_standard_socket_io() {
+        let mut surface = WebSurface::localhost(0).unwrap();
+        for _ in 0..3 {
+            for _ in 0..3 {
+                surface.wait(Duration::from_millis(1)).unwrap();
+                surface.poll().unwrap();
+            }
+            let address = surface.local_addr();
+            let client = thread::spawn(move || {
+                request(address, b"GET /api/state HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !client.is_finished() && Instant::now() < deadline {
+                surface.poll().unwrap();
+                surface.wait(Duration::from_millis(2)).unwrap();
+            }
+            assert!(client.is_finished(), "HTTP stalled after a readiness wait");
+            let response = String::from_utf8(client.join().unwrap()).unwrap();
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+            assert!(response.contains("\"status\":\"starting\""), "{response}");
+        }
+    }
+
+    #[test]
     fn formats_ipv6_url_with_authority_brackets() {
         let surface = WebSurface::bind(IpAddr::V6(std::net::Ipv6Addr::LOCALHOST), 0).unwrap();
         assert!(

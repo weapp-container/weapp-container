@@ -41,8 +41,10 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 ctrlc.workspace = true
-mio = { version = "1", features = ["net", "os-poll"] }
 getrandom = "=0.4.4"
+
+[target.'cfg(not(windows))'.dependencies]
+mio = { version = "1", features = ["net", "os-poll"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["signal", "process"] }
@@ -57,4 +59,4 @@ container-host-desktop = { path = "../container-host-desktop", optional = true, 
 gtk = { version = "0.19", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }

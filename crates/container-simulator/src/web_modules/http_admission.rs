@@ -114,7 +114,9 @@ impl WebSurface {
             has_accepted: false,
             bridge_handler: None,
             local_bridge_handler: None,
+            #[cfg(not(windows))]
             readiness: mio::Poll::new()?,
+            #[cfg(not(windows))]
             ready_events: mio::Events::with_capacity(MAX_HTTP_CONNECTIONS + 1),
         })
     }
@@ -315,6 +317,11 @@ impl WebSurface {
         {
             return Ok(());
         }
+        self.wait_for_socket_readiness(timeout)
+    }
+
+    #[cfg(not(windows))]
+    fn wait_for_socket_readiness(&mut self, timeout: Duration) -> io::Result<()> {
         use mio::{Interest, Token};
         let mut listener = mio::net::TcpListener::from_std(self.listener.try_clone()?);
         if self.accepting {
