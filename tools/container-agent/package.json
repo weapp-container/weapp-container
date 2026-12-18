@@ -1,6 +1,6 @@
 {
   "name": "@weapp-container/agent",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "private": false,
   "type": "module",
   "description": "AI control plane for building, previewing, testing and uploading mini-program projects",
@@ -44,8 +44,8 @@
   },
   "dependencies": {
     "@weapp-container/container-manifest": "workspace:*",
-    "playwright": "1.66.0",
     "@weapp-container/node": "workspace:*",
+    "playwright": "1.66.0",
     "weapp-vite": "7.14.0"
   },
   "devDependencies": {

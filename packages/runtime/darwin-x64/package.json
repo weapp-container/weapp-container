@@ -1,6 +1,6 @@
 {
   "name": "@weapp-container/runtime-darwin-x64",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "QuickJS test host and simulator for Weapp Container",
   "license": "Apache-2.0",

@@ -1,5 +1,24 @@
 # @weapp-container/node
 
+## 1.1.0
+
+### Minor Changes
+
+- 安装后即可使用预编译模拟器进行预览和测试，自动解析编译器与渲染资源，并为新建项目提供完整的本地开发命令。
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-container/container-manifest@1.1.0
+  - @weapp-container/runtime-darwin-arm64@1.1.0
+  - @weapp-container/runtime-darwin-x64@1.1.0
+  - @weapp-container/runtime-linux-arm64@1.1.0
+  - @weapp-container/runtime-linux-arm64-musl@1.1.0
+  - @weapp-container/runtime-linux-x64@1.1.0
+  - @weapp-container/runtime-linux-x64-musl@1.1.0
+  - @weapp-container/runtime-win32-arm64@1.1.0
+  - @weapp-container/runtime-win32-x64@1.1.0
+
 ## 1.0.2
 
 ### Patch Changes

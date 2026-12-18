@@ -1,5 +1,11 @@
 # @weapp-container/container-manifest
 
+## 1.1.0
+
+### Minor Changes
+
+- 安装后即可使用预编译模拟器进行预览和测试，自动解析编译器与渲染资源，并为新建项目提供完整的本地开发命令。
+
 ## 1.0.3
 
 ### Patch Changes
