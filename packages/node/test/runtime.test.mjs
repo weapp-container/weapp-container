@@ -53,7 +53,9 @@ test('compatibilityVersion controls guest SDK metadata and rejects unknown profi
 });
 
 test('controlled Date, timer registration and nested microtasks share one clock', async t => {
-  const container = await launch(t, { nowMs: 1000 });
+  // This test exercises deterministic clock behavior, not the default guest
+  // execution budget. Leave room for process contention in the full release suite.
+  const container = await launch(t, { nowMs: 1000, turnTimeoutMs: 5000 });
   const page = await container.renderPage('/pages/counter/index');
   assert.deepEqual(await page.callMethod('readClock'), { now: 1000, date: 1000, performance: 0 });
   await page.callMethod('timing');
