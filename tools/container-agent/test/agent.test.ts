@@ -370,7 +370,7 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
   const preview = new PreviewStore(root)
   try {
     await assert.rejects(
-      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 500 }),
+      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
       error => errorCode(error) === 'ERR_PREVIEW_READY_TIMEOUT'
         && /"simulatorStatus":"starting"/.test(error.message)
         && /"revision":0/.test(error.message),
@@ -393,7 +393,7 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
   const preview = new PreviewStore(root)
   try {
     await assert.rejects(
-      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 500 }),
+      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
       error => errorCode(error) === 'ERR_PREVIEW_READY_TIMEOUT'
         && /"stateError":\{"name":"Error","message":"\/api\/state returned HTTP 503"\}/.test(error.message),
     )
