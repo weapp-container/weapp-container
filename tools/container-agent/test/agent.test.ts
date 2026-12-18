@@ -327,6 +327,32 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
   assert.equal((await preview.status()).status, 'closed')
 })
 
+test('PreviewStore reports first-build diagnostics instead of waiting for the readiness timeout', async () => {
+  const root = await fixture()
+  const simulator = join(root, 'failing-simulator.mjs')
+  await writeFile(simulator, `import { createServer } from 'node:http'
+const server = createServer((request, response) => {
+  if (request.url === '/api/state') {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ status: 'starting', diagnostics: [{ severity: 'error', code: 'BUILD_FAILED', message: 'compiler failed to create the first pack' }] }))
+    return
+  }
+  response.writeHead(404); response.end()
+})
+server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
+`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(
+      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
+      error => errorCode(error) === 'ERR_PREVIEW_BUILD_FAILED' && /BUILD_FAILED: compiler failed to create the first pack/.test(error.message),
+    )
+  } finally {
+    await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('PreviewStore authenticates a project through its canonical filesystem path', async () => {
   const root = await fixture()
   const alias = join(root, '..', `${root.split(/[\\/]/).at(-1)}-alias`)

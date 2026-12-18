@@ -697,6 +697,13 @@ async function waitForPreviewReady(preview, timeoutMs = DEFAULT_TIMEOUT_MS, sign
     if (state.status === 'ready') return state
     if (state.status === 'unknown') throw new AgentError('ERR_PREVIEW_STATE_UNKNOWN', state.reason ?? 'Preview state is unknown')
     if (state.status === 'closed') throw new AgentError('ERR_PREVIEW_START_FAILED', 'Preview closed before becoming ready')
+    const diagnostics = Array.isArray(state.state?.diagnostics) ? state.state.diagnostics : []
+    const errors = diagnostics.filter(diagnostic => diagnostic?.severity === 'error')
+    if (state.status === 'error' || state.state?.status === 'error' || errors.length) {
+      const message = errors.map(diagnostic => [diagnostic.code, diagnostic.message].filter(Boolean).join(': ')).join('\n')
+        || 'The simulator reported an error before the preview became ready.'
+      throw new AgentError('ERR_PREVIEW_BUILD_FAILED', message, { cause: { state: state.state, diagnostics: errors } })
+    }
     await sleep(100, signal)
   }
   throw new AgentError('ERR_PREVIEW_READY_TIMEOUT', `Preview did not become ready within ${timeoutMs}ms`)
