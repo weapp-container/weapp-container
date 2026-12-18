@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runtimeTargetForHost, TEST_RUNTIME_TARGETS } from './lib/test-runtime-targets.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -110,19 +110,16 @@ try {
     const initial = await fetch(new URL('/api/state', preview.url)).then(response => response.json());
     assert.equal(initial.status, 'ready');
     assert.equal(JSON.parse(script(project, 'test')).status, 'passed');
+    const scenarioDirectory = join(project, '.weapp-container', 'agent', 'test-scenarios');
+    await mkdir(scenarioDirectory, { recursive: true });
+    const failureScenario = join(scenarioDirectory, 'failure.json');
+    await writeFile(failureScenario, JSON.stringify({ steps: [{ op: 'state', expect: { status: 'impossible' } }] }));
+    const failed = spawnSync(process.execPath, [join(project, 'node_modules/@weapp-container/agent/dist/cli.mjs'), 'test', 'run', '--project', project, '--scenario', failureScenario, '--wait'], { cwd: project, env, encoding: 'utf8', timeout: 120_000 });
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.match(failed.stderr, /ERR_SCENARIO_ASSERTION/);
     if (kind === 'miniprogram') {
       const previewStatus = cli(project, ['preview', 'status']);
       assert.equal(previewStatus.status, 'ready', `Preview became unavailable after npm test: ${JSON.stringify(previewStatus)}`);
-      const browserScenario = join(project, 'preview/browser.json');
-      await writeFile(browserScenario, JSON.stringify({ browser: { headless: true }, steps: [
-        { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#brand-title' },
-        { op: 'browser', action: 'locator', frame: '#domScreen iframe:visible', selector: '#brand-title', expect: { value: 'Installed starter' } },
-        { op: 'browser', action: 'click', frame: '#domScreen iframe:visible', selector: '#load-profile' },
-        { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#profile-name' },
-        { op: 'browser', action: 'locator', frame: '#domScreen iframe:visible', selector: '#profile-name', expect: { value: '预览用户' } },
-      ] }));
-      assert.equal(cli(project, ['test', 'run', '--scenario', browserScenario, '--wait']).status, 'passed');
-      report.checks.push({ name: 'headless browser first frame and host interaction', status: 'passed' });
       const source = join(project, 'src/pages/index/index.wxml');
       await writeFile(source, (await readFile(source, 'utf8')).replace('id="brand-title"', 'id="installed-reload-title"'));
       await until(async () => {
@@ -130,12 +127,17 @@ try {
         return state.status === 'ready' && state.revision > initial.revision;
       }, 'installed source reload');
       report.checks.push({ name: 'installed source reload', status: 'passed' });
+      const browserScenario = join(scenarioDirectory, 'browser.json');
+      await writeFile(browserScenario, JSON.stringify({ browser: { headless: true }, steps: [
+        { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#installed-reload-title' },
+        { op: 'browser', action: 'locator', frame: '#domScreen iframe:visible', selector: '#installed-reload-title', expect: { value: 'Installed starter' } },
+        { op: 'browser', action: 'click', frame: '#domScreen iframe:visible', selector: '#load-profile' },
+        { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#profile-name' },
+        { op: 'browser', action: 'locator', frame: '#domScreen iframe:visible', selector: '#profile-name', expect: { value: '预览用户' } },
+      ] }));
+      assert.equal(cli(project, ['test', 'run', '--scenario', browserScenario, '--wait']).status, 'passed');
+      report.checks.push({ name: 'headless browser first frame and host interaction', status: 'passed' });
     }
-    const failure = join(project, 'preview/failure.json');
-    await writeFile(failure, JSON.stringify({ steps: [{ op: 'state', expect: { status: 'impossible' } }] }));
-    const failed = spawnSync(process.execPath, [join(project, 'node_modules/@weapp-container/agent/dist/cli.mjs'), 'test', 'run', '--project', project, '--scenario', failure, '--wait'], { cwd: project, env, encoding: 'utf8', timeout: 120_000 });
-    assert.equal(failed.status, 1, failed.stderr);
-    assert.match(failed.stderr, /ERR_SCENARIO_ASSERTION/);
     await stop(project, session);
     // A test-created preview must also be closed on successful completion.
     assert.equal(JSON.parse(script(project, 'test')).status, 'passed');
