@@ -221,7 +221,8 @@ test('replacing a loaded session aborts old host calls before returning a fresh 
 
 
 test('flush drains nested nextTick frontiers as well as microtasks', async t => {
-  const container = await launch(t);
+  // This verifies queue-draining semantics, not the default execution budget.
+  const container = await launch(t, { turnTimeoutMs: 5000 });
   const page = await container.renderPage('/pages/counter/index');
   await page.callMethod('ticks');
   assert.equal(await page.data('count'), 4);

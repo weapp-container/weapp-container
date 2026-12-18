@@ -528,8 +528,15 @@ export async function runPreviewDaemon(options) {
       }
       if (request.url === '/status' && request.method === 'GET') {
         let state = null
-        try { state = await fetch(new URL('/api/state', url)).then(result => result.json()) } catch {}
-        response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ status: state?.status === 'ready' ? 'ready' : 'starting', url, project: root, logPath, startedAt, pid: child.pid, state })); return
+        let stateError = null
+        try {
+          const result = await fetch(new URL('/api/state', url), { signal: AbortSignal.timeout(1000) })
+          if (!result.ok) throw new Error(`/api/state returned HTTP ${result.status}`)
+          state = await result.json()
+        } catch (error) {
+          stateError = { name: error?.name ?? 'Error', message: error?.message ?? String(error) }
+        }
+        response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ status: state?.status === 'ready' ? 'ready' : 'starting', url, project: root, logPath, startedAt, pid: child.pid, state, stateError })); return
       }
       if (request.url === '/stop' && request.method === 'POST') {
         response.writeHead(202, { 'content-type': 'application/json' }); response.end(JSON.stringify({ stopping: true }));
@@ -713,6 +720,7 @@ async function waitForPreviewReady(preview, timeoutMs = DEFAULT_TIMEOUT_MS, sign
     controlStatus: lastState.status,
     simulatorStatus: lastState.state?.status ?? null,
     revision: lastState.state?.revision ?? null,
+    stateError: lastState.stateError ?? null,
     diagnostics: diagnostics.map(diagnostic => ({
       severity: diagnostic.severity,
       code: diagnostic.code,

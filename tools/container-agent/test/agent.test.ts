@@ -381,6 +381,28 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
   }
 })
 
+test('PreviewStore reports a simulator state endpoint that cannot be reached', async () => {
+  const root = await fixture()
+  const simulator = join(root, 'unreachable-simulator.mjs')
+  await writeFile(simulator, `import { createServer } from 'node:http'
+const server = createServer((request, response) => {
+  response.writeHead(503); response.end('not ready')
+})
+server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
+`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(
+      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 500 }),
+      error => errorCode(error) === 'ERR_PREVIEW_READY_TIMEOUT'
+        && /"stateError":\{"name":"Error","message":"\/api\/state returned HTTP 503"\}/.test(error.message),
+    )
+  } finally {
+    await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('PreviewStore authenticates a project through its canonical filesystem path', async () => {
   const root = await fixture()
   const alias = join(root, '..', `${root.split(/[\\/]/).at(-1)}-alias`)
