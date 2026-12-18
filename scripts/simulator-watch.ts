@@ -411,7 +411,16 @@ export async function waitForSourceChange(project, ignoredRoots, signal, interva
 
 /** Public API only; no CompilerSession or source-tree imports. */
 export async function runCompilerWatch({ createCompilerContext, project, outputRoot, publisher, signal, waitForChange = waitForSourceChange, diagnosticsRoot, watchBackend = 'auto' }) {
-  const watchOptions = resolveWatchBackend(watchBackend).options
+  // Agent jobs, preview metadata and publications are outputs of this session.
+  // Feeding them back into the compiler resets live pages during interaction.
+  const ignoredRoots = [resolve(project, '.weapp-container'), resolve(project, '.weapp-vite'),
+    outputRoot, publisher.root, diagnosticsRoot].filter(Boolean).map(path => resolve(path))
+  const buildExcluded = ignoredRoots.map(root => new RegExp(`^${root.replaceAll('\\', '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:/|$)`))
+  const backendOptions = resolveWatchBackend(watchBackend).options
+  const watchOptions = {
+    ...backendOptions,
+    ignored: path => ignoredRoots.some(root => inside(root, resolve(project, path))),
+  }
   const managedCredit = publisher instanceof CreditReceiptPublisher
   let attempt = 0
   while (!signal.aborted) {
@@ -465,7 +474,7 @@ export async function runCompilerWatch({ createCompilerContext, project, outputR
         inlineConfig: {
           weapp: { hmr: { runtime: 'classic' } },
           server: { watch: { ...watchOptions } },
-          build: { outDir: outputRoot, watch: { chokidar: { ...watchOptions } } },
+          build: { outDir: outputRoot, watch: { chokidar: { ...backendOptions }, exclude: buildExcluded } },
           plugins: [...(diagnostics ? [diagnostics.pre, diagnostics.post] : []), controller.plugin],
         },
       })

@@ -218,8 +218,21 @@ test('public compiler setup prebuilds npm, recovers consumed initial END, and cl
       assert.equal(options.outputRoot, f.outputRoot)
       assert.equal(options.inlineConfig.weapp.hmr.runtime, 'classic')
       assert.equal(options.inlineConfig.build.outDir, f.outputRoot)
-      assert.deepEqual(options.inlineConfig.server.watch, resolveWatchBackend().options)
-      assert.deepEqual(options.inlineConfig.build.watch.chokidar, options.inlineConfig.server.watch)
+      const { ignored, ...backendOptions } = options.inlineConfig.server.watch
+      assert.deepEqual(backendOptions, resolveWatchBackend().options)
+      for (const path of ['.weapp-container', '.weapp-container/agent/jobs/test.json', '.weapp-vite/state.json', 'dist/app.json']) {
+        assert.equal(ignored(resolve(f.project, path)), true, path)
+        assert.equal(ignored(path), true, path)
+      }
+      assert.equal(ignored(resolve(f.receiptRoot, 'receipts/build.json')), true)
+      for (const path of ['src/pages/index/index.wxml', 'vite.config.ts', '.weapp-container-source/index.js', 'preview/host-fixtures.json']) {
+        assert.equal(ignored(resolve(f.project, path)), false, path)
+      }
+      assert.deepEqual(options.inlineConfig.build.watch.chokidar, backendOptions)
+      const excluded = path => options.inlineConfig.build.watch.exclude.some(pattern => pattern.test(path.replaceAll('\\', '/')))
+      assert.equal(excluded(resolve(f.project, '.weapp-container/agent/jobs/test.json')), true)
+      assert.equal(excluded(resolve(f.receiptRoot, 'receipts/build.json')), true)
+      assert.equal(excluded(resolve(f.project, 'src/pages/index/index.wxml')), false)
       plugin = options.inlineConfig.plugins[0]
       return {
         npmService: { async build() { calls.push('npm'); f.write('app.json', 'npm-only') } },
@@ -265,7 +278,10 @@ for (const backend of ['native', 'polling']) {
       async createCompilerContext(options) {
         contexts += 1
         const expected = resolveWatchBackend(backend).options
-        assert.deepEqual(options.inlineConfig.server.watch, expected)
+        const { ignored, ...backendOptions } = options.inlineConfig.server.watch
+        assert.deepEqual(backendOptions, expected)
+        assert.equal(ignored(resolve(f.project, '.weapp-container/preview.json')), true)
+        assert.equal(ignored(resolve(f.project, 'src/app.js')), false)
         assert.deepEqual(options.inlineConfig.build.watch.chokidar, expected)
         assert.notEqual(options.inlineConfig.server.watch, options.inlineConfig.build.watch.chokidar)
         const plugin = options.inlineConfig.plugins[0]

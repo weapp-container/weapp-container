@@ -118,6 +118,16 @@ try {
     assert.equal(failed.status, 1, failed.stderr);
     assert.match(failed.stderr, /ERR_SCENARIO_ASSERTION/);
     if (kind === 'miniprogram') {
+      // Job records and preview state are tooling outputs. Exercise their
+      // creation above, then ensure they do not invalidate the live app.
+      const deadline = Date.now() + 1500;
+      do {
+        const state = await fetch(new URL('/api/state', preview.url)).then(response => response.json());
+        assert.equal(state.status, 'ready', 'Agent metadata triggered a source rebuild');
+        assert.equal(state.revision, initial.revision, 'Agent metadata published another app generation');
+        await new Promise(resolvePromise => setTimeout(resolvePromise, 100));
+      } while (Date.now() < deadline);
+      report.checks.push({ name: 'agent metadata does not rebuild source', status: 'passed' });
       const previewStatus = cli(project, ['preview', 'status']);
       assert.equal(previewStatus.status, 'ready', `Preview became unavailable after npm test: ${JSON.stringify(previewStatus)}`);
       const browserScenario = join(scenarioDirectory, 'browser.json');

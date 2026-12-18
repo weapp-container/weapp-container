@@ -207,8 +207,10 @@ test('only existing build controller completion publishes; source receipts have 
     async createCompilerContext(options) {
       contexts += 1
       ;[pre, post, controller] = options.inlineConfig.plugins
-      assert.deepEqual(options.inlineConfig.server.watch, resolveWatchBackend().options)
-      assert.deepEqual(options.inlineConfig.build.watch.chokidar, options.inlineConfig.server.watch)
+      const { ignored, ...backendOptions } = options.inlineConfig.server.watch
+      assert.deepEqual(backendOptions, resolveWatchBackend().options)
+      assert.equal(ignored(resolve(f.project, '.weapp-container/agent/jobs/test.json')), true)
+      assert.deepEqual(options.inlineConfig.build.watch.chokidar, backendOptions)
       pre.configureServer({ watcher: graph, config: {} })
       return { npmService: { async build() {} }, buildService: { async build() {
         controller.buildStart(); writeFileSync(resolve(f.outputRoot, 'app.js'), 'App({})'); return builds
