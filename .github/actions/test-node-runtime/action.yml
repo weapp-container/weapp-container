@@ -42,6 +42,20 @@ runs:
       with:
         key: node-runtime-${{ inputs.target }}
 
+    - name: Initialize the pinned iOS project generator
+      shell: bash
+      run: |
+        git -c url."https://github.com/".insteadOf=git@github.com: \
+          submodule update --init sdk/ios
+
+    - name: Build Agent dependencies
+      shell: bash
+      run: pnpm --filter @weapp-container/agent... build
+
+    - name: Verify Agent preview process lifecycle
+      shell: bash
+      run: pnpm --dir tools/container-agent exec vitest run test/agent.test.ts test/preview-process.test.ts -t 'PreviewStore|process'
+
     - name: Build the native runtime package
       shell: bash
       run: pnpm testing:package --target ${{ inputs.target }}
@@ -64,20 +78,6 @@ runs:
       env:
         WEAPP_CONTAINER_TEST_BINARY: ${{ github.workspace }}/packages/runtime/${{ inputs.package }}/bin/${{ inputs.binary }}
       run: pnpm --filter @weapp-container/node test
-
-    - name: Initialize the pinned iOS project generator
-      shell: bash
-      run: |
-        git -c url."https://github.com/".insteadOf=git@github.com: \
-          submodule update --init sdk/ios
-
-    - name: Build Agent dependencies
-      shell: bash
-      run: pnpm --filter @weapp-container/agent... build
-
-    - name: Verify Agent preview process lifecycle
-      shell: bash
-      run: pnpm --dir tools/container-agent exec vitest run test/agent.test.ts -t PreviewStore
 
     - name: Test detached Agent installation
       if: ${{ !endsWith(inputs.target, '-linux-musl') }}
@@ -102,7 +102,7 @@ runs:
         }
         trap cleanup EXIT
         mkdir -p "$RUNNER_TEMP/agent-reports"
-        docker run --rm --name "$container" \
+        docker run --rm --init --name "$container" \
           -v "$PWD/scripts:/validation/scripts:ro" \
           -v "$RUNNER_TEMP/agent-archives:/archives:ro" \
           -v "$RUNNER_TEMP/agent-reports:/reports" \

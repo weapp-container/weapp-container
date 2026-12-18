@@ -17,6 +17,7 @@ import { commandResult, runCommand } from './command.ts'
 import { copyVerifiedArtifact, readVerifiedRelease, validateReleaseVersion, verifyArtifactDigest, verifyReleasePack } from './release-artifacts.ts'
 import { stageWechatProject, uploadWechatProject } from './wechat-project.ts'
 import { installedToolchain } from './installed-toolchain.ts'
+import { waitForProcessesExit } from './preview-process.ts'
 export { digestDirectory } from './project-io.ts'
 export { JobStore } from './job-store.ts'
 export { runCommand } from './command.ts'
@@ -691,11 +692,12 @@ export class PreviewStore {
     } catch (error) {
       const session = await readJson(this.file, null)
       if (session?.token === token) {
-        try { await controlRequest(session.controlUrl, token, '/stop', { method: 'POST' }) } catch (stopError) {
+        try { await this.stop() } catch (stopError) {
           throw new AgentError(error?.code ?? 'ERR_PREVIEW_START_FAILED', `${error?.message ?? String(error)}. Preview cleanup failed: ${stopError.message}`, { cause: { error, stopError } })
         }
       } else {
-        try { process.kill(daemon.pid, 'SIGTERM') } catch {}
+        daemon.kill('SIGTERM')
+        await waitForProcessesExit([daemon.pid])
       }
       throw error
     }
@@ -705,9 +707,13 @@ export class PreviewStore {
     const session = await readJson(this.file, null)
     if (!session) return { status: 'closed' }
     if (session.controlUrl && session.token) {
-      try { await controlRequest(session.controlUrl, session.token, '/stop', { method: 'POST' }) } catch (error) { throw new AgentError('ERR_PREVIEW_STOP_FAILED', error.message, { cause: error }) }
+      let requestError
+      try { await controlRequest(session.controlUrl, session.token, '/stop', { method: 'POST' }) } catch (error) { requestError = error }
+      try { await waitForProcessesExit([session.pid, session.daemonPid]) } catch (error) {
+        throw new AgentError('ERR_PREVIEW_STOP_FAILED', requestError?.message ?? error.message, { cause: { requestError, error } })
+      }
     } else throw new AgentError('ERR_PREVIEW_STOP_FAILED', 'Preview session is not owned by this agent')
-    await rm(this.file, { force: true })
+    if ((await readJson(this.file, null))?.token === session.token) await rm(this.file, { force: true })
     return { status: 'closed', pid: session.pid, daemonPid: session.daemonPid }
   }
 

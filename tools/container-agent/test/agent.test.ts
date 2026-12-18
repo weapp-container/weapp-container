@@ -322,7 +322,7 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
     assert.match(started.url, /^http:\/\/127\.0\.0\.1:\d+\/$/)
     assert.equal((await preview.status()).status, 'ready')
   } finally {
-    await preview.stop()
+    await Promise.all([preview.stop(), preview.stop()])
   }
   assert.equal((await preview.status()).status, 'closed')
 })
