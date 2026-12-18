@@ -20,10 +20,11 @@ test('Rust package and lock versions agree before compiling a new C ABI candidat
   const manifests = Object.fromEntries(await Promise.all(crates.map(async crate => [crate,
     await readFile(new URL(`../crates/${crate}/Cargo.toml`, import.meta.url), 'utf8')])));
   const lock = await readFile(new URL('../Cargo.lock', import.meta.url), 'utf8');
-  assertCoreVersions(manifests, lock, policy.runtimeVersion);
+  const { runtimeVersion } = JSON.parse(await readFile(new URL('../tools/runtime-artifacts/policy.json', import.meta.url), 'utf8'));
+  assertCoreVersions(manifests, lock, runtimeVersion);
   for (const crate of crates) {
-    assert.throws(() => assertCoreVersions({ ...manifests, [crate]: manifests[crate].replace(policy.runtimeVersion, policy.publishedRuntimeVersion) }, lock, policy.runtimeVersion), /candidate version/);
-    assert.throws(() => assertCoreVersions(manifests, lock.replace(`name = "weapp-${crate}"\nversion = "${policy.runtimeVersion}"`, `name = "weapp-${crate}"\nversion = "${policy.publishedRuntimeVersion}"`), policy.runtimeVersion), /Cargo.lock version/);
+    assert.throws(() => assertCoreVersions({ ...manifests, [crate]: manifests[crate].replace(runtimeVersion, '0.0.0') }, lock, runtimeVersion), /candidate version/);
+    assert.throws(() => assertCoreVersions(manifests, lock.replace(`name = "weapp-${crate}"\nversion = "${runtimeVersion}"`, `name = "weapp-${crate}"\nversion = "0.0.0"`), runtimeVersion), /Cargo.lock version/);
   }
 });
 function manifest() {

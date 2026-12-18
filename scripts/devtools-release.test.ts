@@ -8,7 +8,7 @@ import { basename, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { buildDebRoot, createDmg, debianPackageVersion, msiProductCode, msiProductVersion, renderDebControl, renderMsiSource, validateInstallerSigningEnvironment } from './lib/devtools-installers.ts'
-import { collectLicenses, copyCompiler, createArchive, packageDevtools } from './package-devtools-release.ts'
+import { collectLicenses, copyCompiler, createArchive, extractArchive, packageDevtools } from './package-devtools-release.ts'
 import { createLauncher, simulatorArguments } from './devtools-launcher.ts'
 import { canonicalUpdatePayload, checkForUpdate, verifyUpdateManifest } from './lib/devtools-update.ts'
 import { inspectProject } from './devtools-compatibility.ts'
@@ -226,6 +226,19 @@ test('stable update manifest generation is deterministic over verified installer
   assert.equal(manifest.channel, 'stable')
   assert.equal(manifest.releases.length, 4)
   assert.match(manifest.signature, /^[A-Za-z0-9_-]+$/)
+})
+
+test('archive extraction keeps drive-like paths local and preserves paths with spaces', async t => {
+  const directory = await temporaryDirectory(t)
+  const source = join(directory, 'source package')
+  const output = join(directory, 'extracted package')
+  await mkdir(source)
+  await mkdir(output)
+  await writeFile(join(source, 'entry.js'), 'verified payload')
+  const name = process.platform === 'win32' ? 'renderer.tgz' : 'C:renderer.tgz'
+  execFileSync('tar', ['-czf', `./${name}`, '-C', 'source package', 'entry.js'], { cwd: directory })
+  extractArchive(join(directory, name), output)
+  assert.equal(await readFile(join(output, 'entry.js'), 'utf8'), 'verified payload')
 })
 
 test('Linux and macOS archives contain the package root and preserve relative paths', async t => {

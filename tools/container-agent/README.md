@@ -21,9 +21,9 @@ npx --package @weapp-container/agent weapp-container-agent release commit --proj
 npx --package @weapp-container/agent weapp-container-agent release publish --project <project> --version 1.0.0 --confirm --private-key /abs/path/private.key
 ```
 
-`build` uses the project compiler when available and otherwise uses the supported compiler bundled as an Agent dependency. `preview start` resolves the simulator and renderer assets from the installed platform runtime. Advanced users can override the executable with `--simulator-bin` or `WEAPP_CONTAINER_SIMULATOR_BIN`.
+`build` 优先使用项目编译器，项目未安装时使用 Agent 依赖中的受支持编译器。`preview start` 从已安装的平台运行库解析模拟器和渲染资源。需要指定模拟器时，可传入 `--simulator-bin` 或设置 `WEAPP_CONTAINER_SIMULATOR_BIN`。
 
-`build --platform <target>` runs one compiler target. It creates a container portable pack only for `weapp`; other targets return their compiler output directory for validation with the matching platform tools.
+`build --platform <target>` 编译指定平台。`weapp` 目标会生成容器 portable pack，其他目标返回编译输出目录，可交给对应平台工具验证。
 
 ## 小游戏和独立 App
 
@@ -67,7 +67,7 @@ npx --package @weapp-container/agent weapp-container-agent test run --project ./
 npx --package @weapp-container/agent weapp-container-agent preview stop --project ./my-miniprogram
 ```
 
-`preview start` owns the simulator through a loopback daemon with a random token. `preview stop` refuses to guess ownership from a stale PID. Test jobs are persisted under `.weapp-container/agent/jobs`. Add `--wait` to wait for completion and return a failing exit code when the scenario fails. The default wait is 15 minutes to include initial browser preparation. Use `--timeout-ms` to override it. Without `--wait`, the CLI returns the job ID.
+`preview start` 通过带随机令牌的本机守护进程管理模拟器。`preview stop` 会校验进程归属，过期 PID 不作为终止进程的依据。测试任务保存在 `.weapp-container/agent/jobs`。加上 `--wait` 后，命令会等待任务完成，场景失败时返回失败退出码。默认等待 15 分钟，包含首次浏览器准备时间，可用 `--timeout-ms` 调整。不加 `--wait` 时返回任务 ID。
 
 The MCP tool set also exposes project inspection, file listing, bounded source reads and atomic project-relative writes. This lets an AI client edit source, invoke a build, start a preview, drive a browser scenario, inspect durable job events, and prepare or upload a release through one project-scoped connection.
 

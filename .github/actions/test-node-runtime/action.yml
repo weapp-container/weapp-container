@@ -60,6 +60,10 @@ runs:
         WEAPP_CONTAINER_TEST_BINARY: ${{ github.workspace }}/packages/runtime/${{ inputs.package }}/bin/${{ inputs.binary }}
       run: pnpm --filter @weapp-container/node test
 
+    - name: Initialize the pinned iOS project generator
+      shell: bash
+      run: git -c url."https://github.com/".insteadOf=git@github.com: submodule update --init sdk/ios
+
     - name: Build Agent dependencies
       shell: bash
       run: pnpm --filter @weapp-container/agent... build

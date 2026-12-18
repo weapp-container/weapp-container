@@ -1,5 +1,10 @@
 {
   "name": "weapp-vite",
   "version": "7.5.0",
-  "commit": "0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e"
+  "commit": "0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e",
+  "installedCompiler": {
+    "name": "weapp-vite",
+    "version": "7.14.0",
+    "commit": "1d3628557583d75a2e70e5035cd5eb16bde5a13f"
+  }
 }

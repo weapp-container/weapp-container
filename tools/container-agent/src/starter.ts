@@ -16,7 +16,7 @@ export function starterFiles(name: string): Record<string, string> {
       name: 'company-mini-program',
       private: true,
       scripts: { ...localScripts, preview: `${localScripts.preview} --host-fixtures preview/host-fixtures.json`, prepare: 'wv prepare' },
-      devDependencies: { 'weapp-vite': compiler.version, '@weapp-container/agent': agentVersion },
+      devDependencies: { 'weapp-vite': compiler.installedCompiler.version, '@weapp-container/agent': agentVersion },
     }),
     'project.config.json': json({
       compileType: 'miniprogram',

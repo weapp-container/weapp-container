@@ -8,7 +8,7 @@
 
 ```sh
 pnpm add @weapp-container/node
-pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite@7.5.0 vitest
+pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite@7.14.0 vitest
 ```
 
 Agent 从匹配的平台运行库加载预编译模拟器和渲染资源。预览与场景测试无需 Rust 或仓库源码。浏览器测试默认无头运行，优先使用已安装的 Chrome，需要时自动下载 Chromium。可用 `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` 指定已有浏览器。

@@ -8,7 +8,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { assertDistributionIdentity, verifyDistributionArtifact } from './showcase-policy.ts';
 import { SHOWCASE_NATIVE_FONT, verifyShowcaseNativeFontArtifact } from './showcase-native-font.ts';
 
-export const SDK_RELEASE_VERSION = '0.1.0-preview.7.2';
+export const SDK_RELEASE_VERSION = '0.1.0';
 const sourceCommitPattern = /^[a-f0-9]{40}$/;
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const nativeTargets = NATIVE_TARGETS;

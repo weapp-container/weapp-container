@@ -1,6 +1,6 @@
 {
   "repository": "weapp-container/weapp-container",
-  "runtimeVersion": "0.1.0-preview.7.2",
+  "runtimeVersion": "0.1.0",
   "publishedRuntimeVersion": "0.1.0-preview.7.2",
   "abiVersion": 1,
   "contractVersion": "0.1.0-preview.7.2",

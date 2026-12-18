@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,7 +67,7 @@ try {
     const pkg = JSON.parse(await readFile(join(root, path, 'package.json'), 'utf8'));
     if (registry) dependencies[pkg.name] = 'latest';
     else {
-      const output = run('pnpm', ['pack', '--pack-destination', temp], join(root, path));
+      const output = run(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['pack', '--pack-destination', temp], join(root, path), { shell: process.platform === 'win32' });
       const archive = output.trim().split('\n').findLast(line => line.endsWith('.tgz'));
       assert.ok(archive, output);
       dependencies[pkg.name] = `file:${resolve(root, path, archive)}`;
@@ -97,6 +97,8 @@ try {
     assert.equal(preview.status, 'ready');
     const session = JSON.parse(await readFile(join(project, '.weapp-container/preview.json'), 'utf8'));
     const tools = JSON.parse(await readFile(join(project, '.weapp-container/preview/toolchain.json'), 'utf8'));
+    assert.match(tools.watchAdapter, /simulator-watch\.mjs$/);
+    run(process.execPath, ['--check', tools.watchAdapter], project);
     for (const path of [tools.packer, tools.watchAdapter, tools.compiler, tools.rendererAssets]) {
       assert.ok(path.includes('node_modules'), `Consumer used a source resource ${path}`);
       assert.ok(!path.startsWith(root), `Consumer used this checkout ${path}`);
@@ -138,6 +140,13 @@ try {
 } catch (error) {
   report.status = 'failed';
   report.error = error.stack ?? String(error);
+  report.diagnostics = [];
+  for (const project of ownedProjects) {
+    const directory = join(project, '.weapp-container/preview');
+    for (const file of await readdir(directory).catch(() => [])) {
+      if (file.endsWith('.log')) report.diagnostics.push({ project: project.slice(temp.length + 1), file, log: await readFile(join(directory, file), 'utf8') });
+    }
+  }
   failure = error;
 } finally {
   const cleanupErrors = [];

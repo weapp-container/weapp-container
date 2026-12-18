@@ -8,7 +8,7 @@ Use Node.js `24.22.2+` (24.x). Install the tools in the project with optional de
 
 ```sh
 pnpm add @weapp-container/node
-pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite@7.5.0 vitest
+pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite@7.14.0 vitest
 ```
 
 The Agent resolves a prebuilt simulator and renderer assets from the matching platform runtime. Preview and scenario tests require no Rust or source checkout. Browser tests run headlessly, prefer installed Chrome and download Chromium when needed. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use an existing browser.

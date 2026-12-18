@@ -14,7 +14,7 @@ export async function installedToolchain(directory: string, compiler: string) {
   await writeFile(manifestPath, JSON.stringify({
     schemaVersion: 1,
     packer: packageRequire.resolve('@weapp-container/container-manifest/cli'),
-    watchAdapter: join(packageRoot, 'dist/toolchain/simulator-watch.ts'),
+    watchAdapter: join(packageRoot, 'dist/toolchain/simulator-watch.mjs'),
     compiler,
     rendererAssets: runtime.rendererAssets,
   }, null, 2) + '\n', { mode: 0o600 })

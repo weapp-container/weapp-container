@@ -92,6 +92,15 @@ function run(command, args, cwd = root) {
   return execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 ** 2 }).trim()
 }
 
+export function extractArchive(archive, destination, { compressed = true, stripComponents = 0 } = {}) {
+  // GNU tar treats a colon in -f as a remote host. Keep the archive operand
+  // explicitly relative, including when the caller supplies a Windows drive.
+  const directory = dirname(archive)
+  run('tar', [compressed ? '-xzf' : '-xf', `./${basename(archive)}`,
+    ...(stripComponents ? [`--strip-components=${stripComponents}`] : []),
+    '-C', relative(directory, destination) || '.'], directory)
+}
+
 async function packageJson(directory) {
   return JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
 }
@@ -149,7 +158,7 @@ async function downloadPackage(name, version, temporaryRoot) {
   }
   await writeFile(archivePath, archive)
   await mkdir(source, { recursive: true })
-  run('tar', ['-xzf', archivePath, '--strip-components=1', '-C', source])
+  extractArchive(archivePath, source, { stripComponents: 1 })
   await rm(archivePath, { force: true })
   return source
 }
@@ -328,7 +337,7 @@ export async function prepareRendererAssets(targetRoot, temporaryRoot, suppliedA
   const archive = join(temporaryRoot, 'canvaskit.tgz')
   const archiveBytes = await fetchBytes(`https://registry.npmjs.org/canvaskit-wasm/-/canvaskit-wasm-${CANVASKIT_VERSION}.tgz`)
   await writeFile(archive, archiveBytes)
-  run('tar', ['-xzf', archive, '-C', temporaryRoot])
+  extractArchive(archive, temporaryRoot)
   const output = join(targetRoot, 'artifacts/dual-renderer-dev-assets')
   for (const value of Object.values(CANVASKIT)) await mkdir(dirname(join(output, value.path)), { recursive: true })
   const canvasSource = join(temporaryRoot, 'package')
@@ -361,8 +370,7 @@ async function prepareNode(targetRoot, target, temporaryRoot, suppliedNode) {
       const archiveName = `node-v${NODE_VERSION}-${nodeTarget}.${info.archive}`
       const archive = join(temporaryRoot, archiveName)
       await writeFile(archive, await fetchBytes(`https://nodejs.org/dist/v${NODE_VERSION}/${archiveName}`))
-      if (info.archive === 'zip') run('tar', ['-xf', archive, '-C', temporaryRoot])
-      else run('tar', ['-xzf', archive, '-C', temporaryRoot])
+      extractArchive(archive, temporaryRoot, { compressed: info.archive !== 'zip' })
       source = join(temporaryRoot, `node-v${NODE_VERSION}-${nodeTarget}`)
     }
     if (index === 0) await copyNodeRuntime(source, destination, info.archive === 'zip')
