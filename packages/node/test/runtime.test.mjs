@@ -8,7 +8,11 @@ let artifact;
 before(async () => { artifact = await packArtifact({ projectPath: fileURLToPath(new URL('./fixture/', import.meta.url)) }); });
 after(async () => { if (artifact) await disposeArtifact(artifact); });
 async function launch(t, options = {}) {
-  const container = await createContainer({ pack: artifact.packPath, artifact, ...options });
+  // Runtime behavior tests do not exercise the default guest execution budget.
+  // Leave room for process contention in the full release suite.
+  const container = await createContainer({
+    pack: artifact.packPath, artifact, turnTimeoutMs: 5000, ...options,
+  });
   t.after(() => container.dispose());
   return container;
 }
