@@ -62,7 +62,9 @@ runs:
 
     - name: Initialize the pinned iOS project generator
       shell: bash
-      run: git -c url."https://github.com/".insteadOf=git@github.com: submodule update --init sdk/ios
+      run: |
+        git -c url."https://github.com/".insteadOf=git@github.com: \
+          submodule update --init sdk/ios
 
     - name: Build Agent dependencies
       shell: bash
