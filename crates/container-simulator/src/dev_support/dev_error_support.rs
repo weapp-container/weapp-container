@@ -753,6 +753,24 @@ fn resolve_wv_bin(wv_bin: &Path, workspace_root: &Path) -> PathBuf {
     }
 }
 
+/// `std::fs::canonicalize` returns verbatim (`\\?\\`) paths on Windows.
+/// Node's path tooling treats that spelling as a POSIX-looking `/?/C:/...`
+/// path when it crosses the process boundary, so pass a conventional Win32
+/// spelling to the JavaScript compiler and watcher.
+fn command_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let value = path.to_string_lossy();
+        if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = value.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
 fn watch_adapter_command(
     node_bin: &Path,
     wv_bin: &Path,
@@ -761,19 +779,21 @@ fn watch_adapter_command(
     output: &Path,
     toolchain: Option<&crate::development_toolchain::DevelopmentToolchain>,
 ) -> Command {
-    let mut command = Command::new(node_bin);
+    let mut command = Command::new(command_path(node_bin));
     command
         .arg(
             toolchain
-                .map(|value| value.watch_adapter.clone())
-                .unwrap_or_else(|| workspace_root.join("scripts/simulator-watch.ts")),
+                .map(|value| command_path(&value.watch_adapter))
+                .unwrap_or_else(|| {
+                    command_path(&workspace_root.join("scripts/simulator-watch.ts"))
+                }),
         )
         .arg("--project")
-        .arg(project)
+        .arg(command_path(project))
         .arg("--wv-bin")
-        .arg(resolve_wv_bin(wv_bin, workspace_root))
+        .arg(command_path(&resolve_wv_bin(wv_bin, workspace_root)))
         .arg("--output-root")
-        .arg(output);
+        .arg(command_path(output));
     command
 }
 

@@ -562,6 +562,19 @@ fn watch_command_uses_public_api_receipt_adapter() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn command_paths_strip_verbatim_windows_prefix_before_node_boundary() {
+    assert_eq!(
+        command_path(Path::new(r"\\?\C:\Users\runner\project")),
+        PathBuf::from(r"C:\Users\runner\project")
+    );
+    assert_eq!(
+        command_path(Path::new(r"\\?\UNC\server\share\project")),
+        PathBuf::from(r"\\server\share\project")
+    );
+}
+
 #[test]
 fn project_output_resolution_rejects_absolute_and_parent_paths() {
     let project = Path::new("/tmp/weapp-project");
