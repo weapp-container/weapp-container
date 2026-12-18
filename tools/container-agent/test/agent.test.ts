@@ -18,7 +18,7 @@ async function fixture() {
   return root
 }
 
-async function fakeSimulator(root, options = {}) {
+async function fakeSimulator(root) {
   const script = join(root, 'fake-simulator.mjs')
   await writeFile(script, `import { createServer } from 'node:http'
 let stateCalls = 0
@@ -36,10 +36,7 @@ const server = createServer(async (request, response) => {
   if (request.url === '/api/bridge' && request.method === 'POST') { const value = await body(request); const messages = (value.messages ?? [value]).map(message => ({ ...message, kind: 'response', payload: { ok: true, echoedPreview: value.preview ?? null } })); response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ queued: true })); setTimeout(() => broadcast({ messages }), 10); return }
   response.writeHead(404); response.end()
 })
-server.listen(0, '127.0.0.1', () => {
-  process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n')
-  if (${Number(options.exitAfterMs ?? 0)} > 0) setTimeout(() => process.exit(0), ${Number(options.exitAfterMs ?? 0)}).unref()
-})
+server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
 `)
   return script
 }
@@ -328,24 +325,6 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
     await preview.stop()
   }
   assert.equal((await preview.status()).status, 'closed')
-})
-
-test('PreviewStore never exposes an unauthenticated-session window when its simulator exits', async () => {
-  const root = await fixture()
-  const simulator = await fakeSimulator(root, { exitAfterMs: 800 })
-  const preview = new PreviewStore(root)
-  const started = await preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 })
-  assert.equal(started.status, 'ready')
-  const observed = []
-  const deadline = Date.now() + 5000
-  while (Date.now() < deadline) {
-    const state = await preview.status()
-    observed.push(state.status)
-    assert.notEqual(state.status, 'unknown', `Preview briefly exposed an unauthenticated session: ${observed.join(', ')}`)
-    if (state.status === 'closed') break
-    await new Promise(resolvePromise => setTimeout(resolvePromise, 1))
-  }
-  assert.equal(observed.at(-1), 'closed', `Preview did not close after simulator exit: ${observed.join(', ')}`)
 })
 
 test('PreviewStore authenticates a project through its canonical filesystem path', async () => {

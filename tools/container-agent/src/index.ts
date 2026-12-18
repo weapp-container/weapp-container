@@ -441,11 +441,6 @@ async function controlRequest(url, token, path, options = {}) {
   return value
 }
 
-async function removeOwnedPreviewSession(sessionPath, token) {
-  const session = await readJson(sessionPath, null)
-  if (session?.token === token) await rm(sessionPath, { force: true })
-}
-
 function ownedToken(value, expected) {
   const actual = Buffer.from(String(value ?? ''))
   const target = Buffer.from(String(expected ?? ''))
@@ -522,17 +517,11 @@ export async function runPreviewDaemon(options) {
     serverClosing = true
     server.close()
   }
-  let childClosed = false
-  child.once('close', () => {
-    childClosed = true
-    void removeOwnedPreviewSession(sessionPath, token).finally(closeServer)
-  })
-  const handleSignal = () => { void terminate().then(() => removeOwnedPreviewSession(sessionPath, token)).finally(closeServer) }
+  const handleSignal = () => { void terminate().finally(closeServer) }
   process.once('SIGINT', handleSignal)
   process.once('SIGTERM', handleSignal)
   try {
     await waitUntilReady()
-    if (childClosed) throw new AgentError('ERR_PREVIEW_START_FAILED', 'Simulator exited before the preview control endpoint started')
     server = createServer(async (request, response) => {
       if (!ownedToken(request.headers['x-weapp-container-token'], token)) {
         response.writeHead(401, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'unauthorized' })); return
@@ -544,7 +533,7 @@ export async function runPreviewDaemon(options) {
       }
       if (request.url === '/stop' && request.method === 'POST') {
         response.writeHead(202, { 'content-type': 'application/json' }); response.end(JSON.stringify({ stopping: true }));
-        await terminate(); await removeOwnedPreviewSession(sessionPath, token); closeServer(); return
+        await terminate(); closeServer(); return
       }
       response.writeHead(404, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'not found' }))
     })
@@ -552,10 +541,7 @@ export async function runPreviewDaemon(options) {
     const address = server.address()
     const session = { schemaVersion: 2, pid: child.pid, daemonPid: process.pid, controlUrl: `http://127.0.0.1:${address.port}/`, url, project: root, packDirectory: options.packDirectory ?? null, logPath, token, startedAt }
     await writeJson(sessionPath, session)
-    if (childClosed) {
-      await removeOwnedPreviewSession(sessionPath, token)
-      throw new AgentError('ERR_PREVIEW_START_FAILED', 'Simulator exited while the preview control endpoint started')
-    }
+    child.once('close', () => { closeServer(); void rm(sessionPath, { force: true }) })
     await new Promise(resolvePromise => server.once('close', resolvePromise))
   } catch (error) {
     await writeJson(errorPath, { code: error?.code ?? 'ERR_PREVIEW_START_FAILED', message: error?.message ?? String(error) }).catch(() => {})
@@ -565,8 +551,7 @@ export async function runPreviewDaemon(options) {
     process.removeListener('SIGTERM', handleSignal)
     await terminate()
     log.end()
-    await removeOwnedPreviewSession(sessionPath, token)
-    closeServer()
+    await rm(sessionPath, { force: true })
   }
 }
 
