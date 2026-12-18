@@ -89,6 +89,10 @@ try {
     const pkg = JSON.parse(await readFile(manifest, 'utf8'));
     pkg.devDependencies = { ...pkg.devDependencies, ...dependencies };
     pkg.overrides = overrides;
+    // Windows CI provisions the native simulator while several Rust matrix
+    // jobs compete for disk and CPU. Give this consumer readiness smoke more
+    // headroom than the interactive CLI's ordinary two-minute default.
+    pkg.scripts.preview = `${pkg.scripts.preview} --timeout-ms 300000`;
     await writeFile(manifest, JSON.stringify(pkg, null, 2));
     run(npm, ['install', '--no-audit', '--no-fund'], project, { shell: process.platform === 'win32' });
     JSON.parse(script(project, 'build'));
