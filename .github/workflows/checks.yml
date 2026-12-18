@@ -105,8 +105,8 @@ jobs:
   # requests run the three common platforms; the other five stay skipped,
   # which keeps their existing check names from blocking branch protection.
   # main, merge queue, and manual runs execute every target.
-  # GitHub-hosted macos-15 is cancelled after about 15 minutes when no
-  # machine is acquired, before any step runs. Ask again twice. The check
+  # GitHub-hosted macos-15 can be cancelled or abandoned after about 15 minutes
+  # when no machine is acquired, before any step runs. Ask again twice. The check
   # name stays on the final job so a capacity cancel does not replace a
   # real test failure, and a later successful attempt still reports success.
   node-runtime-darwin-arm64-attempt:
@@ -128,7 +128,7 @@ jobs:
   node-runtime-darwin-arm64-retry:
     name: Node test runtime (aarch64-apple-darwin) retry
     needs: [changes, node-runtime-darwin-arm64-attempt]
-    if: always() && needs.changes.outputs.heavy == 'true' && needs.node-runtime-darwin-arm64-attempt.result == 'cancelled'
+    if: always() && needs.changes.outputs.heavy == 'true' && (needs.node-runtime-darwin-arm64-attempt.result == 'cancelled' || needs.node-runtime-darwin-arm64-attempt.result == 'abandoned')
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -144,7 +144,7 @@ jobs:
   node-runtime-darwin-arm64-retry-2:
     name: Node test runtime (aarch64-apple-darwin) retry 2
     needs: [changes, node-runtime-darwin-arm64-attempt, node-runtime-darwin-arm64-retry]
-    if: always() && needs.changes.outputs.heavy == 'true' && needs.node-runtime-darwin-arm64-attempt.result == 'cancelled' && needs.node-runtime-darwin-arm64-retry.result == 'cancelled'
+    if: always() && needs.changes.outputs.heavy == 'true' && (needs.node-runtime-darwin-arm64-attempt.result == 'cancelled' || needs.node-runtime-darwin-arm64-attempt.result == 'abandoned') && (needs.node-runtime-darwin-arm64-retry.result == 'cancelled' || needs.node-runtime-darwin-arm64-retry.result == 'abandoned')
     runs-on: macos-15
     timeout-minutes: 60
     steps:
