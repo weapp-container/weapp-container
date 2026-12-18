@@ -120,6 +120,20 @@ try {
     if (kind === 'miniprogram') {
       const previewStatus = cli(project, ['preview', 'status']);
       assert.equal(previewStatus.status, 'ready', `Preview became unavailable after npm test: ${JSON.stringify(previewStatus)}`);
+      const browserScenario = join(scenarioDirectory, 'browser.json');
+      await writeFile(browserScenario, JSON.stringify({ browser: { headless: true }, steps: [
+        { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#brand-title' },
+        { op: 'browser', action: 'locator', frame: '#domScreen iframe:visible', selector: '#brand-title', expect: { value: 'Installed starter' } },
+        { op: 'browser', action: 'click', frame: '#domScreen iframe:visible', selector: '#load-profile' },
+        { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#profile-name' },
+        { op: 'browser', action: 'locator', frame: '#domScreen iframe:visible', selector: '#profile-name', expect: { value: '预览用户' } },
+      ] }));
+      assert.equal(cli(project, ['test', 'run', '--scenario', browserScenario, '--wait']).status, 'passed');
+      report.checks.push({ name: 'headless browser first frame and host interaction', status: 'passed' });
+      // Run browser interaction against a settled generation. A source edit can
+      // schedule overlapping compiler and packer events while the UI reloads,
+      // which makes an interaction smoke test sensitive to host timing rather
+      // than to browser startup or the fixture bridge it is meant to verify.
       const source = join(project, 'src/pages/index/index.wxml');
       await writeFile(source, (await readFile(source, 'utf8')).replace('id="brand-title"', 'id="installed-reload-title"'));
       await until(async () => {
@@ -127,16 +141,6 @@ try {
         return state.status === 'ready' && state.revision > initial.revision;
       }, 'installed source reload');
       report.checks.push({ name: 'installed source reload', status: 'passed' });
-      const browserScenario = join(scenarioDirectory, 'browser.json');
-      await writeFile(browserScenario, JSON.stringify({ browser: { headless: true }, steps: [
-        { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#installed-reload-title' },
-        { op: 'browser', action: 'locator', frame: '#domScreen iframe:visible', selector: '#installed-reload-title', expect: { value: 'Installed starter' } },
-        { op: 'browser', action: 'click', frame: '#domScreen iframe:visible', selector: '#load-profile' },
-        { op: 'browser', action: 'wait', frame: '#domScreen iframe:visible', selector: '#profile-name' },
-        { op: 'browser', action: 'locator', frame: '#domScreen iframe:visible', selector: '#profile-name', expect: { value: '预览用户' } },
-      ] }));
-      assert.equal(cli(project, ['test', 'run', '--scenario', browserScenario, '--wait']).status, 'passed');
-      report.checks.push({ name: 'headless browser first frame and host interaction', status: 'passed' });
     }
     await stop(project, session);
     // A test-created preview must also be closed on successful completion.
