@@ -734,9 +734,9 @@ async function waitForPreviewReady(preview, timeoutMs = DEFAULT_TIMEOUT_MS, sign
   let lastState
   while (Date.now() < deadline) {
     if (signal?.aborted) throw signal.reason ?? new AgentError('ERR_CANCELLED', 'Preview readiness wait cancelled')
+    const state = await preview.status()
     const failure = await readJson(`${preview.file}.error`, null)
     if (failure) throw new AgentError(failure.code ?? 'ERR_PREVIEW_START_FAILED', failure.message ?? 'Preview daemon failed')
-    const state = await preview.status()
     lastState = state
     if (state.status === 'ready') return state
     if (state.status === 'unknown') throw new AgentError('ERR_PREVIEW_STATE_UNKNOWN', state.reason ?? 'Preview state is unknown')

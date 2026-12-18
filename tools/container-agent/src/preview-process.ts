@@ -15,7 +15,10 @@ export async function processRunning(pid: number, options: {
     try {
       const stat = await (options.read ?? (path => readFile(path, 'utf8')))(`/proc/${pid}/stat`)
       if (stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) === 'Z') return false
-    } catch (error) { if (error.code !== 'ENOENT') throw error }
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ESRCH') return false
+      throw error
+    }
   }
   return true
 }

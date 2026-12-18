@@ -12,6 +12,10 @@ it('distinguishes running, exited, inaccessible and zombie processes without ter
   assert.equal(await processRunning(123, { kill: () => { throw Object.assign(new Error(), { code: 'ESRCH' }) } }), false)
   assert.equal(await processRunning(undefined as unknown as number, { kill }), false)
   assert.deepEqual(calls, [[123, 0], [123, 0]])
+  for (const code of ['ENOENT', 'ESRCH']) {
+    assert.equal(await processRunning(123, { platform: 'linux', kill, read: async () => { throw Object.assign(new Error(), { code }) } }), false)
+  }
+  await assert.rejects(processRunning(123, { platform: 'linux', kill, read: async () => { throw Object.assign(new Error(), { code: 'EACCES' }) } }), { code: 'EACCES' })
 })
 
 it('waits for owned child process exit before returning', async () => {
