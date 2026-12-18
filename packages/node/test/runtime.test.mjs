@@ -14,7 +14,9 @@ async function launch(t, options = {}) {
 }
 
 test('real QuickJS drives View events, bubbling, input and data', async t => {
-  const container = await launch(t);
+  // This test covers event behavior, not the default execution budget. Keep
+  // enough headroom for the same fixture under parallel CI load.
+  const container = await launch(t, { turnTimeoutMs: 5000 });
   const page = await container.renderPage('/pages/counter/index');
   await (await page.query('#increment')).tap();
   assert.equal(await page.data('count'), 1);
