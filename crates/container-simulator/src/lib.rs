@@ -49,6 +49,7 @@ pub mod web_control;
 pub mod presentation;
 
 pub mod dev;
+pub mod development_toolchain;
 
 /// The shared, explicitly configured Browser Worker development loop. Owns
 /// preparation, publication and the original authenticated shutdown barriers.

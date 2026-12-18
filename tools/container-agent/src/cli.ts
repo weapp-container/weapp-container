@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // @ts-nocheck
 import process from 'node:process'
+import { DEFAULT_CLI_JOB_TIMEOUT_MS, waitForCliJob } from './cli-job.ts'
 import { buildNativeApp, callTool, createProject, exportApp, initProject, inspectProject, listReleases, prepareRelease, stageReleasePreview, commitRelease, rollbackRelease, publishRelease, runPreviewDaemon, serveMcp } from './index.ts'
 
 function usage() {
@@ -14,7 +15,7 @@ Commands:
   app export --platform android|ios (--pack <dir>|--project <dir> --version <version>) --out <dir> --bundle-id <id> --name <name> [--sdk-version <version>|--ios-sdk <dir>]
   app build --project <exported-dir> --out <dir> [--android-keystore <file> --android-key-alias <alias>|--ios-export-options <plist> [--ios-team <id>] [--ios-archive-xcconfig <file>]]
   preview start|status|stop --project <dir> [--game-dir <dir>|--pack <dir>] [--host-fixtures <file>] [--simulator-bin <file>]
-  test run --project <dir> --scenario <file>
+  test run --project <dir> --scenario <file> [--wait]
   release prepare|commit|list|rollback|publish --project <dir> [--version <version>] [--game-dir <dir>]
   release preview --project <dir> --version <version> --out <preview-dir>
   job status|events|cancel --project <dir> --job <id>
@@ -90,6 +91,7 @@ try {
     if (args[1] !== 'run') throw new Error('test requires run')
     const scenario = JSON.parse(await (await import('node:fs/promises')).readFile(value(args, '--scenario', undefined), 'utf8'))
     result = await callTool('container_test_start', { projectPath: project, scenario })
+    if (args.includes('--wait')) result = await waitForCliJob(result, (tool, args) => callTool(tool, { projectPath: project, ...args }), Number(value(args, '--timeout-ms', String(DEFAULT_CLI_JOB_TIMEOUT_MS))))
     } else if (command === 'release') {
     const action = args[1]
     const version = value(args, '--version', undefined)

@@ -2,7 +2,7 @@
 
 **简体中文** · [English](rust-crate-release.en.md)
 
-首发版本为 `0.1.0-preview.7.2`。公开入口是 Rust API 包
+稳定发行版本为 `0.1.0`。公开入口是 Rust API 包
 `weapp-container-sdk` 和 C ABI 包 `weapp-container-sdk-ffi`。发布集合还包含
 IR、Core、Bridge、QuickJS、V8、Skia renderer 和 Runtime。各包共享同一版本。
 平台 host 和 Simulator 随源码或各自的发行渠道交付。
@@ -12,12 +12,12 @@ IR、Core、Bridge、QuickJS、V8、Skia renderer 和 Runtime。各包共享同�
 对应版本发布后，在应用中添加 Rust SDK。现有 Rust 代码继续用 `container_sdk` 导入。
 
 ```sh
-cargo add 'weapp-container-sdk@=0.1.0-preview.7.2' --rename container-sdk
+cargo add 'weapp-container-sdk@=0.1.0' --rename container-sdk
 ```
 
 SDK 默认启用 QuickJS。在 `cargo add` 命令中追加
 `--no-default-features --features v8-native` 可启用 V8，构建时会下载对应的 V8 原生归档。
-通过 `cargo add 'weapp-container-sdk-ffi@=0.1.0-preview.7.2'` 接入 FFI。它默认启用 QuickJS 和 Skia，随包携带
+通过 `cargo add 'weapp-container-sdk-ffi@=0.1.0'` 接入 FFI。它默认启用 QuickJS 和 Skia，随包携带
 `include/weapp_container_sdk.h` 和 `include/weapp_container_sdk_gl.h`，
 库名为 `weapp_container_sdk`。构建需要 Rust 和目标平台的 C/C++ 工具链。
 发布检查在 Linux x86_64 构建并运行 Rust 消费者和 C ABI 探针。

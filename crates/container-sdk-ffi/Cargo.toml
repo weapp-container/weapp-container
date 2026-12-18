@@ -1,6 +1,6 @@
 [package]
 name = "weapp-container-sdk-ffi"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -27,8 +27,8 @@ view-batch-diagnostics = ["container-sdk/view-batch-diagnostics"]
 android-view-atrace = ["view-batch-diagnostics", "container-sdk/android-view-atrace"]
 
 [dependencies]
-container-sdk = { path = "../container-sdk", package = "weapp-container-sdk", version = "=0.1.0-preview.7.2", default-features = false }
-container-render-skia = { path = "../container-render-skia", package = "weapp-container-render-skia", version = "=0.1.0-preview.7.2", default-features = false }
+container-sdk = { path = "../container-sdk", package = "weapp-container-sdk", version = "=0.1.0", default-features = false }
+container-render-skia = { path = "../container-render-skia", package = "weapp-container-render-skia", version = "=0.1.0", default-features = false }
 serde_json.workspace = true
 
 [dev-dependencies]

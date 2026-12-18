@@ -281,7 +281,15 @@ impl DevSupervisor {
         }
         let child = match spawn_pack_output(
             &self.config.node_bin,
-            &self.workspace_root,
+            &self
+                .config
+                .toolchain
+                .as_ref()
+                .map(|value| value.packer.clone())
+                .unwrap_or_else(|| {
+                    self.workspace_root
+                        .join("tools/container-manifest/bin/container-pack.mjs")
+                }),
             &files.snapshot.path,
             &files.staging,
             &files.snapshot.compiler_commit,
@@ -827,5 +835,4 @@ impl DevSupervisor {
         self.browser_runtime = None;
         Ok(true)
     }
-
 }

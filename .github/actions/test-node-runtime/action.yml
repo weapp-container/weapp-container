@@ -59,3 +59,11 @@ runs:
       env:
         WEAPP_CONTAINER_TEST_BINARY: ${{ github.workspace }}/packages/runtime/${{ inputs.package }}/bin/${{ inputs.binary }}
       run: pnpm --filter @weapp-container/node test
+
+    - name: Build Agent dependencies
+      shell: bash
+      run: pnpm --filter @weapp-container/agent... build
+
+    - name: Test detached Agent installation
+      shell: bash
+      run: pnpm agent:install:test

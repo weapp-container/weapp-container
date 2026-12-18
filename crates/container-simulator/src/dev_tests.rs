@@ -540,6 +540,7 @@ fn watch_command_uses_public_api_receipt_adapter() {
         Path::new("/tmp/workspace"),
         Path::new("/tmp/reference-app"),
         Path::new("/tmp/reference-app/dist"),
+        None,
     );
     let args = command
         .get_args()

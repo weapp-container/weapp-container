@@ -87,3 +87,12 @@ WEAPP_CONTAINER_TEST_BINARY="$PWD/target/debug/weapp-test-host" node packages/no
 ```
 
 探针会打包并运行一个无依赖的原生页面，检查画布节点和尺寸。有 `getContext` 时才尝试 2D 像素读回，否则报告 `paint: null`。探针另用 `NodeHandle.trigger(type, detail)` 向普通 `view` 派发 `touchstart`、`touchmove`、`touchend`、`touchcancel`，确认 `event.detail.changedTouches` 保留触点；这不验证真机坐标或游戏画布的触摸。追加 `--require-2d` 时，只有读回期望的填色和清除像素才通过。
+
+## 安装后的预览工具
+
+`@weapp-container/agent` 通过 `@weapp-container/node/runtime` 解析已安装的模拟器、测试进程和渲染资源。`resolveRuntimeTools()` 核对包标识、文件哈希和资源完整性后返回绝对路径及源码提交。安装时保留可选依赖，平台包缺失和安装损坏会返回不同错误。
+
+```js
+import { resolveRuntimeTools } from '@weapp-container/node/runtime'
+const { simulator, testHost, rendererAssets, sourceCommit } = resolveRuntimeTools()
+```

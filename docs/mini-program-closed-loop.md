@@ -4,19 +4,16 @@
 
 ## 1. 安装
 
-以下命令适用于相关包已发布到 npm 的版本。当前可在仓库根目录执行 `pnpm install --frozen-lockfile`、`pnpm build` 和 `pnpm simulator:build`，并用 `pnpm container:agent <命令> --project <项目目录>` 从源码运行 CLI。Vite 与 Vitest 包的本地 tarball 验证入口为 `pnpm testing:install:test`。
-
-使用 npm 已发布的版本时，在小程序项目根目录执行：
+使用 Node.js `24.22.2+`（24.x），在项目中安装工具，并保留可选依赖。
 
 ```sh
 pnpm add @weapp-container/node
-pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite vitest
-pnpm exec playwright install chromium
+pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite@7.5.0 vitest
 ```
 
-Node 版本应为 `22.23.4+` 或 `24.22.1+`。`weapp-vite` 必须安装在小程序项目中，因为默认 artifact 工厂会从项目根目录解析 `weapp-vite/test`。
+Agent 从匹配的平台运行库加载预编译模拟器和渲染资源。预览与场景测试无需 Rust 或仓库源码。浏览器测试默认无头运行，优先使用已安装的 Chrome，需要时自动下载 Chromium。可用 `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` 指定已有浏览器。
 
-预览和发布前的运行时 smoke 需要单独准备 `weapp-simulator`。设置 `WEAPP_CONTAINER_SIMULATOR_BIN` 指向该可执行文件，或在预览命令中传入 `--simulator-bin`。
+Node SDK 的默认 artifact 工厂仍从项目中解析 `weapp-vite/test`，因此 Vite/Vitest 集成需要项目级编译器依赖。使用 `test run --wait` 等待场景完成并取得对应退出码。全新项目可直接按[厂商快速开始](vendor-onboarding.md)创建。
 
 ### 用 Agent 查询小程序源码（可选）
 

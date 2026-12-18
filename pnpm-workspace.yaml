@@ -6,6 +6,7 @@ versioning:
   changelog:
     storage: repository
 allowBuilds:
+  '@swc/core': false
   esbuild: true
 overrides:
   katex@<0.18.2: 0.18.2

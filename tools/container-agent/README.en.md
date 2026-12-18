@@ -2,38 +2,38 @@
 
 MCP server and CLI for mini-program development. See the [vendor quickstart](https://github.com/weapp-container/weapp-container/blob/main/docs/vendor-onboarding.en.md) for standalone installation, branded projects, and host integration.
 
-Run `npx playwright install chromium` before running browser scenario tests.
+Use Node.js `24.22.2+` (24.x) with optional dependencies enabled. The package includes a platform-specific QuickJS runtime, simulator and pinned renderer assets. Rust is unnecessary. Browser scenarios run headlessly, use installed Chrome when available, and download Chromium on first use when needed. Downloads require network access. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use a specific browser.
 
 ## CLI
 
 ```sh
-npx weapp-container-agent init --project <project>
-npx weapp-container-agent create --project <new-project> --name <display-name>
-npx weapp-container-agent inspect --project <project>
-npx weapp-container-agent build --project <project> --out <pack-directory>
-npx weapp-container-agent preview start --project <project> --simulator-bin /abs/path/weapp-simulator
-npx weapp-container-agent preview status --project <project>
-npx weapp-container-agent preview stop --project <project>
-npx weapp-container-agent test run --project <project> --scenario scenario.json
-npx weapp-container-agent job status --project <project> --job <job-id>
-npx weapp-container-agent release prepare --project <project> --version 1.0.0
-npx weapp-container-agent release commit --project <project> --version 1.0.0 --confirm
-npx weapp-container-agent release publish --project <project> --version 1.0.0 --confirm --private-key /abs/path/private.key
+npx --package @weapp-container/agent weapp-container-agent init --project <project>
+npx --package @weapp-container/agent weapp-container-agent create --project <new-project> --name <display-name>
+npx --package @weapp-container/agent weapp-container-agent inspect --project <project>
+npx --package @weapp-container/agent weapp-container-agent build --project <project> --out <pack-directory>
+npx --package @weapp-container/agent weapp-container-agent preview start --project <project>
+npx --package @weapp-container/agent weapp-container-agent preview status --project <project>
+npx --package @weapp-container/agent weapp-container-agent preview stop --project <project>
+npx --package @weapp-container/agent weapp-container-agent test run --project <project> --scenario scenario.json --wait
+npx --package @weapp-container/agent weapp-container-agent job status --project <project> --job <job-id>
+npx --package @weapp-container/agent weapp-container-agent release prepare --project <project> --version 1.0.0
+npx --package @weapp-container/agent weapp-container-agent release commit --project <project> --version 1.0.0 --confirm
+npx --package @weapp-container/agent weapp-container-agent release publish --project <project> --version 1.0.0 --confirm --private-key /abs/path/private.key
 ```
 
-`build` uses the project's `weapp-vite` installation. `preview start` uses a locally built simulator from this repository, or the executable passed with `--simulator-bin` / `WEAPP_CONTAINER_SIMULATOR_BIN` when installed as a package.
+`build` uses the project compiler when available and otherwise uses the supported compiler bundled as an Agent dependency. `preview start` resolves the simulator and renderer assets from the installed platform runtime. Advanced users can override the executable with `--simulator-bin` or `WEAPP_CONTAINER_SIMULATOR_BIN`.
 
 `build --platform <target>` runs one compiler target. It creates a container portable pack only for `weapp`; other targets return their compiler output directory for validation with the matching platform tools.
 
 ## Mini-games and standalone apps
 
 ```sh
-npx weapp-container-agent create --kind minigame --project ./tap-game --name 'Tap Game'
-npx weapp-container-agent build --project ./tap-game --out ./tap-game-pack
-npx weapp-container-agent preview start --project ./tap-game --simulator-bin /abs/path/weapp-simulator
-npx weapp-container-agent preview stop --project ./tap-game
-npx weapp-container-agent app export --platform android --pack ./tap-game-pack --out ./tap-game-android --bundle-id dev.example.tapgame --name 'Tap Game'
-npx weapp-container-agent app export --platform ios --pack ./tap-game-pack --out ./tap-game-ios --bundle-id dev.example.tapgame --name 'Tap Game' --ios-sdk /abs/path/WeappContainer
+npx --package @weapp-container/agent weapp-container-agent create --kind minigame --project ./tap-game --name 'Tap Game'
+npx --package @weapp-container/agent weapp-container-agent build --project ./tap-game --out ./tap-game-pack
+npx --package @weapp-container/agent weapp-container-agent preview start --project ./tap-game
+npx --package @weapp-container/agent weapp-container-agent preview stop --project ./tap-game
+npx --package @weapp-container/agent weapp-container-agent app export --platform android --pack ./tap-game-pack --out ./tap-game-android --bundle-id dev.example.tapgame --name 'Tap Game'
+npx --package @weapp-container/agent weapp-container-agent app export --platform ios --pack ./tap-game-pack --out ./tap-game-ios --bundle-id dev.example.tapgame --name 'Tap Game' --ios-sdk /abs/path/WeappContainer
 ```
 
 For an existing game engine project, use `--game-dir <directory>` with `build`, `preview start`, or `release prepare` to provide the WeChat output containing `game.json` and `game.js`. Game preview builds a pack on startup. Restart the preview to apply edits.
@@ -47,9 +47,9 @@ Archiving uses `--ios-team` or the `teamID` in `ExportOptions.plist`. For manual
 Before delivering a test IPA, the build checks the Apple signature, signed application identifier, and the provisioning profile's expiration, device distribution eligibility, and certificate authorization. For development and testing distribution, confirm that the profile includes the target iPhone before installing.
 
 ```sh
-npx weapp-container-agent app build --project ./tap-game-android --out ./android-delivery \
+npx --package @weapp-container/agent weapp-container-agent app build --project ./tap-game-android --out ./android-delivery \
   --android-repository /abs/path/maven --android-keystore /abs/path/keystore.p12 --android-key-alias test
-npx weapp-container-agent app build --project ./tap-game-ios --out ./ios-delivery \
+npx --package @weapp-container/agent weapp-container-agent app build --project ./tap-game-ios --out ./ios-delivery \
   --ios-team ABCDE12345 --ios-export-options /abs/path/ExportOptions.plist
 ```
 
@@ -60,14 +60,14 @@ Run `inspect` first for an existing native WeChat mini-program. The `compatibili
 The shortest local loop is:
 
 ```sh
-npx weapp-container-agent inspect --project ./my-miniprogram
-npx weapp-container-agent build --project ./my-miniprogram
-npx weapp-container-agent preview start --project ./my-miniprogram --simulator-bin /abs/path/weapp-simulator
-npx weapp-container-agent test run --project ./my-miniprogram --scenario scenario.json
-npx weapp-container-agent preview stop --project ./my-miniprogram
+npx --package @weapp-container/agent weapp-container-agent inspect --project ./my-miniprogram
+npx --package @weapp-container/agent weapp-container-agent build --project ./my-miniprogram
+npx --package @weapp-container/agent weapp-container-agent preview start --project ./my-miniprogram
+npx --package @weapp-container/agent weapp-container-agent test run --project ./my-miniprogram --scenario scenario.json --wait
+npx --package @weapp-container/agent weapp-container-agent preview stop --project ./my-miniprogram
 ```
 
-`preview start` owns the simulator through a loopback daemon with a random token. `preview stop` refuses to guess ownership from a stale PID. Test jobs are persisted under `.weapp-container/agent/jobs` and return a job ID before the scenario runs.
+`preview start` owns the simulator through a loopback daemon with a random token. `preview stop` refuses to guess ownership from a stale PID. Test jobs are persisted under `.weapp-container/agent/jobs`. Add `--wait` to wait for completion and return a failing exit code when the scenario fails. The default wait is 15 minutes to include initial browser preparation. Use `--timeout-ms` to override it. Without `--wait`, the CLI returns the job ID.
 
 The MCP tool set exposes project inspection, file listing, bounded source reads and atomic project-relative writes. An AI client can edit source, invoke a build, start a preview, drive a browser scenario, inspect durable job events, and prepare or upload a release through one project-scoped connection.
 
@@ -93,4 +93,4 @@ An export from a frozen release uses the full release version for Android's `ver
 
 ## MCP
 
-Run `pnpm container:agent mcp --project <project>` and connect an MCP client over newline-delimited JSON-RPC. The server implements `initialize`, `tools/list`, and `tools/call` for project inspection, build, preview, testing jobs, and local release lifecycle.
+Run `npx --package @weapp-container/agent weapp-container-agent mcp --project <project>` and connect an MCP client over newline-delimited JSON-RPC. The server implements `initialize`, `tools/list`, and `tools/call` for project inspection, build, preview, testing jobs, and local release lifecycle.

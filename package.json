@@ -113,6 +113,7 @@
     "testing:bench": "node scripts/benchmark-test-runtime.ts",
     "testing:typecheck": "pnpm test:types",
     "testing:install:test": "pnpm testing:package && pnpm build && node scripts/test-test-runtime-install.ts",
+    "agent:install:test": "node scripts/test-agent-install.ts",
     "testing:npm:consumer": "node scripts/test-npm-consumer.ts",
     "build": "turbo run build",
     "build:boundaries:test": "node --test scripts/check-build-boundaries.test.ts",

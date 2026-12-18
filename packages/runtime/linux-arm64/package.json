@@ -2,7 +2,7 @@
   "name": "@weapp-container/runtime-linux-arm64",
   "version": "1.0.0",
   "type": "module",
-  "description": "Real QuickJS test host for Weapp Container",
+  "description": "QuickJS test host and simulator for Weapp Container",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -26,7 +26,8 @@
     "runtime.json",
     "RUNTIME-LICENSE",
     "THIRD_PARTY_NOTICES",
-    "check.mjs"
+    "check.mjs",
+    "artifacts"
   ],
   "publishConfig": {
     "access": "public"
@@ -36,5 +37,9 @@
   },
   "bin": {
     "weapp-container-test-host": "bin/weapp-test-host"
+  },
+  "exports": {
+    ".": "./bin/weapp-test-host",
+    "./runtime.json": "./runtime.json"
   }
 }

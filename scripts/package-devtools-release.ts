@@ -8,10 +8,10 @@ import { execFileSync } from 'node:child_process'
 import { isDeepStrictEqual } from 'node:util'
 import rendererPins from './devtools-renderer-pins.json' with { type: 'json' }
 import { createPlatformInstaller, preparePlatformPayload } from './lib/devtools-installers.ts'
-import { compatibilityMetadata } from './devtools-compatibility.ts'
+import { compatibilityMetadata, DEVTOOLS_COMPATIBILITY } from './devtools-compatibility.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const COMPILER_COMMIT = '0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e'
+const COMPILER_COMMIT = DEVTOOLS_COMPATIBILITY.compiler.commit
 const NODE_VERSION = '24.22.2'
 const CANVASKIT_VERSION = rendererPins.canvaskitVersion
 const CANVASKIT = rendererPins.assets
@@ -269,6 +269,8 @@ export async function copyCompiler(targetRoot, target, temporaryRoot, sourceWork
 async function copyManifestPacker(targetRoot, target, temporaryRoot) {
   const sourcePackage = join(root, 'tools/container-manifest')
   const destination = join(targetRoot, 'tools/container-manifest')
+  await mkdir(destination, { recursive: true })
+  await cp(join(sourcePackage, 'compiler-compatibility.json'), join(destination, 'compiler-compatibility.json'))
   await mkdir(join(destination, 'bin'), { recursive: true })
   await cp(join(sourcePackage, 'dist'), join(destination, 'dist'), { recursive: true, dereference: true })
   await cp(join(sourcePackage, 'src/json-integrity.ts'), join(destination, 'src/json-integrity.ts'), { recursive: true, dereference: true })
@@ -291,7 +293,7 @@ async function fetchBytes(url) {
   return Buffer.from(await response.arrayBuffer())
 }
 
-async function prepareRendererAssets(targetRoot, temporaryRoot, suppliedAssets) {
+export async function prepareRendererAssets(targetRoot, temporaryRoot, suppliedAssets) {
   const expectedAsset = key => ({
     url: `/renderer-assets/${CANVASKIT[key].path}`,
     sha256: CANVASKIT[key].sha256,
@@ -530,7 +532,7 @@ export async function packageDevtools({ target, output, version = '0.1.0-preview
   const metadata = {
     schemaVersion: 1, name: 'weapp-container-devtools', version, target, arch: NODE_TARGETS[target].cpu,
     sourceCommit: run('git', ['rev-parse', 'HEAD']), weappViteCommit: COMPILER_COMMIT,
-    weappViteVersion: '7.5.0', nodeVersion: NODE_VERSION, canvaskitVersion: CANVASKIT_VERSION,
+    weappViteVersion: DEVTOOLS_COMPATIBILITY.compiler.version, nodeVersion: NODE_VERSION, canvaskitVersion: CANVASKIT_VERSION,
     packageManager: 'pnpm@12.11.2',
     channel: version.includes('-preview') ? 'preview' : 'stable',
     compatibility: compatibilityMetadata(),

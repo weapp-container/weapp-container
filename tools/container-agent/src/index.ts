@@ -16,6 +16,7 @@ import { jobStoreFor } from './job-store.ts'
 import { commandResult, runCommand } from './command.ts'
 import { copyVerifiedArtifact, readVerifiedRelease, validateReleaseVersion, verifyArtifactDigest, verifyReleasePack } from './release-artifacts.ts'
 import { stageWechatProject, uploadWechatProject } from './wechat-project.ts'
+import { installedToolchain } from './installed-toolchain.ts'
 export { digestDirectory } from './project-io.ts'
 export { JobStore } from './job-store.ts'
 export { runCommand } from './command.ts'
@@ -266,10 +267,15 @@ export async function initProject(projectRoot) {
   return { ...config, configPath }
 }
 
-function projectCompiler(projectRoot) {
+function projectCompiler(projectRoot, installedFallback = false) {
   try {
     const require = createRequire(join(projectRoot, 'package.json'))
-    const entry = require.resolve('weapp-vite/package.json')
+    let entry
+    try { entry = require.resolve('weapp-vite/package.json') }
+    catch (error) {
+      if (!installedFallback || error.code !== 'MODULE_NOT_FOUND') throw error
+      entry = createRequire(import.meta.url).resolve('weapp-vite/package.json')
+    }
     const metadata = require(entry)
     const bin = typeof metadata.bin === 'string' ? metadata.bin : metadata.bin?.wv
     return bin ? { entry: resolve(dirname(entry), bin), commit: metadata.gitHead } : null
@@ -353,7 +359,7 @@ export async function buildProject(projectRoot, options = {}) {
       await stageWechatProject(root, gameInput, wechatDirectory, true)
       build = { kind: 'staged-game', inputDirectory: gameInput }
     } else {
-      const compiler = !options.commandRunner && !options.wvBin && !process.env.WEAPP_CONTAINER_WV_BIN ? projectCompiler(root) : null
+      const compiler = !options.commandRunner && !options.wvBin && !process.env.WEAPP_CONTAINER_WV_BIN ? projectCompiler(root, !SOURCE_ENTRY) : null
       const wv = compiler ? process.execPath : await resolveWv(root, options.wvBin)
       const buildArgs = ['build', root, '-p', platform, '--outDir', output]
       if (compiler) buildArgs.unshift(compiler.entry)
@@ -460,13 +466,15 @@ export async function runPreviewDaemon(options) {
   const errorPath = options.errorPath ?? `${sessionPath}.error`
   const token = options.token
   if (!token) throw new AgentError('ERR_PREVIEW_CONTROL', 'Preview daemon requires an ownership token')
+  const compiler = options.wvBin ?? process.env.WEAPP_CONTAINER_WV_BIN ?? projectCompiler(root, !SOURCE_ENTRY)?.entry
   const simulator = options.simulatorCommand
     ? { command: options.simulatorCommand, prefix: options.simulatorPrefix ?? [], cwd: root }
-    : await simulatorBinary(root)
+    : await simulatorBinary(root, pathsRoot, compiler)
   const input = options.packDirectory ? ['--pack', options.packDirectory] : ['--project', root]
   const args = [...simulator.prefix, 'dev', ...input, '--surface', options.surface ?? 'web', '--engine', options.engine ?? 'quickjs', '--renderer', options.renderer ?? (options.packDirectory ? 'auto' : 'webview'), '--port', String(options.port ?? 0), '--out-dir', pathsRoot]
   if (options.hostFixtures) args.push('--host-fixtures', options.hostFixtures)
-  const compiler = options.wvBin ?? process.env.WEAPP_CONTAINER_WV_BIN ?? projectCompiler(root)?.entry
+  if (simulator.manifestPath) args.push('--toolchain-manifest', simulator.manifestPath)
+  args.push('--node-bin', process.execPath)
   if (compiler) args.push('--wv-bin', compiler)
   const log = createWriteStream(logPath, { mode: 0o600 })
   const child = spawn(simulator.command, args, { cwd: simulator.cwd, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
@@ -547,11 +555,15 @@ export async function runPreviewDaemon(options) {
   }
 }
 
-async function simulatorBinary(projectRoot) {
+async function simulatorBinary(projectRoot, toolchainDirectory, compiler) {
   const configured = process.env.WEAPP_CONTAINER_SIMULATOR_BIN
   if (configured) {
     if (await exists(configured)) return { command: configured, prefix: [], cwd: projectRoot }
     throw new AgentError('ERR_SIMULATOR_NOT_FOUND', `WEAPP_CONTAINER_SIMULATOR_BIN does not exist: ${configured}`)
+  }
+  if (!SOURCE_ENTRY) {
+    if (!compiler) throw new AgentError('ERR_COMPILER_NOT_FOUND', 'Install weapp-vite or provide --wv-bin.')
+    return installedToolchain(toolchainDirectory, compiler)
   }
   const binaryName = process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator'
   const candidates = [
@@ -617,7 +629,7 @@ export class PreviewStore {
     if (options.hostFixtures) daemonArgs.push('--host-fixtures', resolve(this.root, options.hostFixtures))
     if (options.wvBin) daemonArgs.push('--wv-bin', options.wvBin)
     if (options.simulatorCommand) daemonArgs.push('--simulator-command', options.simulatorCommand, '--simulator-prefix', JSON.stringify(options.simulatorPrefix ?? []))
-    const daemon = spawn(process.execPath, daemonArgs, { cwd: REPOSITORY_ROOT, detached: true, stdio: 'ignore', windowsHide: true })
+    const daemon = spawn(process.execPath, daemonArgs, { cwd: this.root, detached: true, stdio: 'ignore', windowsHide: true })
     daemon.unref()
     try {
       const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS

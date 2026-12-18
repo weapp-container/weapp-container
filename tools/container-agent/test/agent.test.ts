@@ -60,7 +60,7 @@ test('scaffolds editable projects and never overwrites an occupied destination',
     assert.equal(app.window.navigationBarTitleText, '青禾 "生活"')
     const project = await inspectProject(second)
     assert.equal(project.pages[0], 'pages/index/index')
-    assert.ok(project.diagnostics.some(diagnostic => diagnostic.code === 'WARN_COMPILER_NOT_INSTALLED'))
+    assert.equal(project.scripts.preview, 'weapp-container-agent preview start --project . --host-fixtures preview/host-fixtures.json')
     await assert.rejects(() => createProject(first, 'replacement'), error => errorCode(error) === 'ERR_PROJECT_EXISTS')
     assert.deepEqual(JSON.parse(await readFile(join(first, 'src/app.json'), 'utf8')), app)
     await writeFile(join(second, 'src/app.json'), '{invalid')

@@ -34,13 +34,13 @@ export function resolveTestBinary(explicit?: string): string {
   // Source checkouts must exercise the binary built from the same revision.
   // An installed optional runtime package may be older than the workspace
   // protocol and would otherwise mask stale generated artifacts.
-  if (existsSync(local)) return local;
+  const checkout = existsSync(new URL('../../../Cargo.toml', import.meta.url)) && existsSync(new URL('../../../packages/node/src/index.ts', import.meta.url));
+  if (checkout && existsSync(local)) return local;
   const report = process.report?.getReport?.() as { header?: { glibcVersionRuntime?: string } } | undefined;
   const libc = process.platform === 'linux' && report?.header?.glibcVersionRuntime ? 'glibc' : 'musl';
   try { return packageRequire.resolve(runtimePackageName(process.platform, process.arch, libc)); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') throw error;
-    if (existsSync(local)) return local;
     throw new ContainerError('ERR_BINARY_UNAVAILABLE', `No testing binary for ${process.platform}-${process.arch}. Install the matching runtime package or set WEAPP_CONTAINER_TEST_BINARY. Source checkouts: run pnpm testing:build.`);
   }
 }

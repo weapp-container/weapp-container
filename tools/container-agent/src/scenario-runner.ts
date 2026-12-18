@@ -4,6 +4,7 @@ import { access, mkdir } from 'node:fs/promises'
 import { dirname, join, resolve, sep, relative, isAbsolute } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { AgentError } from './errors.ts'
+import { prepareChromium } from './browser-install.ts'
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REPOSITORY_ROOT = resolve(PACKAGE_ROOT, '../..')
@@ -32,13 +33,13 @@ async function loadPlaywright(root) {
     join(root, 'node_modules/playwright/index.mjs'),
   ].filter(Boolean)
   for (const candidate of candidates) {
-    if (await exists(candidate)) return import(pathToFileURL(candidate).href)
+    if (await exists(candidate)) return { playwright: await import(pathToFileURL(candidate).href), cli: join(dirname(candidate), 'cli.js') }
   }
   throw new AgentError('ERR_BROWSER_UNAVAILABLE', 'Playwright is unavailable. Set WEAPP_CONTAINER_PLAYWRIGHT_MODULE or install playwright in the project.', { status: 'blocked' })
 }
 
 async function browserLaunch(root, browserOptions = {}) {
-  const playwright = await loadPlaywright(root)
+  const { playwright, cli } = await loadPlaywright(root)
   if (browserOptions.headless !== undefined && typeof browserOptions.headless !== 'boolean') {
     throw new AgentError('ERR_SCENARIO_INVALID', 'browser.headless must be a boolean')
   }
@@ -52,6 +53,9 @@ async function browserLaunch(root, browserOptions = {}) {
         ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
         : '/usr/bin/google-chrome'
     if (await exists(systemChrome)) launchOptions.channel = 'chrome'
+  }
+  if (!launchOptions.executablePath && !launchOptions.channel && typeof playwright.chromium.executablePath === 'function') {
+    await prepareChromium(playwright.chromium.executablePath(), cli)
   }
   try {
     return await playwright.chromium.launch(launchOptions)

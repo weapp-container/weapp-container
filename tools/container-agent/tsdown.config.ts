@@ -11,6 +11,9 @@ export default defineConfig([
     failOnWarn: true,
     checks: { legacyCjs: false },
     copy: [
+      { from: '../../scripts/simulator-watch.ts', to: 'dist/toolchain' },
+      { from: '../../scripts/simulator-source-credit.ts', to: 'dist/toolchain' },
+      { from: '../../scripts/simulator-watch-diagnostics.ts', to: 'dist/toolchain' },
       { from: '../../examples/hosts/android/gradlew*', to: 'dist/android-gradle-wrapper' },
       { from: '../../examples/hosts/android/gradle/wrapper/*', to: 'dist/android-gradle-wrapper/gradle/wrapper' },
     ],

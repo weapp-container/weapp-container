@@ -466,8 +466,14 @@ impl DevSupervisor {
                 let intent = PackStart {
                     node_bin: self.config.node_bin.clone(),
                     packer: self
-                        .workspace_root
-                        .join("tools/container-manifest/bin/container-pack.mjs"),
+                        .config
+                        .toolchain
+                        .as_ref()
+                        .map(|value| value.packer.clone())
+                        .unwrap_or_else(|| {
+                            self.workspace_root
+                                .join("tools/container-manifest/bin/container-pack.mjs")
+                        }),
                     revision: self
                         .revision
                         .checked_add(1)

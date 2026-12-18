@@ -59,7 +59,9 @@
         "types": "./dist/modern-view.d.mts",
         "default": "./dist/modern-view.mjs"
       }
-    }
+    },
+    "./cli": "./dist/cli.mjs",
+    "./compiler-compatibility": "./dist/compiler-compatibility.json"
   },
   "publishConfig": {
     "access": "public"

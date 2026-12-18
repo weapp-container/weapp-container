@@ -1,11 +1,22 @@
+import { readFileSync } from 'node:fs'
+import compiler from '@weapp-container/container-manifest/compiler-compatibility' with { type: 'json' }
+
+const agentVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+const localScripts = {
+  preview: 'weapp-container-agent preview start --project .',
+  'preview:stop': 'weapp-container-agent preview stop --project .',
+  build: 'weapp-container-agent build --project .',
+  test: 'weapp-container-agent test run --project . --scenario preview/scenario.json --wait',
+}
+
 export function starterFiles(name: string): Record<string, string> {
   const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
   return {
     'package.json': json({
       name: 'company-mini-program',
       private: true,
-      scripts: { prepare: 'wv prepare' },
-      devDependencies: { 'weapp-vite': '7.5.0' },
+      scripts: { ...localScripts, preview: `${localScripts.preview} --host-fixtures preview/host-fixtures.json`, prepare: 'wv prepare' },
+      devDependencies: { 'weapp-vite': compiler.version, '@weapp-container/agent': agentVersion },
     }),
     'project.config.json': json({
       compileType: 'miniprogram',
@@ -74,12 +85,13 @@ Page({
 .error { color: #87391e; }
 `,
     'preview/host-fixtures.json': json({ 'company.getProfile': { resolve: { displayName: '预览用户' } } }),
+    'preview/scenario.json': json({ steps: [{ op: 'state', expect: { status: 'ready' } }] }),
     'README.md': `# 小程序定制 / Customize this mini-program
 
-1. 运行 \`npm install\` 安装编译器 / Install the compiler with \`npm install\`.
+1. 运行 \`npm install\` 安装本地工具和编译器。
 2. 在 \`src/app.json\` 修改导航栏，在 \`src/pages/index/brand.js\` 修改首页标题和介绍。将品牌图片放到 \`src/assets/\`，把 \`logo\` 设为 \`/assets/你的文件名.png\`。在 \`src/app.wxss\` 和首页 \`index.wxss\` 修改颜色。
-3. 运行 \`weapp-container-agent preview start --project . --simulator-bin /path/to/bin/weapp-simulator --host-fixtures preview/host-fixtures.json\`，打开输出的 Web 地址。使用 \`preview stop --project .\` 结束预览。
-4. 运行 \`weapp-container-agent build --project . --out ./portable-pack\`，将生成的整个目录交给宿主 SDK。
+3. 运行 \`npm run preview\`，打开输出的 Web 地址。运行 \`npm test\` 验证预览，运行 \`npm run preview:stop\` 结束预览。
+4. 运行 \`npm run build\`，将输出的 pack 目录整体交给宿主 SDK。安装时需启用 optionalDependencies，以取得当前平台的预编译运行库。无需安装 Rust。
 
 Edit the navigation in \`src/app.json\` and the home page in \`src/pages/index/brand.js\`. Put your logo in \`src/assets/\` and set \`logo\` to its app-relative path, such as \`/assets/logo.png\`. Edit colors in \`src/app.wxss\` and the page stylesheet.
 
@@ -91,9 +103,11 @@ The preview fixture supplies a sample result for \`company.getProfile\`. Your mo
 export function gameStarterFiles(name: string): Record<string, string> {
   const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
   return {
+    'package.json': json({ name: 'company-mini-game', private: true, scripts: localScripts, devDependencies: { '@weapp-container/agent': agentVersion } }),
+    'preview/scenario.json': json({ steps: [{ op: 'state', expect: { status: 'ready' } }] }),
     'project.config.json': json({ compileType: 'game', miniprogramRoot: './', appid: 'touristappid' }),
     'game.json': json({ deviceOrientation: 'portrait', showStatusBar: false }),
-    '.gitignore': '.weapp-container/\nproject.private.config.json\n',
+    '.gitignore': 'node_modules/\n.weapp-container/\nproject.private.config.json\n',
     'game.js': `const title = ${JSON.stringify(name)}
 const canvas = wx.createCanvas()
 const context = canvas.getContext('2d')
@@ -126,9 +140,9 @@ draw(0)
 `,
     'README.md': `# ${name}
 
-Edit \`game.js\` and run \`weapp-container-agent preview start --project .\`.
-Tap the game to increase the score. Run \`weapp-container-agent preview stop --project .\` when done.
-Run \`weapp-container-agent build --project . --out ../portable-pack\` to build a portable pack.
+Run \`npm install\`, edit \`game.js\` and run \`npm run preview\`.
+Tap the game to increase the score. Run \`npm test\` to check preview readiness and \`npm run preview:stop\` when done.
+Run \`npm run build\` to build a portable pack. Keep optional dependencies enabled for the prebuilt runtime. Rust is unnecessary.
 Open this directory in WeChat DevTools as a game project to preview it on WeChat.
 `,
   }

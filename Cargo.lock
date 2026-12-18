@@ -4745,7 +4745,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-bridge"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4755,7 +4755,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-core"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "libc",
@@ -4766,7 +4766,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-engine-quickjs"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "rquickjs",
  "serde_json",
@@ -4776,7 +4776,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-engine-v8"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "v8",
@@ -4785,7 +4785,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-ir"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4794,7 +4794,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-render-skia"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "objc2 0.6.5",
  "objc2-metal 0.3.2",
@@ -4813,7 +4813,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-runtime"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "image",
@@ -4835,7 +4835,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-sdk"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "fs2",
  "reqwest",
@@ -4853,7 +4853,7 @@ dependencies = [
 
 [[package]]
 name = "weapp-container-sdk-ffi"
-version = "0.1.0-preview.7.2"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "tempfile",

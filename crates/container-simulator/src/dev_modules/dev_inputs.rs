@@ -34,6 +34,11 @@ impl DevSupervisor {
         // resolved. Normalize explicit tool paths against the caller's cwd
         // first, while retaining bare `wv`/`node` so PATH discovery keeps
         // working and the pinned vendor `wv` lookup remains available.
+        if config.wv_bin == Path::new("wv") {
+            if let Some(toolchain) = &config.toolchain {
+                config.wv_bin = toolchain.compiler.clone();
+            }
+        }
         let launch_dir = std::env::current_dir()?;
         if config.wv_bin != Path::new("wv") && !config.wv_bin.is_absolute() {
             config.wv_bin = launch_dir.join(&config.wv_bin);
@@ -48,13 +53,17 @@ impl DevSupervisor {
         }
         config.project = project.clone();
         let executable = std::env::current_exe().ok();
-        let workspace_root = resolve_workspace_root(
-            config.workspace_root.as_deref(),
-            &launch_dir,
-            executable.as_deref(),
-            &project,
-        )
-        .ok_or(DevError::PackerNotFound)?;
+        let workspace_root = if let Some(toolchain) = &config.toolchain {
+            toolchain.root().to_path_buf()
+        } else {
+            resolve_workspace_root(
+                config.workspace_root.as_deref(),
+                &launch_dir,
+                executable.as_deref(),
+                &project,
+            )
+            .ok_or(DevError::PackerNotFound)?
+        };
         if config.managed_browser_sources {
             let pin = managed_source::fixed_compiler(&workspace_root)?;
             if config
@@ -167,6 +176,7 @@ impl DevSupervisor {
             &workspace_root,
             &project,
             &build_output,
+            config.toolchain.as_ref(),
         );
         child_command
             .current_dir(&project)
@@ -753,5 +763,4 @@ impl DevSupervisor {
             }
         }
     }
-
 }

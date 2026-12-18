@@ -87,3 +87,12 @@ WEAPP_CONTAINER_TEST_BINARY="$PWD/target/debug/weapp-test-host" node packages/no
 ```
 
 The probe packs and runs a dependency-free native page and checks the canvas node and its dimensions. It attempts 2D pixel readback only when `getContext` is present; otherwise it reports `paint: null`. Separately, `NodeHandle.trigger(type, detail)` sends synthetic `touchstart`, `touchmove`, `touchend`, and `touchcancel` events to a plain view and checks that the supplied touches arrive under `event.detail.changedTouches`. It does not verify touch coordinates on a device or game canvas interaction. Add `--require-2d` to fail unless the filled and cleared pixels both read back as expected.
+
+## Installed preview tools
+
+`@weapp-container/agent` uses `@weapp-container/node/runtime` to resolve the installed simulator, test host and renderer assets. `resolveRuntimeTools()` returns absolute paths and the source commit after checking package identity, file hashes and resource completeness. Keep optional dependencies enabled. Missing platform packages and damaged installations produce distinct errors.
+
+```js
+import { resolveRuntimeTools } from '@weapp-container/node/runtime'
+const { simulator, testHost, rendererAssets, sourceCommit } = resolveRuntimeTools()
+```

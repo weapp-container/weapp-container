@@ -2,7 +2,7 @@
 
 [简体中文](rust-crate-release.md) · **English**
 
-The initial release is `0.1.0-preview.7.2`. The entry points are
+The stable release version is `0.1.0`. The entry points are
 `weapp-container-sdk` for Rust and `weapp-container-sdk-ffi` for the C ABI.
 IR, Core, Bridge, QuickJS, V8, the Skia renderer, and Runtime ship at the
 same version. Platform hosts and the Simulator ship through their
@@ -14,13 +14,13 @@ Once the version is published, add the SDK to an application. Rust code
 imports it as `container_sdk`.
 
 ```sh
-cargo add 'weapp-container-sdk@=0.1.0-preview.7.2' --rename container-sdk
+cargo add 'weapp-container-sdk@=0.1.0' --rename container-sdk
 ```
 
 The SDK defaults to QuickJS. To select V8, append
 `--no-default-features --features v8-native` to the `cargo add` command.
 The V8 build downloads its native archive. Add the FFI crate with
-`cargo add 'weapp-container-sdk-ffi@=0.1.0-preview.7.2'`. It defaults to
+`cargo add 'weapp-container-sdk-ffi@=0.1.0'`. It defaults to
 QuickJS and Skia and ships
 `include/weapp_container_sdk.h` and `include/weapp_container_sdk_gl.h`.
 The library name is `weapp_container_sdk`. A build needs Rust and the

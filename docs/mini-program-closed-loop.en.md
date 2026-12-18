@@ -4,19 +4,16 @@ This path covers project inspection, compilation, portable packs, preview, scena
 
 ## 1. Install
 
-The installation commands below require the packages to be available on npm. To try the current source, run `pnpm install --frozen-lockfile`, `pnpm build`, and `pnpm simulator:build` from the repository root. Then use `pnpm container:agent <command> --project <project-directory>` to run the CLI from source. Run `pnpm testing:install:test` to verify the local Vite and Vitest tarballs.
-
-When using published packages, run this in the mini-program project root:
+Use Node.js `24.22.2+` (24.x). Install the tools in the project with optional dependencies enabled.
 
 ```sh
 pnpm add @weapp-container/node
-pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite vitest
-pnpm exec playwright install chromium
+pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite@7.5.0 vitest
 ```
 
-Use Node `22.23.4+` or `24.22.1+`. `weapp-vite` must be installed in the mini-program project because the default artifact factory resolves `weapp-vite/test` from that project root.
+The Agent resolves a prebuilt simulator and renderer assets from the matching platform runtime. Preview and scenario tests require no Rust or source checkout. Browser tests run headlessly, prefer installed Chrome and download Chromium when needed. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use an existing browser.
 
-Preview and the release runtime smoke require a separate `weapp-simulator` executable. Set `WEAPP_CONTAINER_SIMULATOR_BIN` to its path, or pass `--simulator-bin` to the preview command.
+The Node SDK default artifact factory resolves `weapp-vite/test` from the project, so Vite/Vitest integration still requires a project compiler dependency. Use `test run --wait` to wait for completion and obtain the scenario exit code. To create a project, follow the [vendor quickstart](vendor-onboarding.en.md).
 
 ### Query mini-program source with an agent (optional)
 

@@ -57,6 +57,8 @@ test('direct DevTools CLI forwards the dev subcommand and host fixture path', { 
     recursive: true,
     filter: source => /(?:^|\/)(?:scripts|lib|devtools-launcher\.ts|devtools-compatibility\.ts|devtools-update\.ts)$/.test(source),
   })
+  await mkdir(join(directory, 'tools/container-manifest'), { recursive: true })
+  await cp('tools/container-manifest/compiler-compatibility.json', join(directory, 'tools/container-manifest/compiler-compatibility.json'))
   const binary = join(directory, 'bin/weapp-simulator')
   await writeFile(binary, '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
   const args = ['dev', '--project', 'example with spaces', '--host-fixtures', 'example replies.json']

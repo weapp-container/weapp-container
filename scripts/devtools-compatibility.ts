@@ -2,15 +2,12 @@ import { access, readFile, realpath, stat } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, relative, resolve, sep } from 'node:path'
+import compiler from '../tools/container-manifest/compiler-compatibility.json' with { type: 'json' }
 
 export const DEVTOOLS_COMPATIBILITY = Object.freeze({
   schemaVersion: 1,
   projectType: 'weapp-vite-miniprogram',
-  compiler: Object.freeze({
-    name: 'weapp-vite',
-    version: '7.5.0',
-    commit: '0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e',
-  }),
+  compiler: Object.freeze(compiler),
   nodeVersion: '24.22.2',
   packageManager: 'pnpm@12.11.2',
   supportedProjects: Object.freeze([
