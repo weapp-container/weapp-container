@@ -691,9 +691,11 @@ export class PreviewStore {
 
 async function waitForPreviewReady(preview, timeoutMs = DEFAULT_TIMEOUT_MS, signal) {
   const deadline = Date.now() + timeoutMs
+  let lastState
   while (Date.now() < deadline) {
     if (signal?.aborted) throw signal.reason ?? new AgentError('ERR_CANCELLED', 'Preview readiness wait cancelled')
     const state = await preview.status()
+    lastState = state
     if (state.status === 'ready') return state
     if (state.status === 'unknown') throw new AgentError('ERR_PREVIEW_STATE_UNKNOWN', state.reason ?? 'Preview state is unknown')
     if (state.status === 'closed') throw new AgentError('ERR_PREVIEW_START_FAILED', 'Preview closed before becoming ready')
@@ -706,7 +708,19 @@ async function waitForPreviewReady(preview, timeoutMs = DEFAULT_TIMEOUT_MS, sign
     }
     await sleep(100, signal)
   }
-  throw new AgentError('ERR_PREVIEW_READY_TIMEOUT', `Preview did not become ready within ${timeoutMs}ms`)
+  const diagnostics = Array.isArray(lastState?.state?.diagnostics) ? lastState.state.diagnostics : []
+  const lastObservation = lastState ? {
+    controlStatus: lastState.status,
+    simulatorStatus: lastState.state?.status ?? null,
+    revision: lastState.state?.revision ?? null,
+    diagnostics: diagnostics.map(diagnostic => ({
+      severity: diagnostic.severity,
+      code: diagnostic.code,
+      message: diagnostic.message,
+    })),
+  } : null
+  throw new AgentError('ERR_PREVIEW_READY_TIMEOUT',
+    `Preview did not become ready within ${timeoutMs}ms. Last simulator state: ${JSON.stringify(lastObservation)}`)
 }
 
 export async function prepareRelease(projectRoot, version, options = {}) {

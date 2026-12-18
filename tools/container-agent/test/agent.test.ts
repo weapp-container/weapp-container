@@ -353,6 +353,34 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
   }
 })
 
+test('PreviewStore includes the last simulator state when preview readiness times out', async () => {
+  const root = await fixture()
+  const simulator = join(root, 'pending-simulator.mjs')
+  await writeFile(simulator, `import { createServer } from 'node:http'
+const server = createServer((request, response) => {
+  if (request.url === '/api/state') {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ status: 'starting', revision: 0, diagnostics: [] }))
+    return
+  }
+  response.writeHead(404); response.end()
+})
+server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
+`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(
+      () => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 500 }),
+      error => errorCode(error) === 'ERR_PREVIEW_READY_TIMEOUT'
+        && /"simulatorStatus":"starting"/.test(error.message)
+        && /"revision":0/.test(error.message),
+    )
+  } finally {
+    await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('PreviewStore authenticates a project through its canonical filesystem path', async () => {
   const root = await fixture()
   const alias = join(root, '..', `${root.split(/[\\/]/).at(-1)}-alias`)
