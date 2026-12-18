@@ -638,7 +638,8 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   }
 }
 
-if (import.meta.main) {
+const directEntry = import.meta.main || process.argv[1]?.replaceAll('\\', '/').endsWith('/simulator-watch.mjs') || process.argv[1]?.replaceAll('\\', '/').endsWith('/simulator-watch.ts')
+if (directEntry) {
   main().then(code => { process.exitCode = code }).catch(error => {
     const code = error instanceof Error && error.code === 'ERR_SOURCE_CREDIT_CONTROL'
       ? ` ${error.code}` : ''

@@ -41,6 +41,7 @@ fn run_web_dev(
     if let Err(error) = &result {
         eprintln!("weapp-simulator: Web development loop failed: {error}");
     }
+    eprintln!("weapp-simulator: Web development loop stopped ({shutdown_reason})");
     supervisor.shutdown();
     handle.publish("shutdown", json!({"reason": shutdown_reason}));
     // One nonblocking best-effort flush preserves the terminal SSE event for
