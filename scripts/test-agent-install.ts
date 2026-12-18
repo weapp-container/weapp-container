@@ -182,6 +182,7 @@ try {
       project: project.slice(temp.length + 1),
       expectedProject: resolve(project),
       previewStatus,
+      previewError: JSON.parse(await readFile(join(project, '.weapp-container/preview.json.error'), 'utf8').catch(() => 'null')),
       session: session && {
         pid: session.pid,
         daemonPid: session.daemonPid,

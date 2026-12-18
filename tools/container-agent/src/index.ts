@@ -478,26 +478,28 @@ export async function runPreviewDaemon(options) {
   if (compiler) args.push('--wv-bin', compiler)
   const log = createWriteStream(logPath, { mode: 0o600 })
   const child = spawn(simulator.command, args, { cwd: simulator.cwd, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-  child.stdout.pipe(log)
-  child.stderr.pipe(log)
+  child.stdout.pipe(log, { end: false })
+  child.stderr.pipe(log, { end: false })
   let spawnError
+  let simulatorExit
   child.once('error', error => { spawnError = error })
+  const unexpectedExit = () => new AgentError('ERR_PREVIEW_PROCESS_EXIT', `Simulator exited unexpectedly with code ${simulatorExit?.code ?? child.exitCode} and signal ${simulatorExit?.signal ?? child.signalCode}. See ${logPath}`)
   const startedAt = now()
   let url
   const waitUntilReady = async () => {
     const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     while (Date.now() < deadline) {
+      if (spawnError) throw new AgentError('ERR_PREVIEW_START_FAILED', `Could not start simulator: ${spawnError.message}`, { cause: spawnError })
+      if (simulatorExit || child.exitCode !== null || child.signalCode !== null) throw unexpectedExit()
       const content = await readProcessLog(logPath)
       const match = content.match(/weapp-simulator: (?:game )?web surface (http:\/\/127\.0\.0\.1:\d+\/?)/i)
       if (match) { url = match[1].endsWith('/') ? match[1] : `${match[1]}/`; return }
-      if (spawnError) throw new AgentError('ERR_PREVIEW_START_FAILED', `Could not start simulator: ${spawnError.message}`, { cause: spawnError })
-      if (child.exitCode !== null) throw new AgentError('ERR_PREVIEW_START_FAILED', `Simulator exited with code ${child.exitCode}. See ${logPath}`)
       await sleep(100, options.signal)
     }
     throw new AgentError('ERR_PREVIEW_START_FAILED', `Simulator did not announce a Web URL. See ${logPath}`)
   }
   const terminate = async () => {
-    if (child.exitCode !== null) return
+    if (simulatorExit || child.exitCode !== null || child.signalCode !== null) return
     if (process.platform !== 'win32') {
       try { process.kill(-child.pid, 'SIGTERM') } catch {}
     } else {
@@ -512,12 +514,23 @@ export async function runPreviewDaemon(options) {
   }
   let server
   let serverClosing = false
+  let stopping = false
+  let exitRecord
   const closeServer = () => {
-    if (!server || serverClosing) return
+    if (!server?.listening || serverClosing) return
     serverClosing = true
     server.close()
   }
-  const handleSignal = () => { void terminate().finally(closeServer) }
+  child.once('close', (code, signal) => {
+    simulatorExit = { code, signal }
+    if (stopping || spawnError) closeServer()
+    else {
+      const error = unexpectedExit()
+      exitRecord = writeJson(errorPath, { code: error.code, message: error.message }).catch(() => {})
+      void exitRecord.then(closeServer)
+    }
+  })
+  const handleSignal = () => { stopping = true; void terminate().finally(closeServer) }
   process.once('SIGINT', handleSignal)
   process.once('SIGTERM', handleSignal)
   try {
@@ -539,17 +552,20 @@ export async function runPreviewDaemon(options) {
         response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ status: state?.status === 'ready' ? 'ready' : 'starting', url, project: root, logPath, startedAt, pid: child.pid, state, stateError })); return
       }
       if (request.url === '/stop' && request.method === 'POST') {
+        stopping = true
         response.writeHead(202, { 'content-type': 'application/json' }); response.end(JSON.stringify({ stopping: true }));
         await terminate(); closeServer(); return
       }
       response.writeHead(404, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'not found' }))
     })
     await new Promise((resolvePromise, rejectPromise) => { server.once('error', rejectPromise); server.listen(0, '127.0.0.1', resolvePromise) })
+    const closed = new Promise(resolvePromise => server.once('close', resolvePromise))
+    if (simulatorExit) throw unexpectedExit()
     const address = server.address()
     const session = { schemaVersion: 2, pid: child.pid, daemonPid: process.pid, controlUrl: `http://127.0.0.1:${address.port}/`, url, project: root, packDirectory: options.packDirectory ?? null, logPath, token, startedAt }
     await writeJson(sessionPath, session)
-    child.once('close', () => { closeServer(); void rm(sessionPath, { force: true }) })
-    await new Promise(resolvePromise => server.once('close', resolvePromise))
+    await closed
+    if (!stopping) throw unexpectedExit()
   } catch (error) {
     await writeJson(errorPath, { code: error?.code ?? 'ERR_PREVIEW_START_FAILED', message: error?.message ?? String(error) }).catch(() => {})
     throw error
@@ -557,6 +573,8 @@ export async function runPreviewDaemon(options) {
     process.removeListener('SIGINT', handleSignal)
     process.removeListener('SIGTERM', handleSignal)
     await terminate()
+    await exitRecord
+    closeServer()
     log.end()
     await rm(sessionPath, { force: true })
   }
@@ -646,7 +664,14 @@ export class PreviewStore {
     if (options.hostFixtures) daemonArgs.push('--host-fixtures', resolve(this.root, options.hostFixtures))
     if (options.wvBin) daemonArgs.push('--wv-bin', options.wvBin)
     if (options.simulatorCommand) daemonArgs.push('--simulator-command', options.simulatorCommand, '--simulator-prefix', JSON.stringify(options.simulatorPrefix ?? []))
-    const daemon = spawn(process.execPath, daemonArgs, { cwd: this.root, detached: true, stdio: 'ignore', windowsHide: true })
+    const daemonLogPath = `${logPath}.daemon.log`
+    const daemonLog = await open(daemonLogPath, 'a', 0o600)
+    let daemon
+    let daemonError
+    try {
+      daemon = spawn(process.execPath, daemonArgs, { cwd: this.root, detached: true, stdio: ['ignore', daemonLog.fd, daemonLog.fd], windowsHide: true })
+      daemon.once('error', error => { daemonError = error })
+    } finally { await daemonLog.close() }
     daemon.unref()
     try {
       const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -657,7 +682,9 @@ export class PreviewStore {
         if (session?.token === token) return await waitForPreviewReady(this, timeoutMs, options.signal)
         const failure = await readJson(errorPath, null)
         if (failure) throw new AgentError(failure.code ?? 'ERR_PREVIEW_START_FAILED', failure.message ?? 'Preview daemon failed')
-        try { process.kill(daemon.pid, 0) } catch { break }
+        if (daemonError || daemon.exitCode !== null || daemon.signalCode !== null) {
+          throw new AgentError('ERR_PREVIEW_START_FAILED', `Preview daemon exited before readiness with code ${daemon.exitCode} and signal ${daemon.signalCode}${daemonError ? `: ${daemonError.message}` : ''}. See ${daemonLogPath}`)
+        }
         await sleep(100, options.signal)
       }
       throw new AgentError('ERR_PREVIEW_START_FAILED', `Preview daemon did not become ready. See ${logPath}`)
@@ -701,6 +728,8 @@ async function waitForPreviewReady(preview, timeoutMs = DEFAULT_TIMEOUT_MS, sign
   let lastState
   while (Date.now() < deadline) {
     if (signal?.aborted) throw signal.reason ?? new AgentError('ERR_CANCELLED', 'Preview readiness wait cancelled')
+    const failure = await readJson(`${preview.file}.error`, null)
+    if (failure) throw new AgentError(failure.code ?? 'ERR_PREVIEW_START_FAILED', failure.message ?? 'Preview daemon failed')
     const state = await preview.status()
     lastState = state
     if (state.status === 'ready') return state

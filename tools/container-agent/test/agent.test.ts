@@ -327,6 +327,37 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
   assert.equal((await preview.status()).status, 'closed')
 })
 
+test.each([false, true])('PreviewStore preserves unexpected simulator exit evidence after announcement=%s', async announced => {
+  const root = await fixture()
+  const simulator = join(root, 'exiting-simulator.mjs')
+  await writeFile(simulator, announced ? `import { createServer } from 'node:http'
+const server = createServer((_request, response) => {
+  response.writeHead(200, { 'content-type': 'application/json' })
+  response.end(JSON.stringify({ status: 'starting' }))
+})
+server.listen(0, '127.0.0.1', () => {
+  process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n')
+  setTimeout(() => process.exit(23), 300)
+})
+` : `process.stdout.end(); setTimeout(() => { process.stderr.write('fixture simulator failed\\n'); process.exit(23) }, 50)`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(() => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
+      error => errorCode(error) === 'ERR_PREVIEW_PROCESS_EXIT' && /code 23/.test(error.message))
+    const failure = JSON.parse(await readFile(`${preview.file}.error`, 'utf8'))
+    assert.equal(failure.code, 'ERR_PREVIEW_PROCESS_EXIT')
+    const logs = await (await import('node:fs/promises')).readdir(join(root, '.weapp-container', 'preview'))
+    assert.ok(logs.some(file => file.endsWith('.daemon.log')))
+    if (!announced) {
+      const simulatorLog = logs.find(file => file.endsWith('.log') && !file.endsWith('.daemon.log'))
+      assert.match(await readFile(join(root, '.weapp-container', 'preview', simulatorLog), 'utf8'), /fixture simulator failed/)
+    }
+  } finally {
+    await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('PreviewStore reports first-build diagnostics instead of waiting for the readiness timeout', async () => {
   const root = await fixture()
   const simulator = join(root, 'failing-simulator.mjs')
