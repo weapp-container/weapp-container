@@ -345,6 +345,25 @@ impl ContainerSession {
         // readback occur only when a consumer explicitly asks for a snapshot.
         session.ensure_view_execution_supported()?;
         session.set_dev_console_enabled(self.config.dev_diagnostics)?;
+        // The Node/Vitest host is a development sandbox: unmocked APIs such as
+        // wx.login and wx.getWindowInfo must run the same way they do in the
+        // simulator. Production embeddings keep the native provider.
+        #[cfg(feature = "testing")]
+        if self.test_options.is_some() {
+            let mut sandbox = container_runtime::SandboxProvider::new().grant("account");
+            let mut system = sandbox.system_info_snapshot().clone();
+            system.sdk_version = self.config.compatibility_version.clone();
+            sandbox = sandbox
+                .with_system_info(system)
+                .map_err(|error| SdkError::new("ERR_ENGINE", error.message))?;
+            session.set_provider(Box::new(sandbox));
+            session.enable_testing_host_fallback()?;
+        } else {
+            session.set_provider(Box::new(NativeProvider::new(
+                self.config.compatibility_version.clone(),
+            )));
+        }
+        #[cfg(not(feature = "testing"))]
         session.set_provider(Box::new(NativeProvider::new(
             self.config.compatibility_version.clone(),
         )));

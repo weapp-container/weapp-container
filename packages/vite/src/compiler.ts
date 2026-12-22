@@ -61,6 +61,21 @@ async function packMode(projectPath: string, outputPath: string): Promise<'game'
   return 'app'
 }
 
+async function nativeMiniProgramRoot(projectPath: string) {
+  const config = await readProjectConfig(projectPath)
+  if (config.miniprogramRoot || config.srcMiniprogramRoot) return undefined
+  if (await isMiniGameProject(projectPath)) return undefined
+  const source = sourceDirectory(projectPath, config)
+  if (await exists(join(source, 'app.json')) && await exists(join(source, 'app.js'))) return source
+  return undefined
+}
+
+async function requireGameEntry(source: string) {
+  if (!await exists(join(source, 'game.js'))) {
+    throw new Error(`Mini-game entry game.js is missing in ${source}. Build the game before packing.`)
+  }
+}
+
 export async function packCompiledOutput(input: {
   projectPath: string
   miniprogramRootPath: string
@@ -69,6 +84,7 @@ export async function packCompiledOutput(input: {
   const projectPath = resolve(input.projectPath)
   const miniprogramRootPath = resolve(projectPath, input.miniprogramRootPath)
   const mode = await packMode(projectPath, miniprogramRootPath)
+  if (mode === 'game') await requireGameEntry(miniprogramRootPath)
   return packArtifact({
     projectPath,
     miniprogramRootPath,
@@ -185,13 +201,13 @@ function ignoredWatchPath(filename: string | null) {
     segment === 'node_modules' || segment === '.git' || segment === '.weapp-vite' || segment === '.weapp-container')
 }
 
-async function watchGame(
+async function watchPackedSource(
   projectPath: string,
+  source: string,
+  startupFailure: string,
   hooks: { onRebuilt: (artifact: ContainerArtifact) => void | Promise<void>; onError: (error: unknown) => void },
 ): Promise<ArtifactWatcher> {
   const generations = new Set<ContainerArtifact>()
-  const config = await readProjectConfig(projectPath)
-  const source = sourceDirectory(projectPath, config)
   let closed = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let watcher: FSWatcher | undefined
@@ -229,9 +245,30 @@ async function watchGame(
       try { await disposeOwnedArtifact(artifact) }
       catch (disposeError) { errors.push(disposeError) }
     }
-    if (errors.length > 1) throw new AggregateError(errors, 'Mini-game artifact watcher startup failed')
+    if (errors.length > 1) throw new AggregateError(errors, startupFailure)
     throw error
   }
+}
+
+async function watchGame(
+  projectPath: string,
+  hooks: { onRebuilt: (artifact: ContainerArtifact) => void | Promise<void>; onError: (error: unknown) => void },
+): Promise<ArtifactWatcher> {
+  const config = await readProjectConfig(projectPath)
+  return watchPackedSource(
+    projectPath,
+    sourceDirectory(projectPath, config),
+    'Mini-game artifact watcher startup failed',
+    hooks,
+  )
+}
+
+async function watchNativeMiniProgram(
+  projectPath: string,
+  source: string,
+  hooks: { onRebuilt: (artifact: ContainerArtifact) => void | Promise<void>; onError: (error: unknown) => void },
+): Promise<ArtifactWatcher> {
+  return watchPackedSource(projectPath, source, 'Native mini-program artifact watcher startup failed', hooks)
 }
 
 export function createWeappViteArtifactFactory(
@@ -251,11 +288,20 @@ export function createWeappViteArtifactFactory(
           miniprogramRootPath: sourceDirectory(projectPath(), config),
         })
       }
+      const nativeRoot = compiler ? undefined : await nativeMiniProgramRoot(projectPath())
+      if (nativeRoot) {
+        return packCompiledOutput({
+          projectPath: projectPath(),
+          miniprogramRootPath: nativeRoot,
+        })
+      }
       const artifactCompiler = await getCompiler()
       return pack(await artifactCompiler.buildTestArtifact(options))
     },
     async watch(hooks): Promise<ArtifactWatcher> {
       if (!compiler && await isMiniGameProject(projectPath())) return watchGame(projectPath(), hooks)
+      const nativeRoot = compiler ? undefined : await nativeMiniProgramRoot(projectPath())
+      if (nativeRoot) return watchNativeMiniProgram(projectPath(), nativeRoot, hooks)
       const artifactCompiler = await getCompiler()
       const generations = new Set<ContainerArtifact>()
       let watcher: WeappViteArtifactWatcher | undefined

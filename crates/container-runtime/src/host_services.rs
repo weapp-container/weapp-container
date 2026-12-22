@@ -265,6 +265,7 @@ pub(super) struct HostServices {
     component_presentation: RefCell<Vec<HostComponentSnapshot>>,
     component_frame_sequences: BTreeMap<(u64, String), u64>,
     component_repaint_revision: Option<u64>,
+    sandbox_fallback: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -410,6 +411,9 @@ struct DelegatingProvider {
     registered: BTreeSet<String>,
     sync_values: Arc<Mutex<BTreeMap<String, Value>>>,
     host_app_id: String,
+    /// Test hosts keep the development sandbox for APIs the test did not mock.
+    /// Production embeddings leave this false so host-owned APIs stay native.
+    sandbox_fallback: bool,
 }
 
 pub(super) fn observed_host_result(
@@ -459,15 +463,13 @@ impl DelegatingProvider {
                 && descriptor.kind != "syncSnapshot"
             {
                 CapabilitySupport::Partial
+            } else if self.fallback.name() == "sandbox" && !self.sandbox_fallback {
+                CapabilitySupport::Unsupported
             } else {
-                if self.fallback.name() == "sandbox" {
-                    CapabilitySupport::Unsupported
-                } else {
-                    result
-                        .get(&descriptor.name)
-                        .copied()
-                        .unwrap_or(CapabilitySupport::Unsupported)
-                }
+                result
+                    .get(&descriptor.name)
+                    .copied()
+                    .unwrap_or(CapabilitySupport::Unsupported)
             };
             result.insert(descriptor.name.clone(), support);
         }
@@ -480,6 +482,23 @@ impl DelegatingProvider {
             }
         }
         result
+    }
+
+    fn blocks_unregistered_host_api(&self, name: &str, context: &ProviderContext) -> bool {
+        if !host_api_descriptor(name).is_some_and(|descriptor| descriptor.owner == "host") {
+            return false;
+        }
+        if self.sandbox_fallback && !self.registered.contains(name) {
+            return false;
+        }
+        self.fallback.name() == "sandbox"
+            || self
+                .fallback
+                .capabilities_for_host(&context.host)
+                .get(name)
+                .copied()
+                .unwrap_or(CapabilitySupport::Unsupported)
+                == CapabilitySupport::Unsupported
     }
 
     fn snapshot(&self, name: &str) -> Option<Value> {
@@ -529,10 +548,15 @@ impl HostApiProvider for DelegatingProvider {
             let supplied = snapshot.is_some();
             let support = match merge_host_geometry(name, snapshot, host) {
                 Ok(Some(_)) => CapabilitySupport::Partial,
-                Ok(None) if !supplied && self.fallback.name() != "sandbox" => fallback
-                    .get(name)
-                    .copied()
-                    .unwrap_or(CapabilitySupport::Unsupported),
+                Ok(None)
+                    if !supplied
+                        && (self.sandbox_fallback || self.fallback.name() != "sandbox") =>
+                {
+                    fallback
+                        .get(name)
+                        .copied()
+                        .unwrap_or(CapabilitySupport::Unsupported)
+                }
                 _ => CapabilitySupport::Unsupported,
             };
             result.insert(name.into(), support);
@@ -571,16 +595,7 @@ impl HostApiProvider for DelegatingProvider {
                 retryable: false,
             });
         }
-        if host_api_descriptor(name).is_some_and(|descriptor| descriptor.owner == "host")
-            && (self.fallback.name() == "sandbox"
-                || self
-                    .fallback
-                    .capabilities_for_host(&context.host)
-                    .get(name)
-                    .copied()
-                    .unwrap_or(CapabilitySupport::Unsupported)
-                    == CapabilitySupport::Unsupported)
-        {
+        if self.blocks_unregistered_host_api(name, context) {
             // Accepted core geometry is a host implementation in its own right.
             // Do not enter the sandbox to obtain invented device/system fields.
             if let Some(value) = project_host_geometry(name, &context.host)? {
@@ -612,16 +627,7 @@ impl HostApiProvider for DelegatingProvider {
         if snapshot {
             return ProviderStart::Ready(self.call(name, payload, context));
         }
-        if host_api_descriptor(name).is_some_and(|descriptor| descriptor.owner == "host")
-            && (self.fallback.name() == "sandbox"
-                || self
-                    .fallback
-                    .capabilities_for_host(&context.host)
-                    .get(name)
-                    .copied()
-                    .unwrap_or(CapabilitySupport::Unsupported)
-                    == CapabilitySupport::Unsupported)
-        {
+        if self.blocks_unregistered_host_api(name, context) {
             return ProviderStart::Ready(self.call(name, payload, context));
         }
         match self.fallback.start_call(name, payload, context) {
