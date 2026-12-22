@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { build } from 'vite'
-import { createWeappViteArtifactFactory, weappContainer } from '../dist/index.mjs'
+import { createWeappViteArtifactFactory, weappContainer, weappViteRange } from '../dist/index.mjs'
 import { disposeOwnedArtifact } from '@weapp-container/node/artifact'
 
 async function artifactRoot(t, managed) {
@@ -77,7 +77,7 @@ test('default compiler resolves from the mini-program project and packs its outp
   await mkdir(compilerPackage, { recursive: true })
   await mkdir(page, { recursive: true })
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'consumer-mini-program', private: true }))
-  await writeFile(join(compilerPackage, 'package.json'), JSON.stringify({ name: 'weapp-vite', exports: { './test': { import: './test.mjs' } } }))
+  await writeFile(join(compilerPackage, 'package.json'), JSON.stringify({ name: 'weapp-vite', version: '7.14.0', exports: { './test': { import: './test.mjs' } } }))
   await writeFile(join(compilerPackage, 'test.mjs'), `export async function buildTestArtifact(options) {
   return { projectPath: options.cwd, miniprogramRootPath: ${JSON.stringify(output)}, appConfigPath: 'app.json', sourceRootPath: options.cwd }
 }
@@ -294,6 +294,34 @@ async function miniGame(root) {
   await writeFile(join(root, 'game.json'), JSON.stringify({ deviceOrientation: 'portrait' }))
   await writeFile(join(root, 'game.js'), 'const canvas = wx.createCanvas()\nconst context = canvas.getContext(\'2d\')\ncontext.fillRect(0, 0, 8, 8)\n')
 }
+
+async function projectCompiler(root, version) {
+  const compilerPackage = join(root, 'node_modules/weapp-vite')
+  await mkdir(compilerPackage, { recursive: true })
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'consumer-mini-program', private: true }))
+  await writeFile(join(compilerPackage, 'package.json'), JSON.stringify({
+    name: 'weapp-vite',
+    version,
+    exports: { './test': { import: './test.mjs' } },
+  }))
+  await writeFile(join(compilerPackage, 'test.mjs'), 'throw new Error(\'incompatible compiler was loaded\')\n')
+}
+
+test('project weapp-vite outside the supported range asks to upgrade the plugin', async t => {
+  assert.equal(weappViteRange, '7.14.0')
+  for (const version of ['7.13.0', '7.15.0', '8.0.0']) {
+    const root = await mkdtemp(join(tmpdir(), 'weapp-container-compiler-range-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    await projectCompiler(root, version)
+    await assert.rejects(
+      createWeappViteArtifactFactory({ cwd: root }).build(),
+      error => error instanceof Error
+        && error.message.includes(`Project weapp-vite ${version}`)
+        && error.message.includes(weappViteRange)
+        && error.message.includes('Upgrade @weapp-container/vite'),
+    )
+  }
+})
 
 test('bundled weapp-vite compiles a mini-program and the test host runs a tap', async t => {
   const require = createRequire(new URL('../package.json', import.meta.url))

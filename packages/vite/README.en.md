@@ -8,7 +8,7 @@ Generate immutable portable packs for Weapp Container from Vite and Vitest. Inst
 npm install -D @weapp-container/vite
 ```
 
-Supported Node versions are `22.23.4+` and `24.22.1+`. `vite` is a peer dependency, and npm 7+ and pnpm install it with this package. When the project depends on `weapp-vite`, the plugin uses that project's `weapp-vite/test`; otherwise it uses the bundled 7.14.0. A project whose `compileType` is `game`, or whose directory has `game.json` and no `app.json`, is packed as a mini-game and skips the mini-program compiler.
+Supported Node versions are `22.23.4+` and `24.22.1+`. `vite` is a peer dependency, and npm 7+ and pnpm install it with this package. This release supports the `weapp-vite` range `7.14.0`. When the project depends on a `weapp-vite` inside that range, the plugin uses that project's `weapp-vite/test`. When the project has no `weapp-vite`, the plugin uses the bundled 7.14.0. When the project's `weapp-vite` is outside the range, the plugin stops and asks you to upgrade `@weapp-container/vite`. A project whose `compileType` is `game`, or whose directory has `game.json` and no `app.json`, is packed as a mini-game and skips the mini-program compiler.
 
 ```ts
 // vite.config.ts / vitest.config.ts

@@ -3,12 +3,15 @@ import { disposeOwnedArtifact, packArtifact } from '@weapp-container/node/artifa
 import type { FSWatcher } from 'node:fs'
 import { watch } from 'node:fs'
 import { access, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolve as resolveImport } from 'import-meta-resolve'
 import type { WeappViteArtifactWatcher, WeappViteBuildOptions, WeappViteCompiledArtifact, WeappViteTestCompiler } from './types.ts'
 
 const compilerModule = 'weapp-vite/test'
+
+/** weapp-vite versions this release will load. The bundled compiler is the same version. */
+export const weappViteRange = '7.14.0'
 
 interface ProjectConfig {
   compileType?: string
@@ -73,23 +76,98 @@ export async function packCompiledOutput(input: {
   }, mode === 'game' ? { mode: 'game' } : {})
 }
 
+interface CompilerManifest {
+  name?: string
+  version?: string
+}
+
+function parseVersion(version: string) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version)
+  if (!match) return undefined
+  return [Number(match[1]), Number(match[2]), Number(match[3])] as const
+}
+
+function compareVersion(left: readonly [number, number, number], right: readonly [number, number, number]) {
+  for (let index = 0; index < 3; index++) {
+    if (left[index] !== right[index]) return left[index]! - right[index]!
+  }
+  return 0
+}
+
+export function satisfiesWeappViteRange(version: string, range = weappViteRange) {
+  const parsed = parseVersion(version)
+  if (!parsed) return false
+  if (/^\d+\.\d+\.\d+$/u.test(range)) return version === range
+  for (const part of range.split(/\s+/u)) {
+    const match = /^(>=|<=|>|<)(\d+\.\d+\.\d+)$/u.exec(part)
+    const bound = match ? parseVersion(match[2]!) : undefined
+    if (!match || !bound) return false
+    const compared = compareVersion(parsed, bound)
+    if (match[1] === '>=' && compared < 0) return false
+    if (match[1] === '<=' && compared > 0) return false
+    if (match[1] === '>' && compared <= 0) return false
+    if (match[1] === '<' && compared >= 0) return false
+  }
+  return true
+}
+
+function incompatibleCompiler(version: string | undefined, source: 'project' | 'bundled') {
+  const found = version && version.length > 0 ? version : 'an undeclared version'
+  const subject = source === 'project' ? `Project weapp-vite ${found}` : `Bundled weapp-vite ${found}`
+  return new Error(`${subject} is outside the weapp-vite range ${weappViteRange} supported by this @weapp-container/vite. Upgrade @weapp-container/vite to a release that supports this weapp-vite.`)
+}
+
+async function readManifest(packageJsonPath: string): Promise<CompilerManifest | undefined> {
+  try {
+    return JSON.parse(await readFile(packageJsonPath, 'utf8')) as CompilerManifest
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return undefined
+    throw error
+  }
+}
+
+async function manifestFromEntry(entryUrl: string) {
+  let directory = dirname(fileURLToPath(entryUrl))
+  for (let depth = 0; depth < 6; depth++) {
+    const manifest = await readManifest(join(directory, 'package.json'))
+    if (manifest?.name === 'weapp-vite') return manifest
+    const parent = dirname(directory)
+    if (parent === directory) break
+    directory = parent
+  }
+  return undefined
+}
+
+async function resolveCompilerManifest(parent: string) {
+  try {
+    const manifestUrl = resolveImport('weapp-vite/package.json', parent)
+    return await readManifest(fileURLToPath(manifestUrl))
+  } catch (error) {
+    if (errorCode(error) === 'ERR_MODULE_NOT_FOUND') return undefined
+    if (errorCode(error) !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error
+  }
+  try {
+    return await manifestFromEntry(resolveImport(compilerModule, parent))
+  } catch (error) {
+    if (errorCode(error) === 'ERR_MODULE_NOT_FOUND' || errorCode(error) === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return undefined
+    throw error
+  }
+}
+
 async function loadCompiler(options: WeappViteBuildOptions): Promise<WeappViteTestCompiler> {
   const cwd = resolve(options.cwd ?? process.cwd())
   const projectParent = pathToFileURL(resolve(cwd, 'package.json')).href
-  let parent = import.meta.url
-  try {
-    resolveImport('weapp-vite/package.json', projectParent)
-    parent = projectParent
-  } catch (error) {
-    // A project copy that omits the package.json subpath is still that project's compiler.
-    if (errorCode(error) === 'ERR_PACKAGE_PATH_NOT_EXPORTED') parent = projectParent
-    else if (errorCode(error) !== 'ERR_MODULE_NOT_FOUND') throw error
+  const projectManifest = await resolveCompilerManifest(projectParent)
+  const parent = projectManifest ? projectParent : import.meta.url
+  const manifest = projectManifest ?? await resolveCompilerManifest(import.meta.url)
+  if (!manifest || !satisfiesWeappViteRange(manifest.version ?? '')) {
+    throw incompatibleCompiler(manifest?.version, projectManifest ? 'project' : 'bundled')
   }
   try {
     const compilerUrl = resolveImport(compilerModule, parent)
     return await import(compilerUrl) as WeappViteTestCompiler
   } catch (error) {
-    throw new Error('The default artifact compiler requires weapp-vite with the "./test" export. @weapp-container/vite includes weapp-vite; a project installation is used when the mini-program depends on its own copy. Pass an artifact factory to use another compiler.', { cause: error })
+    throw new Error('The default artifact compiler requires weapp-vite with the "./test" export. @weapp-container/vite includes weapp-vite; a project installation is used when its version is inside the supported range. Pass an artifact factory to use another compiler.', { cause: error })
   }
 }
 

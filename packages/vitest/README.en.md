@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **English**
 
-Vitest fixtures create a separate real QuickJS subprocess per test. Ordinary projects install `@weapp-container/vite` and `vitest`. `weappContainer()` uses the bundled `weapp-vite@7.14.0` to produce artifact generations, and uses the project's compiler when the project depends on `weapp-vite`. Supported Node versions are `22.23.4+` and `24.22.1+`.
+Vitest fixtures create a separate real QuickJS subprocess per test. Ordinary projects install `@weapp-container/vite` and `vitest`. `weappContainer()` uses the bundled `weapp-vite@7.14.0` to produce artifact generations, and uses the project's compiler when that `weapp-vite` is inside the supported range `7.14.0`. A project compiler outside that range stops the run and asks you to upgrade `@weapp-container/vite`. Supported Node versions are `22.23.4+` and `24.22.1+`.
 
 ```ts
 import { defineConfig } from 'vitest/config'

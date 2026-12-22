@@ -6,7 +6,7 @@ import { configureVitest } from './vitest.ts'
 import type { WeappContainerPluginApi, WeappContainerViteOptions, WeappContainerVitestContext } from './types.ts'
 
 export { ARTIFACT_KEY } from './vitest.ts'
-export { createWeappViteArtifactFactory } from './compiler.ts'
+export { createWeappViteArtifactFactory, satisfiesWeappViteRange, weappViteRange } from './compiler.ts'
 export { configureVitest } from './vitest.ts'
 export type {
   ArtifactContext,

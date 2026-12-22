@@ -22,7 +22,7 @@ Node 测试绑定可以直接从 npm 安装。支持 Node `22.23.4+` 和 `24.22.
 npm install -D @weapp-container/vite
 ```
 
-`@weapp-container/vite` 带上 QuickJS 运行时和 `weapp-vite@7.14.0`。`vite` 是 peer，npm 7+ 和 pnpm 会一起装上。在 `vite.config.ts` 或 `vitest.config.ts` 中配置 `weappContainer()`。写测试时安装 `vitest`，从 `@weapp-container/vite/vitest` 导入 `test` 与 `expect`。`@weapp-container/vitest` 转出同一入口。已经有 portable pack、只驱动运行时的项目可以单独安装 `@weapp-container/node`。完整 API 和生命周期约束见 [`packages/node/README.md`](packages/node/README.md)、[`packages/vite/README.md`](packages/vite/README.md) 与 [`packages/vitest/README.md`](packages/vitest/README.md)。
+`@weapp-container/vite` 带上 QuickJS 运行时和 `weapp-vite@7.14.0`。本版本支持的 `weapp-vite` 范围是 `7.14.0`；项目里的版本超出范围时，插件会提示升级 `@weapp-container/vite`。`vite` 是 peer，npm 7+ 和 pnpm 会一起装上。在 `vite.config.ts` 或 `vitest.config.ts` 中配置 `weappContainer()`。写测试时安装 `vitest`，从 `@weapp-container/vite/vitest` 导入 `test` 与 `expect`。`@weapp-container/vitest` 转出同一入口。已经有 portable pack、只驱动运行时的项目可以单独安装 `@weapp-container/node`。完整 API 和生命周期约束见 [`packages/node/README.md`](packages/node/README.md)、[`packages/vite/README.md`](packages/vite/README.md) 与 [`packages/vitest/README.md`](packages/vitest/README.md)。
 
 ### 厂商小程序定制
 

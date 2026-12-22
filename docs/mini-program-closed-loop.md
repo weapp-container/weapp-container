@@ -13,7 +13,7 @@ pnpm add -D @weapp-container/agent
 
 `@weapp-container/vite` 带上运行时和 `weapp-vite@7.14.0`。`vite` 是 peer，pnpm 会一起装上。Agent 从匹配的平台运行库加载预编译模拟器和渲染资源。预览与场景测试无需 Rust 或仓库源码。浏览器测试默认无头运行，优先使用已安装的 Chrome，需要时自动下载 Chromium。可用 `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` 指定已有浏览器。
 
-Vite 插件在项目自己依赖 `weapp-vite` 时使用项目里的 `weapp-vite/test`，否则使用包内的 7.14.0。使用 `test run --wait` 等待场景完成并取得对应退出码。全新项目可直接按[厂商快速开始](vendor-onboarding.md)创建。
+Vite 插件在项目自己的 `weapp-vite` 位于支持范围 `7.14.0` 内时使用项目里的 `weapp-vite/test`，项目没有安装时使用包内的 7.14.0。项目里的版本超出范围时，插件停止并提示升级 `@weapp-container/vite`。使用 `test run --wait` 等待场景完成并取得对应退出码。全新项目可直接按[厂商快速开始](vendor-onboarding.md)创建。
 
 ### 用 Agent 查询小程序源码（可选）
 

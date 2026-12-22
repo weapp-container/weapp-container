@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-Vitest fixture 为每个测试创建独立的 QuickJS 子进程。普通项目安装 `@weapp-container/vite` 和 `vitest` 即可。`weappContainer()` 使用包内的 `weapp-vite@7.14.0` 生成 artifact；项目自己依赖 `weapp-vite` 时改用项目里的编译器。支持 Node `22.23.4+` 和 `24.22.1+`。
+Vitest fixture 为每个测试创建独立的 QuickJS 子进程。普通项目安装 `@weapp-container/vite` 和 `vitest` 即可。`weappContainer()` 使用包内的 `weapp-vite@7.14.0` 生成 artifact。项目自己的 `weapp-vite` 在支持范围 `7.14.0` 内时改用项目编译器；超出范围时停止并提示升级 `@weapp-container/vite`。支持 Node `22.23.4+` 和 `24.22.1+`。
 
 ```ts
 import { defineConfig } from 'vitest/config'
