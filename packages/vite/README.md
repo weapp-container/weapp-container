@@ -1,26 +1,39 @@
 # @weapp-container/vite
 
-为 Vite 和 Vitest 生成 Weapp Container 使用的不可变 portable pack。小程序源码由 `weapp-vite` 编译，容器插件负责把测试产物转换为 `@weapp-container/node` artifact，并管理 watch 代际。
+为 Vite 和 Vitest 生成 Weapp Container 使用的不可变 portable pack。安装本包即可编译小程序并打包小游戏：它自带 `weapp-vite@7.14.0` 和 `@weapp-container/node`，把编译结果转换成容器 artifact，并管理 watch 代际。
 
 ## 安装与支持
 
 ```sh
-npm install -D @weapp-container/node @weapp-container/vite @weapp-container/vitest vite vitest weapp-vite
+npm install -D @weapp-container/vite
 ```
 
-支持 Node `22.23.4+` 和 `24.22.1+`。`@weapp-container/vite` 使用项目自己的 `weapp-vite` 编译器，`@weapp-container/vitest` 提供测试 fixture。
+支持 Node `22.23.4+` 和 `24.22.1+`。`vite` 是 peer，npm 7+ 和 pnpm 会随这次安装装上。项目自己安装了 `weapp-vite` 时，插件使用项目里的 `weapp-vite/test`；否则使用本包自带的 7.14.0。`compileType` 为 `game`，或目录里只有 `game.json` 没有 `app.json` 时，插件按小游戏打包，跳过小程序编译器。
 
 ```ts
 // vite.config.ts / vitest.config.ts
 import { defineConfig } from 'vite'
-import { weapp } from 'weapp-vite/vite'
 import { weappContainer } from '@weapp-container/vite'
 
 export default defineConfig({
-  plugins: [weapp(), weappContainer()],
+  plugins: [weappContainer()],
   test: { environment: 'node' },
 })
 ```
+
+写测试时再安装 `vitest`，从本包导入 fixture：
+
+```ts
+import { expect, test } from '@weapp-container/vite/vitest'
+
+test('点击增加计数', async ({ container }) => {
+  const page = await container.renderPage('/pages/index/index')
+  await (await page.query('#increment')).tap()
+  expect(await page.data('count')).toBe(1)
+})
+```
+
+`@weapp-container/vitest` 转出同一组 `test`、`expect` 和 `weappContainerTest`。已经配置 `weapp()` 时，Vite 构建会打包该插件的输出目录。
 
 Vitest 会使用同一插件配置生成 artifact。watch 模式下每次编译都会发布完整的新代际，当前测试完成后才重跑所属 project。编译错误会进入 Vitest 错误状态，不会回退到旧产物。
 

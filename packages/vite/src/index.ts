@@ -1,7 +1,7 @@
 import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite'
 import type { ArtifactFactory, ArtifactWatcher, ContainerArtifact } from '@weapp-container/node/artifact'
-import { disposeOwnedArtifact, packArtifact } from '@weapp-container/node/artifact'
-import { createWeappViteArtifactFactory } from './compiler.ts'
+import { disposeOwnedArtifact } from '@weapp-container/node/artifact'
+import { createWeappViteArtifactFactory, packCompiledOutput } from './compiler.ts'
 import { configureVitest } from './vitest.ts'
 import type { WeappContainerPluginApi, WeappContainerViteOptions, WeappContainerVitestContext } from './types.ts'
 
@@ -137,7 +137,7 @@ export function weappContainer(options: WeappContainerViteOptions = {}): WeappCo
         artifact = await options.artifact.build()
       } else if (config.plugins.some(plugin => plugin.name === 'weapp-vite:host')) {
         const outputRoot = output.dir ?? config.build.outDir
-        artifact = await packArtifact({
+        artifact = await packCompiledOutput({
           projectPath: config.root,
           miniprogramRootPath: outputRoot,
         })

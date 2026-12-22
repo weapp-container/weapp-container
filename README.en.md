@@ -21,11 +21,10 @@ For Rust and C ABI embedding, see the Cargo packages and installation instructio
 Install the Node bindings directly from npm. Supported Node versions are `22.23.4+` and `24.22.1+`. npm selects the matching QuickJS runtime for the current platform without Rust.
 
 ```sh
-npm install @weapp-container/node
-npm install -D @weapp-container/vite @weapp-container/vitest vite vitest weapp-vite
+npm install -D @weapp-container/vite
 ```
 
-Configure `weapp()` and `weappContainer()` together in `vite.config.ts` or `vitest.config.ts`. Test files import `test` and `expect` from `@weapp-container/vitest`. See [`packages/node/README.en.md`](packages/node/README.en.md) and [`packages/vitest/README.en.md`](packages/vitest/README.en.md) for the API and lifecycle contract.
+`@weapp-container/vite` installs the QuickJS runtime and `weapp-vite@7.14.0`. `vite` is a peer dependency, and npm 7+ and pnpm install it alongside this package. Configure `weappContainer()` in `vite.config.ts` or `vitest.config.ts`. Install `vitest` when writing tests, and import `test` and `expect` from `@weapp-container/vite/vitest`. `@weapp-container/vitest` re-exports that same entry. Projects that already have a portable pack and only drive the runtime can install `@weapp-container/node` on its own. See [`packages/node/README.en.md`](packages/node/README.en.md), [`packages/vite/README.en.md`](packages/vite/README.en.md), and [`packages/vitest/README.en.md`](packages/vitest/README.en.md) for the API and lifecycle contract.
 
 ## Repository development checks
 

@@ -2,17 +2,20 @@
 
 **简体中文** · [English](README.en.md)
 
-Vitest fixture 为每个测试创建独立的 QuickJS 子进程。普通项目应在 Vite 配置中使用 `@weapp-container/vite` 的 `weappContainer()`，由项目中的 `weapp-vite` 自动生成 artifact 代际：
-
-先安装 `@weapp-container/vite`、`@weapp-container/vitest`、`vite`、`vitest` 和项目需要的 `weapp-vite`。支持 Node `22.23.4+` 和 `24.22.1+`。
+Vitest fixture 为每个测试创建独立的 QuickJS 子进程。普通项目安装 `@weapp-container/vite` 和 `vitest` 即可。`weappContainer()` 使用包内的 `weapp-vite@7.14.0` 生成 artifact；项目自己依赖 `weapp-vite` 时改用项目里的编译器。支持 Node `22.23.4+` 和 `24.22.1+`。
 
 ```ts
 import { defineConfig } from 'vitest/config'
-import { weapp } from 'weapp-vite/vite'
 import { weappContainer } from '@weapp-container/vite'
 
-export default defineConfig({ plugins: [weapp(), weappContainer()] })
+export default defineConfig({ plugins: [weappContainer()] })
 ```
+
+```ts
+import { test, expect } from '@weapp-container/vite/vitest'
+```
+
+本包转出同一组 `test`、`expect` 和 `weappContainerTest`，已有的 `@weapp-container/vitest` 导入保持可用。
 
 已有自定义编译器的项目可以使用下面的显式 artifact 工厂配置，编译器生命周期由调用方管理。
 

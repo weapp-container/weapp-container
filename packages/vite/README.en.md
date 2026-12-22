@@ -1,26 +1,39 @@
 # @weapp-container/vite
 
-Generate immutable portable packs for Weapp Container from Vite and Vitest. Mini-program sources are compiled by `weapp-vite`; this plugin adapts its test artifacts to `@weapp-container/node` and owns watch generations.
+Generate immutable portable packs for Weapp Container from Vite and Vitest. Installing this package is enough to compile a mini-program and pack a mini-game: it ships `weapp-vite@7.14.0` and `@weapp-container/node`, turns each compilation into a container artifact, and owns watch generations.
 
 ## Installation and support
 
 ```sh
-npm install -D @weapp-container/node @weapp-container/vite @weapp-container/vitest vite vitest weapp-vite
+npm install -D @weapp-container/vite
 ```
 
-Supported Node versions are `22.23.4+` and `24.22.1+`. `@weapp-container/vite` uses the project's `weapp-vite` compiler, while `@weapp-container/vitest` provides the test fixture.
+Supported Node versions are `22.23.4+` and `24.22.1+`. `vite` is a peer dependency, and npm 7+ and pnpm install it with this package. When the project depends on `weapp-vite`, the plugin uses that project's `weapp-vite/test`; otherwise it uses the bundled 7.14.0. A project whose `compileType` is `game`, or whose directory has `game.json` and no `app.json`, is packed as a mini-game and skips the mini-program compiler.
 
 ```ts
 // vite.config.ts / vitest.config.ts
 import { defineConfig } from 'vite'
-import { weapp } from 'weapp-vite/vite'
 import { weappContainer } from '@weapp-container/vite'
 
 export default defineConfig({
-  plugins: [weapp(), weappContainer()],
+  plugins: [weappContainer()],
   test: { environment: 'node' },
 })
 ```
+
+Install `vitest` when writing tests, and import the fixture from this package:
+
+```ts
+import { expect, test } from '@weapp-container/vite/vitest'
+
+test('tapping increments the counter', async ({ container }) => {
+  const page = await container.renderPage('/pages/index/index')
+  await (await page.query('#increment')).tap()
+  expect(await page.data('count')).toBe(1)
+})
+```
+
+`@weapp-container/vitest` re-exports the same `test`, `expect`, and `weappContainerTest`. When `weapp()` is already configured, a Vite build packs that plugin's output directory.
 
 Vitest uses the same plugin configuration to build an artifact. In watch mode each compilation publishes a complete new generation and reruns only the owning project after the active tests finish. Compilation errors enter Vitest's error state without falling back to stale output.
 

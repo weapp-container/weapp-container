@@ -7,13 +7,13 @@ This path covers project inspection, compilation, portable packs, preview, scena
 Use Node.js `24.22.2+` (24.x). Install the tools in the project with optional dependencies enabled.
 
 ```sh
-pnpm add @weapp-container/node
-pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite@7.14.0 vitest
+pnpm add -D @weapp-container/vite vitest
+pnpm add -D @weapp-container/agent
 ```
 
-The Agent resolves a prebuilt simulator and renderer assets from the matching platform runtime. Preview and scenario tests require no Rust or source checkout. Browser tests run headlessly, prefer installed Chrome and download Chromium when needed. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use an existing browser.
+`@weapp-container/vite` brings the runtime and `weapp-vite@7.14.0`. `vite` is a peer dependency, and pnpm installs it with this package. The Agent resolves a prebuilt simulator and renderer assets from the matching platform runtime. Preview and scenario tests require no Rust or source checkout. Browser tests run headlessly, prefer installed Chrome and download Chromium when needed. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use an existing browser.
 
-The Node SDK default artifact factory resolves `weapp-vite/test` from the project, so Vite/Vitest integration still requires a project compiler dependency. Use `test run --wait` to wait for completion and obtain the scenario exit code. To create a project, follow the [vendor quickstart](vendor-onboarding.en.md).
+The Vite plugin uses the project's `weapp-vite/test` when the project depends on `weapp-vite`, and otherwise uses the bundled 7.14.0. Use `test run --wait` to wait for completion and obtain the scenario exit code. To create a project, follow the [vendor quickstart](vendor-onboarding.en.md).
 
 ### Query mini-program source with an agent (optional)
 
@@ -103,11 +103,10 @@ Create or update `vite.config.ts`:
 
 ```ts
 import { defineConfig } from 'vitest/config'
-import { weapp } from 'weapp-vite/vite'
 import { weappContainer } from '@weapp-container/vite'
 
 export default defineConfig({
-  plugins: [weapp(), weappContainer()],
+  plugins: [weappContainer()],
   test: {
     environment: 'node',
   },
@@ -117,7 +116,7 @@ export default defineConfig({
 Use the real container fixture in tests:
 
 ```ts
-import { expect, test } from '@weapp-container/vitest'
+import { expect, test } from '@weapp-container/vite/vitest'
 
 test('the page completes an interaction', async ({ container }) => {
   const page = await container.renderPage('/pages/index/index')
@@ -126,7 +125,7 @@ test('the page completes an interaction', async ({ container }) => {
 })
 ```
 
-`weappContainer()` participates in the Vite/Vitest lifecycle, calls `weapp-vite/test`, and turns each complete compilation generation into a container artifact. Watch mode reruns only the owning Vitest project after publishing a new generation. Compilation failures become test errors and never silently use stale output.
+`weappContainer()` participates in the Vite/Vitest lifecycle, calls `weapp-vite/test`, and turns each complete compilation generation into a container artifact. The same plugin packs a mini-game when `compileType` is `game` or the source directory has only `game.json`. Watch mode reruns only the owning Vitest project after publishing a new generation. Compilation failures become test errors and never silently use stale output. `@weapp-container/vitest` still imports the same fixture.
 
 Projects with an existing compiler or a fixed pack can use `weappContainerTest({ artifact })` from `@weapp-container/vitest/config`. That is the explicit artifact-factory path for an existing build system.
 

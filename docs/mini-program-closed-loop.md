@@ -7,13 +7,13 @@
 使用 Node.js `24.22.2+`（24.x），在项目中安装工具，并保留可选依赖。
 
 ```sh
-pnpm add @weapp-container/node
-pnpm add -D @weapp-container/agent @weapp-container/vite @weapp-container/vitest weapp-vite@7.14.0 vitest
+pnpm add -D @weapp-container/vite vitest
+pnpm add -D @weapp-container/agent
 ```
 
-Agent 从匹配的平台运行库加载预编译模拟器和渲染资源。预览与场景测试无需 Rust 或仓库源码。浏览器测试默认无头运行，优先使用已安装的 Chrome，需要时自动下载 Chromium。可用 `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` 指定已有浏览器。
+`@weapp-container/vite` 带上运行时和 `weapp-vite@7.14.0`。`vite` 是 peer，pnpm 会一起装上。Agent 从匹配的平台运行库加载预编译模拟器和渲染资源。预览与场景测试无需 Rust 或仓库源码。浏览器测试默认无头运行，优先使用已安装的 Chrome，需要时自动下载 Chromium。可用 `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` 指定已有浏览器。
 
-Node SDK 的默认 artifact 工厂仍从项目中解析 `weapp-vite/test`，因此 Vite/Vitest 集成需要项目级编译器依赖。使用 `test run --wait` 等待场景完成并取得对应退出码。全新项目可直接按[厂商快速开始](vendor-onboarding.md)创建。
+Vite 插件在项目自己依赖 `weapp-vite` 时使用项目里的 `weapp-vite/test`，否则使用包内的 7.14.0。使用 `test run --wait` 等待场景完成并取得对应退出码。全新项目可直接按[厂商快速开始](vendor-onboarding.md)创建。
 
 ### 用 Agent 查询小程序源码（可选）
 
@@ -103,11 +103,10 @@ pnpm --silent container:source trace --project . --kind runtime --pack artifacts
 
 ```ts
 import { defineConfig } from 'vitest/config'
-import { weapp } from 'weapp-vite/vite'
 import { weappContainer } from '@weapp-container/vite'
 
 export default defineConfig({
-  plugins: [weapp(), weappContainer()],
+  plugins: [weappContainer()],
   test: {
     environment: 'node',
   },
@@ -117,7 +116,7 @@ export default defineConfig({
 测试文件使用真实容器 fixture：
 
 ```ts
-import { expect, test } from '@weapp-container/vitest'
+import { expect, test } from '@weapp-container/vite/vitest'
 
 test('页面可以完成一次交互', async ({ container }) => {
   const page = await container.renderPage('/pages/index/index')
@@ -126,7 +125,7 @@ test('页面可以完成一次交互', async ({ container }) => {
 })
 ```
 
-`weappContainer()` 在 Vite/Vitest 生命周期中调用 `weapp-vite/test`，将每次编译得到的完整代际转换成容器 artifact。watch 模式下只重跑受影响的 Vitest project，编译失败会作为测试错误报告，不会继续使用旧产物。
+`weappContainer()` 在 Vite/Vitest 生命周期中调用 `weapp-vite/test`，将每次编译得到的完整代际转换成容器 artifact。`compileType` 为 `game`，或源码目录只有 `game.json` 时，同一插件按小游戏打包。watch 模式下只重跑受影响的 Vitest project，编译失败会作为测试错误报告，不会继续使用旧产物。`@weapp-container/vitest` 仍可导入同一 fixture。
 
 如果项目已经有自定义编译器或固定 pack，可以使用 `@weapp-container/vitest/config` 的 `weappContainerTest({ artifact })`。这是显式 artifact 工厂路径，适合已有构建系统的项目。
 

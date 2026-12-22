@@ -19,11 +19,10 @@ Rust 和 C ABI 嵌入的 Cargo 包、安装方式及版本发布流程见 [Rust 
 Node 测试绑定可以直接从 npm 安装。支持 Node `22.23.4+` 和 `24.22.1+`，npm 会自动选择当前平台的 QuickJS runtime，不需要 Rust。
 
 ```sh
-npm install @weapp-container/node
-npm install -D @weapp-container/vite @weapp-container/vitest vite vitest weapp-vite
+npm install -D @weapp-container/vite
 ```
 
-在 `vite.config.ts` 或 `vitest.config.ts` 中同时配置 `weapp()` 和 `weappContainer()`。测试文件从 `@weapp-container/vitest` 导入 `test` 与 `expect`。完整 API 和生命周期约束见 [`packages/node/README.md`](packages/node/README.md) 与 [`packages/vitest/README.md`](packages/vitest/README.md)。
+`@weapp-container/vite` 带上 QuickJS 运行时和 `weapp-vite@7.14.0`。`vite` 是 peer，npm 7+ 和 pnpm 会一起装上。在 `vite.config.ts` 或 `vitest.config.ts` 中配置 `weappContainer()`。写测试时安装 `vitest`，从 `@weapp-container/vite/vitest` 导入 `test` 与 `expect`。`@weapp-container/vitest` 转出同一入口。已经有 portable pack、只驱动运行时的项目可以单独安装 `@weapp-container/node`。完整 API 和生命周期约束见 [`packages/node/README.md`](packages/node/README.md)、[`packages/vite/README.md`](packages/vite/README.md) 与 [`packages/vitest/README.md`](packages/vitest/README.md)。
 
 ### 厂商小程序定制
 

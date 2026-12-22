@@ -1,7 +1,11 @@
 import { defineConfig } from 'tsdown'
 
 export default defineConfig({
-  entry: { index: 'src/index.ts' },
+  entry: {
+    index: 'src/index.ts',
+    vitest: 'src/fixture.ts',
+    config: 'src/test-config.ts',
+  },
   format: ['esm'],
   dts: true,
   clean: true,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -270,4 +271,107 @@ test('Vitest compilation errors publish an error context', async () => {
   })
   assert.deepEqual(errors, [error])
   await closeHandlers[0]()
+})
+
+async function miniProgram(root) {
+  await mkdir(join(root, 'pages/index'), { recursive: true })
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'builtin-mini-program', private: true }))
+  await writeFile(join(root, 'project.config.json'), JSON.stringify({
+    compileType: 'miniprogram', miniprogramRoot: '.', appid: 'touristappid',
+  }))
+  await writeFile(join(root, 'app.js'), 'App({})\n')
+  await writeFile(join(root, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
+  await writeFile(join(root, 'pages/index/index.json'), '{}\n')
+  await writeFile(join(root, 'pages/index/index.js'), 'Page({ data: { count: 0 }, increment() { this.setData({ count: this.data.count + 1 }) } })\n')
+  await writeFile(join(root, 'pages/index/index.wxml'), '<button id="increment" bindtap="increment">{{count}}</button>\n')
+}
+
+async function miniGame(root) {
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'builtin-mini-game', private: true }))
+  await writeFile(join(root, 'project.config.json'), JSON.stringify({
+    compileType: 'game', miniprogramRoot: '.', appid: 'touristappid',
+  }))
+  await writeFile(join(root, 'game.json'), JSON.stringify({ deviceOrientation: 'portrait' }))
+  await writeFile(join(root, 'game.js'), 'const canvas = wx.createCanvas()\nconst context = canvas.getContext(\'2d\')\ncontext.fillRect(0, 0, 8, 8)\n')
+}
+
+test('bundled weapp-vite compiles a mini-program and the test host runs a tap', async t => {
+  const require = createRequire(new URL('../package.json', import.meta.url))
+  assert.equal(require('weapp-vite/package.json').version, '7.14.0')
+  const root = await mkdtemp(join(tmpdir(), 'weapp-container-builtin-compiler-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await miniProgram(root)
+
+  const artifact = await createWeappViteArtifactFactory({ cwd: root, skipNpm: true }).build()
+  t.after(() => disposeOwnedArtifact(artifact))
+  const { createContainer } = await import('@weapp-container/node')
+  const container = await createContainer({ pack: artifact.packPath, artifact, turnTimeoutMs: 5000 })
+  try {
+    const page = await container.renderPage('/pages/index/index')
+    await (await page.query('#increment')).tap()
+    assert.equal(await page.data('count'), 1)
+  } finally {
+    await container.dispose()
+  }
+})
+
+test('raw mini-game packs schema 4 without invoking the mini-program compiler', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'weapp-container-builtin-game-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await miniGame(root)
+
+  const artifact = await createWeappViteArtifactFactory({ cwd: root }).build()
+  try {
+    const manifest = JSON.parse(await readFile(join(artifact.packPath, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.schemaVersion, 4)
+    assert.equal(manifest.app.appJson, 'game.json')
+    assert.equal(manifest.app.entryModule, 'game.js')
+    assert.deepEqual(manifest.routes, [])
+  } finally {
+    await disposeOwnedArtifact(artifact)
+  }
+})
+
+test('vite build packs a game directory when the weapp-vite host plugin is present', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'weapp-container-host-game-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await miniGame(root)
+  const plugin = weappContainer()
+  plugin.configResolved(resolvedConfig({
+    root,
+    plugins: [{ name: 'weapp-vite:host' }],
+    build: { outDir: root },
+  }))
+  await plugin.writeBundle({ dir: root })
+  const artifact = plugin.api.getArtifact()
+  const manifest = JSON.parse(await readFile(join(artifact.packPath, 'manifest.json'), 'utf8'))
+  assert.equal(manifest.schemaVersion, 4)
+  assert.equal(manifest.app.entryModule, 'game.js')
+  await plugin.closeBundle()
+})
+
+test('raw mini-game watch republishes after the source changes', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'weapp-container-game-watch-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await miniGame(root)
+  const published = []
+  const watcher = await createWeappViteArtifactFactory({ cwd: root }).watch({
+    onRebuilt: artifact => { published.push(artifact) },
+    onError: error => { throw error },
+  })
+  t.after(async () => {
+    await watcher.close()
+    await disposeOwnedArtifact(watcher.artifact)
+    for (const artifact of published) await disposeOwnedArtifact(artifact)
+  })
+
+  const deadline = Date.now() + 4000
+  while (published.length === 0 && Date.now() < deadline) {
+    await writeFile(join(root, 'game.js'), `wx.createCanvas()\n// ${Date.now()}\n`)
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  assert.ok(published.length >= 1)
+  const manifest = JSON.parse(await readFile(join(published.at(-1).packPath, 'manifest.json'), 'utf8'))
+  assert.equal(manifest.schemaVersion, 4)
+  assert.equal(manifest.app.appJson, 'game.json')
 })

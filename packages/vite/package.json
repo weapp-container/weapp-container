@@ -13,6 +13,18 @@
         "types": "./dist/index.d.mts",
         "default": "./dist/index.mjs"
       }
+    },
+    "./vitest": {
+      "import": {
+        "types": "./dist/vitest.d.mts",
+        "default": "./dist/vitest.mjs"
+      }
+    },
+    "./config": {
+      "import": {
+        "types": "./dist/config.d.mts",
+        "default": "./dist/config.mjs"
+      }
     }
   },
   "files": [
@@ -23,7 +35,8 @@
   ],
   "dependencies": {
     "@weapp-container/node": "workspace:*",
-    "import-meta-resolve": "^4.2.0"
+    "import-meta-resolve": "^4.2.0",
+    "weapp-vite": "7.14.0"
   },
   "peerDependencies": {
     "vite": ">=5.0.0",
