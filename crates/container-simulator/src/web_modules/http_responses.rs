@@ -160,6 +160,20 @@ impl WebSurface {
                 .unwrap_or_else(|_| json!({"schemaVersion": 1, "status": "unavailable"}));
             let bytes = serde_json::to_vec(&state).unwrap_or_else(|_| b"{}".to_vec());
             self.queue_response(stream, 200, "application/json", &bytes)?;
+        } else if method == "POST" && path == "/api/media" {
+            let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                if shared.media_requests.len() >= 4 {
+                    return false;
+                }
+                shared.media_requests.push_back(body.to_vec());
+                true
+            });
+            let (status, response) = if queued {
+                (202, br#"{"ok":true,"queued":true}"#.as_slice())
+            } else {
+                (409, br#"{"ok":false,"error":"media request queue is full"}"#.as_slice())
+            };
+            self.queue_response(stream, status, "application/json", response)?;
         } else if method == "GET" && path == "/api/presentation" {
             let value = self.handle().presentation();
             let bytes = serde_json::to_vec(&value).unwrap_or_else(|_| b"{}".to_vec());

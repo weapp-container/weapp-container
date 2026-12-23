@@ -101,6 +101,7 @@ impl Simulator {
             dev_errors: Vec::new(),
             dev_console: Vec::new(),
             dev_network: None,
+            pending_media: None,
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -436,6 +437,7 @@ impl Simulator {
             if let Some(network) = self.dev_network.as_mut() {
                 network.cancel_all();
             }
+            self.pending_media = None;
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;

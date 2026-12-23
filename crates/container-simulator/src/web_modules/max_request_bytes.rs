@@ -656,6 +656,7 @@ struct Shared {
     event_bytes: usize,
     next_event_id: u64,
     bridge_requests: VecDeque<QueuedWebBridgeRequest>,
+    media_requests: VecDeque<Vec<u8>>,
 }
 
 impl Default for Shared {
@@ -691,6 +692,7 @@ impl Default for Shared {
             event_bytes: 0,
             next_event_id: 1,
             bridge_requests: VecDeque::new(),
+            media_requests: VecDeque::new(),
         }
     }
 }

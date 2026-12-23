@@ -672,6 +672,13 @@ impl WebSurfaceHandle {
     /// Drain bridge requests received by POST `/api/bridge` when no callback
     /// was installed. This is useful for a supervisor that drives the
     /// simulator from its own loop.
+    pub fn take_media_requests(&self) -> Vec<Vec<u8>> {
+        self.shared
+            .lock()
+            .map(|mut shared| shared.media_requests.drain(..).collect())
+            .unwrap_or_default()
+    }
+
     pub fn take_bridge_requests(&self) -> Vec<Vec<u8>> {
         self.shared
             .lock()

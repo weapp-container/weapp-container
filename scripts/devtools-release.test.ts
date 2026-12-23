@@ -357,6 +357,11 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
 
   const preview = createServer((request, response) => {
+    if (request.method === 'POST' && request.url === '/api/media') {
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
     if (request.url === '/api/state') {
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({
@@ -369,6 +374,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         pageStack: [{ id: '1', path: 'pages/index/index', query: {} }],
         pageChrome: { title: 'DevTools development loop', tabBar: { visible: true, selectedIndex: 0, list: [{ text: 'Home' }, { text: 'Mine' }] } },
         network: [{ id: '1', method: 'GET', url: 'https://example.test/fixture', state: 'completed', statusCode: 200, requestHeaders: { 'x-trace': 'devtools', authorization: '***' }, requestBody: { note: 'hello' }, response: { ok: true } }],
+        mediaPicker: { callId: 'media-1', name: 'wx.chooseImage', count: 1, mediaType: ['image'] },
         sessionId: 'session-fixture',
       }))
       return
@@ -421,7 +427,12 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.network[0].requestHeaders.authorization, '***')
   assert.equal(diagnostics.network[0].requestBody.note, 'hello')
   assert.equal(diagnostics.network[0].response.ok, true)
+  assert.equal(diagnostics.mediaPicker.callId, 'media-1')
+  assert.equal(diagnostics.mediaPicker.name, 'wx.chooseImage')
   assert.equal(diagnostics.sessionId, 'session-fixture')
+  const media = await api('/api/preview/media', { callId: 'media-1', cancel: true })
+  assert.equal(media.status, 200)
+  assert.equal((await media.json()).ok, true)
   await api('/api/stop', {})
 })
 

@@ -92,6 +92,11 @@ impl HostApiProvider for DevNetworkProvider {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
+        } else if matches!(name, "wx.chooseImage" | "wx.chooseMedia") {
+            if let Err(error) = crate::dev_media::validate_media_picker(name, payload) {
+                return ProviderStart::Ready(Err(error));
+            }
+            ProviderStart::Pending
         } else {
             self.sandbox.start_call(name, payload, context)
         }

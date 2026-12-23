@@ -104,6 +104,8 @@ fn network_pack(page_js: &str) -> PathBuf {
         "wx.downloadFile",
         "wx.getFileSystemManager",
         "wx.connectSocket",
+        "wx.chooseImage",
+        "wx.chooseMedia",
     ] {
         manifest
             .capabilities
@@ -548,5 +550,138 @@ fn development_socket_failure_stays_in_the_page_callback() {
         .find(|entry| entry["url"] == "ws://127.0.0.1:1/missing")
         .expect("network log");
     assert_eq!(entry["state"], "failed");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn headless_choose_image_keeps_the_sandbox_result() {
+    let root = network_pack(
+        "Page({data:{message:'pending'},onLoad(){wx.chooseImage({count:1,success:res=>this.setData({message:'ok:'+res.tempFilePaths.length}),fail:error=>this.setData({message:error.errMsg||'failed'})})}});",
+    );
+    let mut simulator = Simulator::from_pack_dir(&root, SimulatorConfig::default()).unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] != "pending" {
+            let message = page["data"]["message"].as_str().unwrap_or("");
+            assert!(
+                message == "ok:0" || message.contains("permission") || message.contains("fail"),
+                "unexpected headless picker result: {message}"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "headless picker did not finish: {page}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(simulator.media_picker_state().is_none());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn development_choose_image_reads_the_selected_file() {
+    let root = network_pack(
+        "Page({data:{message:'pending'},onLoad(){wx.chooseImage({count:1,timeout:120000,success:res=>{wx.getFileSystemManager().readFile({filePath:res.tempFilePaths[0],encoding:'utf8',success:file=>this.setData({message:file.data}),fail:error=>this.setData({message:error.errMsg||'read failed'})})},fail:error=>this.setData({message:error.errMsg||'failed'})})}});",
+    );
+    let mut simulator = Simulator::from_pack_dir(
+        &root,
+        SimulatorConfig {
+            dev_network: true,
+            ..SimulatorConfig::default()
+        },
+    )
+    .unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let call_id = loop {
+        simulator.pump(now_ns()).unwrap();
+        if let Some(picker) = simulator.media_picker_state() {
+            assert_eq!(picker["name"], "wx.chooseImage");
+            break picker["callId"].as_str().unwrap().to_owned();
+        }
+        let page = simulator.current_page_state().expect("page");
+        assert_eq!(
+            page["data"]["message"], "pending",
+            "picker finished early: {page}"
+        );
+        assert!(Instant::now() < deadline, "picker did not open");
+        thread::sleep(Duration::from_millis(20));
+    };
+    let body = serde_json::json!({
+        "callId": call_id,
+        "files": [{"name": "picked.txt", "data": "cGlja2VkLWltYWdl"}]
+    });
+    simulator
+        .apply_media_request(&serde_json::to_vec(&body).unwrap())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] == "picked-image" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "selected file did not reach the page: {page}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(simulator.media_picker_state().is_none());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn development_choose_image_cancel_reaches_the_fail_callback() {
+    let root = network_pack(
+        "Page({data:{message:'pending'},onLoad(){wx.chooseImage({count:1,timeout:120000,fail:error=>this.setData({message:error.errMsg||'failed'})})}});",
+    );
+    let mut simulator = Simulator::from_pack_dir(
+        &root,
+        SimulatorConfig {
+            dev_network: true,
+            ..SimulatorConfig::default()
+        },
+    )
+    .unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let call_id = loop {
+        simulator.pump(now_ns()).unwrap();
+        if let Some(picker) = simulator.media_picker_state() {
+            break picker["callId"].as_str().unwrap().to_owned();
+        }
+        assert!(Instant::now() < deadline, "picker did not open");
+        thread::sleep(Duration::from_millis(20));
+    };
+    let body = serde_json::json!({"callId": call_id, "cancel": true});
+    simulator
+        .apply_media_request(&serde_json::to_vec(&body).unwrap())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] != "pending" {
+            let message = page["data"]["message"].as_str().unwrap_or("");
+            assert!(
+                message.contains("cancel") && !message.contains("fail wx.chooseImage"),
+                "unexpected cancel result: {message}"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "cancel did not reach the page: {page}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
     let _ = fs::remove_dir_all(root);
 }

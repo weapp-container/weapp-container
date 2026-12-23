@@ -276,6 +276,7 @@ fn hex_query_nibble(byte: u8) -> Option<u8> {
 
 mod host_fixtures;
 pub use host_fixtures::HostFixtures;
+mod dev_media;
 mod dev_network;
 mod dev_network_socket;
 mod dev_network_transfer;
@@ -626,6 +627,8 @@ pub struct Simulator {
     dev_console: Vec<Value>,
     /// Live HTTP owner and request history for interactive development.
     dev_network: Option<DevNetworkRuntime>,
+    /// Development media picker waiting for a local file selection.
+    pending_media: Option<dev_media::PendingMediaPick>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -648,6 +651,7 @@ pub struct Simulator {
 include!("lib_modules/simulator_setup.rs");
 include!("lib_modules/simulator_page_chrome.rs");
 include!("lib_modules/simulator_dispatch.rs");
+include!("lib_modules/simulator_media.rs");
 
 /// Read AppService console entries out of a runtime bridge batch.
 pub fn console_entries_from_batch(batch: &BridgeBatch) -> Vec<Value> {

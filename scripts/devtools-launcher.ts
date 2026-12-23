@@ -225,12 +225,12 @@ function sendJson(response, status, value) {
   response.end(body)
 }
 
-async function readJson(request) {
+async function readJson(request, limit = 16 * 1024) {
   let size = 0
   const chunks = []
   for await (const chunk of request) {
     size += chunk.length
-    if (size > 16 * 1024) throw new Error('请求内容超出限制')
+    if (size > limit) throw new Error('请求内容超出限制')
     chunks.push(chunk)
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -463,6 +463,7 @@ export async function createLauncher({
             pageStack: Array.isArray(state.pageStack) ? state.pageStack : [],
             pageChrome: state.pageChrome ?? null,
             network: Array.isArray(state.network) ? state.network.slice(-40) : [],
+            mediaPicker: state.mediaPicker ?? null,
             sessionId: state.sessionId ?? null,
           })
         } catch (error) {
@@ -671,6 +672,22 @@ export async function createLauncher({
         }, 4000, '等待页面数据更新超时')
         addLog(action === 'delete' ? `已删除页面数据 ${path}` : `已写入页面数据 ${path}`)
         return sendJson(response, 200, { pageData: after.pageData ?? null })
+      }
+      if (url.pathname === '/api/preview/media' && request.method === 'POST') {
+        if (!previewUrl || childKind !== 'player' || !childRunning(child)) {
+          return sendJson(response, 409, { error: '选择媒体需要正在运行的 Player' })
+        }
+        const input = await readJson(request, 4 * 1024 * 1024)
+        const preview = await fetch(new URL('/api/media', previewUrl), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+          signal: AbortSignal.timeout(4000),
+        })
+        const text = await preview.text()
+        if (!preview.ok) throw new Error(text || `媒体请求失败：HTTP ${preview.status}`)
+        addLog(input.cancel ? '已取消媒体选择' : '已提交所选媒体')
+        return sendJson(response, 200, { ok: true })
       }
       sendJson(response, 404, { error: 'Not found' })
     } catch (error) {

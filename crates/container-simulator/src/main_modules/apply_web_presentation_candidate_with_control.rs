@@ -77,6 +77,8 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
                                 | "wx.connectSocket"
                                 | "wx.socketTask.send"
                                 | "wx.socketTask.close"
+                                | "wx.chooseImage"
+                                | "wx.chooseMedia"
                         )
                     );
                 if !request_failure {
@@ -493,6 +495,10 @@ fn publish_simulator_report_with_runtime(
             json!(simulator
                 .map(|simulator| simulator.network_entries())
                 .unwrap_or(&[])),
+        );
+        object.insert(
+            "mediaPicker".into(),
+            json!(simulator.and_then(|simulator| simulator.media_picker_state())),
         );
     }
     if let Some(simulator) = simulator {

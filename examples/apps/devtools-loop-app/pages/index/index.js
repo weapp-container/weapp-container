@@ -47,6 +47,22 @@ Page({
       }
     })
   },
+  onChooseImage() {
+    wx.chooseImage({
+      count: 1,
+      timeout: 120000,
+      success: (res) => {
+        const path = res.tempFilePaths[0] || ''
+        const size = res.tempFiles && res.tempFiles[0] ? res.tempFiles[0].size : 0
+        this.setData({ transferStatus: 'Image: ' + path + ' ' + size })
+        console.log('chooseImage', path, size)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'chooseImage failed' })
+        console.log('chooseImage failed', error.errMsg || error.message)
+      }
+    })
+  },
   onSocket() {
     const url = (this.requestUrl || 'https://example.test/devtools-loop')
       .replace(/^http/, 'ws')

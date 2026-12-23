@@ -108,6 +108,7 @@ fn run_game_web(
             }
             surface.poll()?;
             apply_game_web_presentation(&handle, &mut presentation);
+            apply_web_media_requests(&mut simulator, &handle);
             let mut handled_bridge = false;
             for request in handle.take_fenced_bridge_requests() {
                 handled_bridge = true;
@@ -330,11 +331,25 @@ fn apply_web_presented(
     }
 }
 
+fn apply_web_media_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) {
+    for body in handle.take_media_requests() {
+        if let Err(error) = simulator.apply_media_request(&body) {
+            publish_diagnostic(handle, 0, "media", "MEDIA_PICKER_FAILED", error.to_string());
+        }
+    }
+}
+
 fn dispatch_web_requests(
     supervisor: &mut DevSupervisor,
     handle: &container_simulator::web::WebSurfaceHandle,
 ) -> bool {
     apply_web_presented(supervisor, handle);
+    if let Some(simulator) = supervisor.simulator_mut() {
+        apply_web_media_requests(simulator, handle);
+    }
     let mut has_errors = false;
     let requests = handle.take_fenced_bridge_requests();
     let handled_requests = !requests.is_empty();

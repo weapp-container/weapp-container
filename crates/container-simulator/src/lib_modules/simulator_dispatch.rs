@@ -156,6 +156,9 @@ impl Simulator {
                     .map_err(HostSessionError::from)?
                     .messages,
             );
+            if session.pending_host_call_count() == 0 {
+                self.pending_media = None;
+            }
         }
         let requests = self
             .host
@@ -199,6 +202,8 @@ impl Simulator {
                         | "wx.connectSocket"
                         | "wx.socketTask.send"
                         | "wx.socketTask.close"
+                        | "wx.chooseImage"
+                        | "wx.chooseMedia"
                 ) =>
                 {
                     let start = if method == "wx.connectSocket" {
@@ -240,6 +245,15 @@ impl Simulator {
                             .as_mut()
                             .expect("development network runtime")
                             .start_download(call_id.clone(), payload, deadline_ns)
+                    } else if matches!(method.as_str(), "wx.chooseImage" | "wx.chooseMedia") {
+                        payload.as_object().map_or_else(
+                            || {
+                                Err(container_runtime::ProviderError::invalid(
+                                    "media picker payload must be an object",
+                                ))
+                            },
+                            |payload| self.hold_media_picker(call_id.clone(), &method, payload),
+                        )
                     } else {
                         self.dev_network
                             .as_mut()
@@ -259,6 +273,13 @@ impl Simulator {
                 container_runtime::HostRequest::Cancel { call_id } => {
                     if let Some(network) = self.dev_network.as_mut() {
                         network.cancel(&call_id);
+                    }
+                    if self
+                        .pending_media
+                        .as_ref()
+                        .is_some_and(|pending| pending.call_id == call_id)
+                    {
+                        self.pending_media = None;
                     }
                 }
                 _ => {}

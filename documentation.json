@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话会发出真实 HTTP 和 WebSocket。启动器列出方法、地址、状态和耗时，点开记录可以看到请求头、请求体和响应。Authorization 和 Cookie 显示为星号。请求或连接失败留在列表里，页面继续运行。",
-      "reviewedChineseSha256": "3dfe0a4cab689ae0025e84a3e6c207720769a1ed3c8993a4a0ebf99c394b81b9",
+      "reviewedChineseSummary": "开发会话中的图片和媒体选择会等待本地文件，选中后写入临时文件再回调页面，取消进入失败回调。",
+      "reviewedChineseSha256": "b9619c40bfa56a98ed89735d5d7acbba314f6bd2ed660b6c065be13a5e539b75",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话会发出真实 HTTP 和 WebSocket。网络记录包含方法、地址、状态、耗时、请求头、请求体和响应。Authorization 和 Cookie 记为星号。失败也会记入记录，页面继续运行。",
-      "reviewedChineseSha256": "621af6b15b2b168bd9578690c3ac70c75ed87a2487a7314cca2ec3215a544a8c",
+      "reviewedChineseSummary": "开发会话的 chooseImage 和 chooseMedia 停在待选状态，直到 Player 或启动器提交本地文件；取消进入失败回调。",
+      "reviewedChineseSha256": "c631be0448d8d03865b6fd48850afdc15148c7bc5b8e89324e1594941f9b89a8",
       "legacyHeadingIds": []
     },
     {
