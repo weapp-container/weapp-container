@@ -44,6 +44,41 @@ export function normalizeLaunchViewport(value) {
   return `${width}x${height}`
 }
 
+const NAVIGATE_ACTIONS = new Set(['reLaunch', 'navigateTo', 'navigateBack'])
+
+export function normalizeNavigateAction(value) {
+  if (value === undefined || value === null || value === '') return 'reLaunch'
+  if (typeof value !== 'string' || !NAVIGATE_ACTIONS.has(value)) {
+    throw new Error('打开页面只支持 reLaunch、navigateTo 或 navigateBack')
+  }
+  return value
+}
+
+async function readPreviewJson(previewUrl, path, init = {}) {
+  const preview = await fetch(new URL(path, previewUrl), {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(2000),
+    ...init,
+  })
+  const value = await preview.json().catch(() => ({}))
+  if (!preview.ok) {
+    const message = value.error?.message || value.error || `HTTP ${preview.status}`
+    throw new Error(`预览请求失败：${message}`)
+  }
+  return value
+}
+
+async function waitForPreview(previewUrl, predicate, timeoutMs = 4000) {
+  const deadline = Date.now() + timeoutMs
+  let last
+  while (Date.now() < deadline) {
+    last = await readPreviewJson(previewUrl, '/api/state')
+    if (predicate(last)) return last
+    await new Promise(resolveWait => setTimeout(resolveWait, 50))
+  }
+  throw new Error(`等待页面切换超时：${last?.route ?? '未知路由'}`)
+}
+
 export function simulatorArguments(project, surface, { software = false, outDir, route, viewport } = {}) {
   if (!SURFACES.has(surface)) throw new Error('请选择 Web Player、Desktop Player 或同时运行')
   const launchRoute = normalizeLaunchRoute(route)
@@ -315,6 +350,8 @@ export async function createLauncher({
             console: Array.isArray(state.console) ? state.console.slice(-40) : [],
             pageData: state.pageData ?? null,
             storage: state.storage ?? null,
+            pageStack: Array.isArray(state.pageStack) ? state.pageStack : [],
+            sessionId: state.sessionId ?? null,
           })
         } catch (error) {
           return sendJson(response, 200, { available: false, error: error.message })
@@ -401,6 +438,58 @@ export async function createLauncher({
       if (url.pathname === '/api/logs/clear' && request.method === 'POST') {
         logs.splice(0, logs.length)
         return sendJson(response, 200, { logs: [] })
+      }
+      if (url.pathname === '/api/preview/navigate' && request.method === 'POST') {
+        if (!previewUrl || childKind !== 'player' || !childRunning(child)) {
+          return sendJson(response, 409, { error: '运行时打开页面需要正在运行的 Web Player' })
+        }
+        const input = await readJson(request)
+        const action = normalizeNavigateAction(input.action)
+        const pages = preflight?.pages ?? []
+        const target = action === 'navigateBack'
+          ? null
+          : (normalizeLaunchRoute(input.route) || pages[0] || null)
+        if (action !== 'navigateBack') {
+          if (!target) throw new Error('请选择要打开的页面')
+          if (pages.length && !pages.includes(target)) throw new Error(`页面不在 app.json 中：${target}`)
+        }
+        const before = await readPreviewJson(previewUrl, '/api/state')
+        if (typeof before.sessionId !== 'string' || !before.sessionId) {
+          throw new Error('预览会话尚未就绪')
+        }
+        const payload = action === 'navigateBack'
+          ? { name: 'wx.navigateBack', delta: 1 }
+          : { name: `wx.${action}`, url: target }
+        await readPreviewJson(previewUrl, '/api/bridge', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            protocolVersion: '1.0',
+            sessionId: before.sessionId,
+            requestId: `devtools-nav-${Date.now()}`,
+            kind: 'request',
+            op: 'api.call',
+            payload,
+          }),
+        })
+        const after = await waitForPreview(previewUrl, state => {
+          if (action === 'navigateBack') {
+            const beforeDepth = Array.isArray(before.pageStack) ? before.pageStack.length : 0
+            const afterDepth = Array.isArray(state.pageStack) ? state.pageStack.length : 0
+            return afterDepth < beforeDepth || (state.route && state.route !== before.route)
+          }
+          return state.route === target || state.pageData?.path === target
+        })
+        if (action !== 'navigateBack' && target) {
+          route = target
+          if (project) await persist(project, surface ?? launcherState.lastSurface, { route, viewport })
+        }
+        addLog(`已${action === 'navigateBack' ? '返回上一页' : `打开页面 ${target}`}：${after.route ?? target ?? ''}`)
+        return sendJson(response, 200, {
+          route: after.route ?? null,
+          pageStack: Array.isArray(after.pageStack) ? after.pageStack : [],
+          pageData: after.pageData ?? null,
+        })
       }
       sendJson(response, 404, { error: 'Not found' })
     } catch (error) {

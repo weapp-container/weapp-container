@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { buildDebRoot, createDmg, debianPackageVersion, msiProductCode, msiProductVersion, renderDebControl, renderMsiSource, validateInstallerSigningEnvironment } from './lib/devtools-installers.ts'
 import { collectLicenses, copyCompiler, createArchive, extractArchive, packageDevtools } from './package-devtools-release.ts'
-import { createLauncher, simulatorArguments } from './devtools-launcher.ts'
+import { createLauncher, normalizeNavigateAction, simulatorArguments } from './devtools-launcher.ts'
 import { canonicalUpdatePayload, checkForUpdate, verifyUpdateManifest } from './lib/devtools-update.ts'
 import { emptyLauncherState, loadLauncherState, rememberProject, saveLauncherState } from './lib/devtools-launcher-state.ts'
 import { inspectProject } from './devtools-compatibility.ts'
@@ -54,6 +54,9 @@ test('simulator CLI arguments keep paths with spaces as one argument', () => {
   assert.deepEqual(simulatorArguments(project, 'web', { route: 'pages/detail/index', viewport: '390x844' }), ['dev', '--project', project, '--surface', 'web', '--route', 'pages/detail/index', '--viewport', '390x844'])
   assert.throws(() => simulatorArguments(project, 'web', { route: '../secret' }), /初始页面必须是 app.json 中的页面路径/)
   assert.throws(() => simulatorArguments(project, 'web', { viewport: '10x10' }), /视口必须是 WIDTHxHEIGHT/)
+  assert.equal(normalizeNavigateAction(undefined), 'reLaunch')
+  assert.equal(normalizeNavigateAction('navigateTo'), 'navigateTo')
+  assert.throws(() => normalizeNavigateAction('switchTab'), /打开页面只支持 reLaunch、navigateTo 或 navigateBack/)
 })
 
 test('direct DevTools CLI forwards the dev subcommand and host fixture path', { skip: process.platform === 'win32' }, async t => {
@@ -120,6 +123,9 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.match(launcherHtml, /控制台/)
   assert.match(launcherHtml, /页面数据/)
   assert.match(launcherHtml, /本地存储/)
+  assert.match(launcherHtml, /页面栈/)
+  assert.match(launcherHtml, /打开页面/)
+  assert.match(launcherHtml, />返回</)
   assert.match(launcherHtml, /初始页面/)
   assert.match(launcherHtml, /Web Player 预览/)
   assert.match(launcherHtml, /id="previewFrame"/)
@@ -285,6 +291,8 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         console: [{ level: 'log', message: 'fixture ready' }],
         pageData: { path: 'pages/index/index', data: { count: 1 } },
         storage: { values: { fixture: 'devtools-loop' }, undefinedKeys: [] },
+        pageStack: [{ id: '1', path: 'pages/index/index', query: {} }],
+        sessionId: 'session-fixture',
       }))
       return
     }
@@ -326,6 +334,108 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.console[0].message, 'fixture ready')
   assert.equal(diagnostics.pageData.data.count, 1)
   assert.equal(diagnostics.storage.values.fixture, 'devtools-loop')
+  assert.equal(diagnostics.pageStack[0].path, 'pages/index/index')
+  assert.equal(diagnostics.sessionId, 'session-fixture')
+  await api('/api/stop', {})
+})
+
+test('launcher opens a declared page through the Web Player bridge', async t => {
+  const directory = await temporaryDirectory(t)
+  const installRoot = join(directory, 'DevTools Bundle')
+  const project = join(directory, 'Example Mini Program')
+  const simulatorExecutable = process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator'
+  await mkdir(join(installRoot, 'scripts'), { recursive: true })
+  await mkdir(join(installRoot, 'bin'), { recursive: true })
+  await mkdir(project)
+  await writeFile(join(installRoot, 'scripts/devtools-launcher.html'), await readFile(resolve(process.cwd(), 'scripts/devtools-launcher.html'), 'utf8'))
+  await writeFile(join(installRoot, 'bin', simulatorExecutable), 'fixture')
+  await chmod(join(installRoot, 'bin', simulatorExecutable), 0o755)
+  await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'fixture' }))
+  await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
+  await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index', 'pages/detail/index'] }))
+
+  let currentRoute = 'pages/index/index'
+  let pageStack = [{ id: '1', path: 'pages/index/index', query: {} }]
+  const bridgeCalls = []
+  const preview = createServer((request, response) => {
+    if (request.method === 'GET' && request.url === '/api/state') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        status: 'ready',
+        route: currentRoute,
+        sessionId: 'session-nav',
+        pageStack,
+        pageData: { path: currentRoute, data: { title: currentRoute } },
+      }))
+      return
+    }
+    if (request.method === 'POST' && request.url === '/api/bridge') {
+      const chunks = []
+      request.on('data', chunk => chunks.push(chunk))
+      request.on('end', () => {
+        const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        bridgeCalls.push(envelope)
+        if (envelope.payload?.name === 'wx.reLaunch') {
+          currentRoute = envelope.payload.url
+          pageStack = [{ id: '2', path: currentRoute, query: {} }]
+        } else if (envelope.payload?.name === 'wx.navigateTo') {
+          currentRoute = envelope.payload.url
+          pageStack = [...pageStack, { id: String(pageStack.length + 1), path: currentRoute, query: {} }]
+        } else if (envelope.payload?.name === 'wx.navigateBack') {
+          pageStack = pageStack.slice(0, -1)
+          currentRoute = pageStack.at(-1)?.path ?? 'pages/index/index'
+        }
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ queued: true }))
+      })
+      return
+    }
+    response.writeHead(404)
+    response.end()
+  })
+  await new Promise(resolveListen => preview.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => new Promise(resolveClose => preview.close(resolveClose)))
+  const previewUrl = `http://127.0.0.1:${preview.address().port}`
+
+  let page
+  const launcher = await createLauncher({
+    installRoot,
+    statePath: join(directory, 'launcher-state.json'),
+    openBrowser: value => { page = value },
+    spawnProcess: () => {
+      const child = new FakeChild()
+      setImmediate(() => child.stdout.write(`weapp-simulator: web surface ${previewUrl}\n`))
+      return child
+    },
+  })
+  t.after(() => launcher.close())
+  const pageUrl = new URL(page)
+  const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
+  const api = async (path, body) => fetch(new URL(path, pageUrl), {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  const idle = await api('/api/preview/navigate', { route: 'pages/detail/index' })
+  assert.equal(idle.status, 409)
+  await api('/api/start', { project, surface: 'web' })
+  await new Promise(resolveWait => setTimeout(resolveWait, 20))
+  const opened = await api('/api/preview/navigate', { route: 'pages/detail/index', action: 'reLaunch' })
+  assert.equal(opened.status, 200, await opened.clone().text())
+  const openedBody = await opened.json()
+  assert.equal(openedBody.route, 'pages/detail/index')
+  assert.equal(bridgeCalls[0].sessionId, 'session-nav')
+  assert.equal(bridgeCalls[0].op, 'api.call')
+  assert.equal(bridgeCalls[0].payload.name, 'wx.reLaunch')
+  const pushed = await api('/api/preview/navigate', { route: 'pages/index/index', action: 'navigateTo' })
+  assert.equal(pushed.status, 200, await pushed.clone().text())
+  assert.equal((await pushed.json()).pageStack.length, 2)
+  const back = await api('/api/preview/navigate', { action: 'navigateBack' })
+  assert.equal(back.status, 200, await back.clone().text())
+  assert.equal((await back.json()).route, 'pages/detail/index')
+  const unknown = await api('/api/preview/navigate', { route: 'pages/missing/index' })
+  assert.equal(unknown.status, 400)
   await api('/api/stop', {})
 })
 

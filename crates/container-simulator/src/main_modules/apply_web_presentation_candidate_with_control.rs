@@ -463,6 +463,10 @@ fn publish_simulator_report_with_runtime(
             "storage".into(),
             json!(simulator.and_then(|simulator| simulator.storage_state())),
         );
+        object.insert(
+            "pageStack".into(),
+            json!(simulator.and_then(|simulator| simulator.page_stack_state())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle

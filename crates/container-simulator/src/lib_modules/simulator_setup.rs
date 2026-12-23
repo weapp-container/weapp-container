@@ -631,6 +631,19 @@ impl Simulator {
         serde_json::to_value(self.host.session()?.storage_snapshot()).ok()
     }
 
+    /// Page stack identities for development surfaces.
+    pub fn page_stack_state(&self) -> Option<Value> {
+        let pages = self.host.session()?.app_service().pages();
+        Some(json!(pages
+            .iter()
+            .map(|page| json!({
+                "id": page.id.0.to_string(),
+                "path": page.path,
+                "query": page.query,
+            }))
+            .collect::<Vec<_>>()))
+    }
+
     fn record_dev_console(&mut self, batch: &BridgeBatch) {
         if !self.config.dev_console {
             return;
