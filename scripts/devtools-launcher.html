@@ -133,6 +133,16 @@
       <input id="locationLongitude" type="number" step="any" placeholder="经度">
       <button id="locationSubmit" type="button">设置位置</button>
     </div>
+    <div id="chooseLocation" hidden>
+      <p id="chooseLocationLabel"></p>
+      <input id="chooseLocationName" type="text" placeholder="名称">
+      <input id="chooseLocationAddress" type="text" placeholder="地址">
+      <input id="chooseLocationLatitude" type="number" step="any" placeholder="纬度">
+      <input id="chooseLocationLongitude" type="number" step="any" placeholder="经度">
+      <button id="chooseLocationSubmit" type="button">提交位置</button>
+      <button id="chooseLocationCancel" type="button">取消</button>
+    </div>
+    <p id="openedLocation" hidden></p>
     <h2>网络</h2>
     <div id="networkState" aria-live="polite"></div>
     <pre id="networkDetail" hidden></pre>
@@ -204,9 +214,20 @@
     const locationLatitude = document.querySelector('#locationLatitude')
     const locationLongitude = document.querySelector('#locationLongitude')
     const locationSubmit = document.querySelector('#locationSubmit')
+    const chooseLocation = document.querySelector('#chooseLocation')
+    const chooseLocationLabel = document.querySelector('#chooseLocationLabel')
+    const chooseLocationName = document.querySelector('#chooseLocationName')
+    const chooseLocationAddress = document.querySelector('#chooseLocationAddress')
+    const chooseLocationLatitude = document.querySelector('#chooseLocationLatitude')
+    const chooseLocationLongitude = document.querySelector('#chooseLocationLongitude')
+    const chooseLocationSubmit = document.querySelector('#chooseLocationSubmit')
+    const chooseLocationCancel = document.querySelector('#chooseLocationCancel')
+    const openedLocation = document.querySelector('#openedLocation')
     let selectedNetwork = ''
     let locationDirty = false
     let pendingLocation = null
+    let chooseLocationDirty = false
+    let chooseLocationCall = ''
     let restored = false
     let openedPreview = ''
     let tabBarPages = []
@@ -326,6 +347,8 @@
           renderMediaPicker(previewState.available ? previewState.mediaPicker : null)
           renderScanCode(previewState.available ? previewState.scanCode : null)
           renderLocation(previewState.available ? previewState.location : null)
+          renderChooseLocation(previewState.available ? previewState.chooseLocation : null)
+          renderOpenedLocation(previewState.available ? previewState.openedLocation : null)
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
@@ -336,6 +359,8 @@
           renderMediaPicker(null)
           renderScanCode(null)
           renderLocation(null)
+          renderChooseLocation(null)
+          renderOpenedLocation(null)
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }
@@ -471,6 +496,54 @@
       }
       await refresh()
     }
+    function renderChooseLocation(choice) {
+      chooseLocation.hidden = !choice
+      if (!choice) {
+        chooseLocationCall = ''
+        chooseLocationDirty = false
+        return
+      }
+      chooseLocation.dataset.callId = choice.callId ?? ''
+      chooseLocationLabel.textContent = 'wx.chooseLocation'
+      if (chooseLocationCall !== choice.callId) {
+        chooseLocationCall = choice.callId ?? ''
+        chooseLocationDirty = false
+        chooseLocationName.value = ''
+        chooseLocationAddress.value = ''
+      }
+      if (chooseLocationDirty) return
+      if (document.activeElement !== chooseLocationLatitude) {
+        chooseLocationLatitude.value = choice.latitude == null ? '' : String(choice.latitude)
+      }
+      if (document.activeElement !== chooseLocationLongitude) {
+        chooseLocationLongitude.value = choice.longitude == null ? '' : String(choice.longitude)
+      }
+    }
+    async function submitChooseLocation(cancel) {
+      const callId = chooseLocation.dataset.callId
+      if (!callId) return
+      const body = { callId }
+      if (cancel) body.cancel = true
+      else {
+        const latitude = Number(chooseLocationLatitude.value)
+        const longitude = Number(chooseLocationLongitude.value)
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return
+        body.name = chooseLocationName.value
+        body.address = chooseLocationAddress.value
+        body.latitude = latitude
+        body.longitude = longitude
+      }
+      await api('/api/preview/choose-location', body)
+      chooseLocationDirty = false
+      message.textContent = ''
+      await refresh()
+    }
+    function renderOpenedLocation(place) {
+      openedLocation.hidden = !place
+      if (!place) return
+      const name = place.name ? `${place.name} · ` : ''
+      openedLocation.textContent = `已打开 ${name}${place.latitude}, ${place.longitude}`
+    }
     function renderPreflight(value) {
       compatibility.textContent = [
         `项目：${value.packageName ?? '未声明 package.json'}`,
@@ -541,6 +614,11 @@
     locationLatitude.addEventListener('input', () => { locationDirty = true })
     locationLongitude.addEventListener('input', () => { locationDirty = true })
     locationSubmit.addEventListener('click', () => submitLocation().catch(error => { message.textContent = error.message }))
+    for (const input of [chooseLocationName, chooseLocationAddress, chooseLocationLatitude, chooseLocationLongitude]) {
+      input.addEventListener('input', () => { chooseLocationDirty = true })
+    }
+    chooseLocationSubmit.addEventListener('click', () => submitChooseLocation(false).catch(error => { message.textContent = error.message }))
+    chooseLocationCancel.addEventListener('click', () => submitChooseLocation(true).catch(error => { message.textContent = error.message }))
     openPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'reLaunch' }))
     pushPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'navigateTo' }))
     redirectPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'redirectTo' }))

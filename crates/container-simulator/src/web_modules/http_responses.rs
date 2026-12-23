@@ -194,6 +194,31 @@ impl WebSurface {
                 };
                 self.queue_response(stream, status, "application/json", response)?;
             }
+        } else if method == "POST" && path == "/api/choose-location" {
+            if let Err(error) = crate::dev_choose_location::parse_choose_location_request(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| {
+                        br#"{"ok":false,"error":"invalid choose location"}"#.to_vec()
+                    });
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.choose_location_requests.len() >= 4 {
+                        return false;
+                    }
+                    shared.choose_location_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (
+                        409,
+                        br#"{"ok":false,"error":"choose location request queue is full"}"#.as_slice(),
+                    )
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
         } else if method == "POST" && path == "/api/scan" {
             let queued = self.shared.lock().ok().is_some_and(|mut shared| {
                 if shared.scan_requests.len() >= 4 {

@@ -9,7 +9,7 @@ fn run_web_dev(
     handle.set_presentation(serde_json::to_value(&presentation)?);
     let mut cadence = FrameCadence::new(presentation.fps);
     let mut shutdown_reason = "error";
-    let mut published_interaction = (None, None);
+    let mut published_interaction = (None, None, None);
     // Keep all `?` exits inside this scope so cleanup order does not depend
     // on the reverse Drop order of function parameters.
     let result: Result<(), Box<dyn std::error::Error>> = (|| {
@@ -102,7 +102,7 @@ fn run_game_web(
     let shutdown = install_shutdown_handler()?;
     let mut cadence = FrameCadence::new(presentation.fps);
     let mut shutdown_reason = "error";
-    let mut published_interaction = (None, None);
+    let mut published_interaction = (None, None, None);
     let result: Result<(), Box<dyn std::error::Error>> = (|| {
         loop {
             if shutdown.load(Ordering::SeqCst) {
@@ -113,6 +113,7 @@ fn run_game_web(
             apply_game_web_presentation(&handle, &mut presentation);
             apply_web_media_requests(&mut simulator, &handle);
             apply_web_scan_requests(&mut simulator, &handle);
+            apply_web_choose_location_requests(&mut simulator, &handle);
             let location_applied = apply_web_location_requests(&mut simulator, &handle);
             let mut handled_bridge = false;
             for request in handle.take_fenced_bridge_requests() {
@@ -364,6 +365,23 @@ fn apply_web_scan_requests(
     }
 }
 
+fn apply_web_choose_location_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) {
+    for body in handle.take_choose_location_requests() {
+        if let Err(error) = simulator.apply_choose_location_request(&body) {
+            publish_diagnostic(
+                handle,
+                0,
+                "choose-location",
+                "CHOOSE_LOCATION_FAILED",
+                error.to_string(),
+            );
+        }
+    }
+}
+
 fn apply_web_location_requests(
     simulator: &mut Simulator,
     handle: &container_simulator::web::WebSurfaceHandle,
@@ -387,6 +405,7 @@ fn dispatch_web_requests(
     if let Some(simulator) = supervisor.simulator_mut() {
         apply_web_media_requests(simulator, handle);
         apply_web_scan_requests(simulator, handle);
+        apply_web_choose_location_requests(simulator, handle);
         location_applied = apply_web_location_requests(simulator, handle);
     }
     let mut has_errors = false;

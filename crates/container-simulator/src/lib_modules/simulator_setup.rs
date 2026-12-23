@@ -65,9 +65,11 @@ impl Simulator {
                 .map_err(HostSessionError::from)?;
         }
         let mut dev_location = None;
+        let mut dev_opened_location = None;
         if config.dev_network {
             let provider = DevNetworkProvider::new();
             dev_location = Some(provider.location_handle());
+            dev_opened_location = Some(provider.opened_location_handle());
             host.session_mut()
                 .ok_or(HostSessionError::NotLoaded)?
                 .set_provider(Box::new(provider));
@@ -107,6 +109,8 @@ impl Simulator {
             pending_media: None,
             pending_scan: None,
             dev_location,
+            pending_choose_location: None,
+            dev_opened_location,
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -444,7 +448,9 @@ impl Simulator {
             }
             self.pending_media = None;
             self.pending_scan = None;
+            self.pending_choose_location = None;
             self.dev_location = next.dev_location;
+            self.dev_opened_location = next.dev_opened_location;
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;

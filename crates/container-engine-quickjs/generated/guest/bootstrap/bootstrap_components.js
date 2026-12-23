@@ -443,6 +443,8 @@
 		"chooseMedia",
 		"chooseImage",
 		"getLocation",
+		"chooseLocation",
+		"openLocation",
 		"startLocationUpdate",
 		"stopLocationUpdate",
 		"scanCode",

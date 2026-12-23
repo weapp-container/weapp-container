@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话中的 wx.getLocation 返回启动器或 Player 设置的模拟位置，默认纬度和经度都为 0。",
-      "reviewedChineseSha256": "cfc8c70c46738bf8fd3b3e45b1f7d2c465fe239474b18edf80b4d721f2387019",
+      "reviewedChineseSummary": "开发会话中的 wx.chooseLocation 会等待启动器或 Player 提交地点，取消进入失败回调。wx.openLocation 会立刻成功，并显示这次打开的地点。",
+      "reviewedChineseSha256": "f91e446dae525178bd0471e77c9357d769360bf390cc88a308574a52bbbedb4a",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话中的 wx.getLocation 返回 Web Player 或启动器设置的模拟位置，默认纬度和经度都为 0。",
-      "reviewedChineseSha256": "9cb07fa058063bc539653bb7cf3252989e68866d5ce41392041530be9f6db449",
+      "reviewedChineseSummary": "开发会话中的 wx.chooseLocation 会停在待提交状态，直到 Web Player 或启动器提交地点；取消会进入失败回调。wx.openLocation 会立刻成功，并把打开的地点发布到 /api/state。",
+      "reviewedChineseSha256": "d57175ec8dd7d8c470cb418f6fdd50441a1e4c8cc17044a908b354d8242dc1d5",
       "legacyHeadingIds": []
     },
     {

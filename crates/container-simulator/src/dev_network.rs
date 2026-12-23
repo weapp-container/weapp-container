@@ -31,6 +31,7 @@ const MAX_LOG: usize = 100;
 pub struct DevNetworkProvider {
     sandbox: SandboxProvider,
     location: crate::dev_location::SharedLocation,
+    opened_location: crate::dev_choose_location::SharedOpenedLocation,
 }
 
 impl DevNetworkProvider {
@@ -38,11 +39,18 @@ impl DevNetworkProvider {
         Self {
             sandbox: SandboxProvider::new(),
             location: crate::dev_location::shared_location(),
+            opened_location: crate::dev_choose_location::shared_opened_location(),
         }
     }
 
     pub(super) fn location_handle(&self) -> crate::dev_location::SharedLocation {
         std::sync::Arc::clone(&self.location)
+    }
+
+    pub(super) fn opened_location_handle(
+        &self,
+    ) -> crate::dev_choose_location::SharedOpenedLocation {
+        std::sync::Arc::clone(&self.opened_location)
     }
 }
 
@@ -112,6 +120,16 @@ impl HostApiProvider for DevNetworkProvider {
             ProviderStart::Ready(crate::dev_location::location_result(
                 payload,
                 &self.location,
+            ))
+        } else if name == "wx.chooseLocation" {
+            if let Err(error) = crate::dev_choose_location::validate_choose_location(payload) {
+                return ProviderStart::Ready(Err(error));
+            }
+            ProviderStart::Pending
+        } else if name == "wx.openLocation" {
+            ProviderStart::Ready(crate::dev_choose_location::open_location_result(
+                payload,
+                &self.opened_location,
             ))
         } else {
             self.sandbox.start_call(name, payload, context)

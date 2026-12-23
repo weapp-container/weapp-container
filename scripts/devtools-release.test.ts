@@ -356,7 +356,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
   await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
 
-  const preview = createServer((request, response) => {
+  const preview = createServer(async (request, response) => {
     if (request.method === 'POST' && request.url === '/api/media') {
       response.writeHead(202, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ ok: true, queued: true }))
@@ -368,6 +368,19 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
       return
     }
     if (request.method === 'POST' && request.url === '/api/location') {
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
+    if (request.method === 'POST' && request.url === '/api/choose-location') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (body.latitude === 91) {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ ok: false, error: 'choose location latitude must be between -90 and 90' }))
+        return
+      }
       response.writeHead(202, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ ok: true, queued: true }))
       return
@@ -387,6 +400,8 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         mediaPicker: { callId: 'media-1', name: 'wx.chooseImage', count: 1, mediaType: ['image'] },
         scanCode: { callId: 'scan-1', name: 'wx.scanCode', onlyFromCamera: false, scanType: ['qrCode'] },
         location: { latitude: 31.2304, longitude: 121.4737, speed: 0, accuracy: 12, altitude: 0, verticalAccuracy: 0, horizontalAccuracy: 12 },
+        chooseLocation: { callId: 'choice-1', name: 'wx.chooseLocation', latitude: 31.2304, longitude: 121.4737 },
+        openedLocation: { latitude: 31.2304, longitude: 121.4737, scale: 16, name: 'Bund', address: 'Zhongshan East 1st Road' },
         sessionId: 'session-fixture',
       }))
       return
@@ -447,6 +462,8 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.scanCode.name, 'wx.scanCode')
   assert.equal(diagnostics.location.latitude, 31.2304)
   assert.equal(diagnostics.location.longitude, 121.4737)
+  assert.equal(diagnostics.chooseLocation.callId, 'choice-1')
+  assert.equal(diagnostics.openedLocation.name, 'Bund')
   assert.equal(diagnostics.sessionId, 'session-fixture')
   const media = await api('/api/preview/media', { callId: 'media-1', cancel: true })
   assert.equal(media.status, 200)
@@ -457,6 +474,12 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   const location = await api('/api/preview/location', { latitude: 31.2304, longitude: 121.4737 })
   assert.equal(location.status, 200)
   assert.equal((await location.json()).ok, true)
+  const choice = await api('/api/preview/choose-location', { callId: 'choice-1', cancel: true })
+  assert.equal(choice.status, 200)
+  assert.equal((await choice.json()).ok, true)
+  const invalidChoice = await api('/api/preview/choose-location', { callId: 'choice-1', latitude: 91, longitude: 121.4737 })
+  assert.equal(invalidChoice.status, 400)
+  assert.equal((await invalidChoice.json()).error, 'choose location latitude must be between -90 and 90')
   await api('/api/stop', {})
 })
 

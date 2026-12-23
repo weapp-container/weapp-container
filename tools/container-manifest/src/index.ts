@@ -190,6 +190,8 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
   'wx.chooseImage': 'partial',
   'wx.chooseMedia': 'partial',
   'wx.getLocation': 'partial',
+  'wx.chooseLocation': 'partial',
+  'wx.openLocation': 'partial',
   'wx.startLocationUpdate': 'partial',
   'wx.stopLocationUpdate': 'partial',
   'wx.scanCode': 'partial',
@@ -228,6 +230,8 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
 
 const DEFAULT_PERMISSIONS: Readonly<Record<string, string>> = Object.freeze({
   'wx.getLocation': 'location',
+  'wx.chooseLocation': 'location',
+  'wx.openLocation': 'location',
   'wx.startLocationUpdate': 'location',
   'wx.chooseImage': 'photos',
   'wx.chooseMedia': 'photos/camera',

@@ -76,6 +76,8 @@ impl HostApiProvider for SandboxProvider {
             "wx.createCameraContext",
             "wx.cameraContext",
             "wx.getLocation",
+            "wx.chooseLocation",
+            "wx.openLocation",
             "wx.startLocationUpdate",
             "wx.stopLocationUpdate",
             "wx.scanCode",
@@ -453,6 +455,8 @@ impl HostApiProvider for SandboxProvider {
             }
             "wx.videoContext" => self.video_context_call(payload, context),
             "wx.getLocation" => self.location_call(payload, context),
+            "wx.chooseLocation" => self.choose_location_call(payload, context),
+            "wx.openLocation" => self.open_location_call(payload, context),
             "wx.startLocationUpdate" | "wx.stopLocationUpdate" => {
                 self.location_updates_call(name, payload, context)
             }

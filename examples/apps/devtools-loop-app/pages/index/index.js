@@ -76,6 +76,36 @@ Page({
       }
     })
   },
+  onChooseLocation() {
+    wx.chooseLocation({
+      timeout: 120000,
+      success: (res) => {
+        this.setData({ transferStatus: 'Place: ' + res.name + ' ' + res.latitude + ' ' + res.longitude })
+        console.log('chooseLocation', res.name, res.latitude, res.longitude)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'chooseLocation failed' })
+        console.log('chooseLocation failed', error.errMsg || error.message)
+      }
+    })
+  },
+  onOpenLocation() {
+    wx.openLocation({
+      latitude: 31.2304,
+      longitude: 121.4737,
+      name: 'Bund',
+      address: 'Zhongshan East 1st Road',
+      scale: 16,
+      success: (res) => {
+        this.setData({ transferStatus: 'Opened: ' + (res.errMsg || 'openLocation:ok') })
+        console.log('openLocation', res.errMsg)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'openLocation failed' })
+        console.log('openLocation failed', error.errMsg || error.message)
+      }
+    })
+  },
   onScanCode() {
     wx.scanCode({
       timeout: 120000,

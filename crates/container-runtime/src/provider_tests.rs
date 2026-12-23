@@ -725,6 +725,57 @@ fn location_validates_options_and_returns_documented_shape() {
 }
 
 #[test]
+fn choose_and_open_location_use_the_location_permission_and_documented_shape() {
+    let context = ProviderContext::default();
+    let denied = SandboxProvider::new().call("wx.chooseLocation", &Map::new(), &context);
+    assert_eq!(
+        denied.unwrap_err().code,
+        ProviderErrorCode::PermissionDenied
+    );
+
+    let mut provider = SandboxProvider::new().grant("location");
+    let chosen = provider
+        .call(
+            "wx.chooseLocation",
+            json!({"latitude": 31.2304, "longitude": 121.4737})
+                .as_object()
+                .unwrap(),
+            &context,
+        )
+        .unwrap();
+    assert_eq!(chosen["errMsg"], "chooseLocation:ok");
+    assert_eq!(chosen["name"], "");
+    assert_eq!(chosen["address"], "");
+    assert_eq!(chosen["latitude"], 0.0);
+    assert_eq!(chosen["longitude"], 0.0);
+
+    let opened = provider
+        .call(
+            "wx.openLocation",
+            json!({"latitude": 31.2304, "longitude": 121.4737, "name": "Bund", "scale": 16})
+                .as_object()
+                .unwrap(),
+            &context,
+        )
+        .unwrap();
+    assert_eq!(opened["errMsg"], "openLocation:ok");
+
+    let missing = provider
+        .call("wx.openLocation", &Map::new(), &context)
+        .unwrap_err();
+    assert_eq!(missing.code, ProviderErrorCode::InvalidRequest);
+
+    let invalid = provider
+        .call(
+            "wx.chooseLocation",
+            json!({"latitude": 120}).as_object().unwrap(),
+            &context,
+        )
+        .unwrap_err();
+    assert_eq!(invalid.code, ProviderErrorCode::InvalidRequest);
+}
+
+#[test]
 fn scan_and_location_updates_use_explicit_permissions_and_stable_results() {
     let context = ProviderContext::default();
     let mut provider = SandboxProvider::new()

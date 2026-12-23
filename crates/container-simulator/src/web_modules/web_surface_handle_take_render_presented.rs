@@ -693,6 +693,13 @@ impl WebSurfaceHandle {
             .unwrap_or_default()
     }
 
+    pub fn take_choose_location_requests(&self) -> Vec<Vec<u8>> {
+        self.shared
+            .lock()
+            .map(|mut shared| shared.choose_location_requests.drain(..).collect())
+            .unwrap_or_default()
+    }
+
     pub fn take_bridge_requests(&self) -> Vec<Vec<u8>> {
         self.shared
             .lock()

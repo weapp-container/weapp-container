@@ -45,7 +45,7 @@ fn run_desktop_dev(
         handle.set_presentation(serde_json::to_value(&presentation)?);
     }
     let mut cadence = FrameCadence::new(presentation.fps);
-    let mut published_interaction = (None, None);
+    let mut published_interaction = (None, None, None);
     let mut window_error = if let Some(handle) = &web_handle {
         publish_dev_event(handle, &mut supervisor, first_event)
     } else {

@@ -276,6 +276,7 @@ fn hex_query_nibble(byte: u8) -> Option<u8> {
 
 mod host_fixtures;
 pub use host_fixtures::HostFixtures;
+mod dev_choose_location;
 mod dev_location;
 mod dev_media;
 mod dev_network;
@@ -635,6 +636,10 @@ pub struct Simulator {
     pending_scan: Option<dev_scan::PendingScan>,
     /// Simulated coordinates returned by development `wx.getLocation`.
     dev_location: Option<dev_location::SharedLocation>,
+    /// Development place choice waiting for a submitted result.
+    pending_choose_location: Option<dev_choose_location::PendingChooseLocation>,
+    /// Last place opened by development `wx.openLocation`.
+    dev_opened_location: Option<dev_choose_location::SharedOpenedLocation>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -660,6 +665,7 @@ include!("lib_modules/simulator_dispatch.rs");
 include!("lib_modules/simulator_media.rs");
 include!("lib_modules/simulator_scan.rs");
 include!("lib_modules/simulator_location.rs");
+include!("lib_modules/simulator_choose_location.rs");
 
 /// Read AppService console entries out of a runtime bridge batch.
 pub fn console_entries_from_batch(batch: &BridgeBatch) -> Vec<Value> {
@@ -922,6 +928,9 @@ const fn engine_feature(engine: EngineKind) -> &'static str {
     }
 }
 
+#[cfg(test)]
+#[path = "dev_choose_location_tests.rs"]
+mod dev_choose_location_tests;
 #[cfg(test)]
 #[path = "dev_location_tests.rs"]
 mod dev_location_tests;

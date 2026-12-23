@@ -106,6 +106,8 @@
 		"wx.pageScrollTo": "partial",
 		"wx.setNavigationBarColor": "partial",
 		"wx.getLocation": "partial",
+		"wx.chooseLocation": "partial",
+		"wx.openLocation": "partial",
 		"wx.startLocationUpdate": "partial",
 		"wx.createInnerAudioContext": "partial",
 		"wx.innerAudioContext": "partial",

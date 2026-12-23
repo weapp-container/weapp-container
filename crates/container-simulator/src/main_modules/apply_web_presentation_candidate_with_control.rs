@@ -81,6 +81,8 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
                                 | "wx.chooseMedia"
                                 | "wx.scanCode"
                                 | "wx.getLocation"
+                                | "wx.chooseLocation"
+                                | "wx.openLocation"
                         )
                     );
                 if !request_failure {
@@ -435,23 +437,26 @@ fn interaction_call_id(state: Option<Value>) -> Option<String> {
     })
 }
 
-fn simulator_interaction_ids(simulator: &Simulator) -> (Option<String>, Option<String>) {
+fn simulator_interaction_ids(
+    simulator: &Simulator,
+) -> (Option<String>, Option<String>, Option<String>) {
     (
         interaction_call_id(simulator.media_picker_state()),
         interaction_call_id(simulator.scan_code_state()),
+        interaction_call_id(simulator.choose_location_state()),
     )
 }
 
-/// Pending media and scan calls are held during the host pump, after the
-/// bridge turn has already published `/api/state`. Holding either call
-/// produces an empty pump batch, so the player and launcher would keep the
-/// previous snapshot until another input arrived. Republish when that
+/// Pending media, scan, and place-choice calls are held during the host pump,
+/// after the bridge turn has already published `/api/state`. Holding either
+/// call produces an empty pump batch, so the player and launcher would keep
+/// the previous snapshot until another input arrived. Republish when that
 /// pending identity changes, including when the call completes or cancels.
 fn publish_changed_simulator_interaction(
     handle: &container_simulator::web::WebSurfaceHandle,
     simulator: &Simulator,
     revision: u64,
-    published: &mut (Option<String>, Option<String>),
+    published: &mut (Option<String>, Option<String>, Option<String>),
 ) {
     let current = simulator_interaction_ids(simulator);
     if current == *published {
@@ -465,7 +470,7 @@ fn publish_changed_simulator_interaction(
 fn publish_changed_supervisor_interaction(
     handle: &container_simulator::web::WebSurfaceHandle,
     supervisor: &DevSupervisor,
-    published: &mut (Option<String>, Option<String>),
+    published: &mut (Option<String>, Option<String>, Option<String>),
 ) {
     let Some(simulator) = supervisor.simulator() else {
         return;
@@ -556,6 +561,14 @@ fn publish_simulator_report_with_runtime(
         object.insert(
             "location".into(),
             json!(simulator.and_then(|simulator| simulator.location_state())),
+        );
+        object.insert(
+            "chooseLocation".into(),
+            json!(simulator.and_then(|simulator| simulator.choose_location_state())),
+        );
+        object.insert(
+            "openedLocation".into(),
+            json!(simulator.and_then(|simulator| simulator.opened_location_state())),
         );
     }
     if let Some(simulator) = simulator {

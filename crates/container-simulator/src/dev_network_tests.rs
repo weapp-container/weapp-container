@@ -108,6 +108,8 @@ pub(super) fn network_pack(page_js: &str) -> PathBuf {
         "wx.chooseMedia",
         "wx.scanCode",
         "wx.getLocation",
+        "wx.chooseLocation",
+        "wx.openLocation",
     ] {
         manifest
             .capabilities

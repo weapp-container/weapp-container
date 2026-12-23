@@ -4721,6 +4721,8 @@ fn provider_and_navigation_apis_return_structured_results() {
         "wx.setNavigationBarColor",
         "wx.setNavigationBarTitle",
         "wx.scanCode",
+        "wx.chooseLocation",
+        "wx.openLocation",
         "wx.startLocationUpdate",
         "wx.stopLocationUpdate",
         "wx.createInnerAudioContext",
@@ -4990,6 +4992,24 @@ fn provider_and_navigation_apis_return_structured_results() {
         json!({"name":"wx.scanCode", "scanType":["qrCode"]}),
     ));
     assert_eq!(scan.messages[0].payload["result"]["errMsg"], "scanCode:ok");
+    let chosen = session.dispatch(request(
+        "choose-location",
+        op::API_CALL,
+        json!({"name":"wx.chooseLocation"}),
+    ));
+    assert_eq!(
+        chosen.messages[0].payload["result"]["errMsg"],
+        "chooseLocation:ok"
+    );
+    let opened = session.dispatch(request(
+        "open-location",
+        op::API_CALL,
+        json!({"name":"wx.openLocation", "latitude": 31.2304, "longitude": 121.4737}),
+    ));
+    assert_eq!(
+        opened.messages[0].payload["result"]["errMsg"],
+        "openLocation:ok"
+    );
     let location_start = session.dispatch(request(
         "location-start",
         op::API_CALL,
