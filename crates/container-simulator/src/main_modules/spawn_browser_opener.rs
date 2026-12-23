@@ -34,6 +34,7 @@ fn run_desktop_dev(
     software: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use desktop::DesktopPresenter;
+    use desktop_chrome::{layout_desktop_chrome, ChromeHit, DesktopChromeLayout};
     use desktop_mouse::{DesktopFrame, DesktopMouse, MouseInput, MousePresentation};
     use winit::event::{ElementState, Event, MouseScrollDelta, WindowEvent};
     use winit::event_loop::{ControlFlow, EventLoop};
@@ -74,6 +75,8 @@ fn run_desktop_dev(
     let mut pointer_request_id = 0_u64;
     let mut modifiers = ModifiersState::default();
     let mut last_presented_frame = None;
+    let mut last_chrome: Option<DesktopChromeLayout> = None;
+    let mut chrome_cursor = (0.0, 0.0);
     let mut last_title = String::new();
     let mut shutdown_reason = "event-loop-exit";
     let mut web_error = None;
@@ -132,9 +135,37 @@ fn run_desktop_dev(
             let revision = supervisor.revision();
             if let Some(simulator) = supervisor.simulator_mut() {
                 if let Some(frame) = DesktopFrame::current(simulator) {
-                    match presenter.present(simulator.host_mut()) {
+                    let logical_width = simulator
+                        .host()
+                        .accepted_page_observation()
+                        .ok()
+                        .flatten()
+                        .map(|observation| f64::from(observation.frame.viewport.width))
+                        .unwrap_or(1.0);
+                    let surface = presenter.surface_size();
+                    let chrome_json = simulator.page_chrome_state();
+                    let probe = layout_desktop_chrome(
+                        chrome_json.as_ref(),
+                        surface.width.max(1),
+                        1,
+                        logical_width,
+                    );
+                    let extra = probe.map(|layout| layout.paint.extra_height()).unwrap_or(0);
+                    let page_width = surface.width.max(1);
+                    let page_height = surface.height.saturating_sub(extra).max(1);
+                    let chrome = layout_desktop_chrome(
+                        chrome_json.as_ref(),
+                        page_width,
+                        page_height,
+                        logical_width,
+                    );
+                    match presenter.present(
+                        simulator.host_mut(),
+                        chrome.as_ref().map(|layout| &layout.paint),
+                    ) {
                         Ok(()) => {
                             last_presented_frame = Some(frame);
+                            last_chrome = chrome;
                             window_error |= report_mouse(
                                 revision,
                                 mouse.dispatch(
@@ -167,9 +198,59 @@ fn run_desktop_dev(
                 | WindowEvent::Focused(false)),
             window_id,
         } if window_id == presenter.window_id() => {
+            if let WindowEvent::CursorMoved { position, .. } = event {
+                chrome_cursor = (position.x, position.y);
+            }
+            if let WindowEvent::MouseInput { state, button, .. } = event {
+                if button == winit::event::MouseButton::Left
+                    && state == ElementState::Pressed
+                    && last_chrome.as_ref().is_some_and(|layout| {
+                        !matches!(
+                            layout.hit_test(chrome_cursor.0, chrome_cursor.1),
+                            ChromeHit::Page
+                        )
+                    })
+                {
+                    let revision = supervisor.revision();
+                    if let (Some(layout), Some(simulator)) =
+                        (last_chrome.as_ref(), supervisor.simulator_mut())
+                    {
+                        let action = match layout.hit_test(chrome_cursor.0, chrome_cursor.1) {
+                            ChromeHit::Back => Some(("wx.navigateBack", json!({"delta": 1}))),
+                            ChromeHit::Tab { page_path } => {
+                                Some(("wx.switchTab", json!({"url": page_path})))
+                            }
+                            ChromeHit::Page | ChromeHit::Chrome => None,
+                        };
+                        if let Some((name, mut payload)) = action {
+                            pointer_request_id = pointer_request_id.saturating_add(1);
+                            payload["name"] = json!(name);
+                            let envelope = BridgeEnvelope::request(
+                                simulator.session_id(),
+                                format!("desktop-chrome-{pointer_request_id}"),
+                                op::API_CALL,
+                                payload,
+                            );
+                            window_error |= report_mouse(
+                                revision,
+                                simulator
+                                    .dispatch(envelope)
+                                    .map(Some)
+                                    .map_err(|error| error.to_string()),
+                            );
+                            presenter.request_redraw();
+                        }
+                    }
+                    return;
+                }
+            }
             let input = match event {
                 WindowEvent::CursorMoved { position, .. } => {
-                    MouseInput::Move((position.x, position.y))
+                    let mapped = last_chrome
+                        .as_ref()
+                        .and_then(|layout| layout.map_page_point(position.x, position.y))
+                        .unwrap_or((position.x, position.y));
+                    MouseInput::Move(mapped)
                 }
                 WindowEvent::MouseInput { state, button, .. } => MouseInput::Button {
                     index: mouse_button_index(button),
@@ -222,7 +303,17 @@ fn run_desktop_dev(
                 MouseScrollDelta::LineDelta(x, y) => (-f64::from(x), -f64::from(y), 1_u8),
                 MouseScrollDelta::PixelDelta(position) => (-position.x, -position.y, 0_u8),
             };
-            let (cursor_x, cursor_y) = mouse.cursor();
+            let (cursor_x, cursor_y) = last_chrome
+                .as_ref()
+                .and_then(|layout| layout.map_page_point(chrome_cursor.0, chrome_cursor.1))
+                .unwrap_or_else(|| mouse.cursor());
+            if last_chrome.as_ref().is_some_and(|layout| {
+                layout
+                    .map_page_point(chrome_cursor.0, chrome_cursor.1)
+                    .is_none()
+            }) {
+                return;
+            }
             let payload = json!({
                 "type": "wheel",
                 "x": cursor_x,
@@ -429,8 +520,14 @@ fn run_desktop_dev(
             } else {
                 "starting"
             };
+            let chrome_title = last_chrome
+                .as_ref()
+                .map(|layout| layout.paint.title.as_str())
+                .filter(|title| !title.is_empty())
+                .unwrap_or(route.as_str());
             let title = format!(
-                "Weapp Container simulator · rev {} · {} · {}",
+                "{} · rev {} · {} · {}",
+                chrome_title,
                 supervisor.revision(),
                 route,
                 status

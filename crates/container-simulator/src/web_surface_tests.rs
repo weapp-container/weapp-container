@@ -301,6 +301,49 @@
     }
 
     #[test]
+    fn bundled_devtools_renderer_pins_expose_release_asset_paths() {
+        let pins: Value = serde_json::from_str(RENDERER_PINS).unwrap();
+        let assets = renderer_asset_pins(&pins).unwrap();
+        for key in [
+            "javascript",
+            "wasm",
+            "license",
+            "package",
+            "font",
+            "fontLicense",
+        ] {
+            let pin = assets.get(key).expect(key);
+            let relative = renderer_pin_relative_path(pin).expect(key);
+            assert!(relative.starts_with("vendor/"), "{key} path {relative}");
+            let descriptor =
+                renderer_pin_descriptor(pin, format!("/renderer-assets/{relative}"));
+            assert_eq!(descriptor["url"], format!("/renderer-assets/{relative}"));
+            assert_eq!(descriptor["sha256"], pin["sha256"]);
+            assert_eq!(descriptor["size"], pin["size"]);
+            assert!(descriptor.get("path").is_none());
+        }
+        let flat = json!({
+            "javascript": {
+                "input": "bin/full/canvaskit.js",
+                "url": "vendor/canvaskit/canvaskit.js",
+                "sha256": "abc",
+                "size": 1
+            }
+        });
+        let flat_assets = renderer_asset_pins(&flat).unwrap();
+        let pin = &flat_assets["javascript"];
+        assert_eq!(
+            renderer_pin_relative_path(pin),
+            Some("vendor/canvaskit/canvaskit.js")
+        );
+        let descriptor = renderer_pin_descriptor(
+            pin,
+            "/renderer-assets/vendor/canvaskit/canvaskit.js".into(),
+        );
+        assert_eq!(descriptor["input"], "bin/full/canvaskit.js");
+    }
+
+    #[test]
     fn missing_renderer_assets_do_not_change_the_surface_configuration() {
         let mut surface = WebSurface::localhost(0).unwrap();
         assert!(surface

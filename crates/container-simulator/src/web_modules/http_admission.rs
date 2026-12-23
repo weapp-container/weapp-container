@@ -2,20 +2,12 @@ impl WebSurface {
     pub fn configure_canvaskit_assets(&mut self, root: &Path) -> io::Result<()> {
         let root = root.canonicalize()?;
         let pins: Value = serde_json::from_str(RENDERER_PINS).map_err(io::Error::other)?;
-        let pins = pins
-            .as_object()
-            .ok_or_else(|| io::Error::other("invalid renderer pins"))?;
-        if pins.is_empty() {
-            return Err(io::Error::other(
-                "ERR_RENDER: no audited renderer assets are bundled",
-            ));
-        }
+        let pins = renderer_asset_pins(&pins)?;
         let mut assets = BTreeMap::new();
         let mut descriptors = BTreeMap::new();
         let mut total = 0_usize;
         for (key, pin) in pins {
-            let relative = pin["url"]
-                .as_str()
+            let relative = renderer_pin_relative_path(pin)
                 .ok_or_else(|| io::Error::other("invalid pinned renderer path"))?;
             let path = root.join(relative);
             let metadata = path.symlink_metadata()?;
@@ -55,9 +47,7 @@ impl WebSurface {
                 url.clone(),
                 Arc::new(encode_response(200, content_type, &bytes)),
             );
-            let mut descriptor = pin.clone();
-            descriptor["url"] = json!(url);
-            descriptors.insert(key.as_str(), descriptor);
+            descriptors.insert(key.as_str(), renderer_pin_descriptor(pin, url));
         }
         let expected = json!({"schemaVersion":1,"renderer":"canvaskit","fallback":"error",
             "canvaskit":{"version":"0.42.0","variant":"full","javascript":descriptors["javascript"],
@@ -534,5 +524,45 @@ impl WebSurface {
         }
         Ok(None)
     }
+}
 
+fn renderer_asset_pins(pins: &Value) -> io::Result<&serde_json::Map<String, Value>> {
+    let object = pins
+        .as_object()
+        .ok_or_else(|| io::Error::other("invalid renderer pins"))?;
+    let assets = object
+        .get("assets")
+        .and_then(Value::as_object)
+        .unwrap_or(object);
+    if assets.is_empty() {
+        return Err(io::Error::other(
+            "ERR_RENDER: no audited renderer assets are bundled",
+        ));
+    }
+    Ok(assets)
+}
+
+fn renderer_pin_relative_path(pin: &Value) -> Option<&str> {
+    pin.get("url")
+        .and_then(Value::as_str)
+        .or_else(|| pin.get("path").and_then(Value::as_str))
+        .filter(|path| {
+            !path.is_empty()
+                && !path.starts_with('/')
+                && !path.split('/').any(|part| part.is_empty() || part == "..")
+        })
+}
+
+fn renderer_pin_descriptor(pin: &Value, served_url: String) -> Value {
+    if pin.get("url").and_then(Value::as_str).is_none() {
+        json!({
+            "url": served_url,
+            "sha256": pin.get("sha256").cloned().unwrap_or(Value::Null),
+            "size": pin.get("size").cloned().unwrap_or(Value::Null),
+        })
+    } else {
+        let mut descriptor = pin.clone();
+        descriptor["url"] = json!(served_url);
+        descriptor
+    }
 }

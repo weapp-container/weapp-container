@@ -847,4 +847,47 @@ impl SkiaRenderer {
         Ok(())
     }
 
+    /// Draw the committed page into a destination rectangle without clearing
+    /// the rest of the host target. Desktop chrome occupies the remaining bands.
+    #[cfg(any(
+        feature = "skia-gpu-gles",
+        all(
+            feature = "skia-gpu-metal",
+            any(target_os = "macos", target_os = "ios")
+        )
+    ))]
+    pub(crate) fn draw_frame_into_rect(
+        canvas: &skia::Canvas,
+        frame: &RenderFrame,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        fonts: &mut NativeFonts,
+        images: &BTreeMap<String, images::NativeImage>,
+    ) -> Result<(), RenderError> {
+        if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
+            return Err(RenderError::InvalidViewport);
+        }
+        viewport_surface_layout(frame.viewport, i32::MAX as u32)?;
+        if frame.viewport.width == 0.0 || frame.viewport.height == 0.0 {
+            return Ok(());
+        }
+        let scale_x = (f64::from(width) / f64::from(frame.viewport.width)) as f32;
+        let scale_y = (f64::from(height) / f64::from(frame.viewport.height)) as f32;
+        if !scale_x.is_finite() || !scale_y.is_finite() {
+            return Err(RenderError::InvalidViewport);
+        }
+        canvas.save();
+        canvas.translate((x as f32, y as f32));
+        canvas.clip_rect(
+            skia::Rect::from_xywh(0.0, 0.0, width as f32, height as f32),
+            skia::ClipOp::Intersect,
+            true,
+        );
+        canvas.scale((scale_x, scale_y));
+        Self::draw_frame(canvas, frame, fonts, images);
+        canvas.restore();
+        Ok(())
+    }
 }

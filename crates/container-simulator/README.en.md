@@ -190,7 +190,10 @@ With `--features desktop-window --surface desktop`, macOS uses the Metal
 presenter and Windows/Linux use an OpenGL 3.3 core drawable via glutin. All
 presenters borrow the same runtime session and preserve its presentation ACK
 and input-coordinate boundary. GPU initialization failures do not select a CPU
-path; `--software` explicitly selects winit/softbuffer. See the [desktop window
+path; `--software` explicitly selects winit/softbuffer. A mini-program desktop
+window paints the navigation bar and tabBar from the runtime page chrome. A
+tabBar click switches pages, and the back button returns to the previous page.
+See the [desktop window
 contract and display test](../container-host-desktop/README.en.md#native-gl-windows-on-windows-and-linux).
 
 Prepare the pinned public renderer/font dependencies once, then pass the asset

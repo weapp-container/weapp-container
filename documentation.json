@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；DevTools 启动器会记住最近项目、初始页面、页面参数和视口，可安装依赖、重启 Player，并内嵌运行预览、诊断、控制台、页面栈、页面数据和本地存储，运行中可写入或删除页面数据，也可写入、删除或清空本地存储，启动和运行中打开页面时可带查询参数，也可重定向或切换 tabBar 页面。Desktop Player 也会发布本机控制接口。Web Player 会绘制导航栏和 tabBar。启动器也可以检查并打开小游戏项目，监视 game.json 与 game.js，并在源码修改后重新打包。补充千帆渡与星糖消示例的双端构建。",
-      "reviewedChineseSha256": "67da419b62167201c5668d2347340167145912f97a733f88430b879823a41ab0",
+      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；DevTools 启动器会记住最近项目、初始页面、页面参数和视口，可安装依赖、重启 Player，并内嵌运行预览、诊断、控制台、页面栈、页面数据和本地存储，运行中可写入或删除页面数据，也可写入、删除或清空本地存储，启动和运行中打开页面时可带查询参数，也可重定向或切换 tabBar 页面。Desktop Player 也会发布本机控制接口。Web Player 和 Desktop Player 会绘制导航栏和 tabBar。启动器也可以检查并打开小游戏项目，监视 game.json 与 game.js，并在源码修改后重新打包。补充千帆渡与星糖消示例的双端构建。",
+      "reviewedChineseSha256": "e0269115cd89bacbd30552ef2434b54a86b47f61a4eac284f8c314b4bd06d649",
       "legacyHeadingIds": []
     },
     {
@@ -277,7 +277,7 @@
         "path": "crates/container-simulator/README.md"
       },
       "reviewedChineseSummary": "container-simulator",
-      "reviewedChineseSha256": "24e5c4dd5805b9ee188a48d9e121f2edef80b86457b388c7ff615e5f448359c0",
+      "reviewedChineseSha256": "264ff763ac95d55a8c605284d7ef10d51da5be3384583c2ba85016201dc6b06f",
       "legacyHeadingIds": []
     },
     {

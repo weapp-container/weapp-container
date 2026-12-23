@@ -864,6 +864,29 @@ impl Session {
             .map_err(|error| SessionError::Config(error.to_string()))
     }
 
+    /// Present the last frame into a Metal texture with desktop chrome bands.
+    ///
+    /// # Safety
+    ///
+    /// Same requirements as [`Self::render_last_frame_to_metal_texture`].
+    #[cfg(all(
+        feature = "skia-gpu-metal",
+        any(target_os = "macos", target_os = "ios")
+    ))]
+    pub unsafe fn render_last_frame_to_metal_texture_with_chrome(
+        &mut self,
+        texture: *const c_void,
+        width: u32,
+        height: u32,
+        chrome: &container_render_skia::DesktopChromePaint,
+    ) -> Result<(), SessionError> {
+        self.skia_backend
+            .renderer
+            .ensure_mut()
+            .render_last_frame_to_metal_texture_with_chrome(texture, width, height, chrome)
+            .map_err(|error| SessionError::Config(error.to_string()))
+    }
+
     /// Attach the current host OpenGL ES context to the runtime renderer.
     /// The host must call this on the same thread that owns the EGL context.
     #[cfg(feature = "skia-gpu-gles")]
@@ -902,6 +925,22 @@ impl Session {
             .renderer
             .ensure_mut()
             .render_last_frame_to_gles_framebuffer(framebuffer, width, height)
+            .map_err(|error| SessionError::Config(error.to_string()))
+    }
+
+    /// Present the last frame into a GLES framebuffer with desktop chrome bands.
+    #[cfg(feature = "skia-gpu-gles")]
+    pub fn render_last_frame_to_gles_framebuffer_with_chrome(
+        &mut self,
+        framebuffer: u32,
+        width: u32,
+        height: u32,
+        chrome: &container_render_skia::DesktopChromePaint,
+    ) -> Result<(), SessionError> {
+        self.skia_backend
+            .renderer
+            .ensure_mut()
+            .render_last_frame_to_gles_framebuffer_with_chrome(framebuffer, width, height, chrome)
             .map_err(|error| SessionError::Config(error.to_string()))
     }
 }
