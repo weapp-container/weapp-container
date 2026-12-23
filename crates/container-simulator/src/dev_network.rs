@@ -205,8 +205,7 @@ impl HttpService {
             .map_err(|error| error.to_string())?;
         ready_result
             .recv()
-            .map_err(|error| error.to_string())?
-            .map_err(|error| error)?;
+            .map_err(|error| error.to_string())??;
         Ok(Self {
             sender: Some(sender),
             shared,

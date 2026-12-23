@@ -77,7 +77,7 @@ impl Simulator {
     ) -> Result<(), SimulatorError> {
         if self.dev_network.is_none() {
             self.dev_network = Some(
-                DevNetworkRuntime::new().map_err(|error| SimulatorError::Config(error))?,
+                DevNetworkRuntime::new().map_err(SimulatorError::Config)?,
             );
         }
         let completions = self
