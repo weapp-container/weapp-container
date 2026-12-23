@@ -1,6 +1,6 @@
 //! Real `wx.uploadFile` and `wx.downloadFile` HTTP for development sessions.
 
-use crate::dev_network::{network_error, request, unix_now_ns, MAX_BODY};
+use crate::dev_network::{network_error, request, response_header_map, unix_now_ns, MAX_BODY};
 use container_runtime::{HostApiProvider, ProviderError, SandboxProvider};
 use reqwest::{
     header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE},
@@ -102,10 +102,12 @@ async fn upload(
         .await
         .map_err(network_error)?;
     let status = response.status().as_u16();
+    let headers = response_header_map(response.headers());
     let bytes = read_body(response).await?;
     Ok(json!({
         "data": String::from_utf8_lossy(&bytes),
         "statusCode": status,
+        "header": headers,
         "errMsg": "uploadFile:ok"
     }))
 }
@@ -132,6 +134,7 @@ async fn download(
         .await
         .map_err(network_error)?;
     let status = response.status().as_u16();
+    let headers = response_header_map(response.headers());
     let bytes = read_body(response).await?;
     let temp_file_path = body
         .get("filePath")
@@ -142,6 +145,7 @@ async fn download(
     Ok(json!({
         "statusCode": status,
         "tempFilePath": temp_file_path,
+        "header": headers,
         "errMsg": "downloadFile:ok",
         "body": bytes,
     }))

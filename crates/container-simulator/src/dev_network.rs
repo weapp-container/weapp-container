@@ -657,6 +657,10 @@ impl DevNetworkRuntime {
                         .unwrap_or(&Value::Null),
                 ),
             );
+            object.insert(
+                "responseHeaders".into(),
+                redact_headers(preview.get("header")),
+            );
         } else if let Some(error) = error {
             object.insert(
                 "state".into(),
@@ -678,6 +682,24 @@ fn preview_value(value: &Value) -> Value {
     } else {
         json!(format!("{}…", &encoded[..2048]))
     }
+}
+
+pub(super) fn response_header_map(headers: &HeaderMap) -> Map<String, Value> {
+    let mut collected = Map::new();
+    for (name, value) in headers {
+        let text = value.to_str().unwrap_or_default();
+        collected
+            .entry(name.as_str())
+            .and_modify(|current| {
+                *current = json!(format!(
+                    "{}, {}",
+                    current.as_str().unwrap_or_default(),
+                    text
+                ))
+            })
+            .or_insert(json!(text));
+    }
+    collected
 }
 
 fn redact_headers(value: Option<&Value>) -> Value {
@@ -875,20 +897,7 @@ pub(super) async fn request(
         return Err(ProviderError::invalid("response body exceeds 8 MiB"));
     }
     let status = response.status().as_u16();
-    let mut headers = Map::new();
-    for (name, value) in response.headers() {
-        let text = value.to_str().unwrap_or_default();
-        headers
-            .entry(name.as_str())
-            .and_modify(|current| {
-                *current = json!(format!(
-                    "{}, {}",
-                    current.as_str().unwrap_or_default(),
-                    text
-                ))
-            })
-            .or_insert(json!(text));
-    }
+    let headers = response_header_map(response.headers());
     let cookies: Vec<String> = response
         .headers()
         .get_all(SET_COOKIE)

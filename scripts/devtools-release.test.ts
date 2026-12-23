@@ -373,7 +373,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         storage: { values: { fixture: 'devtools-loop' }, undefinedKeys: [] },
         pageStack: [{ id: '1', path: 'pages/index/index', query: {} }],
         pageChrome: { title: 'DevTools development loop', tabBar: { visible: true, selectedIndex: 0, list: [{ text: 'Home' }, { text: 'Mine' }] } },
-        network: [{ id: '1', method: 'GET', url: 'https://example.test/fixture', state: 'completed', statusCode: 200, requestHeaders: { 'x-trace': 'devtools', authorization: '***' }, requestBody: { note: 'hello' }, response: { ok: true } }],
+        network: [{ id: '1', method: 'GET', url: 'https://example.test/fixture', state: 'completed', statusCode: 200, requestHeaders: { 'x-trace': 'devtools', authorization: '***' }, requestBody: { note: 'hello' }, responseHeaders: { 'content-type': 'application/json', 'set-cookie': '***' }, response: { ok: true } }],
         mediaPicker: { callId: 'media-1', name: 'wx.chooseImage', count: 1, mediaType: ['image'] },
         sessionId: 'session-fixture',
       }))
@@ -426,6 +426,8 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.network[0].requestHeaders['x-trace'], 'devtools')
   assert.equal(diagnostics.network[0].requestHeaders.authorization, '***')
   assert.equal(diagnostics.network[0].requestBody.note, 'hello')
+  assert.equal(diagnostics.network[0].responseHeaders['content-type'], 'application/json')
+  assert.equal(diagnostics.network[0].responseHeaders['set-cookie'], '***')
   assert.equal(diagnostics.network[0].response.ok, true)
   assert.equal(diagnostics.mediaPicker.callId, 'media-1')
   assert.equal(diagnostics.mediaPicker.name, 'wx.chooseImage')

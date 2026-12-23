@@ -217,7 +217,7 @@ fn development_request_log_keeps_headers_and_body() {
         assert!(text.contains("hello"), "missing request body: {text}");
         let body = r#"{"ok":true,"source":"devtools-network"}"#;
         let response = format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-reply: loop\r\nset-cookie: session=secret\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
             body.len()
         );
         stream.write_all(response.as_bytes()).unwrap();
@@ -259,6 +259,8 @@ fn development_request_log_keeps_headers_and_body() {
     assert_eq!(entry["requestHeaders"]["authorization"], "***");
     assert_eq!(entry["requestBody"]["note"], "hello");
     assert_eq!(entry["response"]["source"], "devtools-network");
+    assert_eq!(entry["responseHeaders"]["x-reply"], "loop");
+    assert_eq!(entry["responseHeaders"]["set-cookie"], "***");
     server.join().unwrap();
     let _ = fs::remove_dir_all(root);
 }
@@ -420,11 +422,15 @@ fn development_upload_and_download_reach_a_real_http_server() {
     }
     let entries = simulator.network_entries();
     assert!(entries.iter().any(|entry| {
-        entry["method"] == "POST" && entry["url"] == upload_url && entry["state"] == "completed"
+        entry["method"] == "POST"
+            && entry["url"] == upload_url
+            && entry["state"] == "completed"
+            && entry["responseHeaders"]["content-type"] == "text/plain"
     }));
     assert!(entries.iter().any(|entry| {
         entry["method"] == "GET"
             && entry["url"] == download_url
+            && entry["responseHeaders"]["content-type"] == "text/plain"
             && entry["response"]
                 .as_str()
                 .is_some_and(|path| path.starts_with("temp/"))

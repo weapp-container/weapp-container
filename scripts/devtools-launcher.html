@@ -42,7 +42,7 @@
     #runtimeConsole { height: 140px; }
     #pageData, #storageState, #networkState { height: 220px; }
     #networkState { height: 220px; overflow: auto; margin: 0; padding: 0; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; }
-    #networkDetail { height: 180px; margin-top: 8px; }
+    #networkDetail { height: 300px; margin-top: 8px; }
     #networkDetail[hidden] { display: none; }
     .network-row { display: block; width: 100%; height: auto; border: 0; border-bottom: 1px solid #e4e9ed; border-radius: 0; padding: 8px 12px; text-align: left; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; }
     .network-row.selected { background: #eef4fb; }
@@ -316,15 +316,17 @@
     function showNetworkDetail(item) {
       selectedNetwork = item.id ?? ''
       networkDetail.hidden = false
-      const headers = item.requestHeaders && typeof item.requestHeaders === 'object'
-        ? Object.entries(item.requestHeaders).map(([name, value]) => `${name}: ${value}`).join('\n') || '—'
+      const headerLines = value => value && typeof value === 'object'
+        ? Object.entries(value).map(([name, text]) => `${name}: ${text}`).join('\n') || '—'
         : '—'
       networkDetail.textContent = [
         networkLine(item),
         '请求头',
-        headers,
+        headerLines(item.requestHeaders),
         '请求体',
         networkText(item.requestBody),
+        '响应头',
+        headerLines(item.responseHeaders),
         '响应',
         networkText(item.response),
         ...(item.error ? ['错误', String(item.error)] : []),

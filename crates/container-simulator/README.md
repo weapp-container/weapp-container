@@ -87,7 +87,7 @@ pnpm submodule:verify
 单独安装根包不会构建供应商编译器。详见
 [准备说明](../../docs/simulator.md#开发态监督器)。
 
-`dev` 通过一个独立的公共 API 适配器启动了固定化的 weapp-vite 监听器。开发会话里的 `wx.request`、`wx.uploadFile` 和 `wx.downloadFile` 会发出真实 HTTP 请求，`wx.connectSocket` 会建立真实 WebSocket，服务端消息会进入页面的 `onMessage`。方法、地址、状态、耗时、请求头、请求体和响应发布到 `/api/state` 的 `network` 字段。Authorization 和 Cookie 会记为 `***`。上传读取当前会话文件，下载把响应写入临时文件后再交给页面。请求或连接失败也会记入这份记录，页面继续运行。开发会话中的 `wx.chooseImage` 和 `wx.chooseMedia` 会停在待选状态，直到 Web Player 或启动器提交本地文件；文件写入临时路径后页面才能读取。取消会进入失败回调。`run` 和 `dispatch` 仍使用确定性的沙箱响应。
+`dev` 通过一个独立的公共 API 适配器启动了固定化的 weapp-vite 监听器。开发会话里的 `wx.request`、`wx.uploadFile` 和 `wx.downloadFile` 会发出真实 HTTP 请求，`wx.connectSocket` 会建立真实 WebSocket，服务端消息会进入页面的 `onMessage`。方法、地址、状态、耗时、请求头、请求体、响应头和响应发布到 `/api/state` 的 `network` 字段。Authorization 和 Cookie 会记为 `***`。上传读取当前会话文件，下载把响应写入临时文件后再交给页面。请求或连接失败也会记入这份记录，页面继续运行。开发会话中的 `wx.chooseImage` 和 `wx.chooseMedia` 会停在待选状态，直到 Web Player 或启动器提交本地文件；文件写入临时路径后页面才能读取。取消会进入失败回调。`run` 和 `dispatch` 仍使用确定性的沙箱响应。
 该适配器在构建完成事件期间冻结输出，并发布版本回执。监督器仅打包这些不可变的快照，并通过本地绘制表面提供最新验证的版本：
 
 ```sh

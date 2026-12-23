@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话中的图片和媒体选择会等待本地文件，选中后写入临时文件再回调页面，取消进入失败回调。",
-      "reviewedChineseSha256": "b9619c40bfa56a98ed89735d5d7acbba314f6bd2ed660b6c065be13a5e539b75",
+      "reviewedChineseSummary": "开发会话的网络记录会保存响应头，启动器点开记录后可以看到响应头。",
+      "reviewedChineseSha256": "b6f85df5999e4eda45167080f67ba99fd1d8f4294940b6581161a4143f956e16",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话的 chooseImage 和 chooseMedia 停在待选状态，直到 Player 或启动器提交本地文件；取消进入失败回调。",
-      "reviewedChineseSha256": "c631be0448d8d03865b6fd48850afdc15148c7bc5b8e89324e1594941f9b89a8",
+      "reviewedChineseSummary": "开发会话的网络记录会发布响应头，敏感响应头记为星号。",
+      "reviewedChineseSha256": "cf05428af833bb3b7685748eb41c012545422bb1d0e5a3af04b8716b8a60ddf3",
       "legacyHeadingIds": []
     },
     {

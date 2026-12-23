@@ -88,6 +88,7 @@ impl Simulator {
         {
             let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
             for mut completion in completions {
+                let mut store_error = None;
                 if let Ok(value) = &mut completion.result {
                     if let Some(body) = value.get("body").and_then(Value::as_array) {
                         let bytes = body
@@ -101,11 +102,27 @@ impl Simulator {
                             .unwrap_or("")
                             .to_owned();
                         if let Err(error) = session.store_provider_file(&path, bytes) {
-                            completion.result = Err(error);
+                            store_error = Some(error);
                         } else if let Some(object) = value.as_object_mut() {
                             object.remove("body");
                         }
                     }
+                    if store_error.is_none() {
+                        if let Some(object) = value.as_object_mut() {
+                            let message = object
+                                .get("errMsg")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            if message.starts_with("uploadFile:")
+                                || message.starts_with("downloadFile:")
+                            {
+                                object.remove("header");
+                            }
+                        }
+                    }
+                }
+                if let Some(error) = store_error {
+                    completion.result = Err(error);
                 }
                 batch.messages.extend(
                     session
