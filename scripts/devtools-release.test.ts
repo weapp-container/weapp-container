@@ -154,7 +154,9 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   const stopped = await api('/api/stop', {})
   assert.equal(stopped.status, 200)
   assert.equal(ownedChild.signalCode, 'SIGINT')
-  assert.equal((await (await api('/api/status')).json()).running, false)
+  const stoppedState = await (await api('/api/status')).json()
+  assert.equal(stoppedState.running, false)
+  assert.equal(stoppedState.previewUrl, undefined)
 
   const missingRoute = await api('/api/start', { project, surface: 'web', route: 'pages/missing/index' })
   assert.equal(missingRoute.status, 400)

@@ -206,7 +206,7 @@ export async function createLauncher({
       stopping,
       project: project ?? launcherState.lastProject,
       surface: surface ?? launcherState.lastSurface,
-      previewUrl,
+      previewUrl: childKind === 'player' && childRunning(child) ? previewUrl : undefined,
       exitCode,
       logs: [...logs],
       preflight,
