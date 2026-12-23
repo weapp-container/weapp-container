@@ -615,6 +615,22 @@ impl Simulator {
         &self.dev_console
     }
 
+    /// Current page path, query, and AppData for development surfaces.
+    pub fn current_page_state(&self) -> Option<Value> {
+        let page = self.host.session()?.app_service().pages().current()?;
+        Some(json!({
+            "id": page.id.0.to_string(),
+            "path": page.path,
+            "query": page.query,
+            "data": page.data,
+        }))
+    }
+
+    /// Current storage snapshot for development surfaces.
+    pub fn storage_state(&self) -> Option<Value> {
+        serde_json::to_value(self.host.session()?.storage_snapshot()).ok()
+    }
+
     fn record_dev_console(&mut self, batch: &BridgeBatch) {
         if !self.config.dev_console {
             return;

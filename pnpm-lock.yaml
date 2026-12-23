@@ -169,7 +169,7 @@ overrides:
   cross-spawn@<7.1.1: 7.1.1
   tar@<8.0.2: 8.1.9
   tinypool@<2.1.2: 2.2.0
-  postcss-selector-parser@<7.1.8: 7.1.8
+  postcss-selector-parser@<7.1.8: 7.2.1
 
 importers:
 
@@ -1428,13 +1428,13 @@ packages:
     resolution: {integrity: sha512-JpjNBJFA+4OnAHKRK4AMp8xrYyLhI9XapOeBlP2PhRU/IylSw+1ep3BFNTksBJnrTS3KT6kqKNVfpzLLwZUW5Q==}
     engines: {node: '>=20.19.0'}
     peerDependencies:
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   '@csstools/selector-specificity@6.0.1':
     resolution: {integrity: sha512-MBuqFIIvqk4S593MGAskTkPpEUUzZNvGzh8mMxEwl3oHwjQlXmqHEDxNbN3Y0Tsh+xjmem4GZjeg7I0qkwBivg==}
     engines: {node: '>=20.19.0'}
     peerDependencies:
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   '@csstools/utilities-for-private-properties@1.0.1':
     resolution: {integrity: sha512-3xvIQTdcmQIWhFFpp78sQZ9h4apCBpihx640EzLNYSxWcT9/MI/6QBZcGJ2GDtUdMdOutW7rT4YLDRPPiGO2QA==}
@@ -6316,10 +6316,6 @@ packages:
     peerDependencies:
       postcss: ^8.4
 
-  postcss-selector-parser@7.1.8:
-    resolution: {integrity: sha512-4CrD1SdKVx3bWOXG6Mh5YI9s/NTEgMq4T+O0T4wj2JqGhxbi8BAPc8BJYDVrVOqXBbWGX7YMO3f3ldOSscdCew==}
-    engines: {node: '>=4'}
-
   postcss-selector-parser@7.2.1:
     resolution: {integrity: sha512-GwxlMgTTXwIom+ebC7an3k6RaJDwklRQQnfiXsLPGicu8FYV/k/+1/9YY2OU2+r938H2t4X0TDxoif+HP2rjzQ==}
     engines: {node: '>=4'}
@@ -8298,9 +8294,9 @@ snapshots:
 
   '@csstools/postcss-cascade-layers@6.0.2(postcss@8.5.35)':
     dependencies:
-      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.1.8)
+      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.2.1)
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   '@csstools/postcss-color-function-display-p3-linear@2.0.17(postcss@8.5.35)':
     dependencies:
@@ -8439,9 +8435,9 @@ snapshots:
 
   '@csstools/postcss-is-pseudo-class@6.0.3(postcss@8.5.35)':
     dependencies:
-      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.1.8)
+      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.2.1)
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   '@csstools/postcss-light-dark-function@3.0.9(postcss@8.5.35)':
     dependencies:
@@ -8557,7 +8553,7 @@ snapshots:
   '@csstools/postcss-scope-pseudo-class@5.0.0(postcss@8.5.35)':
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   '@csstools/postcss-sign-functions@2.0.10(postcss@8.5.35)':
     dependencies:
@@ -8601,13 +8597,13 @@ snapshots:
     dependencies:
       postcss: 8.5.35
 
-  '@csstools/selector-resolve-nested@4.0.2(postcss-selector-parser@7.1.8)':
+  '@csstools/selector-resolve-nested@4.0.2(postcss-selector-parser@7.2.1)':
     dependencies:
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
-  '@csstools/selector-specificity@6.0.1(postcss-selector-parser@7.1.8)':
+  '@csstools/selector-specificity@6.0.1(postcss-selector-parser@7.2.1)':
     dependencies:
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   '@csstools/utilities-for-private-properties@1.0.1(@csstools/css-parser-algorithms@4.0.3(@csstools/css-tokenizer@4.0.3))(@csstools/css-tokenizer@4.0.3)(postcss@8.5.35)':
     dependencies:
@@ -10771,9 +10767,9 @@ snapshots:
   '@weapp-tailwindcss/css-compat@0.1.5(postcss@8.5.35)':
     dependencies:
       '@csstools/css-tokenizer': 4.0.3
-      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.1.8)
+      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.2.1)
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   '@weapp-tailwindcss/engine@0.1.9(tailwindcss@4.3.5)':
     dependencies:
@@ -10820,7 +10816,7 @@ snapshots:
   '@weapp-tailwindcss/postcss-calc@1.0.16(postcss@8.5.35)':
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
 
   '@weapp-tailwindcss/postcss@4.1.0(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)':
@@ -10843,7 +10839,7 @@ snapshots:
       postcss-rem-to-responsive-pixel: 7.0.9(postcss@8.5.35)
       postcss-rule-unit-converter: 0.3.0(postcss@8.5.35)
       postcss-scss: 4.0.9(postcss@8.5.35)
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
       tailwindcss-config: 2.0.9(tailwindcss@4.3.5)
     optionalDependencies:
@@ -11349,13 +11345,13 @@ snapshots:
   css-blank-pseudo@8.0.2(postcss@8.5.35):
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   css-has-pseudo@8.0.2(postcss@8.5.35):
     dependencies:
-      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.1.8)
+      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.2.1)
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
 
   css-prefers-color-scheme@11.0.1(postcss@8.5.35):
@@ -11928,7 +11924,7 @@ snapshots:
       eslint: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
       natural-compare: 1.4.0
       nth-check: 2.1.1
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
       semver: 7.8.6
       vue-eslint-parser: 10.4.2(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
       xml-name-validator: 5.0.0
@@ -13445,7 +13441,7 @@ snapshots:
   postcss-attribute-case-insensitive@8.0.2(postcss@8.5.35):
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   postcss-clamp@4.1.0(postcss@8.5.35):
     dependencies:
@@ -13501,7 +13497,7 @@ snapshots:
   postcss-dir-pseudo-class@10.0.0(postcss@8.5.35):
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   postcss-double-position-gradients@7.0.6(postcss@8.5.35):
     dependencies:
@@ -13513,12 +13509,12 @@ snapshots:
   postcss-focus-visible@11.0.0(postcss@8.5.35):
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   postcss-focus-within@10.0.1(postcss@8.5.35):
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   postcss-font-variant@5.0.0(postcss@8.5.35):
     dependencies:
@@ -13566,14 +13562,14 @@ snapshots:
   postcss-nested@7.0.2(postcss@8.5.34):
     dependencies:
       postcss: 8.5.34
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   postcss-nesting@14.0.3(postcss@8.5.35):
     dependencies:
-      '@csstools/selector-resolve-nested': 4.0.2(postcss-selector-parser@7.1.8)
-      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.1.8)
+      '@csstools/selector-resolve-nested': 4.0.2(postcss-selector-parser@7.2.1)
+      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.2.1)
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   postcss-opacity-percentage@3.0.0(postcss@8.5.35):
     dependencies:
@@ -13683,7 +13679,7 @@ snapshots:
   postcss-pseudo-class-any-link@11.0.1(postcss@8.5.35):
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
 
   postcss-pxtrans@1.1.0(postcss@8.5.35):
     dependencies:
@@ -13718,11 +13714,7 @@ snapshots:
   postcss-selector-not@9.0.0(postcss@8.5.35):
     dependencies:
       postcss: 8.5.35
-      postcss-selector-parser: 7.1.8
-
-  postcss-selector-parser@7.1.8:
-    dependencies:
-      util-deprecate: 1.0.2
+      postcss-selector-parser: 7.2.1
 
   postcss-selector-parser@7.2.1:
     dependencies:
@@ -14265,8 +14257,8 @@ snapshots:
       '@csstools/css-syntax-patches-for-csstree': 1.1.16(css-tree@3.2.1)
       '@csstools/css-tokenizer': 4.0.3
       '@csstools/media-query-list-parser': 5.0.3(@csstools/css-parser-algorithms@4.0.3(@csstools/css-tokenizer@4.0.3))(@csstools/css-tokenizer@4.0.3)
-      '@csstools/selector-resolve-nested': 4.0.2(postcss-selector-parser@7.1.8)
-      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.1.8)
+      '@csstools/selector-resolve-nested': 4.0.2(postcss-selector-parser@7.2.1)
+      '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.2.1)
       colord: 2.12.0
       cosmiconfig: 10.0.1
       css-tree: 3.2.1
@@ -14275,7 +14267,7 @@ snapshots:
       picomatch: 4.0.7
       postcss: 8.5.35
       postcss-safe-parser: 7.1.0(postcss@8.5.35)
-      postcss-selector-parser: 7.1.8
+      postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
       tinyglobby: 0.2.17
       write-file-atomic: 8.0.0

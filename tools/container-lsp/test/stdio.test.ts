@@ -25,7 +25,7 @@ test('DevTools counter follows unsaved edits to both documents and restores the 
   assert.ok(definitionProvider && referencesProvider && diagnosticProvider)
 
   const binding = location(uri(root, 'pages/index/index.wxml'), 3, 47, 'onTap')
-  const method = location(uri(root, 'pages/index/index.js'), 5, 2, 'onTap')
+  const method = location(uri(root, 'pages/index/index.js'), 9, 2, 'onTap')
   await client.open(binding.uri, 'wxml', await readFile(new URL(binding.uri), 'utf8'))
   assert.deepEqual(await client.definition(binding), method)
   assert.deepEqual(await client.references(method), [binding])
