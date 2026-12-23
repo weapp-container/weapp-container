@@ -28,8 +28,9 @@ test('DevTools counter follows unsaved edits to both documents and restores the 
   const script = await readFile(new URL(uri(root, 'pages/index/index.js')), 'utf8')
   const scriptLines = script.split('\n')
   const methodLine = scriptLines.findIndex(line => line.includes('onTap('))
-  assert.ok(methodLine >= 0)
-  const method = location(uri(root, 'pages/index/index.js'), methodLine, scriptLines[methodLine].indexOf('onTap'), 'onTap')
+  const methodText = scriptLines[methodLine]
+  assert.ok(methodText)
+  const method = location(uri(root, 'pages/index/index.js'), methodLine, methodText.indexOf('onTap'), 'onTap')
   await client.open(binding.uri, 'wxml', await readFile(new URL(binding.uri), 'utf8'))
   assert.deepEqual(await client.definition(binding), method)
   assert.deepEqual(await client.references(method), [binding])
