@@ -658,6 +658,7 @@ struct Shared {
     bridge_requests: VecDeque<QueuedWebBridgeRequest>,
     media_requests: VecDeque<Vec<u8>>,
     scan_requests: VecDeque<Vec<u8>>,
+    location_requests: VecDeque<Vec<u8>>,
 }
 
 impl Default for Shared {
@@ -695,6 +696,7 @@ impl Default for Shared {
             bridge_requests: VecDeque::new(),
             media_requests: VecDeque::new(),
             scan_requests: VecDeque::new(),
+            location_requests: VecDeque::new(),
         }
     }
 }

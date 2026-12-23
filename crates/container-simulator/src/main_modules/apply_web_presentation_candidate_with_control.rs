@@ -80,6 +80,7 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
                                 | "wx.chooseImage"
                                 | "wx.chooseMedia"
                                 | "wx.scanCode"
+                                | "wx.getLocation"
                         )
                     );
                 if !request_failure {
@@ -551,6 +552,10 @@ fn publish_simulator_report_with_runtime(
         object.insert(
             "scanCode".into(),
             json!(simulator.and_then(|simulator| simulator.scan_code_state())),
+        );
+        object.insert(
+            "location".into(),
+            json!(simulator.and_then(|simulator| simulator.location_state())),
         );
     }
     if let Some(simulator) = simulator {

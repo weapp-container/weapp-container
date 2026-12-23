@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话的扫码会等待提交结果，取消进入失败回调。",
-      "reviewedChineseSha256": "02ecd9b45db3b7c22e4a03a8652355cd09a83e68f33adb1895d4434b1e8a1e79",
+      "reviewedChineseSummary": "开发会话中的 wx.getLocation 返回启动器或 Player 设置的模拟位置，默认纬度和经度都为 0。",
+      "reviewedChineseSha256": "cfc8c70c46738bf8fd3b3e45b1f7d2c465fe239474b18edf80b4d721f2387019",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话的 scanCode 停在待提交状态，直到 Player 或启动器提交扫码结果；取消进入失败回调。",
-      "reviewedChineseSha256": "920c028a1b6cb510689cdc9a7799f776b1009dda4270efe4ef33a94bcdb1ef43",
+      "reviewedChineseSummary": "开发会话中的 wx.getLocation 返回 Web Player 或启动器设置的模拟位置，默认纬度和经度都为 0。",
+      "reviewedChineseSha256": "9cb07fa058063bc539653bb7cf3252989e68866d5ce41392041530be9f6db449",
       "legacyHeadingIds": []
     },
     {

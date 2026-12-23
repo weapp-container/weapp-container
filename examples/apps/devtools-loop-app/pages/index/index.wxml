@@ -9,5 +9,6 @@
   <view id="socket" class="button socket" bindtap="onSocket">Socket</view>
   <view id="chooseImage" class="button choose" bindtap="onChooseImage">Choose image</view>
   <view id="scanCode" class="button scan" bindtap="onScanCode">Scan code</view>
+  <view id="location" class="button location" bindtap="onLocation">Location</view>
   <text id="transferStatus" class="transfer-status">{{transferStatus}}</text>
 </view>

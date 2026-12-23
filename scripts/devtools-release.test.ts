@@ -367,6 +367,11 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
       response.end(JSON.stringify({ ok: true, queued: true }))
       return
     }
+    if (request.method === 'POST' && request.url === '/api/location') {
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
     if (request.url === '/api/state') {
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({
@@ -381,6 +386,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         network: [{ id: '1', method: 'GET', url: 'https://example.test/fixture', state: 'completed', statusCode: 200, requestHeaders: { 'x-trace': 'devtools', authorization: '***' }, requestBody: { note: 'hello' }, responseHeaders: { 'content-type': 'application/json', 'set-cookie': '***' }, response: { ok: true } }],
         mediaPicker: { callId: 'media-1', name: 'wx.chooseImage', count: 1, mediaType: ['image'] },
         scanCode: { callId: 'scan-1', name: 'wx.scanCode', onlyFromCamera: false, scanType: ['qrCode'] },
+        location: { latitude: 31.2304, longitude: 121.4737, speed: 0, accuracy: 12, altitude: 0, verticalAccuracy: 0, horizontalAccuracy: 12 },
         sessionId: 'session-fixture',
       }))
       return
@@ -439,6 +445,8 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.mediaPicker.name, 'wx.chooseImage')
   assert.equal(diagnostics.scanCode.callId, 'scan-1')
   assert.equal(diagnostics.scanCode.name, 'wx.scanCode')
+  assert.equal(diagnostics.location.latitude, 31.2304)
+  assert.equal(diagnostics.location.longitude, 121.4737)
   assert.equal(diagnostics.sessionId, 'session-fixture')
   const media = await api('/api/preview/media', { callId: 'media-1', cancel: true })
   assert.equal(media.status, 200)
@@ -446,6 +454,9 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   const scan = await api('/api/preview/scan', { callId: 'scan-1', cancel: true })
   assert.equal(scan.status, 200)
   assert.equal((await scan.json()).ok, true)
+  const location = await api('/api/preview/location', { latitude: 31.2304, longitude: 121.4737 })
+  assert.equal(location.status, 200)
+  assert.equal((await location.json()).ok, true)
   await api('/api/stop', {})
 })
 

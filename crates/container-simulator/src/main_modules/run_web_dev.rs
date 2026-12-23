@@ -113,6 +113,7 @@ fn run_game_web(
             apply_game_web_presentation(&handle, &mut presentation);
             apply_web_media_requests(&mut simulator, &handle);
             apply_web_scan_requests(&mut simulator, &handle);
+            let location_applied = apply_web_location_requests(&mut simulator, &handle);
             let mut handled_bridge = false;
             for request in handle.take_fenced_bridge_requests() {
                 handled_bridge = true;
@@ -153,7 +154,7 @@ fn run_game_web(
                     serde_json::to_value(&batch).unwrap_or_else(|_| json!({"messages": []})),
                 );
             }
-            if handled_bridge {
+            if handled_bridge || location_applied {
                 let report = simulator.report("ready");
                 publish_simulator_report_with_runtime(
                     &handle,
@@ -363,18 +364,34 @@ fn apply_web_scan_requests(
     }
 }
 
+fn apply_web_location_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) -> bool {
+    let mut applied = false;
+    for body in handle.take_location_requests() {
+        applied = true;
+        if let Err(error) = simulator.apply_location_request(&body) {
+            publish_diagnostic(handle, 0, "location", "LOCATION_FAILED", error.to_string());
+        }
+    }
+    applied
+}
+
 fn dispatch_web_requests(
     supervisor: &mut DevSupervisor,
     handle: &container_simulator::web::WebSurfaceHandle,
 ) -> bool {
     apply_web_presented(supervisor, handle);
+    let mut location_applied = false;
     if let Some(simulator) = supervisor.simulator_mut() {
         apply_web_media_requests(simulator, handle);
         apply_web_scan_requests(simulator, handle);
+        location_applied = apply_web_location_requests(simulator, handle);
     }
     let mut has_errors = false;
     let requests = handle.take_fenced_bridge_requests();
-    let handled_requests = !requests.is_empty();
+    let handled_requests = !requests.is_empty() || location_applied;
     for request in requests {
         let mut diagnostics = Vec::new();
         let result = dispatch_web_bridge(&request.body, &handle.presentation(), |envelope| {

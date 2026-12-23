@@ -64,10 +64,13 @@ impl Simulator {
                 .set_host_methods(config.host_fixtures.methods())
                 .map_err(HostSessionError::from)?;
         }
+        let mut dev_location = None;
         if config.dev_network {
+            let provider = DevNetworkProvider::new();
+            dev_location = Some(provider.location_handle());
             host.session_mut()
                 .ok_or(HostSessionError::NotLoaded)?
-                .set_provider(Box::new(DevNetworkProvider::new()));
+                .set_provider(Box::new(provider));
         }
         match policy {
             RasterPresentationPolicy::Synchronous => {}
@@ -103,6 +106,7 @@ impl Simulator {
             dev_network: None,
             pending_media: None,
             pending_scan: None,
+            dev_location,
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -440,6 +444,7 @@ impl Simulator {
             }
             self.pending_media = None;
             self.pending_scan = None;
+            self.dev_location = next.dev_location;
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;

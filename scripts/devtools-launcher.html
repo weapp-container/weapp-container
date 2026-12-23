@@ -127,6 +127,12 @@
       <button id="scanSubmit" type="button">提交</button>
       <button id="scanCancel" type="button">取消</button>
     </div>
+    <h2>位置</h2>
+    <div id="locationPanel" hidden>
+      <input id="locationLatitude" type="number" step="any" placeholder="纬度">
+      <input id="locationLongitude" type="number" step="any" placeholder="经度">
+      <button id="locationSubmit" type="button">设置位置</button>
+    </div>
     <h2>网络</h2>
     <div id="networkState" aria-live="polite"></div>
     <pre id="networkDetail" hidden></pre>
@@ -194,7 +200,13 @@
     const scanType = document.querySelector('#scanType')
     const scanSubmit = document.querySelector('#scanSubmit')
     const scanCancel = document.querySelector('#scanCancel')
+    const locationPanel = document.querySelector('#locationPanel')
+    const locationLatitude = document.querySelector('#locationLatitude')
+    const locationLongitude = document.querySelector('#locationLongitude')
+    const locationSubmit = document.querySelector('#locationSubmit')
     let selectedNetwork = ''
+    let locationDirty = false
+    let pendingLocation = null
     let restored = false
     let openedPreview = ''
     let tabBarPages = []
@@ -313,6 +325,7 @@
           renderNetwork(previewState.available ? (previewState.network ?? []) : [])
           renderMediaPicker(previewState.available ? previewState.mediaPicker : null)
           renderScanCode(previewState.available ? previewState.scanCode : null)
+          renderLocation(previewState.available ? previewState.location : null)
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
@@ -322,6 +335,7 @@
           renderNetwork([])
           renderMediaPicker(null)
           renderScanCode(null)
+          renderLocation(null)
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }
@@ -428,6 +442,35 @@
       scanResult.value = ''
       await refresh()
     }
+    function renderLocation(location) {
+      locationPanel.hidden = !location
+      if (!location) return
+      if (pendingLocation) {
+        if (Number(location.latitude) === pendingLocation.latitude && Number(location.longitude) === pendingLocation.longitude) {
+          pendingLocation = null
+          locationDirty = false
+        } else {
+          return
+        }
+      } else if (locationDirty) {
+        return
+      }
+      if (document.activeElement !== locationLatitude) locationLatitude.value = String(location.latitude ?? 0)
+      if (document.activeElement !== locationLongitude) locationLongitude.value = String(location.longitude ?? 0)
+    }
+    async function submitLocation() {
+      const latitude = Number(locationLatitude.value)
+      const longitude = Number(locationLongitude.value)
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return
+      pendingLocation = { latitude, longitude }
+      try {
+        await api('/api/preview/location', { latitude, longitude })
+      } catch (error) {
+        pendingLocation = null
+        throw error
+      }
+      await refresh()
+    }
     function renderPreflight(value) {
       compatibility.textContent = [
         `项目：${value.packageName ?? '未声明 package.json'}`,
@@ -495,6 +538,9 @@
     mediaCancel.addEventListener('click', () => submitMedia(true).catch(error => { message.textContent = error.message }))
     scanSubmit.addEventListener('click', () => submitScan(false).catch(error => { message.textContent = error.message }))
     scanCancel.addEventListener('click', () => submitScan(true).catch(error => { message.textContent = error.message }))
+    locationLatitude.addEventListener('input', () => { locationDirty = true })
+    locationLongitude.addEventListener('input', () => { locationDirty = true })
+    locationSubmit.addEventListener('click', () => submitLocation().catch(error => { message.textContent = error.message }))
     openPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'reLaunch' }))
     pushPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'navigateTo' }))
     redirectPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'redirectTo' }))

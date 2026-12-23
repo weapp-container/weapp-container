@@ -67,10 +67,14 @@
   top: 452px;
 }
 
+.location {
+  top: 504px;
+}
+
 .transfer-status {
   position: absolute;
   left: 24px;
-  top: 508px;
+  top: 556px;
   display: block;
   width: 280px;
   color: #17324d;

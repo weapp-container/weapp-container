@@ -465,6 +465,7 @@ export async function createLauncher({
             network: Array.isArray(state.network) ? state.network.slice(-40) : [],
             mediaPicker: state.mediaPicker ?? null,
             scanCode: state.scanCode ?? null,
+            location: state.location ?? null,
             sessionId: state.sessionId ?? null,
           })
         } catch (error) {
@@ -688,6 +689,22 @@ export async function createLauncher({
         const text = await preview.text()
         if (!preview.ok) throw new Error(text || `媒体请求失败：HTTP ${preview.status}`)
         addLog(input.cancel ? '已取消媒体选择' : '已提交所选媒体')
+        return sendJson(response, 200, { ok: true })
+      }
+      if (url.pathname === '/api/preview/location' && request.method === 'POST') {
+        if (!previewUrl || childKind !== 'player' || !childRunning(child)) {
+          return sendJson(response, 409, { error: '设置位置需要正在运行的 Player' })
+        }
+        const input = await readJson(request)
+        const preview = await fetch(new URL('/api/location', previewUrl), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+          signal: AbortSignal.timeout(4000),
+        })
+        const text = await preview.text()
+        if (!preview.ok) throw new Error(text || `位置请求失败：HTTP ${preview.status}`)
+        addLog('已设置模拟位置')
         return sendJson(response, 200, { ok: true })
       }
       if (url.pathname === '/api/preview/scan' && request.method === 'POST') {

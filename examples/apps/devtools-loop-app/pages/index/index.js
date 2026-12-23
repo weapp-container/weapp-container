@@ -63,6 +63,19 @@ Page({
       }
     })
   },
+  onLocation() {
+    wx.getLocation({
+      type: 'gcj02',
+      success: (res) => {
+        this.setData({ transferStatus: 'Location: ' + res.latitude + ' ' + res.longitude })
+        console.log('getLocation', res.latitude, res.longitude)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'getLocation failed' })
+        console.log('getLocation failed', error.errMsg || error.message)
+      }
+    })
+  },
   onScanCode() {
     wx.scanCode({
       timeout: 120000,
