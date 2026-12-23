@@ -9,7 +9,8 @@
     * { box-sizing: border-box; }
     body { margin: 0; min-width: 360px; }
     main { width: min(1180px, calc(100% - 40px)); margin: 32px auto; }
-    .workspace { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(360px, 480px); gap: 24px; align-items: start; }
+    .workspace { display: grid; grid-template-columns: 1fr; gap: 24px; align-items: start; }
+    .workspace.previewing { grid-template-columns: minmax(360px, 1fr) minmax(360px, 480px); }
     header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 1px solid #d7dde2; padding-bottom: 18px; }
     h1 { margin: 0; font-size: 20px; font-weight: 650; }
     #status, #version { color: #53616c; font-size: 13px; }
@@ -21,16 +22,18 @@
     button, select { height: 40px; border: 1px solid #9aa7b1; border-radius: 4px; padding: 0 12px; background: white; color: inherit; font: inherit; }
     button { cursor: pointer; }
     button:disabled { cursor: default; opacity: .55; }
-    .options { display: flex; align-items: end; gap: 16px; margin-top: 18px; }
-    .options > div { flex: 1; }
+    .options { display: flex; align-items: end; gap: 16px; margin-top: 18px; flex-wrap: wrap; }
+    .options > div { flex: 1; min-width: 140px; }
     .actions, .log-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .options > .actions { flex: 1 1 100%; }
     .log-actions { margin: 8px 0; }
     .check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: 500; }
     #start { border-color: #177245; background: #177245; color: white; }
     #restart { border-color: #1d4f91; background: #1d4f91; color: white; }
     #stop { border-color: #b84545; background: #b84545; color: white; }
     #preview { display: none; color: #075d8b; font-weight: 600; text-decoration: none; }
-    #previewFrame { display: none; width: 100%; height: 720px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; }
+    #previewPanel[hidden] { display: none; }
+    #previewFrame { width: 100%; height: 720px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; }
     #message { min-height: 24px; margin-top: 12px; color: #a12d2d; }
     #compatibility, #update, #console { margin-top: 12px; padding: 10px 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #53616c; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
     #compatibility:empty, #update:empty, #console:empty { display: none; }
@@ -76,7 +79,7 @@
     <div class="log-actions"><button id="copyLogs" type="button">复制日志</button><button id="clearLogs" type="button">清空日志</button></div>
     <pre id="logs" aria-live="polite"></pre>
     </div>
-    <section>
+    <section id="previewPanel" hidden>
       <h2>Web Player 预览</h2>
       <iframe id="previewFrame" title="Web Player 预览"></iframe>
     </section>
@@ -90,6 +93,8 @@
     const viewport = document.querySelector('#viewport')
     const recent = document.querySelector('#recent')
     const previewFrame = document.querySelector('#previewFrame')
+    const previewPanel = document.querySelector('#previewPanel')
+    const workspace = document.querySelector('.workspace')
     const message = document.querySelector('#message')
     const compatibility = document.querySelector('#compatibility')
     const update = document.querySelector('#update')
@@ -129,6 +134,7 @@
         const state = await api('/api/status')
         version.textContent = state.metadata?.version ? `版本 ${state.metadata.version}` : 'development'
         status.textContent = state.stopping ? '正在停止' : state.installing ? '正在安装依赖' : state.running ? '运行中' : state.exitCode === undefined ? '已停止' : `已退出 (${state.exitCode})`
+        project.title = project.value
         if (!restored) {
           if (!project.value && state.lastProject) project.value = state.lastProject
           if (state.lastSurface) surface.value = state.lastSurface
@@ -149,11 +155,12 @@
         install.disabled = busy
         logs.textContent = state.logs.join('\n')
         logs.scrollTop = logs.scrollHeight
-        if (state.previewUrl && /^http:\/\/127\.0\.0\.1:\d+$/.test(state.previewUrl)) {
+        if (state.running && state.previewUrl && /^http:\/\/127\.0\.0\.1:\d+$/.test(state.previewUrl)) {
           preview.href = state.previewUrl
           preview.style.display = 'inline-block'
           if (previewFrame.getAttribute('src') !== state.previewUrl) previewFrame.src = state.previewUrl
-          previewFrame.style.display = 'block'
+          previewPanel.hidden = false
+          workspace.classList.add('previewing')
           if (autoOpen.checked && openedPreview !== state.previewUrl) {
             openedPreview = state.previewUrl
             window.open(state.previewUrl, '_blank', 'noopener')
@@ -161,13 +168,14 @@
         } else {
           preview.style.display = 'none'
           previewFrame.removeAttribute('src')
-          previewFrame.style.display = 'none'
+          previewPanel.hidden = true
+          workspace.classList.remove('previewing')
         }
         if (state.preflight) {
           renderPreflight(state.preflight)
           if (!state.running && !state.installing) renderRoutes(state.preflight.pages, route.value || state.lastRoute || '')
         }
-        if (state.previewUrl) {
+        if (state.running && state.previewUrl) {
           const previewState = await api('/api/preview/state')
           runtimeConsole.textContent = previewState.available ? [
             `状态：${previewState.status ?? '—'}`,
