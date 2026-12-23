@@ -277,6 +277,7 @@ fn hex_query_nibble(byte: u8) -> Option<u8> {
 mod host_fixtures;
 pub use host_fixtures::HostFixtures;
 mod dev_network;
+mod dev_network_socket;
 mod dev_network_transfer;
 use dev_network::{DevNetworkProvider, DevNetworkRuntime};
 

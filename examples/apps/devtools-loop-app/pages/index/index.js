@@ -47,6 +47,28 @@ Page({
       }
     })
   },
+  onSocket() {
+    const url = (this.requestUrl || 'https://example.test/devtools-loop')
+      .replace(/^http/, 'ws')
+      .replace(/\/fixture$/, '/socket')
+    const task = wx.connectSocket({
+      url,
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'socket failed' })
+        console.log('socket failed', error.errMsg || error.message)
+      }
+    })
+    task.onOpen(() => {
+      task.send({ data: 'devtools-socket' })
+    })
+    task.onMessage((res) => {
+      this.setData({ transferStatus: 'Socket: ' + res.data })
+      console.log('socket', res.data)
+    })
+    task.onError((error) => {
+      this.setData({ transferStatus: error.errMsg || 'socket failed' })
+    })
+  },
   onDownload() {
     const url = (this.requestUrl || 'https://example.test/devtools-loop').replace(/\/fixture$/, '/download')
     wx.downloadFile({

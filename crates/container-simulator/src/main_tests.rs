@@ -1305,7 +1305,7 @@ fn failed_network_transfer_completions_stay_out_of_player_diagnostics() {
         op::API_RESULT,
         json!({
             "callId": "call-1",
-            "name": "wx.uploadFile",
+            "name": "wx.connectSocket",
             "ok": false,
             "error": {
                 "code": "ERR_INVALID_REQUEST",

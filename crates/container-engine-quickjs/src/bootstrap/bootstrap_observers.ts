@@ -77,6 +77,14 @@ function __container_create_camera_context() {
 // the provider owns transport.  The sandbox provider opens a virtual socket
 // and records sent/close commands, so callback and failure timing can be
 // conformance-tested without contacting a network.
+const __container_socket_tasks = Object.create(null);
+function __container_deliver_socket_event(event) {
+  const task = event && __container_socket_tasks[event.socketId];
+  if (!task || typeof task.deliver !== "function") return false;
+  task.deliver(event.kind, event.value || {});
+  return true;
+}
+globalThis.__container_deliver_socket_event = __container_deliver_socket_event;
 function __container_connect_socket(options) {
   const name = "wx.connectSocket";
   if (__container_capability(name) === "unsupported") {
@@ -143,9 +151,22 @@ function __container_connect_socket(options) {
       if (callback.reason !== undefined) payload.reason = callback.reason;
       return request("wx.socketTask.close", payload, callback).then(function(result) {
         state.readyState = 3;
+        if (state.socketId) delete __container_socket_tasks[state.socketId];
         dispatch("close", { code: result.code, reason: result.reason });
         return result;
       }, function(error) { state.readyState = 1; throw error; });
+    },
+    deliver: function(kind, value) {
+      if (state.readyState === 3) return;
+      if (kind === "message") {
+        if (state.readyState === 1) dispatch("message", value);
+        return;
+      }
+      if (kind === "close" || kind === "error") {
+        state.readyState = 3;
+        if (state.socketId) delete __container_socket_tasks[state.socketId];
+        dispatch(kind, value);
+      }
     },
     onOpen: function(callback) { return add("open", callback); },
     offOpen: function(callback) { return remove("open", callback); },
@@ -163,6 +184,7 @@ function __container_connect_socket(options) {
   __container_api_call(name, connectPayload).then(function(result) {
     state.socketId = result.socketId || null;
     state.readyState = 1;
+    if (state.socketId) __container_socket_tasks[state.socketId] = task;
     dispatch("open", result);
     callbacks(source, true, result);
     return result;

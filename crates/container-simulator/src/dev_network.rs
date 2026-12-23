@@ -1,10 +1,11 @@
 //! Real HTTP for interactive simulator development.
 //!
 //! Headless runs keep the sandbox provider. Development sessions install this
-//! provider so `wx.request`, `wx.uploadFile`, and `wx.downloadFile` leave the
-//! process, then the host pump completes the pending call and records a
-//! bounded request history.
+//! provider so `wx.request`, `wx.uploadFile`, `wx.downloadFile`, and
+//! `wx.connectSocket` leave the process, then the host pump completes the
+//! pending call and records a bounded request history.
 
+use crate::dev_network_socket::{validate_socket, SocketNotice, SocketService};
 use crate::dev_network_transfer::{dispatch_http, validate_transfer};
 use container_ir::CapabilitySupport;
 use container_runtime::{
@@ -80,6 +81,14 @@ impl HostApiProvider for DevNetworkProvider {
     ) -> ProviderStart {
         if matches!(name, "wx.request" | "wx.uploadFile" | "wx.downloadFile") {
             if let Err(error) = validate_transfer(name, payload, &self.sandbox) {
+                return ProviderStart::Ready(Err(error));
+            }
+            ProviderStart::Pending
+        } else if matches!(
+            name,
+            "wx.connectSocket" | "wx.socketTask.send" | "wx.socketTask.close"
+        ) {
+            if let Err(error) = validate_socket(name, payload) {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
@@ -223,9 +232,7 @@ impl HttpService {
                 drop(runtime);
             })
             .map_err(|error| error.to_string())?;
-        ready_result
-            .recv()
-            .map_err(|error| error.to_string())??;
+        ready_result.recv().map_err(|error| error.to_string())??;
         Ok(Self {
             sender: Some(sender),
             shared,
@@ -345,6 +352,7 @@ impl Drop for HttpService {
 
 pub struct DevNetworkRuntime {
     http: HttpService,
+    sockets: SocketService,
     entries: Vec<Value>,
     started_at: BTreeMap<String, u64>,
 }
@@ -361,6 +369,7 @@ impl DevNetworkRuntime {
     pub fn new() -> Result<Self, String> {
         Ok(Self {
             http: HttpService::new()?,
+            sockets: SocketService::new()?,
             entries: Vec::new(),
             started_at: BTreeMap::new(),
         })
@@ -461,6 +470,114 @@ impl DevNetworkRuntime {
             object.entry("method").or_insert_with(|| json!("GET"));
         }
         self.start(call_id, payload, deadline_ns)
+    }
+
+    pub fn start_socket_connect(
+        &mut self,
+        call_id: String,
+        mut payload: Value,
+        deadline_ns: Option<u64>,
+    ) -> Result<(), ProviderError> {
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("method".into(), json!("WS"));
+        }
+        let started = unix_now_ns();
+        self.record_start(&call_id, &payload, started);
+        match self.sockets.connect(call_id.clone(), &payload, deadline_ns) {
+            Ok(_) => {
+                self.started_at.insert(call_id, started);
+                Ok(())
+            }
+            Err(error) => {
+                self.record_finish(&call_id, None, Some(&error));
+                Err(error)
+            }
+        }
+    }
+
+    pub fn start_socket_send(
+        &mut self,
+        call_id: String,
+        payload: Value,
+    ) -> Result<(), ProviderError> {
+        self.sockets.send_message(call_id, &payload)
+    }
+
+    pub fn start_socket_close(
+        &mut self,
+        call_id: String,
+        payload: Value,
+    ) -> Result<(), ProviderError> {
+        self.sockets.close(call_id, &payload)
+    }
+
+    pub fn take_socket_notices(&mut self) -> Vec<SocketNotice> {
+        let notices = self.sockets.take_notices();
+        for notice in &notices {
+            match notice {
+                SocketNotice::Completion {
+                    call_id, result, ..
+                } => match result {
+                    Ok(value) => self.record_socket_finish(call_id, Some(value), None),
+                    Err(error) => self.record_socket_finish(call_id, None, Some(error)),
+                },
+                SocketNotice::Event {
+                    kind, value, url, ..
+                } => self.record_socket_event(kind, value, url),
+            }
+        }
+        notices
+    }
+
+    fn record_socket_finish(
+        &mut self,
+        call_id: &str,
+        response: Option<&Value>,
+        error: Option<&ProviderError>,
+    ) {
+        if self
+            .entries
+            .iter()
+            .rev()
+            .any(|entry| entry.get("id").and_then(Value::as_str) == Some(call_id))
+        {
+            self.record_finish(call_id, response, error);
+            if let Some(entry) = self
+                .entries
+                .iter_mut()
+                .rev()
+                .find(|entry| entry.get("id").and_then(Value::as_str) == Some(call_id))
+            {
+                if let Some(response) = response {
+                    if let Some(state) = response.get("readyState").and_then(Value::as_str) {
+                        entry["state"] = json!(state.to_ascii_lowercase());
+                        entry["response"] = json!(state);
+                    }
+                }
+            }
+        }
+    }
+
+    fn record_socket_event(&mut self, kind: &str, value: &Value, url: &str) {
+        let response = value
+            .get("data")
+            .or_else(|| value.get("reason"))
+            .or_else(|| value.get("errMsg"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        self.entries.push(json!({
+            "id": format!("socket-{kind}"),
+            "method": "WS",
+            "url": url,
+            "state": kind,
+            "response": preview_value(&response),
+            "error": value.get("errMsg").cloned().unwrap_or(Value::Null),
+            "startedAtNs": unix_now_ns().to_string(),
+        }));
+        if self.entries.len() > MAX_LOG {
+            let drain = self.entries.len() - MAX_LOG;
+            self.entries.drain(..drain);
+        }
     }
 
     fn record_start(&mut self, call_id: &str, payload: &Value, started_at: u64) {

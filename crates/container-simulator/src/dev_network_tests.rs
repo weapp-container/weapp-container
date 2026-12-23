@@ -103,6 +103,7 @@ fn network_pack(page_js: &str) -> PathBuf {
         "wx.uploadFile",
         "wx.downloadFile",
         "wx.getFileSystemManager",
+        "wx.connectSocket",
     ] {
         manifest
             .capabilities
@@ -363,5 +364,125 @@ fn development_upload_and_download_reach_a_real_http_server() {
                 .is_some_and(|path| path.starts_with("temp/"))
     }));
     server.join().unwrap();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn headless_socket_keeps_the_sandbox_connection() {
+    let root = network_pack(
+        "Page({data:{message:'pending'},onLoad(){const task=wx.connectSocket({url:'ws://example.test/socket',fail:error=>this.setData({message:error.errMsg||'failed'})});task.onOpen(()=>task.send({data:'sandbox',success:()=>this.setData({message:'opened'})}));}});",
+    );
+    let mut simulator = Simulator::from_pack_dir(&root, SimulatorConfig::default()).unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] == "opened" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "sandbox socket did not open: {page}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(simulator.network_entries().is_empty());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn development_socket_echoes_a_real_websocket_message() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = tokio_tungstenite::tungstenite::accept(stream).unwrap();
+        let message = socket.read().unwrap();
+        assert_eq!(message.to_text().unwrap(), "devtools-socket");
+        socket.send(message).unwrap();
+    });
+    let url = format!("ws://{address}/socket");
+    let root = network_pack(&format!(
+        "Page({{data:{{message:'pending'}},onLoad(){{const task=wx.connectSocket({{url:'{url}',fail:error=>this.setData({{message:error.errMsg||'failed'}})}});task.onMessage(res=>this.setData({{message:res.data}}));task.onOpen(()=>task.send({{data:'devtools-socket'}}));}}}});"
+    ));
+    let mut simulator = Simulator::from_pack_dir(
+        &root,
+        SimulatorConfig {
+            dev_network: true,
+            ..SimulatorConfig::default()
+        },
+    )
+    .unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] == "devtools-socket" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "socket echo did not complete: {page} {:?}",
+            simulator.network_entries()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let entries = simulator.network_entries();
+    assert!(entries.iter().any(|entry| {
+        entry["method"] == "WS" && entry["url"] == url && entry["state"] == "open"
+    }));
+    assert!(entries.iter().any(|entry| {
+        entry["method"] == "WS"
+            && entry["url"] == url
+            && entry["state"] == "message"
+            && entry["response"] == "devtools-socket"
+    }));
+    server.join().unwrap();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn development_socket_failure_stays_in_the_page_callback() {
+    let root = network_pack(
+        "Page({data:{message:'pending'},onLoad(){wx.connectSocket({url:'ws://127.0.0.1:1/missing',fail:error=>this.setData({message:error.errMsg||'failed'})});}});",
+    );
+    let mut simulator = Simulator::from_pack_dir(
+        &root,
+        SimulatorConfig {
+            dev_network: true,
+            ..SimulatorConfig::default()
+        },
+    )
+    .unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] != "pending" {
+            let message = page["data"]["message"].as_str().unwrap_or("");
+            assert!(
+                message.contains("fail") || message.contains("failed"),
+                "unexpected socket failure: {message}"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "socket failure did not reach the page: {page}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let entry = simulator
+        .network_entries()
+        .iter()
+        .find(|entry| entry["url"] == "ws://127.0.0.1:1/missing")
+        .expect("network log");
+    assert_eq!(entry["state"], "failed");
     let _ = fs::remove_dir_all(root);
 }

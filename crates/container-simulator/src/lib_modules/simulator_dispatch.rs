@@ -114,6 +114,42 @@ impl Simulator {
                         .messages,
                 );
             }
+            let notices = self
+                .dev_network
+                .as_mut()
+                .expect("development network runtime")
+                .take_socket_notices();
+            for notice in notices {
+                match notice {
+                    crate::dev_network_socket::SocketNotice::Completion {
+                        call_id, result, ..
+                    } => {
+                        batch.messages.extend(
+                            session
+                                .complete_host_call(&call_id, result)
+                                .map_err(HostSessionError::from)?
+                                .messages,
+                        );
+                    }
+                    crate::dev_network_socket::SocketNotice::Event {
+                        socket_id,
+                        kind,
+                        value,
+                        ..
+                    } => {
+                        batch.messages.extend(
+                            session
+                                .deliver_socket_event(json!({
+                                    "socketId": socket_id,
+                                    "kind": kind,
+                                    "value": value,
+                                }))
+                                .map_err(HostSessionError::from)?
+                                .messages,
+                        );
+                    }
+                }
+            }
             batch.messages.extend(
                 session
                     .poll_host_timeouts(now_ns)
@@ -157,10 +193,30 @@ impl Simulator {
                     ..
                 } if matches!(
                     method.as_str(),
-                    "wx.request" | "wx.uploadFile" | "wx.downloadFile"
+                    "wx.request"
+                        | "wx.uploadFile"
+                        | "wx.downloadFile"
+                        | "wx.connectSocket"
+                        | "wx.socketTask.send"
+                        | "wx.socketTask.close"
                 ) =>
                 {
-                    let start = if method == "wx.uploadFile" {
+                    let start = if method == "wx.connectSocket" {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start_socket_connect(call_id.clone(), payload, deadline_ns)
+                    } else if method == "wx.socketTask.send" {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start_socket_send(call_id.clone(), payload)
+                    } else if method == "wx.socketTask.close" {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start_socket_close(call_id.clone(), payload)
+                    } else if method == "wx.uploadFile" {
                         let path = payload
                             .get("filePath")
                             .and_then(Value::as_str)

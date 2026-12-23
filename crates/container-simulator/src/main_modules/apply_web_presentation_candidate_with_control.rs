@@ -70,7 +70,14 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
                 let request_failure = message.op == container_bridge::op::API_RESULT
                     && matches!(
                         message.payload.get("name").and_then(serde_json::Value::as_str),
-                        Some("wx.request" | "wx.uploadFile" | "wx.downloadFile")
+                        Some(
+                            "wx.request"
+                                | "wx.uploadFile"
+                                | "wx.downloadFile"
+                                | "wx.connectSocket"
+                                | "wx.socketTask.send"
+                                | "wx.socketTask.close"
+                        )
                     );
                 if !request_failure {
                     errors.extend(message.payload.get("error"));

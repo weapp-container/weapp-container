@@ -55,10 +55,14 @@
   top: 396px;
 }
 
+.socket {
+  top: 468px;
+}
+
 .transfer-status {
   position: absolute;
   left: 24px;
-  top: 472px;
+  top: 532px;
   display: block;
   width: 280px;
   color: #17324d;

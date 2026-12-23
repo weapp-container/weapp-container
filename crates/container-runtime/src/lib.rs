@@ -806,6 +806,7 @@ mod session_pages;
 mod session_presentation;
 mod session_provider_files;
 mod session_render;
+mod session_socket_events;
 use event_module_helpers::*;
 use navigation_host_helpers::*;
 use render_helpers::*;
