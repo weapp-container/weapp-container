@@ -397,7 +397,7 @@ export async function runSmoke(options) {
     const preflight = await inspectProject(options.project, { metadata: compatibilityMetadata() })
     const exerciseEdits = options.surface === 'web' && preflight.project === defaultProject
     if (exerciseEdits) sourceFiles = await discoverSourceFiles(options.project, preflight.appPath)
-    launcher = await createLauncher({ installRoot: stage.installRoot, openBrowser: () => {}, software: true, outputRoot: stage.outputRoot })
+    launcher = await createLauncher({ installRoot: stage.installRoot, openBrowser: () => {}, software: true, outputRoot: stage.outputRoot, statePath: join(stage.installRoot, 'launcher-state.json') })
     const launcherUrl = new URL(launcher.page)
     const token = new URLSearchParams(launcherUrl.hash.slice(1)).get('session')
     assert.ok(token)

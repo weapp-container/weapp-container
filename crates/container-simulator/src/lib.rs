@@ -191,6 +191,9 @@ pub struct SimulatorConfig {
     /// development reloads. Defaults to the runtime's 50 ms batch limit; outer
     /// engine and bridge deadlines can only shorten this allowance.
     pub view_execution: container_runtime::ViewExecutionPolicy,
+    /// Capture AppService `console` output for development surfaces. Off by
+    /// default so headless runs keep their historical trace.
+    pub dev_console: bool,
 }
 
 impl Default for SimulatorConfig {
@@ -213,6 +216,7 @@ impl Default for SimulatorConfig {
             initial_data: json!({}),
             host_fixtures: HostFixtures::default(),
             view_execution: container_runtime::ViewExecutionPolicy::default(),
+            dev_console: false,
         }
     }
 }
@@ -501,6 +505,8 @@ pub struct Simulator {
     /// Error events consumed by internal startup/reload dispatches instead
     /// of being returned to a surface through dispatch or pump.
     dev_errors: Vec<BridgeEnvelope>,
+    /// Bounded AppService console history for development surfaces.
+    dev_console: Vec<Value>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -522,6 +528,35 @@ pub struct Simulator {
 
 include!("lib_modules/simulator_setup.rs");
 include!("lib_modules/simulator_dispatch.rs");
+
+/// Read AppService console entries out of a runtime bridge batch.
+pub fn console_entries_from_batch(batch: &BridgeBatch) -> Vec<Value> {
+    let mut entries = Vec::new();
+    for message in &batch.messages {
+        if message.op != op::EVENT_BATCH {
+            continue;
+        }
+        let Some(effects) = message.payload.get("effects").and_then(Value::as_array) else {
+            continue;
+        };
+        for effect in effects {
+            let Some(items) = effect
+                .get("console")
+                .and_then(|console| console.get("entries"))
+                .and_then(Value::as_array)
+            else {
+                continue;
+            };
+            for entry in items {
+                entries.push(json!({
+                    "level": entry.get("level").and_then(Value::as_str).unwrap_or("log"),
+                    "message": entry.get("message").and_then(Value::as_str).unwrap_or(""),
+                }));
+            }
+        }
+    }
+    entries
+}
 
 fn dev_render_error(batch: &BridgeBatch) -> Option<SimulatorError> {
     if render_commit_published(batch) {

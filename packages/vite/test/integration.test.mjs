@@ -378,6 +378,38 @@ test('vite build packs a game directory when the weapp-vite host plugin is prese
   await plugin.closeBundle()
 })
 
+test('native mini-program without compiler roots packs from the project directory', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'weapp-container-native-roots-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await miniProgram(root)
+  await writeFile(join(root, 'project.config.json'), JSON.stringify({
+    compileType: 'miniprogram', appid: 'touristappid',
+  }))
+
+  const artifact = await createWeappViteArtifactFactory({ cwd: root }).build()
+  try {
+    const manifest = JSON.parse(await readFile(join(artifact.packPath, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.app.appJson, 'app.json')
+    assert.ok(manifest.routes.some(route => route.path === 'pages/index/index'))
+  } finally {
+    await disposeOwnedArtifact(artifact)
+  }
+})
+
+test('source mini-game without game.js asks to build before packing', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'weapp-container-unbuilt-game-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'unbuilt-mini-game', private: true }))
+  await writeFile(join(root, 'project.config.json'), JSON.stringify({
+    compileType: 'game', appid: 'touristappid',
+  }))
+  await writeFile(join(root, 'game.json'), JSON.stringify({ deviceOrientation: 'portrait' }))
+  await assert.rejects(
+    createWeappViteArtifactFactory({ cwd: root }).build(),
+    error => error instanceof Error && error.message.includes('game.js') && error.message.includes('Build the game'),
+  )
+})
+
 test('raw mini-game watch republishes after the source changes', async t => {
   const root = await mkdtemp(join(tmpdir(), 'weapp-container-game-watch-'))
   t.after(() => rm(root, { recursive: true, force: true }))

@@ -74,7 +74,7 @@ export async function inspectProject(value, { metadata = {}, requireDependencies
     throw new Error('此 DevTools 的编译器来源与兼容矩阵不一致，请重新安装官方发行包')
   }
   if (typeof value !== 'string' || !value.trim()) throw new Error('请选择小程序项目目录')
-  const project = await realpath(value.trim())
+  const project = await realpath(value.trim()).catch(error => { throw new Error(`项目路径不可用：${error.message}`) })
   const projectStat = await stat(project).catch(error => { throw new Error(`项目路径不可用：${error.message}`) })
   if (!projectStat.isDirectory()) throw new Error('项目路径不是目录')
 
@@ -117,13 +117,17 @@ export async function inspectProject(value, { metadata = {}, requireDependencies
     missingDependencies: missing,
   }
   if (requireDependencies && !dependenciesInstalled) {
-    throw new Error('项目依赖尚未安装，请在项目目录执行随包提供的 pnpm install 后重试')
+    throw new Error('项目依赖尚未安装，请在启动器中安装依赖，或在项目目录执行随包提供的 pnpm install 后重试')
   }
   return {
     project,
     configPath,
     sourceRoot,
     appPath,
+    compileType: config.compileType,
+    miniprogramRoot: typeof config.miniprogramRoot === 'string' ? config.miniprogramRoot : null,
+    srcMiniprogramRoot: typeof config.srcMiniprogramRoot === 'string' ? config.srcMiniprogramRoot : null,
+    pages: app.pages.map(page => page.trim()),
     packagePath: packageJson ? packagePath : null,
     packageName: packageJson?.name || null,
     dependenciesInstalled,

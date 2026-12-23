@@ -579,15 +579,21 @@ fn validate_batch(batch: &BridgeBatch) -> Result<(), SdkError> {
                         .and_then(|errors| errors.first())
                 })
                 .unwrap_or(&message.payload);
+            let message = error
+                .get("message")
+                .and_then(Value::as_str)
+                .or_else(|| error.get("errMsg").and_then(Value::as_str))
+                .unwrap_or("runtime operation failed");
+            let message = match error.get("api").and_then(Value::as_str) {
+                Some(api) if !message.contains(api) => format!("{api}: {message}"),
+                _ => message.to_owned(),
+            };
             return Err(SdkError::new(
                 error
                     .get("code")
                     .and_then(Value::as_str)
                     .unwrap_or("ERR_ENGINE"),
-                error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("runtime operation failed"),
+                message,
             ));
         }
     }

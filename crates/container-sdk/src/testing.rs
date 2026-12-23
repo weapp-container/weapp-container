@@ -50,6 +50,28 @@ impl TestSession {
         Ok(Self {
             sdk: ContainerSession::new(ContainerConfig {
                 dev_diagnostics: true,
+                host: HostMetadata {
+                    window_width: 375,
+                    window_height: 667,
+                    display_metrics: Some(container_runtime::HostDisplayMetrics {
+                        pixel_ratio: 2.0,
+                        screen_width: 375,
+                        screen_height: 667,
+                        status_bar_height: 20.0,
+                        screen_top: 0.0,
+                        safe_area: Some(container_runtime::HostSafeArea {
+                            left: 0.0,
+                            right: 375.0,
+                            top: 20.0,
+                            bottom: 667.0,
+                            width: 375.0,
+                            height: 647.0,
+                        }),
+                        device_orientation: container_runtime::HostDeviceOrientation::Portrait,
+                        host_layout: None,
+                    }),
+                    ..HostMetadata::default()
+                },
                 ..Default::default()
             })?,
             now_ms: TestOptions::default().now_ms,

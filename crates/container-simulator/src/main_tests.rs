@@ -1299,6 +1299,20 @@ fn runtime_errors_are_projected_into_dev_diagnostics() {
 }
 
 #[test]
+fn development_console_entries_are_read_from_runtime_batches() {
+    let batch = BridgeBatch::new(vec![BridgeEnvelope::event(
+        "session-1",
+        op::EVENT_BATCH,
+        json!({"effects":[{"console":{"entries":[{"level":"warn","message":"slow setData"}]}}]}),
+    )]);
+    let entries = container_simulator::console_entries_from_batch(&batch);
+    assert_eq!(
+        entries,
+        vec![json!({"level":"warn","message":"slow setData"})]
+    );
+}
+
+#[test]
 fn runtime_diagnostic_falls_back_to_error_code_when_message_is_missing() {
     let batch = BridgeBatch::new(vec![BridgeEnvelope::request(
         "session-1",

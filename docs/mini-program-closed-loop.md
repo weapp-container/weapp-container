@@ -125,7 +125,7 @@ test('页面可以完成一次交互', async ({ container }) => {
 })
 ```
 
-`weappContainer()` 在 Vite/Vitest 生命周期中调用 `weapp-vite/test`，将每次编译得到的完整代际转换成容器 artifact。`compileType` 为 `game`，或源码目录只有 `game.json` 时，同一插件按小游戏打包。watch 模式下只重跑受影响的 Vitest project，编译失败会作为测试错误报告，不会继续使用旧产物。`@weapp-container/vitest` 仍可导入同一 fixture。
+`weappContainer()` 在 Vite/Vitest 生命周期中调用 `weapp-vite/test`，将每次编译得到的完整代际转换成容器 artifact。`compileType` 为 `game`，或源码目录只有 `game.json` 时，同一插件按小游戏打包。原生小程序未设置编译根目录、但已有 `app.json` 和 `app.js` 时，插件直接打包项目目录。watch 模式下只重跑受影响的 Vitest project，编译失败会作为测试错误报告，不会继续使用旧产物。`@weapp-container/vitest` 仍可导入同一 fixture。
 
 如果项目已经有自定义编译器或固定 pack，可以使用 `@weapp-container/vitest/config` 的 `weappContainerTest({ artifact })`。这是显式 artifact 工厂路径，适合已有构建系统的项目。
 

@@ -233,3 +233,32 @@ test('flush drains nested nextTick frontiers as well as microtasks', async t => 
   await page.callMethod('ticks');
   assert.equal(await page.data('count'), 4);
 });
+
+test('startup can read window metadata and call wx.login without a mock', async t => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = await mkdtemp(join(tmpdir(), 'weapp-startup-apis-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'pages/index'), { recursive: true });
+  await writeFile(join(root, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', appid: 'touristappid' }));
+  await writeFile(join(root, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }));
+  await writeFile(join(root, 'app.js'), `const windowInfo = wx.getWindowInfo()
+App({
+  globalData: { windowInfo, loginCode: '' },
+  onLaunch() { wx.login({ success: result => { this.globalData.loginCode = result.code } }) },
+})
+`);
+  await writeFile(join(root, 'pages/index/index.json'), '{}');
+  await writeFile(join(root, 'pages/index/index.js'), 'Page({ data: { width: 0 }, onLoad() { this.setData({ width: getApp().globalData.windowInfo.windowWidth }) }, loginCode() { return getApp().globalData.loginCode } })');
+  await writeFile(join(root, 'pages/index/index.wxml'), '<view>{{width}}</view>');
+  const packed = await packArtifact({ projectPath: root });
+  t.after(() => disposeArtifact(packed));
+  const container = await createContainer({ pack: packed.packPath, artifact: packed, turnTimeoutMs: 5000 });
+  t.after(() => container.dispose());
+  const page = await container.renderPage('/pages/index/index');
+  assert.equal(await page.data('width'), 375);
+  const code = await page.callMethod('loginCode');
+  assert.equal(typeof code, 'string');
+  assert.ok(code.length > 0);
+});

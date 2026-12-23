@@ -530,6 +530,7 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     if renderer == "webview" && (surface != "web" || software) {
         return Err("ERR_UNSUPPORTED_CAPABILITY: the attached DOM presenter requires --surface web without --software; native WebView adapters are not yet attached; no watcher was started".into());
     }
+    config.dev_console = true;
     config.browser_view_enabled = surface == "web" && !software;
     if !software && surface != "web" {
         #[cfg(feature = "desktop-window")]
