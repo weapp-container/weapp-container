@@ -41,7 +41,7 @@
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     #runtimeConsole { height: 140px; }
     #pageData, #storageState { height: 200px; }
-    #pageStack { height: 180px; }
+    #pageStack { height: 260px; }
     @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } #previewFrame { height: 640px; } }
     @media (max-width: 540px) { main { margin: 24px auto; } header { align-items: start; flex-direction: column; gap: 4px; } .path-row, .recent-row, .options { align-items: stretch; flex-direction: column; } .actions { justify-content: flex-end; } }
   </style>
@@ -274,21 +274,17 @@
       try { await api('/api/stop', {}); await refresh() }
       catch (error) { message.textContent = error.message }
     })
-    openPage.addEventListener('click', async () => {
+    async function navigatePreview(body) {
       message.textContent = ''
-      try { await api('/api/preview/navigate', { route: route.value, action: 'reLaunch' }); await refresh() }
-      catch (error) { message.textContent = error.message }
-    })
-    pushPage.addEventListener('click', async () => {
-      message.textContent = ''
-      try { await api('/api/preview/navigate', { route: route.value, action: 'navigateTo' }); await refresh() }
-      catch (error) { message.textContent = error.message }
-    })
-    navigateBack.addEventListener('click', async () => {
-      message.textContent = ''
-      try { await api('/api/preview/navigate', { action: 'navigateBack' }); await refresh() }
-      catch (error) { message.textContent = error.message }
-    })
+      try {
+        const result = await api('/api/preview/navigate', body)
+        if (result.route) route.value = [...route.options].some(option => option.value === result.route) ? result.route : route.value
+        await refresh()
+      } catch (error) { message.textContent = error.message }
+    }
+    openPage.addEventListener('click', () => navigatePreview({ route: route.value, action: 'reLaunch' }))
+    pushPage.addEventListener('click', () => navigatePreview({ route: route.value, action: 'navigateTo' }))
+    navigateBack.addEventListener('click', () => navigatePreview({ action: 'navigateBack' }))
     document.querySelector('#copyLogs').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(logs.textContent) }
       catch (error) { message.textContent = error.message }
