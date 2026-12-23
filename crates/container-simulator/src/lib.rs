@@ -261,9 +261,8 @@ fn decode_launch_query(value: &str) -> Result<String, SimulatorError> {
             }
         }
     }
-    String::from_utf8(output).map_err(|_| {
-        SimulatorError::Config("launch route query must be valid UTF-8".into())
-    })
+    String::from_utf8(output)
+        .map_err(|_| SimulatorError::Config("launch route query must be valid UTF-8".into()))
 }
 
 fn hex_query_nibble(byte: u8) -> Option<u8> {
@@ -637,6 +636,7 @@ pub struct Simulator {
 }
 
 include!("lib_modules/simulator_setup.rs");
+include!("lib_modules/simulator_page_chrome.rs");
 include!("lib_modules/simulator_dispatch.rs");
 
 /// Read AppService console entries out of a runtime bridge batch.
@@ -900,6 +900,9 @@ const fn engine_feature(engine: EngineKind) -> &'static str {
     }
 }
 
+#[cfg(test)]
+#[path = "page_chrome_state_tests.rs"]
+mod page_chrome_state_tests;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;

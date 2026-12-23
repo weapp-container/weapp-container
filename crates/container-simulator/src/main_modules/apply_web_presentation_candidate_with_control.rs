@@ -467,6 +467,10 @@ fn publish_simulator_report_with_runtime(
             "pageStack".into(),
             json!(simulator.and_then(|simulator| simulator.page_stack_state())),
         );
+        object.insert(
+            "pageChrome".into(),
+            json!(simulator.and_then(|simulator| simulator.page_chrome_state())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle
@@ -647,4 +651,3 @@ fn browser_open_command(platform: &str, url: &str) -> io::Result<std::process::C
     command.arg(url);
     Ok(command)
 }
-

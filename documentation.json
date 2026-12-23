@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；DevTools 启动器会记住最近项目、初始页面、页面参数和视口，可安装依赖、重启 Player，并内嵌 Web Player 预览、诊断、控制台、页面栈、页面数据和本地存储，启动和运行中打开页面时可带查询参数，也可重定向或切换 tabBar 页面。启动器也可以检查并打开小游戏项目，监视 game.json 与 game.js，并在源码修改后重新打包。补充千帆渡与星糖消示例的双端构建。",
-      "reviewedChineseSha256": "d7d85c6ace488490ebcd346c1d3b0cca91e20c3f73300f88acf2bd797e9ef700",
+      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；DevTools 启动器会记住最近项目、初始页面、页面参数和视口，可安装依赖、重启 Player，并内嵌 Web Player 预览、诊断、控制台、页面栈、页面数据和本地存储，启动和运行中打开页面时可带查询参数，也可重定向或切换 tabBar 页面。Web Player 会绘制导航栏和 tabBar。启动器也可以检查并打开小游戏项目，监视 game.json 与 game.js，并在源码修改后重新打包。补充千帆渡与星糖消示例的双端构建。",
+      "reviewedChineseSha256": "2306c02a988f332a862b0a8519ef60704f4327c6875c3305c0ee081beeff8118",
       "legacyHeadingIds": []
     },
     {
