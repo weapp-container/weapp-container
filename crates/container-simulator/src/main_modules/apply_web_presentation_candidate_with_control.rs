@@ -64,12 +64,14 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
                 .and_then(serde_json::Value::as_bool)
                 == Some(false)
             {
-                // wx.request failures are delivered to the page fail callback
+                // Network API failures are delivered to the page fail callback
                 // and recorded in the development network log. They are not
                 // player faults.
                 let request_failure = message.op == container_bridge::op::API_RESULT
-                    && message.payload.get("name").and_then(serde_json::Value::as_str)
-                        == Some("wx.request");
+                    && matches!(
+                        message.payload.get("name").and_then(serde_json::Value::as_str),
+                        Some("wx.request" | "wx.uploadFile" | "wx.downloadFile")
+                    );
                 if !request_failure {
                     errors.extend(message.payload.get("error"));
                 }

@@ -570,6 +570,12 @@ impl HostApiProvider for DelegatingProvider {
     fn supports_sync_filesystem(&self) -> bool {
         self.fallback.supports_sync_filesystem()
     }
+    fn provider_file(&self, path: &str) -> Option<Vec<u8>> {
+        self.fallback.provider_file(path)
+    }
+    fn store_provider_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), ProviderError> {
+        self.fallback.store_provider_file(path, bytes)
+    }
     fn cancel(&mut self, token: &str) -> bool {
         self.fallback.cancel(token)
     }

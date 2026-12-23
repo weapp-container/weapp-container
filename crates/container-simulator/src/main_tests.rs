@@ -1299,13 +1299,13 @@ fn runtime_errors_are_projected_into_dev_diagnostics() {
 }
 
 #[test]
-fn failed_wx_request_completions_stay_out_of_player_diagnostics() {
+fn failed_network_transfer_completions_stay_out_of_player_diagnostics() {
     let batch = BridgeBatch::new(vec![BridgeEnvelope::event(
         "session-1",
         op::API_RESULT,
         json!({
             "callId": "call-1",
-            "name": "wx.request",
+            "name": "wx.uploadFile",
             "ok": false,
             "error": {
                 "code": "ERR_INVALID_REQUEST",

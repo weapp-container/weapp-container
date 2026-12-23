@@ -4,4 +4,7 @@
   <view id="increment" class="button" bindtap="onTap">Increment</view>
   <view id="request" class="button request" bindtap="onRequest">Request</view>
   <text id="requestStatus" class="request-status">Request: {{requestStatus}}</text>
+  <view id="upload" class="button upload" bindtap="onUpload">Upload</view>
+  <view id="download" class="button download" bindtap="onDownload">Download</view>
+  <text id="transferStatus" class="transfer-status">{{transferStatus}}</text>
 </view>

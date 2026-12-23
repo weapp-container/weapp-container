@@ -87,7 +87,26 @@ impl Simulator {
             .take_results();
         {
             let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
-            for completion in completions {
+            for mut completion in completions {
+                if let Ok(value) = &mut completion.result {
+                    if let Some(body) = value.get("body").and_then(Value::as_array) {
+                        let bytes = body
+                            .iter()
+                            .filter_map(Value::as_u64)
+                            .map(|byte| byte as u8)
+                            .collect::<Vec<_>>();
+                        let path = value
+                            .get("tempFilePath")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        if let Err(error) = session.store_provider_file(&path, bytes) {
+                            completion.result = Err(error);
+                        } else if let Some(object) = value.as_object_mut() {
+                            object.remove("body");
+                        }
+                    }
+                }
                 batch.messages.extend(
                     session
                         .complete_host_call(&completion.call_id, completion.result)
@@ -136,12 +155,41 @@ impl Simulator {
                     payload,
                     deadline_ns,
                     ..
-                } if method == "wx.request" => {
-                    let start = self
-                        .dev_network
-                        .as_mut()
-                        .expect("development network runtime")
-                        .start(call_id.clone(), payload, deadline_ns);
+                } if matches!(
+                    method.as_str(),
+                    "wx.request" | "wx.uploadFile" | "wx.downloadFile"
+                ) =>
+                {
+                    let start = if method == "wx.uploadFile" {
+                        let path = payload
+                            .get("filePath")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let file = self
+                            .host
+                            .session()
+                            .and_then(|session| session.provider_file(path));
+                        match file {
+                            Some(file) => self
+                                .dev_network
+                                .as_mut()
+                                .expect("development network runtime")
+                                .start_upload(call_id.clone(), payload, deadline_ns, file),
+                            None => Err(container_runtime::ProviderError::invalid(format!(
+                                "wx.uploadFile file not found: {path}"
+                            ))),
+                        }
+                    } else if method == "wx.downloadFile" {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start_download(call_id.clone(), payload, deadline_ns)
+                    } else {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start(call_id.clone(), payload, deadline_ns)
+                    };
                     if let Err(error) = start {
                         let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
                         batch.messages.extend(

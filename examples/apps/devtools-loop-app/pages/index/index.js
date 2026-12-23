@@ -2,7 +2,8 @@ Page({
   data: {
     count: 0,
     message: 'DevTools loop fixture ready',
-    requestStatus: ''
+    requestStatus: '',
+    transferStatus: ''
   },
   onLoad(query) {
     console.log('DevTools loop fixture ready')
@@ -19,6 +20,55 @@ Page({
   },
   onRequest() {
     this.request(this.requestUrl || 'https://example.test/devtools-loop')
+  },
+  onUpload() {
+    const url = (this.requestUrl || 'https://example.test/devtools-loop').replace(/\/fixture$/, '/upload')
+    const fs = wx.getFileSystemManager()
+    fs.writeFile({
+      filePath: 'tmp/devtools-upload.txt',
+      data: 'devtools-upload',
+      success: () => {
+        wx.uploadFile({
+          url,
+          filePath: 'tmp/devtools-upload.txt',
+          name: 'file',
+          success: (res) => {
+            this.setData({ transferStatus: 'Upload: ' + res.statusCode + ' ' + res.data })
+            console.log('upload', res.statusCode)
+          },
+          fail: (error) => {
+            this.setData({ transferStatus: error.errMsg || 'upload failed' })
+            console.log('upload failed', error.errMsg || error.message)
+          }
+        })
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'write failed' })
+      }
+    })
+  },
+  onDownload() {
+    const url = (this.requestUrl || 'https://example.test/devtools-loop').replace(/\/fixture$/, '/download')
+    wx.downloadFile({
+      url,
+      success: (res) => {
+        wx.getFileSystemManager().readFile({
+          filePath: res.tempFilePath,
+          encoding: 'utf8',
+          success: (file) => {
+            this.setData({ transferStatus: 'Download: ' + res.statusCode + ' ' + file.data })
+            console.log('download', res.statusCode)
+          },
+          fail: (error) => {
+            this.setData({ transferStatus: error.errMsg || 'read failed' })
+          }
+        })
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'download failed' })
+        console.log('download failed', error.errMsg || error.message)
+      }
+    })
   },
   request(url) {
     wx.request({

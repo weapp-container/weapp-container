@@ -1,9 +1,11 @@
 //! Real HTTP for interactive simulator development.
 //!
 //! Headless runs keep the sandbox provider. Development sessions install this
-//! provider so `wx.request` leaves the process, then the host pump completes
-//! the pending call and records a bounded request history.
+//! provider so `wx.request`, `wx.uploadFile`, and `wx.downloadFile` leave the
+//! process, then the host pump completes the pending call and records a
+//! bounded request history.
 
+use crate::dev_network_transfer::{dispatch_http, validate_transfer};
 use container_ir::CapabilitySupport;
 use container_runtime::{
     HostApiProvider, NetworkType, ProviderContext, ProviderError, ProviderErrorCode, ProviderStart,
@@ -21,7 +23,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const MAX_BODY: usize = 8 * 1024 * 1024;
+pub(super) const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_JOBS: usize = 64;
 const MAX_LOG: usize = 100;
 
@@ -54,6 +56,14 @@ impl HostApiProvider for DevNetworkProvider {
         self.sandbox.supports_sync_filesystem()
     }
 
+    fn provider_file(&self, path: &str) -> Option<Vec<u8>> {
+        self.sandbox.provider_file(path)
+    }
+
+    fn store_provider_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), ProviderError> {
+        self.sandbox.store_provider_file(path, bytes)
+    }
+
     fn cancel(&mut self, token: &str) -> bool {
         self.sandbox.cancel(token)
     }
@@ -68,7 +78,10 @@ impl HostApiProvider for DevNetworkProvider {
         payload: &Map<String, Value>,
         context: &ProviderContext,
     ) -> ProviderStart {
-        if name == "wx.request" {
+        if matches!(name, "wx.request" | "wx.uploadFile" | "wx.downloadFile") {
+            if let Err(error) = validate_transfer(name, payload, &self.sandbox) {
+                return ProviderStart::Ready(Err(error));
+            }
             ProviderStart::Pending
         } else {
             self.sandbox.start_call(name, payload, context)
@@ -95,6 +108,7 @@ enum Command {
         call_id: String,
         payload: Value,
         deadline_ns: Option<u64>,
+        file: Option<Vec<u8>>,
     },
 }
 
@@ -157,7 +171,13 @@ impl HttpService {
                     loop {
                         tokio::select! {
                             command = incoming.recv() => {
-                                let Some(Command::Start { call_id, payload, deadline_ns }) = command else {
+                                let Some(Command::Start {
+                                    call_id,
+                                    payload,
+                                    deadline_ns,
+                                    file,
+                                }) = command
+                                else {
                                     break;
                                 };
                                 let mut state = pending.lock().unwrap_or_else(|p| p.into_inner());
@@ -167,7 +187,7 @@ impl HttpService {
                                 }
                                 let client = client.clone();
                                 let task = tasks.spawn(async move {
-                                    request(&client, payload, deadline_ns).await
+                                    dispatch_http(&client, payload, deadline_ns, file).await
                                 });
                                 task_calls.insert(task.id(), call_id.clone());
                                 if let Some(job) = state.jobs.get_mut(&call_id) {
@@ -218,6 +238,7 @@ impl HttpService {
         call_id: String,
         payload: Value,
         deadline_ns: Option<u64>,
+        file: Option<Vec<u8>>,
     ) -> Result<(), ProviderError> {
         if serde_json::to_vec(&payload)
             .map_err(|error| ProviderError::invalid(error.to_string()))?
@@ -225,6 +246,9 @@ impl HttpService {
             > MAX_BODY
         {
             return Err(ProviderError::invalid("HTTP request payload exceeds 8 MiB"));
+        }
+        if file.as_ref().is_some_and(|bytes| bytes.len() > MAX_BODY) {
+            return Err(ProviderError::invalid("upload body exceeds 8 MiB"));
         }
         let mut state = self
             .shared
@@ -253,6 +277,7 @@ impl HttpService {
             call_id: call_id.clone(),
             payload,
             deadline_ns,
+            file,
         }) {
             state.jobs.remove(&call_id);
             return Err(ProviderError::invalid(error.to_string()));
@@ -353,7 +378,7 @@ impl DevNetworkRuntime {
     ) -> Result<(), ProviderError> {
         let started = unix_now_ns();
         self.record_start(&call_id, &payload, started);
-        match self.http.start(call_id.clone(), payload, deadline_ns) {
+        match self.http.start(call_id.clone(), payload, deadline_ns, None) {
             Ok(()) => {
                 self.started_at.insert(call_id, started);
                 Ok(())
@@ -395,6 +420,47 @@ impl DevNetworkRuntime {
             }
         }
         results
+    }
+
+    pub fn start_upload(
+        &mut self,
+        call_id: String,
+        mut payload: Value,
+        deadline_ns: Option<u64>,
+        file: Vec<u8>,
+    ) -> Result<(), ProviderError> {
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("api".into(), json!("wx.uploadFile"));
+            object.insert("method".into(), json!("POST"));
+        }
+        let started = unix_now_ns();
+        self.record_start(&call_id, &payload, started);
+        match self
+            .http
+            .start(call_id.clone(), payload, deadline_ns, Some(file))
+        {
+            Ok(()) => {
+                self.started_at.insert(call_id, started);
+                Ok(())
+            }
+            Err(error) => {
+                self.record_finish(&call_id, None, Some(&error));
+                Err(error)
+            }
+        }
+    }
+
+    pub fn start_download(
+        &mut self,
+        call_id: String,
+        mut payload: Value,
+        deadline_ns: Option<u64>,
+    ) -> Result<(), ProviderError> {
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("api".into(), json!("wx.downloadFile"));
+            object.entry("method").or_insert_with(|| json!("GET"));
+        }
+        self.start(call_id, payload, deadline_ns)
     }
 
     fn record_start(&mut self, call_id: &str, payload: &Value, started_at: u64) {
@@ -449,14 +515,23 @@ impl DevNetworkRuntime {
             object.insert("durationMs".into(), json!(duration_ms));
         }
         if let Some(response) = response {
+            let mut preview = response.clone();
+            if let Some(object) = preview.as_object_mut() {
+                object.remove("body");
+            }
             object.insert("state".into(), json!("completed"));
             object.insert(
                 "statusCode".into(),
-                response.get("statusCode").cloned().unwrap_or(Value::Null),
+                preview.get("statusCode").cloned().unwrap_or(Value::Null),
             );
             object.insert(
                 "response".into(),
-                preview_value(response.get("data").unwrap_or(&Value::Null)),
+                preview_value(
+                    preview
+                        .get("data")
+                        .or_else(|| preview.get("tempFilePath"))
+                        .unwrap_or(&Value::Null),
+                ),
             );
         } else if let Some(error) = error {
             object.insert(
@@ -481,7 +556,7 @@ fn preview_value(value: &Value) -> Value {
     }
 }
 
-fn unix_now_ns() -> u64 {
+pub(super) fn unix_now_ns() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -489,7 +564,7 @@ fn unix_now_ns() -> u64 {
         .min(u128::from(u64::MAX)) as u64
 }
 
-fn network_error(error: reqwest::Error) -> ProviderError {
+pub(super) fn network_error(error: reqwest::Error) -> ProviderError {
     if error.is_timeout() {
         ProviderError::timeout(error.to_string())
     } else {
@@ -501,7 +576,7 @@ fn network_error(error: reqwest::Error) -> ProviderError {
     }
 }
 
-async fn request(
+pub(super) async fn request(
     client: &Client,
     payload: Value,
     deadline_ns: Option<u64>,

@@ -98,10 +98,16 @@ fn network_pack(page_js: &str) -> PathBuf {
         },
         ..Default::default()
     };
-    manifest.capabilities.insert(
-        "wx.request".into(),
-        container_ir::CapabilitySupport::Partial,
-    );
+    for name in [
+        "wx.request",
+        "wx.uploadFile",
+        "wx.downloadFile",
+        "wx.getFileSystemManager",
+    ] {
+        manifest
+            .capabilities
+            .insert(name.into(), container_ir::CapabilitySupport::Partial);
+    }
     manifest.refresh_integrity().unwrap();
     fs::write(
         root.join("manifest.json"),
@@ -230,5 +236,132 @@ fn development_request_failure_reaches_the_fail_callback() {
         .find(|entry| entry["url"] == "http://127.0.0.1:1/missing")
         .expect("network log");
     assert_eq!(entry["state"], "failed");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn headless_upload_and_download_keep_the_sandbox_response() {
+    let root = network_pack(
+        "Page({data:{message:'pending'},onLoad(){const fail=error=>this.setData({message:error.errMsg||'failed'});const fs=wx.getFileSystemManager();fs.writeFile({filePath:'tmp/upload.txt',data:'sandbox-upload',fail,success:()=>{wx.uploadFile({url:'https://example.test/upload',filePath:'tmp/upload.txt',name:'file',fail,success:up=>{wx.downloadFile({url:'https://example.test/download',fail,success:down=>{fs.readFile({filePath:down.tempFilePath,encoding:'utf8',fail,success:file=>this.setData({message:up.data+'|'+file.data})})}})}})}})}});",
+    );
+    let mut simulator = Simulator::from_pack_dir(&root, SimulatorConfig::default()).unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] != "pending" {
+            let message = page["data"]["message"].as_str().unwrap_or("");
+            assert!(
+                message.contains('|'),
+                "unexpected sandbox transfer: {message}"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "sandbox transfer did not finish: {page}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(simulator.network_entries().is_empty());
+    let _ = fs::remove_dir_all(root);
+}
+
+fn read_http_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+    let mut buffer = Vec::new();
+    let mut chunk = [0_u8; 1024];
+    loop {
+        let read = stream.read(&mut chunk).unwrap();
+        if read == 0 {
+            break;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if let Some(header_end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            let headers = String::from_utf8_lossy(&buffer[..header_end]);
+            let length = headers
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                })
+                .unwrap_or(0);
+            if buffer.len() >= header_end + 4 + length {
+                break;
+            }
+        }
+    }
+    buffer
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn development_upload_and_download_reach_a_real_http_server() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_http_request(&mut stream);
+            let text = String::from_utf8_lossy(&request);
+            let body = if text.starts_with("POST ") {
+                assert!(
+                    text.contains("devtools-upload"),
+                    "upload body missing file: {text}"
+                );
+                "uploaded"
+            } else {
+                "downloaded-bytes"
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+    let upload_url = format!("http://{address}/upload");
+    let download_url = format!("http://{address}/download");
+    let root = network_pack(&format!(
+        "Page({{data:{{message:'pending'}},onLoad(){{const fs=wx.getFileSystemManager();fs.writeFile({{filePath:'tmp/upload.txt',data:'devtools-upload',success:()=>{{wx.uploadFile({{url:'{upload_url}',filePath:'tmp/upload.txt',name:'file',success:up=>{{wx.downloadFile({{url:'{download_url}',success:down=>{{fs.readFile({{filePath:down.tempFilePath,encoding:'utf8',success:file=>this.setData({{message:up.data+'|'+file.data,status:up.statusCode}})}})}}}})}}}})}}}})}}}});"
+    ));
+    let mut simulator = Simulator::from_pack_dir(
+        &root,
+        SimulatorConfig {
+            dev_network: true,
+            ..SimulatorConfig::default()
+        },
+    )
+    .unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] == "uploaded|downloaded-bytes" {
+            assert_eq!(page["data"]["status"], 200);
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "transfer did not complete: {page} {:?}",
+            simulator.network_entries()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let entries = simulator.network_entries();
+    assert!(entries.iter().any(|entry| {
+        entry["method"] == "POST" && entry["url"] == upload_url && entry["state"] == "completed"
+    }));
+    assert!(entries.iter().any(|entry| {
+        entry["method"] == "GET"
+            && entry["url"] == download_url
+            && entry["response"]
+                .as_str()
+                .is_some_and(|path| path.starts_with("temp/"))
+    }));
+    server.join().unwrap();
     let _ = fs::remove_dir_all(root);
 }

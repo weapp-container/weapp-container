@@ -261,6 +261,16 @@ pub trait HostApiProvider: Send {
         false
     }
 
+    /// Read one provider file for a host-owned transfer such as `wx.uploadFile`.
+    fn provider_file(&self, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Store one provider file after a host-owned transfer such as `wx.downloadFile`.
+    fn store_provider_file(&mut self, _path: &str, _bytes: Vec<u8>) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("provider file store is unavailable"))
+    }
+
     /// Mark a queued provider operation as cancelled. Synchronous providers
     /// may return `false`; asynchronous/native providers can override this to
     /// interrupt an in-flight request. The operation remains idempotent.

@@ -804,6 +804,7 @@ mod session_lifecycle;
 mod session_navigation;
 mod session_pages;
 mod session_presentation;
+mod session_provider_files;
 mod session_render;
 use event_module_helpers::*;
 use navigation_host_helpers::*;

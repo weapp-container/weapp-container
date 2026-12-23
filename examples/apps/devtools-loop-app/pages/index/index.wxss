@@ -46,3 +46,21 @@
   color: #17324d;
   font-size: 20px;
 }
+
+.upload {
+  top: 320px;
+}
+
+.download {
+  top: 396px;
+}
+
+.transfer-status {
+  position: absolute;
+  left: 24px;
+  top: 472px;
+  display: block;
+  width: 280px;
+  color: #17324d;
+  font-size: 18px;
+}

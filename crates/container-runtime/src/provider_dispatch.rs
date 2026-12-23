@@ -114,6 +114,19 @@ impl HostApiProvider for SandboxProvider {
         true
     }
 
+    fn provider_file(&self, path: &str) -> Option<Vec<u8>> {
+        self.files.get(&normalize_path(path)).cloned()
+    }
+
+    fn store_provider_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), ProviderError> {
+        let path = normalize_path(path);
+        if path.is_empty() {
+            return Err(ProviderError::invalid("file path is empty"));
+        }
+        self.files.insert(path, bytes);
+        Ok(())
+    }
+
     fn cancel(&mut self, token: &str) -> bool {
         if token.trim().is_empty() {
             return false;
