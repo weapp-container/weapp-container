@@ -40,7 +40,7 @@
     h2 { margin: 22px 0 8px; font-size: 14px; }
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     #runtimeConsole { height: 140px; }
-    #pageData, #storageState { height: 220px; }
+    #pageData, #storageState, #networkState { height: 220px; }
     .storage-edit, .data-edit { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
     .storage-edit input, .data-edit input { flex: 1; min-width: 120px; height: 36px; border: 1px solid #aab5be; border-radius: 4px; padding: 0 10px; }
     #pageStack { height: 420px; }
@@ -102,6 +102,8 @@
       <button id="clearStorage" type="button" disabled>清空</button>
     </div>
     <pre id="storageState" aria-live="polite"></pre>
+    <h2>网络</h2>
+    <pre id="networkState" aria-live="polite"></pre>
     <h2>运行日志</h2>
     <div class="log-actions"><button id="copyLogs" type="button">复制日志</button><button id="clearLogs" type="button">清空日志</button></div>
     <pre id="logs" aria-live="polite"></pre>
@@ -154,6 +156,7 @@
     const removeStorage = document.querySelector('#removeStorage')
     const clearStorage = document.querySelector('#clearStorage')
     const pageStack = document.querySelector('#pageStack')
+    const networkState = document.querySelector('#networkState')
     let restored = false
     let openedPreview = ''
     let tabBarPages = []
@@ -269,12 +272,21 @@
           storageState.textContent = previewState.available && previewState.storage
             ? JSON.stringify(previewState.storage, null, 2)
             : ''
+          networkState.textContent = previewState.available
+            ? (previewState.network ?? []).map(item => {
+                const status = item.statusCode ?? item.state ?? 'pending'
+                const detail = item.error ? ` · ${item.error}` : ''
+                const duration = item.durationMs == null ? '' : ` · ${item.durationMs}ms`
+                return `${item.method ?? 'GET'} ${item.url ?? ''} · ${status}${duration}${detail}`
+              }).join('\n')
+            : ''
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
           pageStack.textContent = ''
           pageData.textContent = ''
           storageState.textContent = ''
+          networkState.textContent = ''
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }

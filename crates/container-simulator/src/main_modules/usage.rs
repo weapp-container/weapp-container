@@ -533,6 +533,7 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         return Err("ERR_UNSUPPORTED_CAPABILITY: the attached DOM presenter requires --surface web without --software; native WebView adapters are not yet attached; no watcher was started".into());
     }
     config.dev_console = true;
+    config.dev_network = true;
     config.browser_view_enabled = surface == "web" && !software;
     if !software && surface != "web" {
         #[cfg(feature = "desktop-window")]

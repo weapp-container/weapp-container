@@ -64,6 +64,11 @@ impl Simulator {
                 .set_host_methods(config.host_fixtures.methods())
                 .map_err(HostSessionError::from)?;
         }
+        if config.dev_network {
+            host.session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .set_provider(Box::new(DevNetworkProvider::new()));
+        }
         match policy {
             RasterPresentationPolicy::Synchronous => {}
             RasterPresentationPolicy::ExplicitDev => host
@@ -95,6 +100,7 @@ impl Simulator {
             trace: TraceHistory::default(),
             dev_errors: Vec::new(),
             dev_console: Vec::new(),
+            dev_network: None,
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -427,6 +433,9 @@ impl Simulator {
             self.dev_errors = next.dev_errors;
             self.dev_console.extend(next.dev_console);
             self.trim_dev_console();
+            if let Some(network) = self.dev_network.as_mut() {
+                network.cancel_all();
+            }
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;
@@ -630,6 +639,14 @@ impl Simulator {
     /// Current storage snapshot for development surfaces.
     pub fn storage_state(&self) -> Option<Value> {
         serde_json::to_value(self.host.session()?.storage_snapshot()).ok()
+    }
+
+    /// Recent `wx.request` records for development surfaces.
+    pub fn network_entries(&self) -> &[Value] {
+        self.dev_network
+            .as_ref()
+            .map(DevNetworkRuntime::entries)
+            .unwrap_or(&[])
     }
 
     /// Page stack identities for development surfaces.

@@ -184,7 +184,7 @@ Development Web previews now default to browser-local CanvasKit/WebGL2. The
 native QuickJS/V8 session exports one accepted scene batch plus separately
 addressed image resources; it does not rasterize or transport a page-sized RGBA
 image on this path. `--software` explicitly restores the legacy CPU preview.
-`run` and `dispatch` keep their deterministic headless defaults.
+`run` and `dispatch` keep their deterministic headless defaults. A `dev` session sends real HTTP for `wx.request` and publishes the method, URL, status, and duration in the `network` field of `/api/state`. A failed request is recorded there, and the page keeps running.
 
 With `--features desktop-window --surface desktop`, macOS uses the Metal
 presenter and Windows/Linux use an OpenGL 3.3 core drawable via glutin. All
@@ -193,6 +193,7 @@ and input-coordinate boundary. GPU initialization failures do not select a CPU
 path; `--software` explicitly selects winit/softbuffer. A mini-program desktop
 window paints the navigation bar and tabBar from the runtime page chrome. A
 tabBar click switches pages, and the back button returns to the previous page.
+A development session also sends real HTTP for `wx.request`.
 See the [desktop window
 contract and display test](../container-host-desktop/README.en.md#native-gl-windows-on-windows-and-linux).
 

@@ -64,7 +64,15 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
                 .and_then(serde_json::Value::as_bool)
                 == Some(false)
             {
-                errors.extend(message.payload.get("error"));
+                // wx.request failures are delivered to the page fail callback
+                // and recorded in the development network log. They are not
+                // player faults.
+                let request_failure = message.op == container_bridge::op::API_RESULT
+                    && message.payload.get("name").and_then(serde_json::Value::as_str)
+                        == Some("wx.request");
+                if !request_failure {
+                    errors.extend(message.payload.get("error"));
+                }
             }
             // Timer callbacks and other asynchronous JS failures are emitted
             // as error events after the batched engine effects are drained.
@@ -470,6 +478,12 @@ fn publish_simulator_report_with_runtime(
         object.insert(
             "pageChrome".into(),
             json!(simulator.and_then(|simulator| simulator.page_chrome_state())),
+        );
+        object.insert(
+            "network".into(),
+            json!(simulator
+                .map(|simulator| simulator.network_entries())
+                .unwrap_or(&[])),
         );
     }
     if let Some(simulator) = simulator {

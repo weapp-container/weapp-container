@@ -12,7 +12,9 @@ impl Simulator {
             return Ok(BridgeBatch::new(Vec::new()));
         }
         let mut batch = self.host.poll_timers(now_ns)?;
-        if !self.config.host_fixtures.is_empty() {
+        if self.config.dev_network {
+            self.service_dev_network(now_ns, &mut batch)?;
+        } else if !self.config.host_fixtures.is_empty() {
             let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
             for request in session.take_host_requests() {
                 if let container_runtime::HostRequest::Call {
@@ -66,6 +68,99 @@ impl Simulator {
             batch.messages.extend(self.render_current_page()?.messages);
         }
         Ok(batch)
+    }
+
+    fn service_dev_network(
+        &mut self,
+        now_ns: u64,
+        batch: &mut BridgeBatch,
+    ) -> Result<(), SimulatorError> {
+        if self.dev_network.is_none() {
+            self.dev_network = Some(
+                DevNetworkRuntime::new().map_err(|error| SimulatorError::Config(error))?,
+            );
+        }
+        let completions = self
+            .dev_network
+            .as_mut()
+            .expect("development network runtime")
+            .take_results();
+        {
+            let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+            for completion in completions {
+                batch.messages.extend(
+                    session
+                        .complete_host_call(&completion.call_id, completion.result)
+                        .map_err(HostSessionError::from)?
+                        .messages,
+                );
+            }
+            batch.messages.extend(
+                session
+                    .poll_host_timeouts(now_ns)
+                    .map_err(HostSessionError::from)?
+                    .messages,
+            );
+        }
+        let requests = self
+            .host
+            .session_mut()
+            .ok_or(HostSessionError::NotLoaded)?
+            .take_host_requests();
+        for request in requests {
+            match request {
+                container_runtime::HostRequest::Call {
+                    call_id,
+                    method,
+                    context: None,
+                    ..
+                } if !self.config.host_fixtures.is_empty()
+                    && self.config.host_fixtures.response(&method).is_some() =>
+                {
+                    let result = self
+                        .config
+                        .host_fixtures
+                        .response(&method)
+                        .expect("fixture response");
+                    let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+                    batch.messages.extend(
+                        session
+                            .complete_host_call(&call_id, result)
+                            .map_err(HostSessionError::from)?
+                            .messages,
+                    );
+                }
+                container_runtime::HostRequest::Call {
+                    call_id,
+                    method,
+                    payload,
+                    deadline_ns,
+                    ..
+                } if method == "wx.request" => {
+                    let start = self
+                        .dev_network
+                        .as_mut()
+                        .expect("development network runtime")
+                        .start(call_id.clone(), payload, deadline_ns);
+                    if let Err(error) = start {
+                        let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+                        batch.messages.extend(
+                            session
+                                .complete_host_call(&call_id, Err(error))
+                                .map_err(HostSessionError::from)?
+                                .messages,
+                        );
+                    }
+                }
+                container_runtime::HostRequest::Cancel { call_id } => {
+                    if let Some(network) = self.dev_network.as_mut() {
+                        network.cancel(&call_id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn render_current_page(&mut self) -> Result<BridgeBatch, SimulatorError> {

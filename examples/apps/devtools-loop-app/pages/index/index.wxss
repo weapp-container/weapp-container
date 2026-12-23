@@ -33,3 +33,16 @@
   color: #ffffff;
   background: #2463b8;
 }
+
+.request {
+  top: 196px;
+}
+
+.request-status {
+  position: absolute;
+  left: 24px;
+  top: 272px;
+  display: block;
+  color: #17324d;
+  font-size: 20px;
+}

@@ -87,7 +87,7 @@ pnpm submodule:verify
 单独安装根包不会构建供应商编译器。详见
 [准备说明](../../docs/simulator.md#开发态监督器)。
 
-`dev` 通过一个独立的公共 API 适配器启动了固定化的 weapp-vite 监听器。
+`dev` 通过一个独立的公共 API 适配器启动了固定化的 weapp-vite 监听器。开发会话里的 `wx.request` 会发出真实 HTTP 请求，并把方法、地址、状态和耗时发布到 `/api/state` 的 `network` 字段。请求失败也会记入这份记录，页面继续运行。`run` 和 `dispatch` 仍使用确定性的沙箱响应。
 该适配器在构建完成事件期间冻结输出，并发布版本回执。监督器仅打包这些不可变的快照，并通过本地绘制表面提供最新验证的版本：
 
 ```sh
@@ -111,7 +111,7 @@ cargo run --release -p container-simulator -- \
 
 开发网页预览现在默认使用浏览器本地的 CanvasKit/WebGL2。原生的 QuickJS/V8 会话导出一个已验收的场景批次以及单独处理的图像资源；该路径不会对页面大小的 RGBA 图像进行光栅化或传输。`--software` 显式恢复旧的 CPU 预览。`run` 和 `dispatch` 保持其确定性的无头默认设置。
 
-使用 `--features desktop-window --surface desktop` 时，macOS 使用 Metal 呈现器，Windows/Linux 通过 glutin 使用 OpenGL 3.3 core drawable。所有呈现器借用同一个运行时会话，保留呈现 ACK 与输入坐标边界。GPU 初始化失败不会自动切换到 CPU；`--software` 显式选择 winit/softbuffer。小程序桌面窗口会按运行时页面配置绘制导航栏和 tabBar，点击 tabBar 会切换页面，点击返回会回到上一页。详见[桌面窗口契约与 display 测试](../container-host-desktop/README.md#native-gl-windows-on-windows-and-linux)。
+使用 `--features desktop-window --surface desktop` 时，macOS 使用 Metal 呈现器，Windows/Linux 通过 glutin 使用 OpenGL 3.3 core drawable。所有呈现器借用同一个运行时会话，保留呈现 ACK 与输入坐标边界。GPU 初始化失败不会自动切换到 CPU；`--software` 显式选择 winit/softbuffer。小程序桌面窗口会按运行时页面配置绘制导航栏和 tabBar，点击 tabBar 会切换页面，点击返回会回到上一页。开发会话中的 `wx.request` 同样走真实 HTTP。详见[桌面窗口契约与 display 测试](../container-host-desktop/README.md#native-gl-windows-on-windows-and-linux)。
 
 准备一次固定的公共渲染器/字体依赖项，然后通过 `--renderer-assets`（或 `WEAPP_CONTAINER_RENDERER_ASSETS`）传递资源包：
 

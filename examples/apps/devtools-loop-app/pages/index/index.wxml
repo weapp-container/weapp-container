@@ -2,4 +2,6 @@
   <text class="title">DevTools development loop</text>
   <text id="count" class="count">Count: {{count}}</text>
   <view id="increment" class="button" bindtap="onTap">Increment</view>
+  <view id="request" class="button request" bindtap="onRequest">Request</view>
+  <text id="requestStatus" class="request-status">Request: {{requestStatus}}</text>
 </view>

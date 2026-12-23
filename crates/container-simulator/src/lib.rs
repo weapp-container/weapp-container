@@ -276,6 +276,8 @@ fn hex_query_nibble(byte: u8) -> Option<u8> {
 
 mod host_fixtures;
 pub use host_fixtures::HostFixtures;
+mod dev_network;
+use dev_network::{DevNetworkProvider, DevNetworkRuntime};
 
 #[derive(Clone, Debug)]
 pub struct SimulatorConfig {
@@ -303,6 +305,9 @@ pub struct SimulatorConfig {
     /// Capture AppService `console` output for development surfaces. Off by
     /// default so headless runs keep their historical trace.
     pub dev_console: bool,
+    /// Issue real HTTP for `wx.request` during interactive development.
+    /// Headless `run` and `dispatch` keep the deterministic sandbox response.
+    pub dev_network: bool,
 }
 
 impl Default for SimulatorConfig {
@@ -326,6 +331,7 @@ impl Default for SimulatorConfig {
             host_fixtures: HostFixtures::default(),
             view_execution: container_runtime::ViewExecutionPolicy::default(),
             dev_console: false,
+            dev_network: false,
         }
     }
 }
@@ -616,6 +622,8 @@ pub struct Simulator {
     dev_errors: Vec<BridgeEnvelope>,
     /// Bounded AppService console history for development surfaces.
     dev_console: Vec<Value>,
+    /// Live HTTP owner and request history for interactive development.
+    dev_network: Option<DevNetworkRuntime>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -900,6 +908,9 @@ const fn engine_feature(engine: EngineKind) -> &'static str {
     }
 }
 
+#[cfg(test)]
+#[path = "dev_network_tests.rs"]
+mod dev_network_tests;
 #[cfg(test)]
 #[path = "page_chrome_state_tests.rs"]
 mod page_chrome_state_tests;

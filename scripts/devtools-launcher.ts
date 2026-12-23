@@ -462,6 +462,7 @@ export async function createLauncher({
             storage: state.storage ?? null,
             pageStack: Array.isArray(state.pageStack) ? state.pageStack : [],
             pageChrome: state.pageChrome ?? null,
+            network: Array.isArray(state.network) ? state.network.slice(-40) : [],
             sessionId: state.sessionId ?? null,
           })
         } catch (error) {

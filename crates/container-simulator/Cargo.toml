@@ -42,6 +42,8 @@ sha2.workspace = true
 thiserror.workspace = true
 ctrlc.workspace = true
 getrandom = "=0.4.4"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query", "form", "stream"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "net", "macros"] }
 
 [target.'cfg(not(windows))'.dependencies]
 mio = { version = "1", features = ["net", "os-poll"] }

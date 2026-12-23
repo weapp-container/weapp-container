@@ -1299,6 +1299,25 @@ fn runtime_errors_are_projected_into_dev_diagnostics() {
 }
 
 #[test]
+fn failed_wx_request_completions_stay_out_of_player_diagnostics() {
+    let batch = BridgeBatch::new(vec![BridgeEnvelope::event(
+        "session-1",
+        op::API_RESULT,
+        json!({
+            "callId": "call-1",
+            "name": "wx.request",
+            "ok": false,
+            "error": {
+                "code": "ERR_INVALID_REQUEST",
+                "message": "request failed: connection refused"
+            }
+        }),
+    )]);
+
+    assert!(runtime_error_diagnostics(&batch).is_empty());
+}
+
+#[test]
 fn development_console_entries_are_read_from_runtime_batches() {
     let batch = BridgeBatch::new(vec![BridgeEnvelope::event(
         "session-1",
