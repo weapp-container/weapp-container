@@ -45,14 +45,14 @@ async function temporaryDirectory(t) {
 
 test('simulator CLI arguments keep paths with spaces as one argument', () => {
   const project = '/tmp/example mini program'
-  assert.deepEqual(simulatorArguments(project, 'web'), ['dev', '--project', project, '--surface', 'web'])
-  assert.deepEqual(simulatorArguments(project, 'desktop'), ['dev', '--project', project, '--surface', 'desktop'])
-  assert.deepEqual(simulatorArguments(project, 'both'), ['dev', '--project', project, '--surface', 'both'])
+  assert.deepEqual(simulatorArguments(project, 'web'), ['dev', '--project', project, '--surface', 'web', '--port', '0'])
+  assert.deepEqual(simulatorArguments(project, 'desktop'), ['dev', '--project', project, '--surface', 'desktop', '--port', '0'])
+  assert.deepEqual(simulatorArguments(project, 'both'), ['dev', '--project', project, '--surface', 'both', '--port', '0'])
   assert.throws(() => simulatorArguments(project, 'mobile'), /请选择 Web Player、Desktop Player 或同时运行/)
-  assert.deepEqual(simulatorArguments(project, 'web', { software: true }), ['dev', '--project', project, '--surface', 'web', '--software'])
-  assert.deepEqual(simulatorArguments(project, 'web', { outDir: '/tmp/devtools output' }), ['dev', '--project', project, '--surface', 'web', '--out-dir', '/tmp/devtools output'])
-  assert.deepEqual(simulatorArguments(project, 'web', { route: 'pages/detail/index', viewport: '390x844' }), ['dev', '--project', project, '--surface', 'web', '--route', 'pages/detail/index', '--viewport', '390x844'])
-  assert.deepEqual(simulatorArguments(project, 'web', { route: 'pages/detail/index', query: 'id=7&from=devtools' }), ['dev', '--project', project, '--surface', 'web', '--route', 'pages/detail/index?id=7&from=devtools'])
+  assert.deepEqual(simulatorArguments(project, 'web', { software: true }), ['dev', '--project', project, '--surface', 'web', '--port', '0', '--software'])
+  assert.deepEqual(simulatorArguments(project, 'web', { outDir: '/tmp/devtools output' }), ['dev', '--project', project, '--surface', 'web', '--port', '0', '--out-dir', '/tmp/devtools output'])
+  assert.deepEqual(simulatorArguments(project, 'web', { route: 'pages/detail/index', viewport: '390x844' }), ['dev', '--project', project, '--surface', 'web', '--port', '0', '--route', 'pages/detail/index', '--viewport', '390x844'])
+  assert.deepEqual(simulatorArguments(project, 'web', { route: 'pages/detail/index', query: 'id=7&from=devtools' }), ['dev', '--project', project, '--surface', 'web', '--port', '0', '--route', 'pages/detail/index?id=7&from=devtools'])
   assert.equal(normalizeLaunchQuery('?id=7'), 'id=7')
   assert.throws(() => normalizeLaunchQuery('id=7 extra'), /页面参数必须是 key=value 查询字符串/)
   assert.throws(() => simulatorArguments(project, 'web', { route: '../secret' }), /初始页面必须是 app.json 中的页面路径/)
@@ -158,7 +158,7 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
 
   const start = await api('/api/start', { project })
   assert.equal(start.status, 202)
-  assert.deepEqual(spawnArguments, ['dev', '--project', await realpath(project), '--surface', 'desktop'])
+  assert.deepEqual(spawnArguments, ['dev', '--project', await realpath(project), '--surface', 'desktop', '--port', '0'])
   assert.equal(spawnOptions.cwd, await realpath(project))
   assert.ok(spawnOptions.env.PATH.includes(join(installRoot, 'bin')))
   assert.equal((await api('/api/start', { project, surface: 'web' })).status, 409)
@@ -179,7 +179,7 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.match((await missingRoute.json()).error, /初始页面不在 app.json 中/)
   const webStart = await api('/api/start', { project, surface: 'web', route: 'pages/index/index', query: 'from=launcher', viewport: '390x844' })
   assert.equal(webStart.status, 202)
-  assert.deepEqual(spawnArguments, ['dev', '--project', await realpath(project), '--surface', 'web', '--route', 'pages/index/index?from=launcher', '--viewport', '390x844'])
+  assert.deepEqual(spawnArguments, ['dev', '--project', await realpath(project), '--surface', 'web', '--port', '0', '--route', 'pages/index/index?from=launcher', '--viewport', '390x844'])
   await api('/api/stop', {})
   const remembered = await (await api('/api/status')).json()
   assert.equal(remembered.lastProject, await realpath(project))
@@ -230,7 +230,7 @@ test('launcher starts a mini-game without a page route', async t => {
 
   const started = await api('/api/start', { project, surface: 'web', route: 'pages/index/index', query: 'from=launcher' })
   assert.equal(started.status, 202, await started.clone().text())
-  assert.deepEqual(spawned, ['dev', '--project', await realpath(project), '--surface', 'web'])
+  assert.deepEqual(spawned, ['dev', '--project', await realpath(project), '--surface', 'web', '--port', '0'])
   child.stdout.write('weapp-simulator: web surface http://127.0.0.1:43121\n')
   await new Promise(resolveWait => setTimeout(resolveWait, 20))
   const navigate = await api('/api/preview/navigate', { route: 'pages/index/index' })
@@ -313,10 +313,10 @@ test('launcher restart, dependency install, and log clearing stay on the authent
   await writeFile(join(project, 'node_modules/leftpad/index.js'), 'module.exports = {}\n')
   const start = await api('/api/start', { project, surface: 'both' })
   assert.equal(start.status, 202, await start.clone().text())
-  assert.deepEqual(spawned.at(-1).arguments_, ['dev', '--project', await realpath(project), '--surface', 'both'])
+  assert.deepEqual(spawned.at(-1).arguments_, ['dev', '--project', await realpath(project), '--surface', 'both', '--port', '0'])
   const restart = await api('/api/restart', { project, surface: 'desktop' })
   assert.equal(restart.status, 202)
-  assert.deepEqual(spawned.at(-1).arguments_, ['dev', '--project', await realpath(project), '--surface', 'desktop'])
+  assert.deepEqual(spawned.at(-1).arguments_, ['dev', '--project', await realpath(project), '--surface', 'desktop', '--port', '0'])
   await api('/api/logs/clear', {})
   assert.deepEqual((await (await api('/api/status')).json()).logs, [])
   await api('/api/stop', {})
@@ -348,6 +348,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         pageData: { path: 'pages/index/index', data: { count: 1 } },
         storage: { values: { fixture: 'devtools-loop' }, undefinedKeys: [] },
         pageStack: [{ id: '1', path: 'pages/index/index', query: {} }],
+        pageChrome: { title: 'DevTools development loop', tabBar: { visible: true, selectedIndex: 0, list: [{ text: 'Home' }, { text: 'Mine' }] } },
         sessionId: 'session-fixture',
       }))
       return
@@ -392,6 +393,8 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.pageData.data.count, 1)
   assert.equal(diagnostics.storage.values.fixture, 'devtools-loop')
   assert.equal(diagnostics.pageStack[0].path, 'pages/index/index')
+  assert.equal(diagnostics.pageChrome.title, 'DevTools development loop')
+  assert.equal(diagnostics.pageChrome.tabBar.list[0].text, 'Home')
   assert.equal(diagnostics.sessionId, 'session-fixture')
   await api('/api/stop', {})
 })

@@ -218,6 +218,7 @@
           runtimeConsole.textContent = previewState.available ? [
             `状态：${previewState.status ?? '—'}`,
             (previewState.gameSurface || state.preflight?.compileType === 'game') ? '类型：小游戏' : `路由：${previewState.route ?? '—'} · ${previewState.lifecycleState ?? '—'}`,
+            previewState.pageChrome?.title ? `标题：${previewState.pageChrome.title}${previewState.pageChrome.tabBar?.visible ? ` · Tab ${previewState.pageChrome.tabBar.list?.[previewState.pageChrome.tabBar.selectedIndex]?.text ?? ''}` : ''}` : '',
             `引擎：${previewState.engine ?? '—'} · rev ${previewState.revision ?? 0}`,
             ...(previewState.diagnostics ?? []).map(item => `[${item.severity ?? 'info'}] ${item.code ?? 'diagnostic'}: ${item.message ?? ''}`),
           ].join('\n') : (previewState.error ? `预览诊断暂不可用：${previewState.error}` : '')

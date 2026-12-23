@@ -103,7 +103,7 @@ export function simulatorArguments(project, surface, { software = false, outDir,
   if (launchRoute?.startsWith('?')) throw new Error('页面参数需要同时选择初始页面')
   const launchViewport = normalizeLaunchViewport(viewport)
   return [
-    'dev', '--project', project, '--surface', surface,
+    'dev', '--project', project, '--surface', surface, '--port', '0',
     ...(launchRoute ? ['--route', launchRoute] : []),
     ...(launchViewport !== '375x667' ? ['--viewport', launchViewport] : []),
     ...(software ? ['--software'] : []),
@@ -376,6 +376,7 @@ export async function createLauncher({
             pageData: state.pageData ?? null,
             storage: state.storage ?? null,
             pageStack: Array.isArray(state.pageStack) ? state.pageStack : [],
+            pageChrome: state.pageChrome ?? null,
             sessionId: state.sessionId ?? null,
           })
         } catch (error) {
