@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { PassThrough } from 'node:stream'
+import { createServer } from 'node:http'
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -112,6 +113,7 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.match(launcherHtml, /<option value="both">Desktop \+ Web Player<\/option>/)
   assert.match(launcherHtml, /安装依赖/)
   assert.match(launcherHtml, /最近项目/)
+  assert.match(launcherHtml, /运行诊断/)
   const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
   const api = async (path, body, headers = {}) => fetch(new URL(path, pageUrl), {
     method: body === undefined ? 'GET' : 'POST',
@@ -238,6 +240,68 @@ test('launcher restart, dependency install, and log clearing stay on the authent
   assert.deepEqual(spawned.at(-1).arguments_, ['dev', '--project', await realpath(project), '--surface', 'desktop'])
   await api('/api/logs/clear', {})
   assert.deepEqual((await (await api('/api/status')).json()).logs, [])
+  await api('/api/stop', {})
+})
+
+test('launcher proxies Web Player runtime diagnostics from the preview origin', async t => {
+  const directory = await temporaryDirectory(t)
+  const installRoot = join(directory, 'DevTools Bundle')
+  const project = join(directory, 'Example Mini Program')
+  const simulatorExecutable = process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator'
+  await mkdir(join(installRoot, 'scripts'), { recursive: true })
+  await mkdir(join(installRoot, 'bin'), { recursive: true })
+  await mkdir(project)
+  await writeFile(join(installRoot, 'scripts/devtools-launcher.html'), await readFile(resolve(process.cwd(), 'scripts/devtools-launcher.html'), 'utf8'))
+  await writeFile(join(installRoot, 'bin', simulatorExecutable), 'fixture')
+  await chmod(join(installRoot, 'bin', simulatorExecutable), 0o755)
+  await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'fixture' }))
+  await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
+  await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
+
+  const preview = createServer((request, response) => {
+    if (request.url === '/api/state') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        status: 'ready', route: 'pages/index/index', lifecycleState: 'show', engine: 'quickjs', revision: 4,
+        diagnostics: [{ severity: 'warning', code: 'WXSS', message: 'unused selector' }],
+      }))
+      return
+    }
+    response.writeHead(404)
+    response.end()
+  })
+  await new Promise(resolveListen => preview.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => new Promise(resolveClose => preview.close(resolveClose)))
+  const previewUrl = `http://127.0.0.1:${preview.address().port}`
+
+  let page
+  const launcher = await createLauncher({
+    installRoot,
+    statePath: join(directory, 'launcher-state.json'),
+    openBrowser: value => { page = value },
+    spawnProcess: () => {
+      const child = new FakeChild()
+      setImmediate(() => child.stdout.write(`weapp-simulator: web surface ${previewUrl}\n`))
+      return child
+    },
+  })
+  t.after(() => launcher.close())
+  const pageUrl = new URL(page)
+  const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
+  const api = async (path, body) => fetch(new URL(path, pageUrl), {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  assert.deepEqual(await (await api('/api/preview/state')).json(), { available: false })
+  await api('/api/start', { project, surface: 'web' })
+  await new Promise(resolveWait => setTimeout(resolveWait, 20))
+  const diagnostics = await (await api('/api/preview/state')).json()
+  assert.equal(diagnostics.available, true)
+  assert.equal(diagnostics.route, 'pages/index/index')
+  assert.equal(diagnostics.revision, 4)
+  assert.equal(diagnostics.diagnostics[0].code, 'WXSS')
   await api('/api/stop', {})
 })
 

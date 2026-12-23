@@ -258,6 +258,28 @@ export async function createLauncher({
       if (url.pathname === '/api/status' && request.method === 'GET') {
         return sendJson(response, 200, currentStatus())
       }
+      if (url.pathname === '/api/preview/state' && request.method === 'GET') {
+        if (!previewUrl) return sendJson(response, 200, { available: false })
+        try {
+          const preview = await fetch(new URL('/api/state', previewUrl), {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(2000),
+          })
+          if (!preview.ok) return sendJson(response, 200, { available: false, error: `预览状态请求失败：HTTP ${preview.status}` })
+          const state = await preview.json()
+          return sendJson(response, 200, {
+            available: true,
+            route: state.route ?? null,
+            lifecycleState: state.lifecycleState ?? null,
+            status: state.status ?? null,
+            engine: state.engine ?? null,
+            revision: state.revision ?? null,
+            diagnostics: Array.isArray(state.diagnostics) ? state.diagnostics.slice(-20) : [],
+          })
+        } catch (error) {
+          return sendJson(response, 200, { available: false, error: error.message })
+        }
+      }
       if (url.pathname === '/api/browse' && request.method === 'POST') {
         try {
           const selected = await chooseProject()
