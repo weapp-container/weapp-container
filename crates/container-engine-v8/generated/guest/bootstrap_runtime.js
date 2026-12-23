@@ -19,6 +19,7 @@
 		pageNotFound: []
 	};
 	globalThis.__container_network_status_listeners = [];
+	globalThis.__container_location_change_listeners = [];
 	let __container_storage = Object.create(null);
 	globalThis.__container_api_id = 0;
 	globalThis.__container_audio_context_id = 0;
@@ -109,6 +110,8 @@
 		"wx.chooseLocation": "partial",
 		"wx.openLocation": "partial",
 		"wx.startLocationUpdate": "partial",
+		"wx.onLocationChange": "partial",
+		"wx.offLocationChange": "partial",
 		"wx.createInnerAudioContext": "partial",
 		"wx.innerAudioContext": "partial",
 		"wx.createVideoContext": "partial",

@@ -87,6 +87,10 @@ impl HostApiProvider for DevNetworkProvider {
         self.sandbox.update_network_type(network_type)
     }
 
+    fn location_updates_active(&self) -> bool {
+        self.sandbox.location_updates_active()
+    }
+
     fn start_call(
         &mut self,
         name: &str,
@@ -130,6 +134,12 @@ impl HostApiProvider for DevNetworkProvider {
             ProviderStart::Ready(crate::dev_choose_location::open_location_result(
                 payload,
                 &self.opened_location,
+            ))
+        } else if matches!(name, "wx.startLocationUpdate" | "wx.stopLocationUpdate") {
+            ProviderStart::Ready(crate::dev_location::location_update_result(
+                name,
+                payload,
+                &mut self.sandbox,
             ))
         } else {
             self.sandbox.start_call(name, payload, context)

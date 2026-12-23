@@ -25,64 +25,68 @@
 .button {
   position: absolute;
   left: 24px;
-  top: 100px;
+  top: 96px;
   width: 220px;
-  height: 36px;
-  line-height: 36px;
+  height: 32px;
+  line-height: 32px;
   text-align: center;
   color: #ffffff;
   background: #2463b8;
 }
 
 .request {
-  top: 140px;
+  top: 130px;
 }
 
 .request-status {
   position: absolute;
   left: 24px;
-  top: 180px;
+  top: 164px;
   display: block;
   color: #17324d;
   font-size: 18px;
 }
 
 .upload {
-  top: 204px;
+  top: 186px;
 }
 
 .download {
-  top: 244px;
+  top: 220px;
 }
 
 .socket {
-  top: 284px;
+  top: 254px;
 }
 
 .choose {
-  top: 324px;
+  top: 288px;
 }
 
 .scan {
-  top: 364px;
+  top: 322px;
 }
 
 .location {
-  top: 404px;
+  top: 356px;
 }
 
 .choose-location {
-  top: 444px;
+  top: 390px;
 }
 
 .open-location {
-  top: 484px;
+  top: 424px;
+}
+
+.track-location {
+  top: 458px;
 }
 
 .transfer-status {
   position: absolute;
   left: 24px;
-  top: 528px;
+  top: 496px;
   display: block;
   width: 280px;
   color: #17324d;

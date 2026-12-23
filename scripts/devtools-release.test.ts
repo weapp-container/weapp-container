@@ -402,6 +402,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         location: { latitude: 31.2304, longitude: 121.4737, speed: 0, accuracy: 12, altitude: 0, verticalAccuracy: 0, horizontalAccuracy: 12 },
         chooseLocation: { callId: 'choice-1', name: 'wx.chooseLocation', latitude: 31.2304, longitude: 121.4737 },
         openedLocation: { latitude: 31.2304, longitude: 121.4737, scale: 16, name: 'Bund', address: 'Zhongshan East 1st Road' },
+        locationUpdates: true,
         sessionId: 'session-fixture',
       }))
       return
@@ -464,6 +465,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.location.longitude, 121.4737)
   assert.equal(diagnostics.chooseLocation.callId, 'choice-1')
   assert.equal(diagnostics.openedLocation.name, 'Bund')
+  assert.equal(diagnostics.locationUpdates, true)
   assert.equal(diagnostics.sessionId, 'session-fixture')
   const media = await api('/api/preview/media', { callId: 'media-1', cancel: true })
   assert.equal(media.status, 200)

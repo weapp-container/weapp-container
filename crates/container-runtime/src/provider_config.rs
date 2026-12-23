@@ -33,6 +33,12 @@ impl SandboxProvider {
         &self.clipboard
     }
 
+    /// Set the development location-update flag without the sandbox permission.
+    /// Interactive development treats the launcher mock as consent.
+    pub fn set_location_updates(&mut self, active: bool) {
+        self.device.location_updates = active;
+    }
+
     /// Configure the deterministic network snapshot used by
     /// `wx.getNetworkType`. The same closed set is accepted by native host
     /// adapters, so fixtures cannot accidentally depend on a browser-only

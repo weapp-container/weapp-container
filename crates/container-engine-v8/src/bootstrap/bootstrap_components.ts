@@ -282,6 +282,8 @@ globalThis.wx = {
   offPageNotFound: function(callback) { return __container_page_not_found.remove(callback); },
   onNetworkStatusChange: function(callback) { return __container_add_network_status_listener(callback); },
   offNetworkStatusChange: function(callback) { return __container_remove_network_status_listener(callback); },
+  onLocationChange: function(callback) { return __container_add_location_change_listener(callback); },
+  offLocationChange: function(callback) { return __container_remove_location_change_listener(callback); },
   setTimeout: globalThis.setTimeout,
   setInterval: globalThis.setInterval,
   clearTimeout: globalThis.clearTimeout,
@@ -346,6 +348,28 @@ globalThis.__container_dispatch_network_status = function(status) {
     catch (error) { __container_report_error(error); }
   });
   __container_events.push({ type: "network.status.change", status: value, count: list.length });
+  return results;
+};
+function __container_add_location_change_listener(callback) {
+  if (typeof callback !== "function") throw new TypeError("callback must be a function");
+  const list = globalThis.__container_location_change_listeners;
+  if (list.indexOf(callback) < 0) list.push(callback);
+}
+function __container_remove_location_change_listener(callback) {
+  const list = globalThis.__container_location_change_listeners || [];
+  if (typeof callback !== "function") { list.splice(0, list.length); return; }
+  const index = list.indexOf(callback);
+  if (index >= 0) list.splice(index, 1);
+}
+globalThis.__container_dispatch_location_change = function(location) {
+  const value = __container_clone(location || {});
+  const list = (globalThis.__container_location_change_listeners || []).slice();
+  const results = [];
+  list.forEach(function(callback) {
+    try { results.push(__container_clone(callback(value))); }
+    catch (error) { __container_report_error(error); }
+  });
+  __container_events.push({ type: "location.change", location: value, count: list.length });
   return results;
 };
 globalThis.__container_invoke_app = function(name, args) {

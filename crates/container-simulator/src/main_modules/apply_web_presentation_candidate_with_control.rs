@@ -570,6 +570,10 @@ fn publish_simulator_report_with_runtime(
             "openedLocation".into(),
             json!(simulator.and_then(|simulator| simulator.opened_location_state())),
         );
+        object.insert(
+            "locationUpdates".into(),
+            json!(simulator.is_some_and(|simulator| simulator.location_updates_active())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle

@@ -110,6 +110,10 @@ pub(super) fn network_pack(page_js: &str) -> PathBuf {
         "wx.getLocation",
         "wx.chooseLocation",
         "wx.openLocation",
+        "wx.startLocationUpdate",
+        "wx.stopLocationUpdate",
+        "wx.onLocationChange",
+        "wx.offLocationChange",
     ] {
         manifest
             .capabilities

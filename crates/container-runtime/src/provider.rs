@@ -286,6 +286,11 @@ pub trait HostApiProvider: Send {
         Ok(())
     }
 
+    /// Report whether `wx.startLocationUpdate` is currently active.
+    fn location_updates_active(&self) -> bool {
+        false
+    }
+
     /// Apply a page navigation-bar title through the host UI boundary.  The
     /// session owns the page instance and persists the title in its page
     /// stack; providers own native presentation and permission/deadline

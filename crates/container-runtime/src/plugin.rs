@@ -201,6 +201,10 @@ impl HostApiProvider for PluginHostProvider {
         Ok(())
     }
 
+    fn location_updates_active(&self) -> bool {
+        self.fallback.location_updates_active()
+    }
+
     fn start_call(
         &mut self,
         name: &str,

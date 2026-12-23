@@ -87,7 +87,7 @@ pnpm submodule:verify
 单独安装根包不会构建供应商编译器。详见
 [准备说明](../../docs/simulator.md#开发态监督器)。
 
-`dev` 通过一个独立的公共 API 适配器启动了固定化的 weapp-vite 监听器。开发会话里的 `wx.request`、`wx.uploadFile` 和 `wx.downloadFile` 会发出真实 HTTP 请求，`wx.connectSocket` 会建立真实 WebSocket，服务端消息会进入页面的 `onMessage`。方法、地址、状态、耗时、请求头、请求体、响应头和响应发布到 `/api/state` 的 `network` 字段。Authorization 和 Cookie 会记为 `***`。上传读取当前会话文件，下载把响应写入临时文件后再交给页面。请求或连接失败也会记入这份记录，页面继续运行。开发会话中的 `wx.chooseImage` 和 `wx.chooseMedia` 会停在待选状态，直到 Web Player 或启动器提交本地文件；文件写入临时路径后页面才能读取。取消会进入失败回调。开发会话中的 `wx.scanCode` 会停在待提交状态，直到 Web Player 或启动器提交扫码结果；取消会进入失败回调。开发会话中的 `wx.getLocation` 返回 Web Player 或启动器设置的模拟位置，默认纬度和经度都为 0。开发会话中的 `wx.chooseLocation` 会停在待提交状态，直到 Web Player 或启动器提交地点；取消会进入失败回调。开发会话中的 `wx.openLocation` 会立刻成功，并把打开的地点发布到 `/api/state`。`run` 和 `dispatch` 仍使用确定性的沙箱响应。
+`dev` 通过一个独立的公共 API 适配器启动了固定化的 weapp-vite 监听器。开发会话里的 `wx.request`、`wx.uploadFile` 和 `wx.downloadFile` 会发出真实 HTTP 请求，`wx.connectSocket` 会建立真实 WebSocket，服务端消息会进入页面的 `onMessage`。方法、地址、状态、耗时、请求头、请求体、响应头和响应发布到 `/api/state` 的 `network` 字段。Authorization 和 Cookie 会记为 `***`。上传读取当前会话文件，下载把响应写入临时文件后再交给页面。请求或连接失败也会记入这份记录，页面继续运行。开发会话中的 `wx.chooseImage` 和 `wx.chooseMedia` 会停在待选状态，直到 Web Player 或启动器提交本地文件；文件写入临时路径后页面才能读取。取消会进入失败回调。开发会话中的 `wx.scanCode` 会停在待提交状态，直到 Web Player 或启动器提交扫码结果；取消会进入失败回调。开发会话中的 `wx.getLocation` 返回 Web Player 或启动器设置的模拟位置，默认纬度和经度都为 0。开发会话中的 `wx.chooseLocation` 会停在待提交状态，直到 Web Player 或启动器提交地点；取消会进入失败回调。开发会话中的 `wx.openLocation` 会立刻成功，并把打开的地点发布到 `/api/state`。开发会话中的 `wx.startLocationUpdate` 不要求定位权限，成功后把当前模拟位置交给 `wx.onLocationChange`；模拟位置变化时再通知一次，`wx.stopLocationUpdate` 之后停止通知。`/api/state` 的 `locationUpdates` 表示更新是否仍在进行。`run` 和 `dispatch` 仍使用确定性的沙箱响应。
 该适配器在构建完成事件期间冻结输出，并发布版本回执。监督器仅打包这些不可变的快照，并通过本地绘制表面提供最新验证的版本：
 
 ```sh
@@ -111,7 +111,7 @@ cargo run --release -p container-simulator -- \
 
 开发网页预览现在默认使用浏览器本地的 CanvasKit/WebGL2。原生的 QuickJS/V8 会话导出一个已验收的场景批次以及单独处理的图像资源；该路径不会对页面大小的 RGBA 图像进行光栅化或传输。`--software` 显式恢复旧的 CPU 预览。`run` 和 `dispatch` 保持其确定性的无头默认设置。
 
-使用 `--features desktop-window --surface desktop` 时，macOS 使用 Metal 呈现器，Windows/Linux 通过 glutin 使用 OpenGL 3.3 core drawable。所有呈现器借用同一个运行时会话，保留呈现 ACK 与输入坐标边界。GPU 初始化失败不会自动切换到 CPU；`--software` 显式选择 winit/softbuffer。小程序桌面窗口会按运行时页面配置绘制导航栏和 tabBar，点击 tabBar 会切换页面，点击返回会回到上一页。开发会话中的 `wx.request`、`wx.uploadFile`、`wx.downloadFile` 和 `wx.connectSocket` 同样走真实网络。`wx.chooseImage` 和 `wx.chooseMedia` 同样等待本地文件选择。`wx.scanCode` 同样等待提交扫码结果。`wx.getLocation` 同样返回设置的模拟位置。`wx.chooseLocation` 同样等待提交地点。`wx.openLocation` 同样记录打开的地点。详见[桌面窗口契约与 display 测试](../container-host-desktop/README.md#native-gl-windows-on-windows-and-linux)。
+使用 `--features desktop-window --surface desktop` 时，macOS 使用 Metal 呈现器，Windows/Linux 通过 glutin 使用 OpenGL 3.3 core drawable。所有呈现器借用同一个运行时会话，保留呈现 ACK 与输入坐标边界。GPU 初始化失败不会自动切换到 CPU；`--software` 显式选择 winit/softbuffer。小程序桌面窗口会按运行时页面配置绘制导航栏和 tabBar，点击 tabBar 会切换页面，点击返回会回到上一页。开发会话中的 `wx.request`、`wx.uploadFile`、`wx.downloadFile` 和 `wx.connectSocket` 同样走真实网络。`wx.chooseImage` 和 `wx.chooseMedia` 同样等待本地文件选择。`wx.scanCode` 同样等待提交扫码结果。`wx.getLocation` 同样返回设置的模拟位置。`wx.chooseLocation` 同样等待提交地点。`wx.openLocation` 同样记录打开的地点。`wx.startLocationUpdate` 同样把模拟位置交给 `wx.onLocationChange`，直到 `wx.stopLocationUpdate`。详见[桌面窗口契约与 display 测试](../container-host-desktop/README.md#native-gl-windows-on-windows-and-linux)。
 
 准备一次固定的公共渲染器/字体依赖项，然后通过 `--renderer-assets`（或 `WEAPP_CONTAINER_RENDERER_ASSETS`）传递资源包：
 

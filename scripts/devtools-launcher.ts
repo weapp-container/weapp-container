@@ -468,6 +468,7 @@ export async function createLauncher({
             location: state.location ?? null,
             chooseLocation: state.chooseLocation ?? null,
             openedLocation: state.openedLocation ?? null,
+            locationUpdates: state.locationUpdates === true,
             sessionId: state.sessionId ?? null,
           })
         } catch (error) {

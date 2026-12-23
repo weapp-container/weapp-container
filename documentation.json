@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话中的 wx.chooseLocation 会等待启动器或 Player 提交地点，取消进入失败回调。wx.openLocation 会立刻成功，并显示这次打开的地点。",
-      "reviewedChineseSha256": "f91e446dae525178bd0471e77c9357d769360bf390cc88a308574a52bbbedb4a",
+      "reviewedChineseSummary": "开发会话在开始定位更新后，把模拟位置交给页面的位置变化回调。",
+      "reviewedChineseSha256": "2a050ef389de05d996cdcde415ab3f9b3e64e3af0b2c9a574443590a64e87b10",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话中的 wx.chooseLocation 会停在待提交状态，直到 Web Player 或启动器提交地点；取消会进入失败回调。wx.openLocation 会立刻成功，并把打开的地点发布到 /api/state。",
-      "reviewedChineseSha256": "d57175ec8dd7d8c470cb418f6fdd50441a1e4c8cc17044a908b354d8242dc1d5",
+      "reviewedChineseSummary": "开发会话开始定位更新后，把模拟位置交给页面回调，并在状态里标出更新是否进行中。",
+      "reviewedChineseSha256": "fd07dfdec8b10ab50e90a750aeb11748b23547baf4e152585f517d5cf5961730",
       "legacyHeadingIds": []
     },
     {

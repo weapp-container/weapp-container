@@ -80,6 +80,8 @@ impl HostApiProvider for SandboxProvider {
             "wx.openLocation",
             "wx.startLocationUpdate",
             "wx.stopLocationUpdate",
+            "wx.onLocationChange",
+            "wx.offLocationChange",
             "wx.scanCode",
             "wx.showToast",
             "wx.hideToast",
@@ -141,6 +143,10 @@ impl HostApiProvider for SandboxProvider {
     fn update_network_type(&mut self, network_type: NetworkType) -> Result<(), ProviderError> {
         self.device.network_type = network_type;
         Ok(())
+    }
+
+    fn location_updates_active(&self) -> bool {
+        self.device.location_updates
     }
 
     fn call(

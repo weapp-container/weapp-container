@@ -111,6 +111,7 @@ impl Simulator {
             dev_location,
             pending_choose_location: None,
             dev_opened_location,
+            last_location_update: None,
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -451,6 +452,7 @@ impl Simulator {
             self.pending_choose_location = None;
             self.dev_location = next.dev_location;
             self.dev_opened_location = next.dev_opened_location;
+            self.last_location_update = None;
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;

@@ -804,10 +804,12 @@ fn scan_and_location_updates_use_explicit_permissions_and_stable_results() {
         "startLocationUpdate:ok"
     );
     assert!(provider.device_state().location_updates);
+    assert!(provider.location_updates_active());
     provider
         .call("wx.stopLocationUpdate", &Map::new(), &context)
         .unwrap();
     assert!(!provider.device_state().location_updates);
+    assert!(!provider.location_updates_active());
 
     let invalid = provider.call(
         "wx.scanCode",

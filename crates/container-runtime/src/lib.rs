@@ -801,6 +801,7 @@ mod session_effects;
 mod session_engine;
 mod session_events;
 mod session_lifecycle;
+mod session_location_events;
 mod session_navigation;
 mod session_pages;
 mod session_presentation;

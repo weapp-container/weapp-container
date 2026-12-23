@@ -640,6 +640,8 @@ pub struct Simulator {
     pending_choose_location: Option<dev_choose_location::PendingChooseLocation>,
     /// Last place opened by development `wx.openLocation`.
     dev_opened_location: Option<dev_choose_location::SharedOpenedLocation>,
+    /// Last location sample delivered while updates are active.
+    last_location_update: Option<Value>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -665,6 +667,7 @@ include!("lib_modules/simulator_dispatch.rs");
 include!("lib_modules/simulator_media.rs");
 include!("lib_modules/simulator_scan.rs");
 include!("lib_modules/simulator_location.rs");
+include!("lib_modules/simulator_location_updates.rs");
 include!("lib_modules/simulator_choose_location.rs");
 
 /// Read AppService console entries out of a runtime bridge batch.
@@ -934,6 +937,9 @@ mod dev_choose_location_tests;
 #[cfg(test)]
 #[path = "dev_location_tests.rs"]
 mod dev_location_tests;
+#[cfg(test)]
+#[path = "dev_location_update_tests.rs"]
+mod dev_location_update_tests;
 #[cfg(test)]
 #[path = "dev_network_tests.rs"]
 mod dev_network_tests;

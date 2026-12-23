@@ -49,6 +49,11 @@ impl Simulator {
             );
         }
         self.record_dev_console(&batch);
+        let location_batch = self.deliver_location_update()?;
+        if !location_batch.messages.is_empty() {
+            self.record_dev_console(&location_batch);
+            batch.messages.extend(location_batch.messages);
+        }
         if self.manifest.is_game() {
             return Ok(batch);
         }

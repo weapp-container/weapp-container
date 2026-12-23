@@ -143,6 +143,7 @@
       <button id="chooseLocationCancel" type="button">取消</button>
     </div>
     <p id="openedLocation" hidden></p>
+    <p id="locationUpdates" hidden>定位更新中</p>
     <h2>网络</h2>
     <div id="networkState" aria-live="polite"></div>
     <pre id="networkDetail" hidden></pre>
@@ -223,6 +224,7 @@
     const chooseLocationSubmit = document.querySelector('#chooseLocationSubmit')
     const chooseLocationCancel = document.querySelector('#chooseLocationCancel')
     const openedLocation = document.querySelector('#openedLocation')
+    const locationUpdates = document.querySelector('#locationUpdates')
     let selectedNetwork = ''
     let locationDirty = false
     let pendingLocation = null
@@ -349,6 +351,7 @@
           renderLocation(previewState.available ? previewState.location : null)
           renderChooseLocation(previewState.available ? previewState.chooseLocation : null)
           renderOpenedLocation(previewState.available ? previewState.openedLocation : null)
+          locationUpdates.hidden = !(previewState.available && previewState.locationUpdates)
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''

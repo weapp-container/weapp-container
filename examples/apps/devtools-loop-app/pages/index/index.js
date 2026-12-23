@@ -106,6 +106,37 @@ Page({
       }
     })
   },
+  onTrackLocation() {
+    if (this.trackingLocation) {
+      wx.stopLocationUpdate({
+        success: () => {
+          this.trackingLocation = false
+          this.setData({ transferStatus: 'Track: stopped' })
+          console.log('stopLocationUpdate')
+        },
+        fail: (error) => {
+          this.setData({ transferStatus: error.errMsg || 'stopLocationUpdate failed' })
+          console.log('stopLocationUpdate failed', error.errMsg || error.message)
+        }
+      })
+      return
+    }
+    wx.onLocationChange((res) => {
+      this.setData({ transferStatus: 'Track: ' + res.latitude + ' ' + res.longitude })
+      console.log('locationChange', res.latitude, res.longitude)
+    })
+    wx.startLocationUpdate({
+      type: 'gcj02',
+      success: () => {
+        this.trackingLocation = true
+        console.log('startLocationUpdate')
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'startLocationUpdate failed' })
+        console.log('startLocationUpdate failed', error.errMsg || error.message)
+      }
+    })
+  },
   onScanCode() {
     wx.scanCode({
       timeout: 120000,
