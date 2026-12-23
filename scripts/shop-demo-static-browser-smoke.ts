@@ -60,6 +60,7 @@ async function runViewport({ browser, url, outDir, viewport }) {
     await app.locator('.product-card').first().click()
     await waitFor(async () => await app.locator('#add-detail').count() === 1, 'product detail')
     await app.locator('#add-detail').click()
+    await waitFor(async () => (await app.locator('.text-button').textContent())?.includes('Cart (1)'), 'detail cart')
     await app.locator('.back-link').click()
     await waitFor(async () => await app.locator('.product-card').count() > 0, 'catalog after add')
     await waitFor(() => page.evaluate(() => localStorage.getItem('weapp-container:storage:v1:morrow-supply-shop')), 'persisted cart snapshot')

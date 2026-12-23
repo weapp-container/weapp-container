@@ -8,11 +8,11 @@ const requireCondition = (condition, message) => { if (!condition) throw new Err
 // Pin executable parser bytes before evaluating them; version metadata alone
 // does not authenticate an installed package. Keep its license with evidence.
 export const GENERATED_MODULE_PARSER_PIN = Object.freeze({
-  name: 'acorn', version: '8.19.0', license: 'MIT', archiveVerifiedAtBuild: false,
-  npmIntegrity: 'sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==',
+  name: 'acorn', version: '8.19.2', license: 'MIT', archiveVerifiedAtBuild: false,
+  npmIntegrity: 'sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==',
   files: Object.freeze([
-    Object.freeze({ path: 'package.json', size: 1067, sha256: '04d6fecaafb5e3d20a38fc3b64fed84bb3830a7759a8c00400ebcb87331fec00' }),
-    Object.freeze({ path: 'dist/acorn.mjs', size: 234658, sha256: '76254fc76529713b4dfd2532972d17a991ffd9aafeebb1f977445b5506b9fb0b' }),
+    Object.freeze({ path: 'package.json', size: 1067, sha256: '53c5d64b9fdfbe0bcdd94b121b45503aea6e92344f206c7ddfd26960743cf1b0' }),
+    Object.freeze({ path: 'dist/acorn.mjs', size: 236458, sha256: '7ae995d30aa3613cc5a97642bd65b6fe9416aca8c1f4d2f66bd73b1376360040' }),
     Object.freeze({ path: 'LICENSE', size: 1099, sha256: '76a876cf886ff9be2a8b5e2e86514fed06223c8c9f0c1e9ee9606e93841e00b7' }),
   ]),
 })
