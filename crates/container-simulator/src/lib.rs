@@ -154,6 +154,14 @@ fn route_for_manifest(
     // lookup and reload diagnostics all use one stable route identity.
     let find = |candidate: Option<&str>| {
         let candidate = candidate?.trim().trim_start_matches('/');
+        let candidate = candidate
+            .split_once('#')
+            .map(|(path, _)| path)
+            .unwrap_or(candidate);
+        let candidate = candidate
+            .split_once('?')
+            .map(|(path, _)| path)
+            .unwrap_or(candidate);
         manifest
             .routes
             .iter()
@@ -163,6 +171,108 @@ fn route_for_manifest(
     find(configured)
         .or_else(|| find(current))
         .or_else(|| manifest.routes.first().map(|route| route.path.clone()))
+}
+
+/// Split a development route into the manifest path and its query object.
+/// Query values stay strings, matching `Page.onLoad` and `wx.navigateTo`.
+pub fn split_launch_route(route: &str) -> Result<(String, Map<String, Value>), SimulatorError> {
+    let route = route.trim().trim_start_matches('/');
+    let route = route.split_once('#').map(|(path, _)| path).unwrap_or(route);
+    let (path, query_text) = route.split_once('?').unwrap_or((route, ""));
+    let path = path.trim();
+    if path.is_empty() {
+        return Err(SimulatorError::Config(
+            "launch route path cannot be empty".into(),
+        ));
+    }
+    let mut query = Map::new();
+    for pair in query_text.split('&').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = decode_launch_query(key)?;
+        if key.is_empty() {
+            return Err(SimulatorError::Config(
+                "launch route query key cannot be empty".into(),
+            ));
+        }
+        query.insert(key, Value::String(decode_launch_query(value)?));
+    }
+    Ok((path.to_owned(), query))
+}
+
+/// Move a `--route` query into `launch_options.query` and keep the canonical path.
+pub fn apply_launch_route_query(config: &mut SimulatorConfig) -> Result<(), SimulatorError> {
+    let Some(route) = config.route.clone() else {
+        return Ok(());
+    };
+    let (path, query) = split_launch_route(&route)?;
+    config.route = Some(path);
+    if query.is_empty() {
+        return Ok(());
+    }
+    if !config.launch_options.is_object() {
+        return Err(SimulatorError::Config(
+            "launch_options must be a JSON object".into(),
+        ));
+    }
+    let options = config
+        .launch_options
+        .as_object_mut()
+        .expect("launch_options object");
+    let existing = options.entry("query").or_insert_with(|| json!({}));
+    let Some(existing) = existing.as_object_mut() else {
+        return Err(SimulatorError::Config(
+            "launch_options.query must be a JSON object".into(),
+        ));
+    };
+    for (key, value) in query {
+        existing.entry(key).or_insert(value);
+    }
+    Ok(())
+}
+
+fn decode_launch_query(value: &str) -> Result<String, SimulatorError> {
+    let bytes = value.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                output.push(b' ');
+                index += 1;
+            }
+            b'%' => {
+                if index + 2 >= bytes.len() {
+                    return Err(SimulatorError::Config(
+                        "launch route query has incomplete percent escape".into(),
+                    ));
+                }
+                let high = hex_query_nibble(bytes[index + 1]).ok_or_else(|| {
+                    SimulatorError::Config("launch route query has invalid percent escape".into())
+                })?;
+                let low = hex_query_nibble(bytes[index + 2]).ok_or_else(|| {
+                    SimulatorError::Config("launch route query has invalid percent escape".into())
+                })?;
+                output.push((high << 4) | low);
+                index += 3;
+            }
+            byte => {
+                output.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(output).map_err(|_| {
+        SimulatorError::Config("launch route query must be valid UTF-8".into())
+    })
+}
+
+fn hex_query_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 mod host_fixtures;

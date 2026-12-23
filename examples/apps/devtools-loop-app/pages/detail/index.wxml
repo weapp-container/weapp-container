@@ -1,4 +1,5 @@
 <view class="screen">
   <text class="title">{{title}}</text>
   <text class="from">From: {{from}}</text>
+  <text class="id">Id: {{id}}</text>
 </view>

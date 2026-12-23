@@ -19,9 +19,10 @@ impl Simulator {
 
     fn from_pack_dir_with_raster_policy(
         path: impl AsRef<Path>,
-        config: SimulatorConfig,
+        mut config: SimulatorConfig,
         policy: RasterPresentationPolicy,
     ) -> Result<Self, SimulatorError> {
+        crate::apply_launch_route_query(&mut config)?;
         let root = path.as_ref().to_path_buf();
         if !root.is_dir() {
             return Err(SimulatorError::InvalidPack(root));

@@ -647,6 +647,14 @@ impl DevSupervisor {
         // browser candidate cannot publish fallback state before its real ACK.
         let route_available = |candidate: &str| {
             let candidate = candidate.trim().trim_start_matches('/');
+            let candidate = candidate
+                .split_once('#')
+                .map(|(path, _)| path)
+                .unwrap_or(candidate);
+            let candidate = candidate
+                .split_once('?')
+                .map(|(path, _)| path)
+                .unwrap_or(candidate);
             self.simulator.as_ref().is_some_and(|simulator| {
                 simulator
                     .manifest()

@@ -91,6 +91,7 @@ fn run_cli() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let pack = pack.ok_or("--pack is required")?;
+    container_simulator::apply_launch_route_query(&mut config).map_err(|error| error.to_string())?;
     let mut simulator = Simulator::from_pack_dir(pack, config)?;
     if command == "run" {
         let result = simulator.run()?;
@@ -312,6 +313,7 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             value => return Err(format!("unknown dev option {value}").into()),
         }
     }
+    container_simulator::apply_launch_route_query(&mut config).map_err(|error| error.to_string())?;
     let toolchain = toolchain_manifest
         .as_deref()
         .map(container_simulator::development_toolchain::DevelopmentToolchain::load)
@@ -676,7 +678,28 @@ fn browser_startup_intent(
     if let Some(route) = &config.route {
         // CLI routes accept a single conventional leading slash. The shared
         // stage parser validates the canonical result before any side effects.
-        intent["route"] = json!(route.strip_prefix('/').unwrap_or(route));
+        let (path, query) = container_simulator::split_launch_route(route)
+            .map_err(|error| error.to_string())?;
+        intent["route"] = json!(path);
+        if !query.is_empty() {
+            let mut launch_options = if config.launch_options.is_object() {
+                config.launch_options.clone()
+            } else {
+                return Err("launch_options must be a JSON object; no watcher was started".into());
+            };
+            let existing = launch_options
+                .as_object_mut()
+                .expect("launch_options object")
+                .entry("query")
+                .or_insert_with(|| json!({}));
+            let Some(existing) = existing.as_object_mut() else {
+                return Err("launch_options.query must be a JSON object; no watcher was started".into());
+            };
+            for (key, value) in query {
+                existing.entry(key).or_insert(value);
+            }
+            intent["launchOptions"] = launch_options;
+        }
     }
     Ok(serde_json::to_vec(&intent)?)
 }

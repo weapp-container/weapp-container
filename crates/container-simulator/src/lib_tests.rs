@@ -1815,3 +1815,20 @@ fn invalid_reload_keeps_previous_session_running() {
     let _ = fs::remove_dir_all(old_root);
     let _ = fs::remove_dir_all(new_root);
 }
+
+#[test]
+fn launch_route_query_is_split_and_decoded() {
+    let (path, query) = split_launch_route("/pages/detail/index?id=7&from=dev%20tools").unwrap();
+    assert_eq!(path, "pages/detail/index");
+    assert_eq!(query.get("id"), Some(&json!("7")));
+    assert_eq!(query.get("from"), Some(&json!("dev tools")));
+
+    let mut config = SimulatorConfig {
+        route: Some("pages/detail/index?id=7".into()),
+        ..SimulatorConfig::default()
+    };
+    apply_launch_route_query(&mut config).unwrap();
+    assert_eq!(config.route.as_deref(), Some("pages/detail/index"));
+    assert_eq!(config.launch_options["query"]["id"], json!("7"));
+    assert!(split_launch_route("pages/detail/index?id=%").is_err());
+}

@@ -25,11 +25,29 @@ const SURFACES = new Set(['web', 'desktop', 'both'])
 export function normalizeLaunchRoute(value) {
   if (value === undefined || value === null || value === '') return null
   if (typeof value !== 'string') throw new Error('初始页面必须是 app.json 中的页面路径')
-  const route = value.trim().replace(/^\//, '')
+  const route = value.trim().replace(/^\//, '').split('?')[0]
   if (!route || !/^[A-Za-z0-9_./-]+$/.test(route) || route.includes('..')) {
     throw new Error('初始页面必须是 app.json 中的页面路径')
   }
   return route
+}
+
+export function normalizeLaunchQuery(value) {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value !== 'string') throw new Error('页面参数必须是 key=value 查询字符串')
+  const query = value.trim().replace(/^\?/, '')
+  if (!query) return ''
+  if (query.length > 1024 || !/^[A-Za-z0-9._~%+\-=&]+$/.test(query)) {
+    throw new Error('页面参数必须是 key=value 查询字符串')
+  }
+  return query
+}
+
+export function launchRouteArgument(route, query) {
+  const path = normalizeLaunchRoute(route)
+  const launchQuery = normalizeLaunchQuery(query)
+  if (!path) return launchQuery ? `?${launchQuery}` : null
+  return launchQuery ? `${path}?${launchQuery}` : path
 }
 
 export function normalizeLaunchViewport(value) {
@@ -79,9 +97,10 @@ async function waitForPreview(previewUrl, predicate, timeoutMs = 4000) {
   throw new Error(`等待页面切换超时：${last?.route ?? '未知路由'}`)
 }
 
-export function simulatorArguments(project, surface, { software = false, outDir, route, viewport } = {}) {
+export function simulatorArguments(project, surface, { software = false, outDir, route, query, viewport } = {}) {
   if (!SURFACES.has(surface)) throw new Error('请选择 Web Player、Desktop Player 或同时运行')
-  const launchRoute = normalizeLaunchRoute(route)
+  const launchRoute = launchRouteArgument(route, query ?? (typeof route === 'string' && route.includes('?') ? route.slice(route.indexOf('?') + 1) : ''))
+  if (launchRoute?.startsWith('?')) throw new Error('页面参数需要同时选择初始页面')
   const launchViewport = normalizeLaunchViewport(viewport)
   return [
     'dev', '--project', project, '--surface', surface,
@@ -221,6 +240,7 @@ export async function createLauncher({
   let preflight
   let launcherState = await loadLauncherState(statePath)
   let route = launcherState.lastRoute
+  let query = launcherState.lastQuery || ''
   let viewport = launcherState.lastViewport || '375x667'
   const persist = async (nextProject, nextSurface, extras = {}) => {
     launcherState = await saveLauncherState(rememberProject(launcherState, nextProject, nextSurface, extras), statePath)
@@ -247,11 +267,13 @@ export async function createLauncher({
       preflight,
       metadata,
       route: route ?? launcherState.lastRoute,
+      query: query || launcherState.lastQuery || '',
       viewport: viewport || launcherState.lastViewport || '375x667',
       recentProjects: [...launcherState.recentProjects],
       lastProject: launcherState.lastProject,
       lastSurface: launcherState.lastSurface,
       lastRoute: launcherState.lastRoute,
+      lastQuery: launcherState.lastQuery || '',
       lastViewport: launcherState.lastViewport,
     }
   }
@@ -278,9 +300,11 @@ export async function createLauncher({
     project = preflight.project
     surface = SURFACES.has(input.surface) ? input.surface : (launcherState.lastSurface || 'desktop')
     route = normalizeLaunchRoute(input.route)
+    query = normalizeLaunchQuery(input.query)
+    if (query && !route) route = preflight.pages[0] || null
     if (route && !preflight.pages.includes(route)) throw new Error(`初始页面不在 app.json 中：${route}`)
     viewport = normalizeLaunchViewport(input.viewport ?? launcherState.lastViewport)
-    const args = simulatorArguments(project, surface, { software, outDir: outputRoot, route, viewport })
+    const args = simulatorArguments(project, surface, { software, outDir: outputRoot, route, query, viewport })
     previewUrl = undefined
     exitCode = undefined
     stopping = false
@@ -297,8 +321,8 @@ export async function createLauncher({
     })
     attachLogs(nextChild, addLog)
     occupy(nextChild, 'player')
-    await persist(project, surface, { route, viewport })
-    return { running: true, project, surface, route, viewport }
+    await persist(project, surface, { route, query, viewport })
+    return { running: true, project, surface, route, query, viewport }
   }
   const server = createServer(async (request, response) => {
     try {
@@ -371,6 +395,7 @@ export async function createLauncher({
         preflight = await inspectProject(input.project, { metadata })
         await persist(preflight.project, surface ?? launcherState.lastSurface, {
           route: route ?? launcherState.lastRoute,
+          query: query || launcherState.lastQuery || '',
           viewport: viewport || launcherState.lastViewport,
         })
         return sendJson(response, 200, preflight)
@@ -400,6 +425,7 @@ export async function createLauncher({
             project: input.project || project || launcherState.lastProject,
             surface: input.surface || surface || launcherState.lastSurface,
             route: input.route ?? route ?? launcherState.lastRoute,
+            query: input.query ?? query ?? launcherState.lastQuery,
             viewport: input.viewport ?? viewport ?? launcherState.lastViewport,
           }))
         } catch (error) {
@@ -449,6 +475,8 @@ export async function createLauncher({
         const target = action === 'navigateBack'
           ? null
           : (normalizeLaunchRoute(input.route) || pages[0] || null)
+        const targetQuery = action === 'navigateBack' ? '' : normalizeLaunchQuery(input.query)
+        const targetUrl = target && targetQuery ? `${target}?${targetQuery}` : target
         if (action !== 'navigateBack') {
           if (!target) throw new Error('请选择要打开的页面')
           if (pages.length && !pages.includes(target)) throw new Error(`页面不在 app.json 中：${target}`)
@@ -462,7 +490,7 @@ export async function createLauncher({
         }
         const payload = action === 'navigateBack'
           ? { name: 'wx.navigateBack', delta: 1 }
-          : { name: `wx.${action}`, url: target }
+          : { name: `wx.${action}`, url: targetUrl }
         await readPreviewJson(previewUrl, '/api/bridge', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -485,7 +513,8 @@ export async function createLauncher({
         })
         if (action !== 'navigateBack' && target) {
           route = target
-          if (project) await persist(project, surface ?? launcherState.lastSurface, { route, viewport })
+          query = targetQuery
+          if (project) await persist(project, surface ?? launcherState.lastSurface, { route, query, viewport })
         }
         addLog(`已${action === 'navigateBack' ? '返回上一页' : `打开页面 ${target}`}：${after.route ?? target ?? ''}`)
         return sendJson(response, 200, {

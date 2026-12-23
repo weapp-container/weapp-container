@@ -17,6 +17,7 @@ export function emptyLauncherState() {
     lastProject: null,
     lastSurface: 'desktop',
     lastRoute: null,
+    lastQuery: '',
     lastViewport: '375x667',
     recentProjects: [],
   }
@@ -32,8 +33,14 @@ function normalizeProjectPath(value) {
 
 function normalizeRoute(value) {
   if (typeof value !== 'string') return null
-  const route = value.trim().replace(/^\//, '')
+  const route = value.trim().replace(/^\//, '').split('?')[0]
   return route && /^[A-Za-z0-9_./-]+$/.test(route) && !route.includes('..') ? route : null
+}
+
+function normalizeQuery(value) {
+  if (typeof value !== 'string') return ''
+  const query = value.trim().replace(/^\?/, '')
+  return query && query.length <= 1024 && /^[A-Za-z0-9._~%+\-=&]+$/.test(query) ? query : ''
 }
 
 function normalizeViewport(value) {
@@ -52,6 +59,7 @@ export function normalizeLauncherState(input) {
   state.lastProject = normalizeProjectPath(input.lastProject)
   state.lastSurface = normalizeSurface(input.lastSurface)
   state.lastRoute = normalizeRoute(input.lastRoute)
+  state.lastQuery = normalizeQuery(input.lastQuery)
   state.lastViewport = normalizeViewport(input.lastViewport)
   const recent = Array.isArray(input.recentProjects) ? input.recentProjects : []
   const seen = new Set()
@@ -76,6 +84,7 @@ export function rememberProject(state, project, surface, extras = {}) {
   next.lastProject = path
   next.lastSurface = normalizeSurface(surface ?? next.lastSurface)
   if (extras.route !== undefined) next.lastRoute = normalizeRoute(extras.route)
+  if (extras.query !== undefined) next.lastQuery = normalizeQuery(extras.query)
   if (extras.viewport !== undefined) next.lastViewport = normalizeViewport(extras.viewport)
   next.recentProjects = [path, ...next.recentProjects.filter(entry => entry !== path)].slice(0, RECENT_PROJECT_LIMIT)
   return next
