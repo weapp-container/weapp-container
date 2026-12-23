@@ -457,6 +457,9 @@ export async function createLauncher({
         if (typeof before.sessionId !== 'string' || !before.sessionId) {
           throw new Error('预览会话尚未就绪')
         }
+        if (action === 'navigateBack' && (!Array.isArray(before.pageStack) || before.pageStack.length <= 1)) {
+          throw new Error('当前已在页面栈底部，无法返回')
+        }
         const payload = action === 'navigateBack'
           ? { name: 'wx.navigateBack', delta: 1 }
           : { name: `wx.${action}`, url: target }

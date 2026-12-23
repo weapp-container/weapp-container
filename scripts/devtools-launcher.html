@@ -41,7 +41,7 @@
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     #runtimeConsole { height: 140px; }
     #pageData, #storageState { height: 200px; }
-    #pageStack { height: 120px; }
+    #pageStack { height: 180px; }
     @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } #previewFrame { height: 640px; } }
     @media (max-width: 540px) { main { margin: 24px auto; } header { align-items: start; flex-direction: column; gap: 4px; } .path-row, .recent-row, .options { align-items: stretch; flex-direction: column; } .actions { justify-content: flex-end; } }
   </style>
@@ -68,7 +68,7 @@
         <div><label for="surface">运行方式</label><select id="surface" name="surface"><option value="desktop" selected>Desktop Player</option><option value="web">Web Player</option><option value="both">Desktop + Web Player</option></select></div>
         <div><label for="route">初始页面</label><select id="route" name="route"><option value="">首页</option></select></div>
         <div><label for="viewport">视口</label><select id="viewport" name="viewport"><option value="375x667" selected>375×667</option><option value="390x844">390×844</option><option value="414x896">414×896</option><option value="430x932">430×932</option><option value="768x1024">768×1024</option></select></div>
-        <div class="actions"><button id="start" type="submit">启动</button><button id="restart" type="button">重启</button><button id="openPage" type="button" disabled>打开页面</button><button id="navigateBack" type="button" disabled>返回</button><button id="stop" type="button" disabled>停止</button></div>
+        <div class="actions"><button id="start" type="submit">启动</button><button id="restart" type="button">重启</button><button id="openPage" type="button" disabled>打开页面</button><button id="pushPage" type="button" disabled>压入页面</button><button id="navigateBack" type="button" disabled>返回</button><button id="stop" type="button" disabled>停止</button></div>
       </div>
       <label class="check"><input id="autoOpen" type="checkbox"> Web Player 就绪后同时在新窗口打开</label>
       <div id="message" role="status"></div>
@@ -116,6 +116,7 @@
     const restart = document.querySelector('#restart')
     const stop = document.querySelector('#stop')
     const openPage = document.querySelector('#openPage')
+    const pushPage = document.querySelector('#pushPage')
     const navigateBack = document.querySelector('#navigateBack')
     const install = document.querySelector('#install')
     const preview = document.querySelector('#preview')
@@ -171,6 +172,7 @@
         stop.disabled = !(state.running || state.installing) || state.stopping
         install.disabled = busy
         openPage.disabled = !state.running || !state.previewUrl || state.stopping
+        pushPage.disabled = !state.running || !state.previewUrl || state.stopping
         navigateBack.disabled = !state.running || !state.previewUrl || state.stopping
         logs.textContent = state.logs.join('\n')
         logs.scrollTop = logs.scrollHeight
@@ -275,6 +277,11 @@
     openPage.addEventListener('click', async () => {
       message.textContent = ''
       try { await api('/api/preview/navigate', { route: route.value, action: 'reLaunch' }); await refresh() }
+      catch (error) { message.textContent = error.message }
+    })
+    pushPage.addEventListener('click', async () => {
+      message.textContent = ''
+      try { await api('/api/preview/navigate', { route: route.value, action: 'navigateTo' }); await refresh() }
       catch (error) { message.textContent = error.message }
     })
     navigateBack.addEventListener('click', async () => {
