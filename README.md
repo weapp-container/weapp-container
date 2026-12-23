@@ -56,7 +56,7 @@ Android、iOS、React Native、Flutter 与 Desktop 的 reference consumer 位于
 
 ## DevTools 下载预览
 
-桌面 DevTools 安装包包含固定版本的 Node.js、weapp-vite 编译器、manifest packer 和模拟器。安装后选择项目目录，工具会先检查 `project.config.json`、小程序的源 `app.json` 与页面路由，或小游戏的 `game.json` 与 `game.js`，以及编译器兼容矩阵和项目依赖，再启动 Web Player、Desktop Player，或同时启动两者。小游戏启动后会监视源码并在修改后重新打包。启动器会记住最近项目、初始页面、页面参数和视口，可在界面中安装缺失依赖或重启当前 Player，并在启动器内嵌 Web Player 预览，同时显示路由、诊断、小程序控制台输出、页面栈、页面数据和本地存储。启动和运行中打开页面时都可以带上查询参数，页面栈会显示这些参数。Player 运行期间可以打开、压入或重定向已声明页面，也可以切换 tabBar 页面或返回上一页。压入和重定向不能打开 tabBar 页面。Desktop Player 也会发布本机控制接口，因此默认的桌面会话同样可以在启动器里查看诊断并切换页面。Web Player 会按运行时页面配置绘制导航栏和 tabBar，点击 tabBar 会切换到对应页面。当前生产样本为 `examples/apps/community/miniprogram-demo-text`、`ant-design-button`、`taro-blended` 和 `examples/apps/shop-demo`。
+桌面 DevTools 安装包包含固定版本的 Node.js、weapp-vite 编译器、manifest packer 和模拟器。安装后选择项目目录，工具会先检查 `project.config.json`、小程序的源 `app.json` 与页面路由，或小游戏的 `game.json` 与 `game.js`，以及编译器兼容矩阵和项目依赖，再启动 Web Player、Desktop Player，或同时启动两者。小游戏启动后会监视源码并在修改后重新打包。启动器会记住最近项目、初始页面、页面参数和视口，可在界面中安装缺失依赖或重启当前 Player，并在启动器内嵌运行预览，同时显示路由、诊断、小程序控制台输出、页面栈、页面数据和本地存储。运行中可以写入、删除或清空本地存储。启动和运行中打开页面时都可以带上查询参数，页面栈会显示这些参数。Player 运行期间可以打开、压入或重定向已声明页面，也可以切换 tabBar 页面或返回上一页。压入和重定向不能打开 tabBar 页面。Desktop Player 也会发布本机控制接口，因此默认的桌面会话同样可以在启动器里查看诊断并切换页面。Web Player 会按运行时页面配置绘制导航栏和 tabBar，点击 tabBar 会切换到对应页面。当前生产样本为 `examples/apps/community/miniprogram-demo-text`、`ant-design-button`、`taro-blended` 和 `examples/apps/shop-demo`。
 
 发行包中的 `weapp-devtools.json` 记录源码、编译器、Node、兼容矩阵和文件哈希。稳定版使用签名更新清单，macOS 安装包使用 Developer ID 签名并完成公证，Windows MSI 使用 Authenticode 签名。缺少稳定版签名材料时发布工作流会在发布前失败。预览版不会自动参与稳定更新。发行签名、平台安装和官方工具证据按平台单独记录，不能由本地 headless 检查替代。
 

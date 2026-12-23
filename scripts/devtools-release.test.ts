@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { buildDebRoot, createDmg, debianPackageVersion, msiProductCode, msiProductVersion, renderDebControl, renderMsiSource, validateInstallerSigningEnvironment } from './lib/devtools-installers.ts'
 import { collectLicenses, copyCompiler, createArchive, extractArchive, packageDevtools } from './package-devtools-release.ts'
-import { createLauncher, normalizeLaunchQuery, normalizeNavigateAction, simulatorArguments } from './devtools-launcher.ts'
+import { createLauncher, normalizeLaunchQuery, normalizeNavigateAction, normalizeStorageAction, normalizeStorageKey, parseStorageValue, simulatorArguments } from './devtools-launcher.ts'
 import { canonicalUpdatePayload, checkForUpdate, verifyUpdateManifest } from './lib/devtools-update.ts'
 import { emptyLauncherState, loadLauncherState, rememberProject, saveLauncherState } from './lib/devtools-launcher-state.ts'
 import { inspectProject } from './devtools-compatibility.ts'
@@ -62,6 +62,14 @@ test('simulator CLI arguments keep paths with spaces as one argument', () => {
   assert.equal(normalizeNavigateAction('redirectTo'), 'redirectTo')
   assert.equal(normalizeNavigateAction('switchTab'), 'switchTab')
   assert.throws(() => normalizeNavigateAction('reLaunchApp'), /打开页面只支持 reLaunch、navigateTo、redirectTo、switchTab 或 navigateBack/)
+  assert.equal(normalizeStorageAction('set'), 'set')
+  assert.throws(() => normalizeStorageAction('get'), /本地存储只支持写入、删除或清空/)
+  assert.equal(normalizeStorageKey(' fixture '), 'fixture')
+  assert.throws(() => normalizeStorageKey('  '), /存储键不能为空/)
+  assert.equal(parseStorageValue('1'), 1)
+  assert.equal(parseStorageValue('"text"'), 'text')
+  assert.equal(parseStorageValue('hello'), 'hello')
+  assert.deepEqual(parseStorageValue('{"ok":true}'), { ok: true })
 })
 
 test('direct DevTools CLI forwards the dev subcommand and host fixture path', { skip: process.platform === 'win32' }, async t => {
@@ -128,13 +136,16 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.match(launcherHtml, /控制台/)
   assert.match(launcherHtml, /页面数据/)
   assert.match(launcherHtml, /本地存储/)
+  assert.match(launcherHtml, /id="setStorage"/)
+  assert.match(launcherHtml, /id="removeStorage"/)
+  assert.match(launcherHtml, /id="clearStorage"/)
   assert.match(launcherHtml, /页面栈/)
   assert.match(launcherHtml, /页面参数/)
   assert.match(launcherHtml, /打开页面/)
   assert.match(launcherHtml, /压入页面/)
   assert.match(launcherHtml, />返回</)
   assert.match(launcherHtml, /初始页面/)
-  assert.match(launcherHtml, /Web Player 预览/)
+  assert.match(launcherHtml, /运行预览/)
   assert.match(launcherHtml, /id="previewFrame"/)
   assert.match(html.headers.get('content-security-policy') ?? '', /frame-src http:\/\/127\.0\.0\.1:\*/)
   const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
@@ -529,6 +540,94 @@ test('launcher opens a declared page through the Web Player bridge', async t => 
   const ordinaryTab = await api('/api/preview/navigate', { route: 'pages/detail/index', action: 'switchTab' })
   assert.equal(ordinaryTab.status, 400)
   assert.match((await ordinaryTab.json()).error, /tabBar 页面/)
+  await api('/api/stop', {})
+})
+
+test('launcher writes, removes, and clears local storage through the player bridge', async t => {
+  const directory = await temporaryDirectory(t)
+  const installRoot = join(directory, 'DevTools Bundle')
+  const project = join(directory, 'Example Mini Program')
+  const simulatorExecutable = process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator'
+  await mkdir(join(installRoot, 'scripts'), { recursive: true })
+  await mkdir(join(installRoot, 'bin'), { recursive: true })
+  await mkdir(project)
+  await writeFile(join(installRoot, 'scripts/devtools-launcher.html'), await readFile(resolve(process.cwd(), 'scripts/devtools-launcher.html'), 'utf8'))
+  await writeFile(join(installRoot, 'bin', simulatorExecutable), 'fixture')
+  await chmod(join(installRoot, 'bin', simulatorExecutable), 0o755)
+  await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'fixture' }))
+  await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
+  await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
+
+  const storage = { values: { fixture: 'devtools-loop' }, undefinedKeys: [] }
+  const bridgeCalls = []
+  const preview = createServer((request, response) => {
+    if (request.method === 'GET' && request.url === '/api/state') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ status: 'ready', route: 'pages/index/index', sessionId: 'session-storage', storage }))
+      return
+    }
+    if (request.method === 'POST' && request.url === '/api/bridge') {
+      const chunks = []
+      request.on('data', chunk => chunks.push(chunk))
+      request.on('end', () => {
+        const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        bridgeCalls.push(envelope)
+        if (envelope.payload?.name === 'wx.setStorage') storage.values[envelope.payload.key] = envelope.payload.data
+        if (envelope.payload?.name === 'wx.removeStorage') delete storage.values[envelope.payload.key]
+        if (envelope.payload?.name === 'wx.clearStorage') storage.values = {}
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ queued: true }))
+      })
+      return
+    }
+    response.writeHead(404)
+    response.end()
+  })
+  await new Promise(resolveListen => preview.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => new Promise(resolveClose => preview.close(resolveClose)))
+  const previewUrl = `http://127.0.0.1:${preview.address().port}`
+
+  let page
+  const launcher = await createLauncher({
+    installRoot,
+    statePath: join(directory, 'launcher-state.json'),
+    openBrowser: value => { page = value },
+    spawnProcess: () => {
+      const child = new FakeChild()
+      setImmediate(() => child.stdout.write(`weapp-simulator: web surface ${previewUrl}\n`))
+      return child
+    },
+  })
+  t.after(() => launcher.close())
+  const pageUrl = new URL(page)
+  const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
+  const api = async (path, body) => fetch(new URL(path, pageUrl), {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  const idle = await api('/api/preview/storage', { action: 'set', key: 'count', value: '2' })
+  assert.equal(idle.status, 409)
+  await api('/api/start', { project, surface: 'desktop' })
+  await new Promise(resolveWait => setTimeout(resolveWait, 20))
+  const written = await api('/api/preview/storage', { action: 'set', key: 'count', value: '2' })
+  assert.equal(written.status, 200, await written.clone().text())
+  assert.equal((await written.json()).storage.values.count, 2)
+  assert.equal(bridgeCalls[0].sessionId, 'session-storage')
+  assert.equal(bridgeCalls[0].payload.name, 'wx.setStorage')
+  assert.equal(bridgeCalls[0].payload.key, 'count')
+  assert.equal(bridgeCalls[0].payload.data, 2)
+  const removed = await api('/api/preview/storage', { action: 'remove', key: 'count' })
+  assert.equal(removed.status, 200, await removed.clone().text())
+  assert.equal((await removed.json()).storage.values.count, undefined)
+  assert.equal(bridgeCalls.at(-1).payload.name, 'wx.removeStorage')
+  const cleared = await api('/api/preview/storage', { action: 'clear' })
+  assert.equal(cleared.status, 200, await cleared.clone().text())
+  assert.deepEqual((await cleared.json()).storage.values, {})
+  assert.equal(bridgeCalls.at(-1).payload.name, 'wx.clearStorage')
+  const missingKey = await api('/api/preview/storage', { action: 'set', key: '  ', value: '1' })
+  assert.equal(missingKey.status, 400)
   await api('/api/stop', {})
 })
 

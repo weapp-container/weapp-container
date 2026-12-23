@@ -40,7 +40,9 @@
     h2 { margin: 22px 0 8px; font-size: 14px; }
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     #runtimeConsole { height: 140px; }
-    #pageData, #storageState { height: 280px; }
+    #pageData, #storageState { height: 220px; }
+    .storage-edit { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+    .storage-edit input { flex: 1; min-width: 120px; height: 36px; border: 1px solid #aab5be; border-radius: 4px; padding: 0 10px; }
     #pageStack { height: 420px; }
     @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } #previewFrame { height: 640px; } }
     @media (max-width: 540px) { main { margin: 24px auto; } header { align-items: start; flex-direction: column; gap: 4px; } .path-row, .recent-row, .options { align-items: stretch; flex-direction: column; } .actions { justify-content: flex-end; } }
@@ -71,11 +73,11 @@
         <div><label for="viewport">视口</label><select id="viewport" name="viewport"><option value="375x667" selected>375×667</option><option value="390x844">390×844</option><option value="414x896">414×896</option><option value="430x932">430×932</option><option value="768x1024">768×1024</option></select></div>
         <div class="actions"><button id="start" type="submit">启动</button><button id="restart" type="button">重启</button><button id="openPage" type="button" disabled>打开页面</button><button id="pushPage" type="button" disabled>压入页面</button><button id="redirectPage" type="button" disabled>重定向</button><button id="switchTab" type="button" disabled>切换 Tab</button><button id="navigateBack" type="button" disabled>返回</button><button id="stop" type="button" disabled>停止</button></div>
       </div>
-      <label class="check"><input id="autoOpen" type="checkbox"> Web Player 就绪后同时在新窗口打开</label>
+      <label class="check"><input id="autoOpen" type="checkbox"> 预览就绪后同时在新窗口打开</label>
       <div id="message" role="status"></div>
       <div id="compatibility" role="status"></div>
       <div id="update" role="status"></div>
-      <a id="preview" target="_blank" rel="noopener">打开 Web Player</a>
+      <a id="preview" target="_blank" rel="noopener">打开预览</a>
     </form>
     <h2>运行诊断</h2>
     <div id="console" role="status"></div>
@@ -86,14 +88,21 @@
     <h2>页面数据</h2>
     <pre id="pageData" aria-live="polite"></pre>
     <h2>本地存储</h2>
+    <div class="storage-edit">
+      <input id="storageKey" type="text" autocomplete="off" placeholder="存储键" disabled>
+      <input id="storageValue" type="text" autocomplete="off" placeholder="JSON 值，例如 1 或 &quot;text&quot;" disabled>
+      <button id="setStorage" type="button" disabled>写入</button>
+      <button id="removeStorage" type="button" disabled>删除</button>
+      <button id="clearStorage" type="button" disabled>清空</button>
+    </div>
     <pre id="storageState" aria-live="polite"></pre>
     <h2>运行日志</h2>
     <div class="log-actions"><button id="copyLogs" type="button">复制日志</button><button id="clearLogs" type="button">清空日志</button></div>
     <pre id="logs" aria-live="polite"></pre>
     </div>
     <section id="previewPanel" hidden>
-      <h2>Web Player 预览</h2>
-      <iframe id="previewFrame" title="Web Player 预览"></iframe>
+      <h2>运行预览</h2>
+      <iframe id="previewFrame" title="运行预览"></iframe>
     </section>
     </div>
   </main>
@@ -129,6 +138,11 @@
     const runtimeLogs = document.querySelector('#runtimeConsole')
     const pageData = document.querySelector('#pageData')
     const storageState = document.querySelector('#storageState')
+    const storageKey = document.querySelector('#storageKey')
+    const storageValue = document.querySelector('#storageValue')
+    const setStorage = document.querySelector('#setStorage')
+    const removeStorage = document.querySelector('#removeStorage')
+    const clearStorage = document.querySelector('#clearStorage')
     const pageStack = document.querySelector('#pageStack')
     let restored = false
     let openedPreview = ''
@@ -190,6 +204,12 @@
         redirectPage.disabled = !canNavigate
         switchTab.disabled = !canNavigate
         navigateBack.disabled = !canNavigate
+        const canEditStorage = state.running && state.previewUrl && !state.stopping
+        storageKey.disabled = !canEditStorage
+        storageValue.disabled = !canEditStorage
+        setStorage.disabled = !canEditStorage
+        removeStorage.disabled = !canEditStorage
+        clearStorage.disabled = !canEditStorage
         logs.textContent = state.logs.join('\n')
         logs.scrollTop = logs.scrollHeight
         if (state.running && state.previewUrl && /^http:\/\/127\.0\.0\.1:\d+$/.test(state.previewUrl)) {
@@ -311,6 +331,16 @@
     redirectPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'redirectTo' }))
     switchTab.addEventListener('click', () => navigatePreview({ route: route.value, action: 'switchTab' }))
     navigateBack.addEventListener('click', () => navigatePreview({ action: 'navigateBack' }))
+    async function editStorage(body) {
+      message.textContent = ''
+      try {
+        await api('/api/preview/storage', body)
+        await refresh()
+      } catch (error) { message.textContent = error.message }
+    }
+    setStorage.addEventListener('click', () => editStorage({ action: 'set', key: storageKey.value, value: storageValue.value }))
+    removeStorage.addEventListener('click', () => editStorage({ action: 'remove', key: storageKey.value }))
+    clearStorage.addEventListener('click', () => editStorage({ action: 'clear' }))
     document.querySelector('#copyLogs').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(logs.textContent) }
       catch (error) { message.textContent = error.message }

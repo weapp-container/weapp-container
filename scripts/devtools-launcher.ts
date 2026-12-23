@@ -72,6 +72,34 @@ export function normalizeNavigateAction(value) {
   return value
 }
 
+const STORAGE_ACTIONS = new Set(['set', 'remove', 'clear'])
+
+export function normalizeStorageAction(value) {
+  if (typeof value !== 'string' || !STORAGE_ACTIONS.has(value)) {
+    throw new Error('本地存储只支持写入、删除或清空')
+  }
+  return value
+}
+
+export function normalizeStorageKey(value) {
+  if (typeof value !== 'string') throw new Error('存储键不能为空')
+  const key = value.trim()
+  if (!key || key.length > 1024) throw new Error('存储键不能为空')
+  return key
+}
+
+export function parseStorageValue(value) {
+  if (value === undefined) throw new Error('写入存储需要提供值')
+  if (typeof value !== 'string') return value
+  const text = value.trim()
+  if (!text) return ''
+  try {
+    return JSON.parse(text)
+  } catch {
+    return value
+  }
+}
+
 async function readPreviewJson(previewUrl, path, init = {}) {
   const preview = await fetch(new URL(path, previewUrl), {
     cache: 'no-store',
@@ -86,7 +114,7 @@ async function readPreviewJson(previewUrl, path, init = {}) {
   return value
 }
 
-async function waitForPreview(previewUrl, predicate, timeoutMs = 4000) {
+async function waitForPreview(previewUrl, predicate, timeoutMs = 4000, timeoutLabel = '等待页面切换超时') {
   const deadline = Date.now() + timeoutMs
   let last
   while (Date.now() < deadline) {
@@ -94,7 +122,27 @@ async function waitForPreview(previewUrl, predicate, timeoutMs = 4000) {
     if (predicate(last)) return last
     await new Promise(resolveWait => setTimeout(resolveWait, 50))
   }
-  throw new Error(`等待页面切换超时：${last?.route ?? '未知路由'}`)
+  throw new Error(`${timeoutLabel}：${last?.route ?? '未知路由'}`)
+}
+
+async function callPreviewApi(previewUrl, sessionId, payload, requestId) {
+  return readPreviewJson(previewUrl, '/api/bridge', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      protocolVersion: '1.0',
+      sessionId,
+      requestId,
+      kind: 'request',
+      op: 'api.call',
+      payload,
+    }),
+  })
+}
+
+function storageHasKey(storage, key) {
+  return Boolean(storage?.values && Object.hasOwn(storage.values, key))
+    || (Array.isArray(storage?.undefinedKeys) && storage.undefinedKeys.includes(key))
 }
 
 export function simulatorArguments(project, surface, { software = false, outDir, route, query, viewport } = {}) {
@@ -469,7 +517,7 @@ export async function createLauncher({
       }
       if (url.pathname === '/api/preview/navigate' && request.method === 'POST') {
         if (!previewUrl || childKind !== 'player' || !childRunning(child)) {
-          return sendJson(response, 409, { error: '运行时打开页面需要正在运行的 Web Player' })
+          return sendJson(response, 409, { error: '运行时打开页面需要正在运行的 Player' })
         }
         const input = await readJson(request)
         if (preflight?.compileType === 'game') throw new Error('小游戏没有页面路由')
@@ -501,18 +549,7 @@ export async function createLauncher({
         const payload = action === 'navigateBack'
           ? { name: 'wx.navigateBack', delta: 1 }
           : { name: `wx.${action}`, url: targetUrl }
-        await readPreviewJson(previewUrl, '/api/bridge', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            protocolVersion: '1.0',
-            sessionId: before.sessionId,
-            requestId: `devtools-nav-${Date.now()}`,
-            kind: 'request',
-            op: 'api.call',
-            payload,
-          }),
-        })
+        await callPreviewApi(previewUrl, before.sessionId, payload, `devtools-nav-${Date.now()}`)
         const after = await waitForPreview(previewUrl, state => {
           if (action === 'navigateBack') {
             const beforeDepth = Array.isArray(before.pageStack) ? before.pageStack.length : 0
@@ -539,6 +576,36 @@ export async function createLauncher({
           pageStack: Array.isArray(after.pageStack) ? after.pageStack : [],
           pageData: after.pageData ?? null,
         })
+      }
+      if (url.pathname === '/api/preview/storage' && request.method === 'POST') {
+        if (!previewUrl || childKind !== 'player' || !childRunning(child)) {
+          return sendJson(response, 409, { error: '修改本地存储需要正在运行的 Player' })
+        }
+        const input = await readJson(request)
+        const action = normalizeStorageAction(input.action)
+        const key = action === 'clear' ? null : normalizeStorageKey(input.key)
+        const value = action === 'set' ? parseStorageValue(input.value) : undefined
+        const before = await readPreviewJson(previewUrl, '/api/state')
+        if (typeof before.sessionId !== 'string' || !before.sessionId) {
+          throw new Error('预览会话尚未就绪')
+        }
+        const payload = action === 'clear'
+          ? { name: 'wx.clearStorage' }
+          : action === 'remove'
+            ? { name: 'wx.removeStorage', key }
+            : { name: 'wx.setStorage', key, data: value }
+        await callPreviewApi(previewUrl, before.sessionId, payload, `devtools-storage-${Date.now()}`)
+        const after = await waitForPreview(previewUrl, state => {
+          const storage = state.storage
+          if (action === 'clear') {
+            return storage && Object.keys(storage.values ?? {}).length === 0 && (storage.undefinedKeys ?? []).length === 0
+          }
+          if (action === 'remove') return !storageHasKey(storage, key)
+          return storageHasKey(storage, key) && JSON.stringify(storage.values?.[key]) === JSON.stringify(value)
+        }, 4000, '等待本地存储更新超时')
+        const actionLabel = action === 'clear' ? '清空本地存储' : action === 'remove' ? `删除存储 ${key}` : `写入存储 ${key}`
+        addLog(`已${actionLabel}`)
+        return sendJson(response, 200, { storage: after.storage ?? null })
       }
       sendJson(response, 404, { error: 'Not found' })
     } catch (error) {
