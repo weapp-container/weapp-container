@@ -574,6 +574,10 @@ fn publish_simulator_report_with_runtime(
             "locationUpdates".into(),
             json!(simulator.is_some_and(|simulator| simulator.location_updates_active())),
         );
+        object.insert(
+            "clipboard".into(),
+            json!(simulator.map(|simulator| simulator.clipboard_state())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle

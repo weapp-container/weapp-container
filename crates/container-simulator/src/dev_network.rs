@@ -91,6 +91,14 @@ impl HostApiProvider for DevNetworkProvider {
         self.sandbox.location_updates_active()
     }
 
+    fn clipboard_text(&self) -> String {
+        self.sandbox.clipboard_text()
+    }
+
+    fn replace_clipboard(&mut self, text: String) -> Result<(), ProviderError> {
+        self.sandbox.replace_clipboard(text)
+    }
+
     fn start_call(
         &mut self,
         name: &str,

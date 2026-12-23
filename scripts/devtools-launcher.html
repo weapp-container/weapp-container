@@ -144,6 +144,11 @@
     </div>
     <p id="openedLocation" hidden></p>
     <p id="locationUpdates" hidden>定位更新中</p>
+    <h2>剪贴板</h2>
+    <div id="clipboardPanel" hidden>
+      <textarea id="clipboardData" rows="3" placeholder="剪贴板文本"></textarea>
+      <button id="clipboardSubmit" type="button">写入剪贴板</button>
+    </div>
     <h2>网络</h2>
     <div id="networkState" aria-live="polite"></div>
     <pre id="networkDetail" hidden></pre>
@@ -225,8 +230,13 @@
     const chooseLocationCancel = document.querySelector('#chooseLocationCancel')
     const openedLocation = document.querySelector('#openedLocation')
     const locationUpdates = document.querySelector('#locationUpdates')
+    const clipboardPanel = document.querySelector('#clipboardPanel')
+    const clipboardData = document.querySelector('#clipboardData')
+    const clipboardSubmit = document.querySelector('#clipboardSubmit')
     let selectedNetwork = ''
     let locationDirty = false
+    let clipboardDirty = false
+    let pendingClipboard = null
     let pendingLocation = null
     let chooseLocationDirty = false
     let chooseLocationCall = ''
@@ -352,6 +362,7 @@
           renderChooseLocation(previewState.available ? previewState.chooseLocation : null)
           renderOpenedLocation(previewState.available ? previewState.openedLocation : null)
           locationUpdates.hidden = !(previewState.available && previewState.locationUpdates)
+          renderClipboard(previewState.available ? previewState.clipboard : null)
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
@@ -364,6 +375,7 @@
           renderLocation(null)
           renderChooseLocation(null)
           renderOpenedLocation(null)
+          renderClipboard(null)
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }
@@ -485,6 +497,28 @@
       }
       if (document.activeElement !== locationLatitude) locationLatitude.value = String(location.latitude ?? 0)
       if (document.activeElement !== locationLongitude) locationLongitude.value = String(location.longitude ?? 0)
+    }
+    function renderClipboard(clipboard) {
+      clipboardPanel.hidden = !clipboard
+      if (!clipboard) return
+      const data = typeof clipboard.data === 'string' ? clipboard.data : ''
+      if (pendingClipboard !== null) {
+        if (data === pendingClipboard) {
+          pendingClipboard = null
+          clipboardDirty = false
+        } else {
+          return
+        }
+      } else if (clipboardDirty) {
+        return
+      }
+      if (document.activeElement !== clipboardData) clipboardData.value = data
+    }
+    async function submitClipboard() {
+      pendingClipboard = clipboardData.value
+      await api('/api/preview/clipboard', { data: clipboardData.value })
+      message.textContent = ''
+      await refresh()
     }
     async function submitLocation() {
       const latitude = Number(locationLatitude.value)
@@ -617,6 +651,8 @@
     locationLatitude.addEventListener('input', () => { locationDirty = true })
     locationLongitude.addEventListener('input', () => { locationDirty = true })
     locationSubmit.addEventListener('click', () => submitLocation().catch(error => { message.textContent = error.message }))
+    clipboardData.addEventListener('input', () => { clipboardDirty = true })
+    clipboardSubmit.addEventListener('click', () => submitClipboard().catch(error => { message.textContent = error.message }))
     for (const input of [chooseLocationName, chooseLocationAddress, chooseLocationLatitude, chooseLocationLongitude]) {
       input.addEventListener('input', () => { chooseLocationDirty = true })
     }

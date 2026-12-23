@@ -194,6 +194,29 @@ impl WebSurface {
                 };
                 self.queue_response(stream, status, "application/json", response)?;
             }
+        } else if method == "POST" && path == "/api/clipboard" {
+            if let Err(error) = crate::dev_clipboard::parse_clipboard_update(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"invalid clipboard"}"#.to_vec());
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.clipboard_requests.len() >= 4 {
+                        return false;
+                    }
+                    shared.clipboard_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (
+                        409,
+                        br#"{"ok":false,"error":"clipboard request queue is full"}"#.as_slice(),
+                    )
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
         } else if method == "POST" && path == "/api/choose-location" {
             if let Err(error) = crate::dev_choose_location::parse_choose_location_request(body) {
                 let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))

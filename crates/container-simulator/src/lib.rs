@@ -277,6 +277,7 @@ fn hex_query_nibble(byte: u8) -> Option<u8> {
 mod host_fixtures;
 pub use host_fixtures::HostFixtures;
 mod dev_choose_location;
+mod dev_clipboard;
 mod dev_location;
 mod dev_media;
 mod dev_network;
@@ -667,6 +668,7 @@ include!("lib_modules/simulator_dispatch.rs");
 include!("lib_modules/simulator_media.rs");
 include!("lib_modules/simulator_scan.rs");
 include!("lib_modules/simulator_location.rs");
+include!("lib_modules/simulator_clipboard.rs");
 include!("lib_modules/simulator_location_updates.rs");
 include!("lib_modules/simulator_choose_location.rs");
 
@@ -934,6 +936,9 @@ const fn engine_feature(engine: EngineKind) -> &'static str {
 #[cfg(test)]
 #[path = "dev_choose_location_tests.rs"]
 mod dev_choose_location_tests;
+#[cfg(test)]
+#[path = "dev_clipboard_tests.rs"]
+mod dev_clipboard_tests;
 #[cfg(test)]
 #[path = "dev_location_tests.rs"]
 mod dev_location_tests;

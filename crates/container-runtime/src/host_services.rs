@@ -587,6 +587,14 @@ impl HostApiProvider for DelegatingProvider {
         self.fallback.location_updates_active()
     }
 
+    fn clipboard_text(&self) -> String {
+        self.fallback.clipboard_text()
+    }
+
+    fn replace_clipboard(&mut self, text: String) -> Result<(), ProviderError> {
+        self.fallback.replace_clipboard(text)
+    }
+
     fn call(
         &mut self,
         name: &str,

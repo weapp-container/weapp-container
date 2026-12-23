@@ -149,6 +149,20 @@ impl HostApiProvider for SandboxProvider {
         self.device.location_updates
     }
 
+    fn clipboard_text(&self) -> String {
+        self.clipboard.clone()
+    }
+
+    fn replace_clipboard(&mut self, text: String) -> Result<(), ProviderError> {
+        if text.len() > 8192 {
+            return Err(ProviderError::invalid(
+                "clipboard data must be at most 8192 bytes",
+            ));
+        }
+        self.clipboard = text;
+        Ok(())
+    }
+
     fn call(
         &mut self,
         name: &str,

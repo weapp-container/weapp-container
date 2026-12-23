@@ -205,6 +205,14 @@ impl HostApiProvider for PluginHostProvider {
         self.fallback.location_updates_active()
     }
 
+    fn clipboard_text(&self) -> String {
+        self.fallback.clipboard_text()
+    }
+
+    fn replace_clipboard(&mut self, text: String) -> Result<(), ProviderError> {
+        self.fallback.replace_clipboard(text)
+    }
+
     fn start_call(
         &mut self,
         name: &str,

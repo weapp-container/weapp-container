@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话在开始定位更新后，把模拟位置交给页面的位置变化回调。",
-      "reviewedChineseSha256": "2a050ef389de05d996cdcde415ab3f9b3e64e3af0b2c9a574443590a64e87b10",
+      "reviewedChineseSummary": "开发会话可以查看并写入剪贴板，页面随后的读取会得到这段文本。",
+      "reviewedChineseSha256": "8f9391f1d5b3e5224993b2974e16f5e4fd454d606f071e99e0c4e368fe9e8128",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话开始定位更新后，把模拟位置交给页面回调，并在状态里标出更新是否进行中。",
-      "reviewedChineseSha256": "fd07dfdec8b10ab50e90a750aeb11748b23547baf4e152585f517d5cf5961730",
+      "reviewedChineseSummary": "开发会话发布剪贴板，并接受不超过 8192 字节的写入。",
+      "reviewedChineseSha256": "6a4df3f14099dad4689275ba526ce39d92a7ee3fb93c483508e440c3a3da7ed4",
       "legacyHeadingIds": []
     },
     {

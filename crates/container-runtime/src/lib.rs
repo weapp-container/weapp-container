@@ -796,6 +796,7 @@ impl fmt::Debug for Session {
 mod event_module_helpers;
 mod navigation_host_helpers;
 mod render_helpers;
+mod session_clipboard;
 mod session_dispatch;
 mod session_effects;
 mod session_engine;

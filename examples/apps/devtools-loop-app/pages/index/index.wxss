@@ -83,10 +83,14 @@
   top: 458px;
 }
 
+.clipboard {
+  top: 492px;
+}
+
 .transfer-status {
   position: absolute;
   left: 24px;
-  top: 496px;
+  top: 528px;
   display: block;
   width: 280px;
   color: #17324d;

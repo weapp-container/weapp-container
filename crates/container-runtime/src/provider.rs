@@ -291,6 +291,16 @@ pub trait HostApiProvider: Send {
         false
     }
 
+    /// Current text returned by `wx.getClipboardData`.
+    fn clipboard_text(&self) -> String {
+        String::new()
+    }
+
+    /// Replace the text returned by `wx.getClipboardData`.
+    fn replace_clipboard(&mut self, _text: String) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("clipboard is unavailable"))
+    }
+
     /// Apply a page navigation-bar title through the host UI boundary.  The
     /// session owns the page instance and persists the title in its page
     /// stack; providers own native presentation and permission/deadline

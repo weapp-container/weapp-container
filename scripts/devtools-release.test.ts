@@ -367,6 +367,19 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
       response.end(JSON.stringify({ ok: true, queued: true }))
       return
     }
+    if (request.method === 'POST' && request.url === '/api/clipboard') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (typeof body.data !== 'string') {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ ok: false, error: 'clipboard request requires data' }))
+        return
+      }
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
     if (request.method === 'POST' && request.url === '/api/location') {
       response.writeHead(202, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ ok: true, queued: true }))
@@ -403,6 +416,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         chooseLocation: { callId: 'choice-1', name: 'wx.chooseLocation', latitude: 31.2304, longitude: 121.4737 },
         openedLocation: { latitude: 31.2304, longitude: 121.4737, scale: 16, name: 'Bund', address: 'Zhongshan East 1st Road' },
         locationUpdates: true,
+        clipboard: { data: 'devtools-clipboard' },
         sessionId: 'session-fixture',
       }))
       return
@@ -466,6 +480,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.chooseLocation.callId, 'choice-1')
   assert.equal(diagnostics.openedLocation.name, 'Bund')
   assert.equal(diagnostics.locationUpdates, true)
+  assert.equal(diagnostics.clipboard.data, 'devtools-clipboard')
   assert.equal(diagnostics.sessionId, 'session-fixture')
   const media = await api('/api/preview/media', { callId: 'media-1', cancel: true })
   assert.equal(media.status, 200)
@@ -473,6 +488,12 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   const scan = await api('/api/preview/scan', { callId: 'scan-1', cancel: true })
   assert.equal(scan.status, 200)
   assert.equal((await scan.json()).ok, true)
+  const clipboard = await api('/api/preview/clipboard', { data: 'from-launcher' })
+  assert.equal(clipboard.status, 200)
+  assert.equal((await clipboard.json()).ok, true)
+  const invalidClipboard = await api('/api/preview/clipboard', { data: 1 })
+  assert.equal(invalidClipboard.status, 400)
+  assert.equal((await invalidClipboard.json()).error, 'clipboard request requires data')
   const location = await api('/api/preview/location', { latitude: 31.2304, longitude: 121.4737 })
   assert.equal(location.status, 200)
   assert.equal((await location.json()).ok, true)

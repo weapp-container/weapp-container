@@ -114,6 +114,8 @@ pub(super) fn network_pack(page_js: &str) -> PathBuf {
         "wx.stopLocationUpdate",
         "wx.onLocationChange",
         "wx.offLocationChange",
+        "wx.setClipboardData",
+        "wx.getClipboardData",
     ] {
         manifest
             .capabilities

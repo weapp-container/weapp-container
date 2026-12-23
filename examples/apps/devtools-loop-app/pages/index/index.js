@@ -137,6 +137,33 @@ Page({
       }
     })
   },
+  onClipboard() {
+    if (this.clipboardWritten) {
+      wx.getClipboardData({
+        success: (res) => {
+          this.setData({ transferStatus: 'Clipboard: ' + (res.data || '') })
+          console.log('clipboard', res.data)
+        },
+        fail: (error) => {
+          this.setData({ transferStatus: error.errMsg || 'getClipboardData failed' })
+          console.log('getClipboardData failed', error.errMsg || error.message)
+        }
+      })
+      return
+    }
+    wx.setClipboardData({
+      data: 'devtools-clipboard',
+      success: () => {
+        this.clipboardWritten = true
+        this.setData({ transferStatus: 'Clipboard: devtools-clipboard' })
+        console.log('setClipboardData', 'devtools-clipboard')
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'setClipboardData failed' })
+        console.log('setClipboardData failed', error.errMsg || error.message)
+      }
+    })
+  },
   onScanCode() {
     wx.scanCode({
       timeout: 120000,

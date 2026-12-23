@@ -114,7 +114,8 @@ fn run_game_web(
             apply_web_media_requests(&mut simulator, &handle);
             apply_web_scan_requests(&mut simulator, &handle);
             apply_web_choose_location_requests(&mut simulator, &handle);
-            let location_applied = apply_web_location_requests(&mut simulator, &handle);
+            let location_applied = apply_web_location_requests(&mut simulator, &handle)
+                | apply_web_clipboard_requests(&mut simulator, &handle);
             let mut handled_bridge = false;
             for request in handle.take_fenced_bridge_requests() {
                 handled_bridge = true;
@@ -382,6 +383,20 @@ fn apply_web_choose_location_requests(
     }
 }
 
+fn apply_web_clipboard_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) -> bool {
+    let mut applied = false;
+    for body in handle.take_clipboard_requests() {
+        applied = true;
+        if let Err(error) = simulator.apply_clipboard_request(&body) {
+            publish_diagnostic(handle, 0, "clipboard", "CLIPBOARD_FAILED", error.to_string());
+        }
+    }
+    applied
+}
+
 fn apply_web_location_requests(
     simulator: &mut Simulator,
     handle: &container_simulator::web::WebSurfaceHandle,
@@ -406,7 +421,8 @@ fn dispatch_web_requests(
         apply_web_media_requests(simulator, handle);
         apply_web_scan_requests(simulator, handle);
         apply_web_choose_location_requests(simulator, handle);
-        location_applied = apply_web_location_requests(simulator, handle);
+        location_applied = apply_web_location_requests(simulator, handle)
+            | apply_web_clipboard_requests(simulator, handle);
     }
     let mut has_errors = false;
     let requests = handle.take_fenced_bridge_requests();
