@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { buildDebRoot, createDmg, debianPackageVersion, msiProductCode, msiProductVersion, renderDebControl, renderMsiSource, validateInstallerSigningEnvironment } from './lib/devtools-installers.ts'
 import { collectLicenses, copyCompiler, createArchive, extractArchive, packageDevtools } from './package-devtools-release.ts'
-import { createLauncher, normalizeLaunchQuery, normalizeNavigateAction, normalizeStorageAction, normalizeStorageKey, parseStorageValue, simulatorArguments } from './devtools-launcher.ts'
+import { createLauncher, normalizeLaunchQuery, normalizeNavigateAction, normalizePageDataAction, normalizePageDataPath, normalizeStorageAction, normalizeStorageKey, parseStorageValue, readPageDataPath, simulatorArguments } from './devtools-launcher.ts'
 import { canonicalUpdatePayload, checkForUpdate, verifyUpdateManifest } from './lib/devtools-update.ts'
 import { emptyLauncherState, loadLauncherState, rememberProject, saveLauncherState } from './lib/devtools-launcher-state.ts'
 import { inspectProject } from './devtools-compatibility.ts'
@@ -70,6 +70,12 @@ test('simulator CLI arguments keep paths with spaces as one argument', () => {
   assert.equal(parseStorageValue('"text"'), 'text')
   assert.equal(parseStorageValue('hello'), 'hello')
   assert.deepEqual(parseStorageValue('{"ok":true}'), { ok: true })
+  assert.equal(normalizePageDataAction('set'), 'set')
+  assert.throws(() => normalizePageDataAction('clear'), /页面数据只支持写入或删除/)
+  assert.equal(normalizePageDataPath(' user.name '), 'user.name')
+  assert.equal(normalizePageDataPath('items[1].title'), 'items[1].title')
+  assert.throws(() => normalizePageDataPath('items..title'), /页面数据路径无效/)
+  assert.equal(readPageDataPath({ items: [{ title: 'A' }] }, 'items[0].title'), 'A')
 })
 
 test('direct DevTools CLI forwards the dev subcommand and host fixture path', { skip: process.platform === 'win32' }, async t => {
@@ -135,6 +141,8 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.match(launcherHtml, /运行诊断/)
   assert.match(launcherHtml, /控制台/)
   assert.match(launcherHtml, /页面数据/)
+  assert.match(launcherHtml, /id="setPageData"/)
+  assert.match(launcherHtml, /id="deletePageData"/)
   assert.match(launcherHtml, /本地存储/)
   assert.match(launcherHtml, /id="setStorage"/)
   assert.match(launcherHtml, /id="removeStorage"/)
@@ -540,6 +548,90 @@ test('launcher opens a declared page through the Web Player bridge', async t => 
   const ordinaryTab = await api('/api/preview/navigate', { route: 'pages/detail/index', action: 'switchTab' })
   assert.equal(ordinaryTab.status, 400)
   assert.match((await ordinaryTab.json()).error, /tabBar 页面/)
+  await api('/api/stop', {})
+})
+
+test('launcher writes and deletes current page data through the player bridge', async t => {
+  const directory = await temporaryDirectory(t)
+  const installRoot = join(directory, 'DevTools Bundle')
+  const project = join(directory, 'Example Mini Program')
+  const simulatorExecutable = process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator'
+  await mkdir(join(installRoot, 'scripts'), { recursive: true })
+  await mkdir(join(installRoot, 'bin'), { recursive: true })
+  await mkdir(project)
+  await writeFile(join(installRoot, 'scripts/devtools-launcher.html'), await readFile(resolve(process.cwd(), 'scripts/devtools-launcher.html'), 'utf8'))
+  await writeFile(join(installRoot, 'bin', simulatorExecutable), 'fixture')
+  await chmod(join(installRoot, 'bin', simulatorExecutable), 0o755)
+  await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'fixture' }))
+  await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
+  await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
+
+  const pageData = { id: '1', path: 'pages/index/index', query: {}, data: { count: 0, message: 'ready' } }
+  const bridgeCalls = []
+  const preview = createServer((request, response) => {
+    if (request.method === 'GET' && request.url === '/api/state') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ status: 'ready', route: 'pages/index/index', sessionId: 'session-page-data', pageData }))
+      return
+    }
+    if (request.method === 'POST' && request.url === '/api/bridge') {
+      const chunks = []
+      request.on('data', chunk => chunks.push(chunk))
+      request.on('end', () => {
+        const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        bridgeCalls.push(envelope)
+        const patch = envelope.payload?.patches?.[0]
+        if (envelope.op === 'data.patch.batch' && patch?.op === 'set') pageData.data[patch.path] = patch.value
+        if (envelope.op === 'data.patch.batch' && patch?.op === 'delete') delete pageData.data[patch.path]
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ queued: true }))
+      })
+      return
+    }
+    response.writeHead(404)
+    response.end()
+  })
+  await new Promise(resolveListen => preview.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => new Promise(resolveClose => preview.close(resolveClose)))
+  const previewUrl = `http://127.0.0.1:${preview.address().port}`
+
+  let page
+  const launcher = await createLauncher({
+    installRoot,
+    statePath: join(directory, 'launcher-state.json'),
+    openBrowser: value => { page = value },
+    spawnProcess: () => {
+      const child = new FakeChild()
+      setImmediate(() => child.stdout.write(`weapp-simulator: web surface ${previewUrl}\n`))
+      return child
+    },
+  })
+  t.after(() => launcher.close())
+  const pageUrl = new URL(page)
+  const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
+  const api = async (path, body) => fetch(new URL(path, pageUrl), {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  const idle = await api('/api/preview/page-data', { action: 'set', path: 'count', value: '4' })
+  assert.equal(idle.status, 409)
+  await api('/api/start', { project, surface: 'web' })
+  await new Promise(resolveWait => setTimeout(resolveWait, 20))
+  const written = await api('/api/preview/page-data', { action: 'set', path: 'count', value: '4' })
+  assert.equal(written.status, 200, await written.clone().text())
+  assert.equal((await written.json()).pageData.data.count, 4)
+  assert.equal(bridgeCalls[0].sessionId, 'session-page-data')
+  assert.equal(bridgeCalls[0].op, 'data.patch.batch')
+  assert.equal(bridgeCalls[0].payload.pageId, 1)
+  assert.deepEqual(bridgeCalls[0].payload.patches, [{ path: 'count', op: 'set', value: 4 }])
+  const deleted = await api('/api/preview/page-data', { action: 'delete', path: 'count' })
+  assert.equal(deleted.status, 200, await deleted.clone().text())
+  assert.equal((await deleted.json()).pageData.data.count, undefined)
+  assert.equal(bridgeCalls.at(-1).payload.patches[0].op, 'delete')
+  const badPath = await api('/api/preview/page-data', { action: 'set', path: 'items..title', value: '1' })
+  assert.equal(badPath.status, 400)
   await api('/api/stop', {})
 })
 

@@ -100,6 +100,39 @@ export function parseStorageValue(value) {
   }
 }
 
+const PAGE_DATA_ACTIONS = new Set(['set', 'delete'])
+
+export function normalizePageDataAction(value) {
+  if (typeof value !== 'string' || !PAGE_DATA_ACTIONS.has(value)) {
+    throw new Error('页面数据只支持写入或删除')
+  }
+  return value
+}
+
+export function normalizePageDataPath(value) {
+  if (typeof value !== 'string') throw new Error('页面数据路径不能为空')
+  const path = value.trim()
+  if (!path || path.length > 256 || path.startsWith('.') || path.endsWith('.') || path.includes('..')) {
+    throw new Error('页面数据路径无效')
+  }
+  if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(path) && !/^[A-Za-z_$][\w$]*\[\d+\](?:\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(path)) {
+    throw new Error('页面数据路径无效')
+  }
+  return path
+}
+
+export function readPageDataPath(data, path) {
+  const tokens = path.match(/[A-Za-z_$][\w$]*|\[\d+\]/g) ?? []
+  let current = data
+  for (const token of tokens) {
+    if (current == null || typeof current !== 'object') return undefined
+    const key = token.startsWith('[') ? Number(token.slice(1, -1)) : token
+    if (!Object.hasOwn(current, key)) return undefined
+    current = current[key]
+  }
+  return current
+}
+
 async function readPreviewJson(previewUrl, path, init = {}) {
   const preview = await fetch(new URL(path, previewUrl), {
     cache: 'no-store',
@@ -125,7 +158,7 @@ async function waitForPreview(previewUrl, predicate, timeoutMs = 4000, timeoutLa
   throw new Error(`${timeoutLabel}：${last?.route ?? '未知路由'}`)
 }
 
-async function callPreviewApi(previewUrl, sessionId, payload, requestId) {
+async function callPreviewBridge(previewUrl, sessionId, op, payload, requestId) {
   return readPreviewJson(previewUrl, '/api/bridge', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -134,10 +167,14 @@ async function callPreviewApi(previewUrl, sessionId, payload, requestId) {
       sessionId,
       requestId,
       kind: 'request',
-      op: 'api.call',
+      op,
       payload,
     }),
   })
+}
+
+async function callPreviewApi(previewUrl, sessionId, payload, requestId) {
+  return callPreviewBridge(previewUrl, sessionId, 'api.call', payload, requestId)
 }
 
 function storageHasKey(storage, key) {
@@ -606,6 +643,33 @@ export async function createLauncher({
         const actionLabel = action === 'clear' ? '清空本地存储' : action === 'remove' ? `删除存储 ${key}` : `写入存储 ${key}`
         addLog(`已${actionLabel}`)
         return sendJson(response, 200, { storage: after.storage ?? null })
+      }
+      if (url.pathname === '/api/preview/page-data' && request.method === 'POST') {
+        if (!previewUrl || childKind !== 'player' || !childRunning(child)) {
+          return sendJson(response, 409, { error: '修改页面数据需要正在运行的 Player' })
+        }
+        if (preflight?.compileType === 'game') throw new Error('小游戏没有页面数据')
+        const input = await readJson(request)
+        const action = normalizePageDataAction(input.action)
+        const path = normalizePageDataPath(input.path)
+        const value = action === 'set' ? parseStorageValue(input.value) : undefined
+        const before = await readPreviewJson(previewUrl, '/api/state')
+        if (typeof before.sessionId !== 'string' || !before.sessionId) {
+          throw new Error('预览会话尚未就绪')
+        }
+        const pageId = Number(before.pageData?.id)
+        if (!Number.isSafeInteger(pageId) || pageId <= 0) throw new Error('当前页面尚未就绪')
+        await callPreviewBridge(previewUrl, before.sessionId, 'data.patch.batch', {
+          pageId,
+          patches: [action === 'delete' ? { path, op: 'delete' } : { path, op: 'set', value }],
+        }, `devtools-page-data-${Date.now()}`)
+        const after = await waitForPreview(previewUrl, state => {
+          const current = readPageDataPath(state.pageData?.data, path)
+          if (action === 'delete') return current === undefined
+          return JSON.stringify(current) === JSON.stringify(value)
+        }, 4000, '等待页面数据更新超时')
+        addLog(action === 'delete' ? `已删除页面数据 ${path}` : `已写入页面数据 ${path}`)
+        return sendJson(response, 200, { pageData: after.pageData ?? null })
       }
       sendJson(response, 404, { error: 'Not found' })
     } catch (error) {

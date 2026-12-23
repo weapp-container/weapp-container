@@ -41,8 +41,8 @@
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     #runtimeConsole { height: 140px; }
     #pageData, #storageState { height: 220px; }
-    .storage-edit { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
-    .storage-edit input { flex: 1; min-width: 120px; height: 36px; border: 1px solid #aab5be; border-radius: 4px; padding: 0 10px; }
+    .storage-edit, .data-edit { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+    .storage-edit input, .data-edit input { flex: 1; min-width: 120px; height: 36px; border: 1px solid #aab5be; border-radius: 4px; padding: 0 10px; }
     #pageStack { height: 420px; }
     @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } #previewFrame { height: 640px; } }
     @media (max-width: 540px) { main { margin: 24px auto; } header { align-items: start; flex-direction: column; gap: 4px; } .path-row, .recent-row, .options { align-items: stretch; flex-direction: column; } .actions { justify-content: flex-end; } }
@@ -86,6 +86,12 @@
     <h2>页面栈</h2>
     <pre id="pageStack" aria-live="polite"></pre>
     <h2>页面数据</h2>
+    <div class="data-edit">
+      <input id="pageDataPath" type="text" autocomplete="off" placeholder="数据路径，例如 count" disabled>
+      <input id="pageDataValue" type="text" autocomplete="off" placeholder="JSON 值，例如 1 或 &quot;text&quot;" disabled>
+      <button id="setPageData" type="button" disabled>写入</button>
+      <button id="deletePageData" type="button" disabled>删除</button>
+    </div>
     <pre id="pageData" aria-live="polite"></pre>
     <h2>本地存储</h2>
     <div class="storage-edit">
@@ -137,6 +143,10 @@
     const runtimeConsole = document.querySelector('#console')
     const runtimeLogs = document.querySelector('#runtimeConsole')
     const pageData = document.querySelector('#pageData')
+    const pageDataPath = document.querySelector('#pageDataPath')
+    const pageDataValue = document.querySelector('#pageDataValue')
+    const setPageData = document.querySelector('#setPageData')
+    const deletePageData = document.querySelector('#deletePageData')
     const storageState = document.querySelector('#storageState')
     const storageKey = document.querySelector('#storageKey')
     const storageValue = document.querySelector('#storageValue')
@@ -204,6 +214,11 @@
         redirectPage.disabled = !canNavigate
         switchTab.disabled = !canNavigate
         navigateBack.disabled = !canNavigate
+        const canEditPageData = state.running && state.previewUrl && !state.stopping && !game
+        pageDataPath.disabled = !canEditPageData
+        pageDataValue.disabled = !canEditPageData
+        setPageData.disabled = !canEditPageData
+        deletePageData.disabled = !canEditPageData
         const canEditStorage = state.running && state.previewUrl && !state.stopping
         storageKey.disabled = !canEditStorage
         storageValue.disabled = !canEditStorage
@@ -338,6 +353,15 @@
         await refresh()
       } catch (error) { message.textContent = error.message }
     }
+    async function editPageData(body) {
+      message.textContent = ''
+      try {
+        await api('/api/preview/page-data', body)
+        await refresh()
+      } catch (error) { message.textContent = error.message }
+    }
+    setPageData.addEventListener('click', () => editPageData({ action: 'set', path: pageDataPath.value, value: pageDataValue.value }))
+    deletePageData.addEventListener('click', () => editPageData({ action: 'delete', path: pageDataPath.value }))
     setStorage.addEventListener('click', () => editStorage({ action: 'set', key: storageKey.value, value: storageValue.value }))
     removeStorage.addEventListener('click', () => editStorage({ action: 'remove', key: storageKey.value }))
     clearStorage.addEventListener('click', () => editStorage({ action: 'clear' }))
