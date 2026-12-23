@@ -415,7 +415,7 @@ mod tests {
         let height = 6;
         let stride = width * 4;
         let mut pixels = vec![0; (stride * height) as usize];
-        for pixel in pixels.chunks_exact_mut(4) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel.copy_from_slice(&[10, 20, 30, 255]);
         }
         RenderSnapshot {

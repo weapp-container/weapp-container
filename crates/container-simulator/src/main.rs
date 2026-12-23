@@ -5,7 +5,10 @@ use container_render_skia::PageRenderMode;
 
 #[cfg(feature = "desktop-window")]
 mod desktop;
-#[cfg(any(feature = "desktop-window", all(test, feature = "quickjs-native")))]
+#[cfg(any(
+    feature = "desktop-window",
+    all(test, feature = "quickjs-native", feature = "skia-raster")
+))]
 mod desktop_chrome;
 #[cfg(any(feature = "desktop-window", all(test, feature = "quickjs-native")))]
 mod desktop_mouse;
