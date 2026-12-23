@@ -145,6 +145,10 @@ impl HostApiProvider for SandboxProvider {
         Ok(())
     }
 
+    fn current_network_type(&self) -> NetworkType {
+        self.device.network_type
+    }
+
     fn location_updates_active(&self) -> bool {
         self.device.location_updates
     }

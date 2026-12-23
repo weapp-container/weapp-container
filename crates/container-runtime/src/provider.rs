@@ -286,6 +286,11 @@ pub trait HostApiProvider: Send {
         Ok(())
     }
 
+    /// Current value returned by `wx.getNetworkType`.
+    fn current_network_type(&self) -> NetworkType {
+        NetworkType::Wifi
+    }
+
     /// Report whether `wx.startLocationUpdate` is currently active.
     fn location_updates_active(&self) -> bool {
         false

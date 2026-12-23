@@ -812,6 +812,7 @@ fn scan_and_location_updates_use_explicit_permissions_and_stable_results() {
     assert!(!provider.location_updates_active());
     provider.replace_clipboard("from-launcher".into()).unwrap();
     assert_eq!(provider.clipboard_text(), "from-launcher");
+    assert_eq!(provider.device_state().network_type, NetworkType::Wifi);
     assert_eq!(
         provider
             .call("wx.getClipboardData", &Map::new(), &context)

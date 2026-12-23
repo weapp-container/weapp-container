@@ -137,6 +137,25 @@ Page({
       }
     })
   },
+  onNetworkStatus() {
+    if (!this.networkListening) {
+      this.networkListening = true
+      wx.onNetworkStatusChange((res) => {
+        this.setData({ transferStatus: 'Network: ' + res.networkType })
+        console.log('networkStatus', res.networkType)
+      })
+    }
+    wx.getNetworkType({
+      success: (res) => {
+        this.setData({ transferStatus: 'Network: ' + res.networkType })
+        console.log('getNetworkType', res.networkType)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'getNetworkType failed' })
+        console.log('getNetworkType failed', error.errMsg || error.message)
+      }
+    })
+  },
   onClipboard() {
     if (this.clipboardWritten) {
       wx.getClipboardData({

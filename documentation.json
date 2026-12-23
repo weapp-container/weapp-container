@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话可以查看并写入剪贴板，页面随后的读取会得到这段文本。",
-      "reviewedChineseSha256": "8f9391f1d5b3e5224993b2974e16f5e4fd454d606f071e99e0c4e368fe9e8128",
+      "reviewedChineseSummary": "开发会话可以查看并切换模拟网络类型，页面会收到网络状态变化。",
+      "reviewedChineseSha256": "1cff4596345d4e967194ccfbd79adce682fce487fef5117afc6cc325c1b66cef",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话发布剪贴板，并接受不超过 8192 字节的写入。",
-      "reviewedChineseSha256": "6a4df3f14099dad4689275ba526ce39d92a7ee3fb93c483508e440c3a3da7ed4",
+      "reviewedChineseSummary": "开发会话发布网络状态，并接受模拟网络类型切换。",
+      "reviewedChineseSha256": "712f3c3fc8ddbe63279e21ffad7881b0ff7f0580bfb5cc7f1495dd8a15471276",
       "legacyHeadingIds": []
     },
     {

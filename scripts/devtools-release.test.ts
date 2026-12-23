@@ -367,6 +367,19 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
       response.end(JSON.stringify({ ok: true, queued: true }))
       return
     }
+    if (request.method === 'POST' && request.url === '/api/network-status') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (body.networkType === 'ethernet') {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ ok: false, error: 'wx.getNetworkType networkType must be wifi, 5g, 4g, 3g, 2g, unknown, or none' }))
+        return
+      }
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
     if (request.method === 'POST' && request.url === '/api/clipboard') {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
@@ -417,6 +430,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         openedLocation: { latitude: 31.2304, longitude: 121.4737, scale: 16, name: 'Bund', address: 'Zhongshan East 1st Road' },
         locationUpdates: true,
         clipboard: { data: 'devtools-clipboard' },
+        networkStatus: { networkType: 'wifi', isConnected: true },
         sessionId: 'session-fixture',
       }))
       return
@@ -481,6 +495,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.openedLocation.name, 'Bund')
   assert.equal(diagnostics.locationUpdates, true)
   assert.equal(diagnostics.clipboard.data, 'devtools-clipboard')
+  assert.equal(diagnostics.networkStatus.networkType, 'wifi')
   assert.equal(diagnostics.sessionId, 'session-fixture')
   const media = await api('/api/preview/media', { callId: 'media-1', cancel: true })
   assert.equal(media.status, 200)
@@ -488,6 +503,12 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   const scan = await api('/api/preview/scan', { callId: 'scan-1', cancel: true })
   assert.equal(scan.status, 200)
   assert.equal((await scan.json()).ok, true)
+  const networkStatus = await api('/api/preview/network-status', { networkType: 'none' })
+  assert.equal(networkStatus.status, 200)
+  assert.equal((await networkStatus.json()).ok, true)
+  const invalidNetwork = await api('/api/preview/network-status', { networkType: 'ethernet' })
+  assert.equal(invalidNetwork.status, 400)
+  assert.equal((await invalidNetwork.json()).error, 'wx.getNetworkType networkType must be wifi, 5g, 4g, 3g, 2g, unknown, or none')
   const clipboard = await api('/api/preview/clipboard', { data: 'from-launcher' })
   assert.equal(clipboard.status, 200)
   assert.equal((await clipboard.json()).ok, true)

@@ -87,6 +87,10 @@ impl HostApiProvider for DevNetworkProvider {
         self.sandbox.update_network_type(network_type)
     }
 
+    fn current_network_type(&self) -> NetworkType {
+        self.sandbox.current_network_type()
+    }
+
     fn location_updates_active(&self) -> bool {
         self.sandbox.location_updates_active()
     }

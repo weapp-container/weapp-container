@@ -804,6 +804,7 @@ mod session_events;
 mod session_lifecycle;
 mod session_location_events;
 mod session_navigation;
+mod session_network;
 mod session_pages;
 mod session_presentation;
 mod session_provider_files;

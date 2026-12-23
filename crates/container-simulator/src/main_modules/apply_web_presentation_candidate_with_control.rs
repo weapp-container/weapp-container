@@ -578,6 +578,10 @@ fn publish_simulator_report_with_runtime(
             "clipboard".into(),
             json!(simulator.map(|simulator| simulator.clipboard_state())),
         );
+        object.insert(
+            "networkStatus".into(),
+            json!(simulator.map(|simulator| simulator.network_status_state())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle

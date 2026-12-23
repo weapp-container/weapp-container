@@ -75,6 +75,7 @@
 		"wx.getScreenBrightness": "partial",
 		"wx.setScreenBrightness": "partial",
 		"wx.getSystemSetting": "partial",
+		"wx.getNetworkType": "partial",
 		"wx.connectSocket": "partial",
 		"wx.shareAppMessage": "partial",
 		"wx.shareTimeline": "partial",

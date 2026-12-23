@@ -583,6 +583,10 @@ impl HostApiProvider for DelegatingProvider {
         self.fallback.update_network_type(value)
     }
 
+    fn current_network_type(&self) -> NetworkType {
+        self.fallback.current_network_type()
+    }
+
     fn location_updates_active(&self) -> bool {
         self.fallback.location_updates_active()
     }

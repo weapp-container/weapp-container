@@ -149,6 +149,19 @@
       <textarea id="clipboardData" rows="3" placeholder="剪贴板文本"></textarea>
       <button id="clipboardSubmit" type="button">写入剪贴板</button>
     </div>
+    <h2>网络状态</h2>
+    <div id="networkStatusPanel" hidden>
+      <select id="networkType">
+        <option value="wifi">wifi</option>
+        <option value="5g">5g</option>
+        <option value="4g">4g</option>
+        <option value="3g">3g</option>
+        <option value="2g">2g</option>
+        <option value="unknown">unknown</option>
+        <option value="none">none</option>
+      </select>
+      <button id="networkStatusSubmit" type="button">设置网络</button>
+    </div>
     <h2>网络</h2>
     <div id="networkState" aria-live="polite"></div>
     <pre id="networkDetail" hidden></pre>
@@ -233,7 +246,12 @@
     const clipboardPanel = document.querySelector('#clipboardPanel')
     const clipboardData = document.querySelector('#clipboardData')
     const clipboardSubmit = document.querySelector('#clipboardSubmit')
+    const networkStatusPanel = document.querySelector('#networkStatusPanel')
+    const networkType = document.querySelector('#networkType')
+    const networkStatusSubmit = document.querySelector('#networkStatusSubmit')
     let selectedNetwork = ''
+    let networkStatusDirty = false
+    let pendingNetworkType = null
     let locationDirty = false
     let clipboardDirty = false
     let pendingClipboard = null
@@ -363,6 +381,7 @@
           renderOpenedLocation(previewState.available ? previewState.openedLocation : null)
           locationUpdates.hidden = !(previewState.available && previewState.locationUpdates)
           renderClipboard(previewState.available ? previewState.clipboard : null)
+          renderNetworkStatus(previewState.available ? previewState.networkStatus : null)
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
@@ -376,6 +395,7 @@
           renderChooseLocation(null)
           renderOpenedLocation(null)
           renderClipboard(null)
+          renderNetworkStatus(null)
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }
@@ -513,6 +533,28 @@
         return
       }
       if (document.activeElement !== clipboardData) clipboardData.value = data
+    }
+    function renderNetworkStatus(status) {
+      networkStatusPanel.hidden = !status
+      if (!status) return
+      const value = typeof status.networkType === 'string' ? status.networkType : 'wifi'
+      if (pendingNetworkType !== null) {
+        if (value === pendingNetworkType) {
+          pendingNetworkType = null
+          networkStatusDirty = false
+        } else {
+          return
+        }
+      } else if (networkStatusDirty) {
+        return
+      }
+      if (document.activeElement !== networkType) networkType.value = value
+    }
+    async function submitNetworkStatus() {
+      pendingNetworkType = networkType.value
+      await api('/api/preview/network-status', { networkType: networkType.value })
+      message.textContent = ''
+      await refresh()
     }
     async function submitClipboard() {
       pendingClipboard = clipboardData.value
@@ -653,6 +695,8 @@
     locationSubmit.addEventListener('click', () => submitLocation().catch(error => { message.textContent = error.message }))
     clipboardData.addEventListener('input', () => { clipboardDirty = true })
     clipboardSubmit.addEventListener('click', () => submitClipboard().catch(error => { message.textContent = error.message }))
+    networkType.addEventListener('change', () => { networkStatusDirty = true })
+    networkStatusSubmit.addEventListener('click', () => submitNetworkStatus().catch(error => { message.textContent = error.message }))
     for (const input of [chooseLocationName, chooseLocationAddress, chooseLocationLatitude, chooseLocationLongitude]) {
       input.addEventListener('input', () => { chooseLocationDirty = true })
     }

@@ -87,10 +87,14 @@
   top: 492px;
 }
 
+.network-status {
+  top: 526px;
+}
+
 .transfer-status {
   position: absolute;
   left: 24px;
-  top: 528px;
+  top: 562px;
   display: block;
   width: 280px;
   color: #17324d;

@@ -282,6 +282,7 @@ mod dev_location;
 mod dev_media;
 mod dev_network;
 mod dev_network_socket;
+mod dev_network_status;
 mod dev_network_transfer;
 mod dev_scan;
 use dev_network::{DevNetworkProvider, DevNetworkRuntime};
@@ -669,6 +670,7 @@ include!("lib_modules/simulator_media.rs");
 include!("lib_modules/simulator_scan.rs");
 include!("lib_modules/simulator_location.rs");
 include!("lib_modules/simulator_clipboard.rs");
+include!("lib_modules/simulator_network_status.rs");
 include!("lib_modules/simulator_location_updates.rs");
 include!("lib_modules/simulator_choose_location.rs");
 
@@ -945,6 +947,9 @@ mod dev_location_tests;
 #[cfg(test)]
 #[path = "dev_location_update_tests.rs"]
 mod dev_location_update_tests;
+#[cfg(test)]
+#[path = "dev_network_status_tests.rs"]
+mod dev_network_status_tests;
 #[cfg(test)]
 #[path = "dev_network_tests.rs"]
 mod dev_network_tests;

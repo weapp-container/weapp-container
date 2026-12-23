@@ -63,6 +63,7 @@ let __container_capabilities = {
   "wx.getScreenBrightness": "partial",
   "wx.setScreenBrightness": "partial",
   "wx.getSystemSetting": "partial",
+  "wx.getNetworkType": "partial",
   "wx.connectSocket": "partial",
   "wx.shareAppMessage": "partial", "wx.shareTimeline": "partial",
   "wx.setStorage": "partial", "wx.setStorageSync": "partial",
