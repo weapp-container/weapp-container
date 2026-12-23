@@ -285,6 +285,7 @@ mod dev_network;
 mod dev_network_socket;
 mod dev_network_status;
 mod dev_network_transfer;
+mod dev_permission;
 mod dev_scan;
 use dev_network::{DevNetworkProvider, DevNetworkRuntime};
 
@@ -673,6 +674,7 @@ include!("lib_modules/simulator_location.rs");
 include!("lib_modules/simulator_clipboard.rs");
 include!("lib_modules/simulator_network_status.rs");
 include!("lib_modules/simulator_device.rs");
+include!("lib_modules/simulator_permission.rs");
 include!("lib_modules/simulator_location_updates.rs");
 include!("lib_modules/simulator_choose_location.rs");
 
@@ -958,6 +960,9 @@ mod dev_network_status_tests;
 #[cfg(test)]
 #[path = "dev_network_tests.rs"]
 mod dev_network_tests;
+#[cfg(test)]
+#[path = "dev_permission_tests.rs"]
+mod dev_permission_tests;
 #[cfg(test)]
 #[path = "dev_scan_tests.rs"]
 mod dev_scan_tests;

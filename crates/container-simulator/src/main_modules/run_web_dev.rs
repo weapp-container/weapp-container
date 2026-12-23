@@ -117,7 +117,8 @@ fn run_game_web(
             let location_applied = apply_web_location_requests(&mut simulator, &handle)
                 | apply_web_clipboard_requests(&mut simulator, &handle)
                 | apply_web_network_status_requests(&mut simulator, &handle)
-                | apply_web_device_requests(&mut simulator, &handle);
+                | apply_web_device_requests(&mut simulator, &handle)
+                | apply_web_permission_requests(&mut simulator, &handle);
             let mut handled_bridge = false;
             for request in handle.take_fenced_bridge_requests() {
                 handled_bridge = true;
@@ -399,6 +400,26 @@ fn apply_web_device_requests(
     applied
 }
 
+fn apply_web_permission_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) -> bool {
+    let mut applied = false;
+    for body in handle.take_permission_requests() {
+        applied = true;
+        if let Err(error) = simulator.apply_permission_request(&body) {
+            publish_diagnostic(
+                handle,
+                0,
+                "permission",
+                "PERMISSION_FAILED",
+                error.to_string(),
+            );
+        }
+    }
+    applied
+}
+
 fn apply_web_network_status_requests(
     simulator: &mut Simulator,
     handle: &container_simulator::web::WebSurfaceHandle,
@@ -460,7 +481,8 @@ fn dispatch_web_requests(
         location_applied = apply_web_location_requests(simulator, handle)
             | apply_web_clipboard_requests(simulator, handle)
             | apply_web_network_status_requests(simulator, handle)
-            | apply_web_device_requests(simulator, handle);
+            | apply_web_device_requests(simulator, handle)
+            | apply_web_permission_requests(simulator, handle);
     }
     let mut has_errors = false;
     let requests = handle.take_fenced_bridge_requests();

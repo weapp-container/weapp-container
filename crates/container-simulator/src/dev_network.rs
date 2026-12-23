@@ -37,9 +37,19 @@ pub struct DevNetworkProvider {
 impl DevNetworkProvider {
     pub fn new() -> Self {
         Self {
-            sandbox: SandboxProvider::new(),
+            sandbox: SandboxProvider::new()
+                .grant("location")
+                .grant("photos/camera"),
             location: crate::dev_location::shared_location(),
             opened_location: crate::dev_choose_location::shared_opened_location(),
+        }
+    }
+
+    fn require_permission(&self, permission: &str) -> Result<(), ProviderError> {
+        if self.sandbox.permission_allowed(permission) {
+            Ok(())
+        } else {
+            Err(ProviderError::permission(permission))
         }
     }
 
@@ -103,6 +113,14 @@ impl HostApiProvider for DevNetworkProvider {
         self.sandbox.set_battery(level, charging)
     }
 
+    fn permission_snapshot(&self) -> serde_json::Value {
+        self.sandbox.permission_snapshot()
+    }
+
+    fn set_permission(&mut self, permission: &str, granted: bool) -> Result<(), ProviderError> {
+        self.sandbox.set_permission(permission, granted)
+    }
+
     fn location_updates_active(&self) -> bool {
         self.sandbox.location_updates_active()
     }
@@ -135,31 +153,51 @@ impl HostApiProvider for DevNetworkProvider {
             }
             ProviderStart::Pending
         } else if matches!(name, "wx.chooseImage" | "wx.chooseMedia") {
+            if let Err(error) = self.require_permission("camera") {
+                return ProviderStart::Ready(Err(error));
+            }
             if let Err(error) = crate::dev_media::validate_media_picker(name, payload) {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
         } else if name == "wx.scanCode" {
+            if let Err(error) = self.require_permission("camera") {
+                return ProviderStart::Ready(Err(error));
+            }
             if let Err(error) = crate::dev_scan::validate_scan_code(payload) {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
         } else if name == "wx.getLocation" {
+            if let Err(error) = self.require_permission("location") {
+                return ProviderStart::Ready(Err(error));
+            }
             ProviderStart::Ready(crate::dev_location::location_result(
                 payload,
                 &self.location,
             ))
         } else if name == "wx.chooseLocation" {
+            if let Err(error) = self.require_permission("location") {
+                return ProviderStart::Ready(Err(error));
+            }
             if let Err(error) = crate::dev_choose_location::validate_choose_location(payload) {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
         } else if name == "wx.openLocation" {
+            if let Err(error) = self.require_permission("location") {
+                return ProviderStart::Ready(Err(error));
+            }
             ProviderStart::Ready(crate::dev_choose_location::open_location_result(
                 payload,
                 &self.opened_location,
             ))
         } else if matches!(name, "wx.startLocationUpdate" | "wx.stopLocationUpdate") {
+            if name == "wx.startLocationUpdate" {
+                if let Err(error) = self.require_permission("location") {
+                    return ProviderStart::Ready(Err(error));
+                }
+            }
             ProviderStart::Ready(crate::dev_location::location_update_result(
                 name,
                 payload,

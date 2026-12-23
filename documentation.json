@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话可以查看设备状态，并修改亮度和电量。扫码和选图成功后的控制台输出会保留。",
-      "reviewedChineseSha256": "e5f0b0065bf8d8320817afcfb8138fc0e148a9c538515890b534ef0041efb2c1",
+      "reviewedChineseSummary": "开发会话默认授予定位和相机权限，启动器和 Player 可以查看并拒绝定位、相机、剪贴板、设备和用户信息。",
+      "reviewedChineseSha256": "cd9c4139d7471123cea5e407d354a2c10deecc4f61cc67f0e8c81b72a2921521",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话发布设备状态，并接受亮度和电量修改。扫码和选图成功后的控制台输出会保留。",
-      "reviewedChineseSha256": "6a55bb90170895c1f97b8681165b54013cd50a02819c0a2ad0d8e4424ab7a0ed",
+      "reviewedChineseSummary": "开发会话发布权限状态，并接受授予或拒绝定位、相机、剪贴板、设备和用户信息。",
+      "reviewedChineseSha256": "7c7073cf955ea10198e9f77d68a9f5e6a1c22a45c893549e063d5d14b8f02a6a",
       "legacyHeadingIds": []
     },
     {

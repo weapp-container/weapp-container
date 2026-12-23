@@ -194,6 +194,20 @@ impl HostApiProvider for SandboxProvider {
         Ok(())
     }
 
+    fn permission_snapshot(&self) -> Value {
+        json!({
+            "location": self.permission_allowed("location"),
+            "camera": self.permission_allowed("camera"),
+            "clipboard": self.permission_allowed("clipboard"),
+            "device": self.permission_allowed("device"),
+            "profile": self.permission_allowed("profile"),
+        })
+    }
+
+    fn set_permission(&mut self, permission: &str, granted: bool) -> Result<(), ProviderError> {
+        self.set_named_permission(permission, granted)
+    }
+
     fn location_updates_active(&self) -> bool {
         self.device.location_updates
     }

@@ -312,6 +312,22 @@ pub trait HostApiProvider: Send {
         Err(ProviderError::invalid("battery is unavailable"))
     }
 
+    /// Current grants for location, camera, clipboard, device, and profile.
+    fn permission_snapshot(&self) -> Value {
+        json!({
+            "location": false,
+            "camera": false,
+            "clipboard": true,
+            "device": true,
+            "profile": false,
+        })
+    }
+
+    /// Grant or deny one development permission.
+    fn set_permission(&mut self, _permission: &str, _granted: bool) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("permissions are unavailable"))
+    }
+
     /// Report whether `wx.startLocationUpdate` is currently active.
     fn location_updates_active(&self) -> bool {
         false

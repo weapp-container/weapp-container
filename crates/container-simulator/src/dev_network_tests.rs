@@ -123,6 +123,8 @@ pub(super) fn network_pack(page_js: &str) -> PathBuf {
         "wx.setKeepScreenOn",
         "wx.vibrateShort",
         "wx.getBatteryInfo",
+        "wx.getSetting",
+        "wx.authorize",
     ] {
         manifest
             .capabilities

@@ -16,5 +16,6 @@
   <view id="clipboard" class="button clipboard" bindtap="onClipboard">Clipboard</view>
   <view id="networkStatus" class="button network-status" bindtap="onNetworkStatus">Network</view>
   <view id="device" class="button device" bindtap="onDevice">Device</view>
+  <view id="permission" class="button permission" bindtap="onPermission">Permission</view>
   <text id="transferStatus" class="transfer-status">{{transferStatus}}</text>
 </view>

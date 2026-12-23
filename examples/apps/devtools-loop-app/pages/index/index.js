@@ -137,6 +137,26 @@ Page({
       }
     })
   },
+  onPermission() {
+    wx.getSetting({
+      success: (setting) => {
+        const granted = setting.authSetting && setting.authSetting['scope.userLocation']
+        wx.getLocation({
+          success: (res) => {
+            this.setData({ transferStatus: 'Permission: ' + granted + ' ' + res.latitude })
+            console.log('permission', granted, res.latitude)
+          },
+          fail: (error) => {
+            this.setData({ transferStatus: 'Permission: ' + granted + ' ' + (error.errMsg || 'denied') })
+            console.log('permission denied', error.errMsg || error.message)
+          }
+        })
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'getSetting failed' })
+      }
+    })
+  },
   onDevice() {
     wx.setKeepScreenOn({ keepScreenOn: true })
     wx.vibrateShort({ type: 'light' })

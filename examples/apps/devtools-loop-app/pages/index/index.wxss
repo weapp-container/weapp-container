@@ -52,53 +52,57 @@
 }
 
 .download {
-  top: 220px;
+  top: 218px;
 }
 
 .socket {
-  top: 254px;
+  top: 250px;
 }
 
 .choose {
-  top: 288px;
+  top: 282px;
 }
 
 .scan {
-  top: 322px;
+  top: 314px;
 }
 
 .location {
-  top: 356px;
+  top: 346px;
 }
 
 .choose-location {
-  top: 390px;
+  top: 378px;
 }
 
 .open-location {
-  top: 424px;
+  top: 410px;
 }
 
 .track-location {
-  top: 458px;
+  top: 442px;
 }
 
 .clipboard {
-  top: 492px;
+  top: 474px;
 }
 
 .network-status {
-  top: 526px;
+  top: 506px;
 }
 
 .device {
-  top: 560px;
+  top: 538px;
+}
+
+.permission {
+  top: 570px;
 }
 
 .transfer-status {
   position: absolute;
   left: 24px;
-  top: 594px;
+  top: 602px;
   display: block;
   width: 280px;
   color: #17324d;

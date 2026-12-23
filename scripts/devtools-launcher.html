@@ -170,6 +170,15 @@
       <button id="deviceSubmit" type="button">设置设备</button>
       <p id="deviceState"></p>
     </div>
+    <h2>权限</h2>
+    <div id="permissionPanel" hidden>
+      <label><input id="permissionLocation" type="checkbox"> 定位</label>
+      <label><input id="permissionCamera" type="checkbox"> 相机</label>
+      <label><input id="permissionClipboard" type="checkbox"> 剪贴板</label>
+      <label><input id="permissionDevice" type="checkbox"> 设备</label>
+      <label><input id="permissionProfile" type="checkbox"> 用户信息</label>
+      <button id="permissionSubmit" type="button">设置权限</button>
+    </div>
     <h2>网络</h2>
     <div id="networkState" aria-live="polite"></div>
     <pre id="networkDetail" hidden></pre>
@@ -263,7 +272,16 @@
     const deviceCharging = document.querySelector('#deviceCharging')
     const deviceSubmit = document.querySelector('#deviceSubmit')
     const deviceState = document.querySelector('#deviceState')
+    const permissionPanel = document.querySelector('#permissionPanel')
+    const permissionLocation = document.querySelector('#permissionLocation')
+    const permissionCamera = document.querySelector('#permissionCamera')
+    const permissionClipboard = document.querySelector('#permissionClipboard')
+    const permissionDevice = document.querySelector('#permissionDevice')
+    const permissionProfile = document.querySelector('#permissionProfile')
+    const permissionSubmit = document.querySelector('#permissionSubmit')
     let selectedNetwork = ''
+    let permissionDirty = false
+    let pendingPermissions = null
     let deviceDirty = false
     let pendingDevice = null
     let networkStatusDirty = false
@@ -399,6 +417,7 @@
           renderClipboard(previewState.available ? previewState.clipboard : null)
           renderNetworkStatus(previewState.available ? previewState.networkStatus : null)
           renderDevice(previewState.available ? previewState.device : null)
+          renderPermissions(previewState.available ? previewState.permissions : null)
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
@@ -414,6 +433,7 @@
           renderClipboard(null)
           renderNetworkStatus(null)
           renderDevice(null)
+          renderPermissions(null)
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }
@@ -591,6 +611,43 @@
       if (document.activeElement !== deviceBattery) deviceBattery.value = String(battery)
       if (document.activeElement !== deviceCharging) deviceCharging.checked = charging
     }
+    function permissionInputs() {
+      return {
+        location: permissionLocation.checked,
+        camera: permissionCamera.checked,
+        clipboard: permissionClipboard.checked,
+        device: permissionDevice.checked,
+        profile: permissionProfile.checked,
+      }
+    }
+    function renderPermissions(permissions) {
+      permissionPanel.hidden = !permissions
+      if (!permissions) return
+      if (pendingPermissions) {
+        if (permissions.location === pendingPermissions.location && permissions.camera === pendingPermissions.camera && permissions.clipboard === pendingPermissions.clipboard && permissions.device === pendingPermissions.device && permissions.profile === pendingPermissions.profile) {
+          pendingPermissions = null
+          permissionDirty = false
+        } else {
+          return
+        }
+      } else if (permissionDirty) {
+        return
+      }
+      permissionLocation.checked = permissions.location === true
+      permissionCamera.checked = permissions.camera === true
+      permissionClipboard.checked = permissions.clipboard === true
+      permissionDevice.checked = permissions.device === true
+      permissionProfile.checked = permissions.profile === true
+    }
+    async function submitPermissions() {
+      const next = permissionInputs()
+      pendingPermissions = next
+      for (const permission of ['location', 'camera', 'clipboard', 'device', 'profile']) {
+        await api('/api/preview/permission', { permission, granted: next[permission] })
+      }
+      message.textContent = ''
+      await refresh()
+    }
     async function submitDevice() {
       const brightness = Number(deviceBrightness.value)
       const batteryLevel = Number(deviceBattery.value)
@@ -750,6 +807,10 @@
     deviceBattery.addEventListener('input', () => { deviceDirty = true })
     deviceCharging.addEventListener('change', () => { deviceDirty = true })
     deviceSubmit.addEventListener('click', () => submitDevice().catch(error => { message.textContent = error.message }))
+    for (const input of [permissionLocation, permissionCamera, permissionClipboard, permissionDevice, permissionProfile]) {
+      input.addEventListener('change', () => { permissionDirty = true })
+    }
+    permissionSubmit.addEventListener('click', () => submitPermissions().catch(error => { message.textContent = error.message }))
     for (const input of [chooseLocationName, chooseLocationAddress, chooseLocationLatitude, chooseLocationLongitude]) {
       input.addEventListener('input', () => { chooseLocationDirty = true })
     }

@@ -663,6 +663,7 @@ struct Shared {
     clipboard_requests: VecDeque<Vec<u8>>,
     network_status_requests: VecDeque<Vec<u8>>,
     device_requests: VecDeque<Vec<u8>>,
+    permission_requests: VecDeque<Vec<u8>>,
 }
 
 impl Default for Shared {
@@ -705,6 +706,7 @@ impl Default for Shared {
             clipboard_requests: VecDeque::new(),
             network_status_requests: VecDeque::new(),
             device_requests: VecDeque::new(),
+            permission_requests: VecDeque::new(),
         }
     }
 }

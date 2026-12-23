@@ -586,6 +586,10 @@ fn publish_simulator_report_with_runtime(
             "device".into(),
             json!(simulator.map(|simulator| simulator.device_state())),
         );
+        object.insert(
+            "permissions".into(),
+            json!(simulator.map(|simulator| simulator.permission_state())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle

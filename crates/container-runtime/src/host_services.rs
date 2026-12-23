@@ -599,6 +599,14 @@ impl HostApiProvider for DelegatingProvider {
         self.fallback.set_battery(level, charging)
     }
 
+    fn permission_snapshot(&self) -> Value {
+        self.fallback.permission_snapshot()
+    }
+
+    fn set_permission(&mut self, permission: &str, granted: bool) -> Result<(), ProviderError> {
+        self.fallback.set_permission(permission, granted)
+    }
+
     fn location_updates_active(&self) -> bool {
         self.fallback.location_updates_active()
     }
