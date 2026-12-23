@@ -41,6 +41,11 @@
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     #runtimeConsole { height: 140px; }
     #pageData, #storageState, #networkState { height: 220px; }
+    #networkState { height: 220px; overflow: auto; margin: 0; padding: 0; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; }
+    #networkDetail { height: 180px; margin-top: 8px; }
+    #networkDetail[hidden] { display: none; }
+    .network-row { display: block; width: 100%; height: auto; border: 0; border-bottom: 1px solid #e4e9ed; border-radius: 0; padding: 8px 12px; text-align: left; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; }
+    .network-row.selected { background: #eef4fb; }
     .storage-edit, .data-edit { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
     .storage-edit input, .data-edit input { flex: 1; min-width: 120px; height: 36px; border: 1px solid #aab5be; border-radius: 4px; padding: 0 10px; }
     #pageStack { height: 420px; }
@@ -103,7 +108,8 @@
     </div>
     <pre id="storageState" aria-live="polite"></pre>
     <h2>网络</h2>
-    <pre id="networkState" aria-live="polite"></pre>
+    <div id="networkState" aria-live="polite"></div>
+    <pre id="networkDetail" hidden></pre>
     <h2>运行日志</h2>
     <div class="log-actions"><button id="copyLogs" type="button">复制日志</button><button id="clearLogs" type="button">清空日志</button></div>
     <pre id="logs" aria-live="polite"></pre>
@@ -157,6 +163,8 @@
     const clearStorage = document.querySelector('#clearStorage')
     const pageStack = document.querySelector('#pageStack')
     const networkState = document.querySelector('#networkState')
+    const networkDetail = document.querySelector('#networkDetail')
+    let selectedNetwork = ''
     let restored = false
     let openedPreview = ''
     let tabBarPages = []
@@ -272,23 +280,67 @@
           storageState.textContent = previewState.available && previewState.storage
             ? JSON.stringify(previewState.storage, null, 2)
             : ''
-          networkState.textContent = previewState.available
-            ? (previewState.network ?? []).map(item => {
-                const status = item.statusCode ?? item.state ?? 'pending'
-                const detail = item.error ? ` · ${item.error}` : ''
-                const duration = item.durationMs == null ? '' : ` · ${item.durationMs}ms`
-                return `${item.method ?? 'GET'} ${item.url ?? ''} · ${status}${duration}${detail}`
-              }).join('\n')
-            : ''
+          renderNetwork(previewState.available ? (previewState.network ?? []) : [])
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
           pageStack.textContent = ''
           pageData.textContent = ''
           storageState.textContent = ''
-          networkState.textContent = ''
+          renderNetwork([])
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
+    }
+    function networkLine(item) {
+      const status = item.statusCode ?? item.state ?? 'pending'
+      const detail = item.error ? ` · ${item.error}` : ''
+      const duration = item.durationMs == null ? '' : ` · ${item.durationMs}ms`
+      return `${item.method ?? 'GET'} ${item.url ?? ''} · ${status}${duration}${detail}`
+    }
+    function networkText(value) {
+      if (value == null || value === '') return '—'
+      return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+    }
+    function showNetworkDetail(item) {
+      selectedNetwork = item.id ?? ''
+      networkDetail.hidden = false
+      const headers = item.requestHeaders && typeof item.requestHeaders === 'object'
+        ? Object.entries(item.requestHeaders).map(([name, value]) => `${name}: ${value}`).join('\n') || '—'
+        : '—'
+      networkDetail.textContent = [
+        networkLine(item),
+        '请求头',
+        headers,
+        '请求体',
+        networkText(item.requestBody),
+        '响应',
+        networkText(item.response),
+        ...(item.error ? ['错误', String(item.error)] : []),
+      ].join('\n')
+    }
+    function renderNetwork(entries) {
+      const selected = entries.find(item => item.id === selectedNetwork)
+      networkState.replaceChildren()
+      if (!entries.length) {
+        selectedNetwork = ''
+        networkDetail.hidden = true
+        networkDetail.textContent = ''
+        return
+      }
+      for (const item of entries) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = item.id === selectedNetwork ? 'network-row selected' : 'network-row'
+        button.textContent = networkLine(item)
+        button.addEventListener('click', () => showNetworkDetail(item))
+        networkState.append(button)
+      }
+      if (selected) showNetworkDetail(selected)
+      else if (selectedNetwork) {
+        selectedNetwork = ''
+        networkDetail.hidden = true
+        networkDetail.textContent = ''
+      }
     }
     function renderPreflight(value) {
       compatibility.textContent = [

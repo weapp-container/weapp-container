@@ -184,7 +184,7 @@ Development Web previews now default to browser-local CanvasKit/WebGL2. The
 native QuickJS/V8 session exports one accepted scene batch plus separately
 addressed image resources; it does not rasterize or transport a page-sized RGBA
 image on this path. `--software` explicitly restores the legacy CPU preview.
-`run` and `dispatch` keep their deterministic headless defaults. A `dev` session sends real HTTP for `wx.request`, `wx.uploadFile`, and `wx.downloadFile`, and `wx.connectSocket` opens a real WebSocket whose server messages reach the page `onMessage` callback. The method, URL, status, and duration are published in the `network` field of `/api/state`. An upload reads the current session file, and a download writes the response to a temporary file before the page callback. A failed request or connection is recorded there, and the page keeps running.
+`run` and `dispatch` keep their deterministic headless defaults. A `dev` session sends real HTTP for `wx.request`, `wx.uploadFile`, and `wx.downloadFile`, and `wx.connectSocket` opens a real WebSocket whose server messages reach the page `onMessage` callback. The method, URL, status, duration, request headers, request body, and response are published in the `network` field of `/api/state`. Authorization and Cookie values are recorded as `***`. An upload reads the current session file, and a download writes the response to a temporary file before the page callback. A failed request or connection is recorded there, and the page keeps running.
 
 With `--features desktop-window --surface desktop`, macOS uses the Metal
 presenter and Windows/Linux use an OpenGL 3.3 core drawable via glutin. All

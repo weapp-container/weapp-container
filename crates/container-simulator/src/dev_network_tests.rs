@@ -193,6 +193,70 @@ fn development_request_reaches_a_real_http_server() {
     assert_eq!(entry["state"], "completed");
     assert_eq!(entry["statusCode"], 200);
     assert_eq!(entry["response"]["source"], "devtools-network");
+    assert!(entry["requestHeaders"].is_object());
+    assert!(entry["requestBody"].is_null());
+    server.join().unwrap();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+#[cfg(feature = "quickjs-native")]
+fn development_request_log_keeps_headers_and_body() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_http_request(&mut stream);
+        let text = String::from_utf8_lossy(&request);
+        assert!(
+            text.contains("x-trace: devtools"),
+            "missing trace header: {text}"
+        );
+        assert!(text.contains("hello"), "missing request body: {text}");
+        let body = r#"{"ok":true,"source":"devtools-network"}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).unwrap();
+    });
+    let url = format!("http://{address}/fixture");
+    let root = network_pack(&format!(
+        "Page({{data:{{message:'pending'}},onLoad(){{wx.request({{url:'{url}',method:'POST',header:{{'x-trace':'devtools',authorization:'secret-token'}},data:{{note:'hello'}},success:res=>this.setData({{message:res.data.source}})}})}}}});"
+    ));
+    let mut simulator = Simulator::from_pack_dir(
+        &root,
+        SimulatorConfig {
+            dev_network: true,
+            ..SimulatorConfig::default()
+        },
+    )
+    .unwrap();
+    simulator.run().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        simulator.pump(now_ns()).unwrap();
+        let page = simulator.current_page_state().expect("page");
+        if page["data"]["message"] == "devtools-network" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "request did not complete: {page} {:?}",
+            simulator.network_entries()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let entry = simulator
+        .network_entries()
+        .iter()
+        .find(|entry| entry["url"] == url)
+        .expect("network log");
+    assert_eq!(entry["method"], "POST");
+    assert_eq!(entry["requestHeaders"]["x-trace"], "devtools");
+    assert_eq!(entry["requestHeaders"]["authorization"], "***");
+    assert_eq!(entry["requestBody"]["note"], "hello");
+    assert_eq!(entry["response"]["source"], "devtools-network");
     server.join().unwrap();
     let _ = fs::remove_dir_all(root);
 }

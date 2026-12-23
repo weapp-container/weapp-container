@@ -368,7 +368,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         storage: { values: { fixture: 'devtools-loop' }, undefinedKeys: [] },
         pageStack: [{ id: '1', path: 'pages/index/index', query: {} }],
         pageChrome: { title: 'DevTools development loop', tabBar: { visible: true, selectedIndex: 0, list: [{ text: 'Home' }, { text: 'Mine' }] } },
-        network: [{ id: '1', method: 'GET', url: 'https://example.test/fixture', state: 'completed', statusCode: 200 }],
+        network: [{ id: '1', method: 'GET', url: 'https://example.test/fixture', state: 'completed', statusCode: 200, requestHeaders: { 'x-trace': 'devtools', authorization: '***' }, requestBody: { note: 'hello' }, response: { ok: true } }],
         sessionId: 'session-fixture',
       }))
       return
@@ -417,6 +417,10 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.pageChrome.tabBar.list[0].text, 'Home')
   assert.equal(diagnostics.network[0].url, 'https://example.test/fixture')
   assert.equal(diagnostics.network[0].statusCode, 200)
+  assert.equal(diagnostics.network[0].requestHeaders['x-trace'], 'devtools')
+  assert.equal(diagnostics.network[0].requestHeaders.authorization, '***')
+  assert.equal(diagnostics.network[0].requestBody.note, 'hello')
+  assert.equal(diagnostics.network[0].response.ok, true)
   assert.equal(diagnostics.sessionId, 'session-fixture')
   await api('/api/stop', {})
 })

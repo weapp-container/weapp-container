@@ -95,6 +95,7 @@ Page({
   request(url) {
     wx.request({
       url,
+      header: { 'x-trace': 'devtools-loop' },
       success: (res) => {
         this.setData({ requestStatus: String(res.statusCode), message: JSON.stringify(res.data) })
         console.log('request', res.statusCode)

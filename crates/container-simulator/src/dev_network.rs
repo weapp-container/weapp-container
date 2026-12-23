@@ -597,6 +597,8 @@ impl DevNetworkRuntime {
             "url": payload.get("url").and_then(Value::as_str).unwrap_or(""),
             "state": "pending",
             "startedAtNs": started_at.to_string(),
+            "requestHeaders": redact_headers(payload.get("header")),
+            "requestBody": preview_value(payload.get("data").unwrap_or(&Value::Null)),
         }));
         if self.entries.len() > MAX_LOG {
             let drain = self.entries.len() - MAX_LOG;
@@ -671,6 +673,28 @@ fn preview_value(value: &Value) -> Value {
     } else {
         json!(format!("{}…", &encoded[..2048]))
     }
+}
+
+fn redact_headers(value: Option<&Value>) -> Value {
+    let Some(object) = value.and_then(Value::as_object) else {
+        return json!({});
+    };
+    let mut headers = Map::new();
+    for (name, value) in object {
+        let secret = matches!(
+            name.to_ascii_lowercase().as_str(),
+            "authorization" | "cookie" | "set-cookie" | "proxy-authorization" | "x-api-key"
+        );
+        headers.insert(
+            name.clone(),
+            if secret {
+                json!("***")
+            } else {
+                preview_value(value)
+            },
+        );
+    }
+    Value::Object(headers)
 }
 
 pub(super) fn unix_now_ns() -> u64 {
