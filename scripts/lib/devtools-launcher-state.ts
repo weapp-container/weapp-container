@@ -16,6 +16,8 @@ export function emptyLauncherState() {
     schemaVersion: LAUNCHER_STATE_SCHEMA_VERSION,
     lastProject: null,
     lastSurface: 'desktop',
+    lastRoute: null,
+    lastViewport: '375x667',
     recentProjects: [],
   }
 }
@@ -28,11 +30,29 @@ function normalizeProjectPath(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
+function normalizeRoute(value) {
+  if (typeof value !== 'string') return null
+  const route = value.trim().replace(/^\//, '')
+  return route && /^[A-Za-z0-9_./-]+$/.test(route) && !route.includes('..') ? route : null
+}
+
+function normalizeViewport(value) {
+  if (typeof value !== 'string') return '375x667'
+  const match = /^(\d{3,4})x(\d{3,4})$/.exec(value.trim())
+  if (!match) return '375x667'
+  const width = Number(match[1])
+  const height = Number(match[2])
+  if (width < 200 || width > 4096 || height < 200 || height > 4096) return '375x667'
+  return `${width}x${height}`
+}
+
 export function normalizeLauncherState(input) {
   const state = emptyLauncherState()
   if (!input || typeof input !== 'object' || Array.isArray(input)) return state
   state.lastProject = normalizeProjectPath(input.lastProject)
   state.lastSurface = normalizeSurface(input.lastSurface)
+  state.lastRoute = normalizeRoute(input.lastRoute)
+  state.lastViewport = normalizeViewport(input.lastViewport)
   const recent = Array.isArray(input.recentProjects) ? input.recentProjects : []
   const seen = new Set()
   for (const entry of recent) {
@@ -49,12 +69,14 @@ export function normalizeLauncherState(input) {
   return state
 }
 
-export function rememberProject(state, project, surface) {
+export function rememberProject(state, project, surface, extras = {}) {
   const next = normalizeLauncherState(state)
   const path = normalizeProjectPath(project)
   if (!path) return next
   next.lastProject = path
   next.lastSurface = normalizeSurface(surface ?? next.lastSurface)
+  if (extras.route !== undefined) next.lastRoute = normalizeRoute(extras.route)
+  if (extras.viewport !== undefined) next.lastViewport = normalizeViewport(extras.viewport)
   next.recentProjects = [path, ...next.recentProjects.filter(entry => entry !== path)].slice(0, RECENT_PROJECT_LIMIT)
   return next
 }

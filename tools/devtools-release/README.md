@@ -45,7 +45,7 @@ Run `Unblock-File` on a ZIP before extracting it. If SmartScreen still appears, 
 
 ## Start the graphical launcher
 
-Run `bin/weapp-devtools` on macOS or Linux, or `bin/weapp-devtools.cmd` on Windows. The launcher opens a native app window where you can choose an existing `weapp-vite` project and start the Desktop Player, Web Player, or both. Desktop Player is selected by default. The launcher remembers the last project and a short recent-project list, can restart the current player, can install missing project dependencies with the bundled `pnpm`, and shows Web Player route and diagnostic state while a preview is running.
+Run `bin/weapp-devtools` on macOS or Linux, or `bin/weapp-devtools.cmd` on Windows. The launcher opens a native app window where you can choose an existing `weapp-vite` project and start the Desktop Player, Web Player, or both. Desktop Player is selected by default. The launcher remembers the last project, a short recent-project list, the initial page, and the viewport. It can restart the current player, install missing project dependencies with the bundled `pnpm`, embed the Web Player preview, and show route and diagnostic state while a preview is running.
 
 The archive includes the fixed `weapp-vite` compiler, its production dependencies, Node.js, the manifest packer, and the renderer resources used by the simulator. The selected project must have its declared dependencies installed. Use **Install dependencies** in the launcher, or the bundled `pnpm` command, when the launcher reports missing dependencies.
 
@@ -58,7 +58,7 @@ bin/weapp-devtools dev --project /absolute/project --surface desktop
 bin/weapp-devtools dev --project /absolute/project --surface both
 ```
 
-The Web Player listens on a local loopback port and can be opened from the launcher logs. Desktop Player requires a graphical session on the host operating system.
+The Web Player listens on a local loopback port and is embedded in the launcher. The launcher can also open that preview in a separate window. Desktop Player requires a graphical session on the host operating system.
 
 On Ubuntu 22.04 or 24.04, the app window and Desktop Player require the GTK,
 WebKitGTK, OpenGL, X11, XKB, and fontconfig libraries. The installer declares
