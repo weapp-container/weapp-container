@@ -10,13 +10,20 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { compatibilityMetadata, inspectProject } from './devtools-compatibility.ts'
 import { checkForUpdate } from './lib/devtools-update.ts'
+import {
+  defaultLauncherStatePath,
+  loadLauncherState,
+  rememberProject,
+  saveLauncherState,
+} from './lib/devtools-launcher-state.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const runFile = promisify(execFile)
 const limitLogLines = 120
+const SURFACES = new Set(['web', 'desktop', 'both'])
 
 export function simulatorArguments(project, surface, { software = false, outDir } = {}) {
-  if (!['web', 'desktop'].includes(surface)) throw new Error('请选择 Web Player 或 Desktop Player')
+  if (!SURFACES.has(surface)) throw new Error('请选择 Web Player、Desktop Player 或同时运行')
   return [
     'dev', '--project', project, '--surface', surface,
     ...(software ? ['--software'] : []),
@@ -68,6 +75,49 @@ function nativePickerError(error) {
   return error.code === 1 || error.code === 255 || /User canceled|(-128)/i.test(error.message)
 }
 
+function childRunning(child) {
+  return Boolean(child && child.exitCode === null && child.signalCode === null)
+}
+
+async function resolvePnpm(installRoot) {
+  const packaged = join(installRoot, 'bin', process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm')
+  try {
+    await access(packaged, process.platform === 'win32' ? constants.R_OK : constants.X_OK)
+    return packaged
+  } catch {
+    return process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
+  }
+}
+
+function launcherEnvironment(installRoot) {
+  const nodeBin = process.platform === 'win32' ? join(installRoot, 'node') : join(installRoot, 'node', 'bin')
+  return {
+    ...process.env,
+    PATH: `${join(installRoot, 'bin')}${delimiter}${nodeBin}${delimiter}${process.env.PATH ?? ''}`,
+    COREPACK_ENABLE_AUTO_PIN: '0',
+    COREPACK_HOME: join(process.env.LOCALAPPDATA || join(homedir(), '.cache'), 'weapp-devtools', 'corepack'),
+  }
+}
+
+function attachLogs(child, addLog) {
+  for (const stream of [child.stdout, child.stderr]) {
+    if (!stream) continue
+    let buffered = ''
+    stream.setEncoding('utf8')
+    stream.on('data', data => {
+      buffered += data
+      const lines = buffered.split(/\r?\n/)
+      buffered = lines.pop() ?? ''
+      for (const line of lines) if (line) addLog(line)
+      if (buffered.length > 2048) {
+        addLog(buffered)
+        buffered = ''
+      }
+    })
+    stream.on('end', () => { if (buffered) addLog(buffered) })
+  }
+}
+
 export async function createLauncher({
   installRoot = root,
   openBrowser = url => {
@@ -81,6 +131,7 @@ export async function createLauncher({
   spawnProcess = spawn,
   software = false,
   outputRoot,
+  statePath = defaultLauncherStatePath(),
 } = {}) {
   let metadata = compatibilityMetadata()
   try {
@@ -99,6 +150,7 @@ export async function createLauncher({
   const token = randomBytes(32).toString('hex')
   const logs = []
   let child
+  let childKind
   let surface
   let project
   let previewUrl
@@ -106,12 +158,77 @@ export async function createLauncher({
   let closePromise
   let stopping = false
   let preflight
+  let launcherState = await loadLauncherState(statePath)
+  const persist = async (nextProject, nextSurface) => {
+    launcherState = await saveLauncherState(rememberProject(launcherState, nextProject, nextSurface), statePath)
+  }
   const addLog = line => {
     const value = String(line).slice(0, 2048)
     logs.push(value)
     if (logs.length > limitLogLines) logs.splice(0, logs.length - limitLogLines)
     const match = value.match(/weapp-simulator: web surface (http:\/\/127\.0\.0\.1:\d+)/)
     if (match) previewUrl = match[1]
+  }
+  const currentStatus = () => {
+    const running = childKind === 'player' && childRunning(child)
+    const installing = childKind === 'install' && childRunning(child)
+    return {
+      running: Boolean(running),
+      installing: Boolean(installing),
+      stopping,
+      project: project ?? launcherState.lastProject,
+      surface: surface ?? launcherState.lastSurface,
+      previewUrl,
+      exitCode,
+      logs: [...logs],
+      preflight,
+      metadata,
+      recentProjects: [...launcherState.recentProjects],
+      lastProject: launcherState.lastProject,
+      lastSurface: launcherState.lastSurface,
+    }
+  }
+  const occupy = (nextChild, kind) => {
+    child = nextChild
+    childKind = kind
+    nextChild.once('error', error => addLog(`${kind === 'install' ? '安装' : '启动'}失败：${error.message}`))
+    nextChild.once('exit', (code, signal) => {
+      exitCode = code ?? signal
+      stopping = false
+      if (child === nextChild) {
+        child = undefined
+        childKind = undefined
+      }
+    })
+  }
+  const startPlayer = async input => {
+    if (childRunning(child)) {
+      const error = new Error(childKind === 'install' ? '正在安装项目依赖' : 'Player 已在运行')
+      error.status = 409
+      throw error
+    }
+    preflight = await inspectProject(input.project, { metadata, requireDependencies: true })
+    project = preflight.project
+    surface = SURFACES.has(input.surface) ? input.surface : (launcherState.lastSurface || 'desktop')
+    const args = simulatorArguments(project, surface, { software, outDir: outputRoot })
+    previewUrl = undefined
+    exitCode = undefined
+    stopping = false
+    const executable = join(installRoot, 'bin', process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator')
+    await access(executable, constants.X_OK).catch(async error => {
+      if (process.platform !== 'win32') throw error
+      await access(executable, constants.R_OK)
+    })
+    const nextChild = spawnProcess(executable, args, {
+      cwd: project,
+      env: launcherEnvironment(installRoot),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: surface === 'web',
+    })
+    attachLogs(nextChild, addLog)
+    occupy(nextChild, 'player')
+    await persist(project, surface)
+    return { running: true, project, surface }
   }
   const server = createServer(async (request, response) => {
     try {
@@ -139,11 +256,7 @@ export async function createLauncher({
       const origin = request.headers.origin
       if (origin && origin !== `http://${expectedHost}`) return sendJson(response, 403, { error: 'Origin rejected' })
       if (url.pathname === '/api/status' && request.method === 'GET') {
-        const running = child && child.exitCode === null && child.signalCode === null
-        return sendJson(response, 200, {
-          running: Boolean(running), stopping, project, surface, previewUrl,
-          exitCode, logs: [...logs], preflight, metadata,
-        })
+        return sendJson(response, 200, currentStatus())
       }
       if (url.pathname === '/api/browse' && request.method === 'POST') {
         try {
@@ -157,6 +270,7 @@ export async function createLauncher({
       if (url.pathname === '/api/preflight' && request.method === 'POST') {
         const input = await readJson(request)
         preflight = await inspectProject(input.project, { metadata })
+        await persist(preflight.project, surface ?? launcherState.lastSurface)
         return sendJson(response, 200, preflight)
       }
       if (url.pathname === '/api/update/check' && request.method === 'GET') {
@@ -167,57 +281,59 @@ export async function createLauncher({
         }
       }
       if (url.pathname === '/api/start' && request.method === 'POST') {
-        if (child && child.exitCode === null && child.signalCode === null) return sendJson(response, 409, { error: 'Player 已在运行' })
+        try {
+          return sendJson(response, 202, await startPlayer(await readJson(request)))
+        } catch (error) {
+          return sendJson(response, error.status === 409 ? 409 : 400, { error: error.message })
+        }
+      }
+      if (url.pathname === '/api/restart' && request.method === 'POST') {
         const input = await readJson(request)
-        preflight = await inspectProject(input.project, { metadata, requireDependencies: true })
+        if (childRunning(child)) {
+          stopping = true
+          await stopChild(child)
+        }
+        try {
+          return sendJson(response, 202, await startPlayer({
+            project: input.project || project || launcherState.lastProject,
+            surface: input.surface || surface || launcherState.lastSurface,
+          }))
+        } catch (error) {
+          return sendJson(response, error.status === 409 ? 409 : 400, { error: error.message })
+        }
+      }
+      if (url.pathname === '/api/install' && request.method === 'POST') {
+        if (childRunning(child)) {
+          return sendJson(response, 409, { error: childKind === 'install' ? '正在安装项目依赖' : '请先停止 Player 再安装依赖' })
+        }
+        const input = await readJson(request)
+        preflight = await inspectProject(input.project, { metadata })
+        if (!preflight.packagePath) throw new Error('项目没有 package.json，无法安装依赖')
         project = preflight.project
-        surface = input.surface ?? 'desktop'
-        const args = simulatorArguments(project, surface, { software, outDir: outputRoot })
-        previewUrl = undefined
         exitCode = undefined
         stopping = false
-        const executable = join(installRoot, 'bin', process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator')
-        await access(executable, constants.X_OK).catch(async error => {
-          if (process.platform !== 'win32') throw error
-          await access(executable, constants.R_OK)
+        addLog(`开始安装依赖：${project}`)
+        const nextChild = spawnProcess(await resolvePnpm(installRoot), ['install'], {
+          cwd: project,
+          env: launcherEnvironment(installRoot),
+          stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
         })
-        const nodeBin = process.platform === 'win32' ? join(installRoot, 'node') : join(installRoot, 'node', 'bin')
-        const env = {
-          ...process.env,
-          PATH: `${join(installRoot, 'bin')}${delimiter}${nodeBin}${delimiter}${process.env.PATH ?? ''}`,
-          COREPACK_ENABLE_AUTO_PIN: '0',
-          COREPACK_HOME: join(process.env.LOCALAPPDATA || join(homedir(), '.cache'), 'weapp-devtools', 'corepack'),
-        }
-        child = spawnProcess(executable, args, { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: surface === 'web' })
-        for (const stream of [child.stdout, child.stderr]) {
-          let buffered = ''
-          stream.setEncoding('utf8')
-          stream.on('data', data => {
-            buffered += data
-            const lines = buffered.split(/\r?\n/)
-            buffered = lines.pop() ?? ''
-            for (const line of lines) if (line) addLog(line)
-            if (buffered.length > 2048) {
-              addLog(buffered)
-              buffered = ''
-            }
-          })
-          stream.on('end', () => { if (buffered) addLog(buffered) })
-        }
-        child.once('error', error => addLog(`启动失败：${error.message}`))
-        child.once('exit', (code, signal) => {
-          exitCode = code ?? signal
-          stopping = false
-          if (child?.exitCode !== null || child?.signalCode !== null) child = undefined
-        })
-        return sendJson(response, 202, { running: true, project, surface })
+        attachLogs(nextChild, addLog)
+        occupy(nextChild, 'install')
+        await persist(project, surface ?? launcherState.lastSurface)
+        return sendJson(response, 202, { installing: true, project })
       }
       if (url.pathname === '/api/stop' && request.method === 'POST') {
-        if (!child || child.exitCode !== null || child.signalCode !== null) return sendJson(response, 200, { running: false })
+        if (!childRunning(child)) return sendJson(response, 200, { running: false, installing: false })
         stopping = true
         const owned = child
         await stopChild(owned)
-        return sendJson(response, 200, { running: false })
+        return sendJson(response, 200, { running: false, installing: false })
+      }
+      if (url.pathname === '/api/logs/clear' && request.method === 'POST') {
+        logs.splice(0, logs.length)
+        return sendJson(response, 200, { logs: [] })
       }
       sendJson(response, 404, { error: 'Not found' })
     } catch (error) {
@@ -235,7 +351,7 @@ export async function createLauncher({
     page,
     close() {
       closePromise ??= Promise.resolve().then(async () => {
-        if (child && child.exitCode === null && child.signalCode === null) {
+        if (childRunning(child)) {
           stopping = true
           await stopChild(child)
         }
@@ -249,7 +365,7 @@ export async function createLauncher({
 }
 
 function stopChild(owned) {
-  if (owned.exitCode !== null || owned.signalCode !== null) return Promise.resolve()
+  if (!owned || owned.exitCode !== null || owned.signalCode !== null) return Promise.resolve()
   return new Promise(resolveExit => {
     let finished = false
     const finish = () => {
@@ -267,6 +383,21 @@ function stopChild(owned) {
     owned.once('exit', finish)
     owned.kill('SIGINT')
   })
+}
+
+function optionValue(arguments_, name) {
+  const index = arguments_.indexOf(name)
+  if (index === -1) return null
+  const value = arguments_[index + 1]
+  if (!value || value.startsWith('--')) throw new Error(`${name} requires a value`)
+  return value
+}
+
+async function runInspect(arguments_) {
+  const project = optionValue(arguments_, '--project')
+  if (!project) throw new Error('inspect requires --project <dir>')
+  const result = await inspectProject(project, { metadata: compatibilityMetadata() })
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
 }
 
 async function runDirect(arguments_) {
@@ -288,6 +419,16 @@ async function runDirect(arguments_) {
   process.exitCode = code
 }
 
+function helpText() {
+  return `Weapp Container DevTools
+
+Usage:
+  weapp-devtools [gui]
+  weapp-devtools inspect --project <dir>
+  weapp-devtools dev --project <dir> --surface web|desktop|both
+`
+}
+
 async function main(arguments_) {
   const command = arguments_[0]
   if (command === '--version' || command === '-v') {
@@ -296,9 +437,10 @@ async function main(arguments_) {
     return
   }
   if (command === '--help' || command === '-h') {
-    process.stdout.write('Weapp Container DevTools\n\nUsage: weapp-devtools [gui | dev --project <dir> --surface web|desktop]\n')
+    process.stdout.write(helpText())
     return
   }
+  if (command === 'inspect') return runInspect(arguments_.slice(1))
   if (command === 'dev') return runDirect(arguments_)
   if (command === 'native') {
     const launcher = await createLauncher({ openBrowser: null })

@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；补充千帆渡示例的双端构建和依赖要求。",
-      "reviewedChineseSha256": "df2fd644598c05b4f634848284183d3f009a8b318c3f81fb662c76e0953c9484",
+      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；DevTools 启动器会检查页面路由、记住最近项目，并可安装依赖或重启 Player。",
+      "reviewedChineseSha256": "23f434a3677276249591172cb4708bfa63cc6b145ca9399dadb08091f3b0d6ed",
       "legacyHeadingIds": []
     },
     {

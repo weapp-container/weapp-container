@@ -11,6 +11,7 @@ import { buildDebRoot, createDmg, debianPackageVersion, msiProductCode, msiProdu
 import { collectLicenses, copyCompiler, createArchive, extractArchive, packageDevtools } from './package-devtools-release.ts'
 import { createLauncher, simulatorArguments } from './devtools-launcher.ts'
 import { canonicalUpdatePayload, checkForUpdate, verifyUpdateManifest } from './lib/devtools-update.ts'
+import { emptyLauncherState, loadLauncherState, rememberProject, saveLauncherState } from './lib/devtools-launcher-state.ts'
 import { inspectProject } from './devtools-compatibility.ts'
 import { createUpdateManifest } from './create-devtools-update-manifest.ts'
 
@@ -45,7 +46,8 @@ test('simulator CLI arguments keep paths with spaces as one argument', () => {
   const project = '/tmp/example mini program'
   assert.deepEqual(simulatorArguments(project, 'web'), ['dev', '--project', project, '--surface', 'web'])
   assert.deepEqual(simulatorArguments(project, 'desktop'), ['dev', '--project', project, '--surface', 'desktop'])
-  assert.throws(() => simulatorArguments(project, 'mobile'), /请选择 Web Player 或 Desktop Player/)
+  assert.deepEqual(simulatorArguments(project, 'both'), ['dev', '--project', project, '--surface', 'both'])
+  assert.throws(() => simulatorArguments(project, 'mobile'), /请选择 Web Player、Desktop Player 或同时运行/)
   assert.deepEqual(simulatorArguments(project, 'web', { software: true }), ['dev', '--project', project, '--surface', 'web', '--software'])
   assert.deepEqual(simulatorArguments(project, 'web', { outDir: '/tmp/devtools output' }), ['dev', '--project', project, '--surface', 'web', '--out-dir', '/tmp/devtools output'])
 })
@@ -55,7 +57,7 @@ test('direct DevTools CLI forwards the dev subcommand and host fixture path', { 
   await mkdir(join(directory, 'bin'))
   await cp('scripts', join(directory, 'scripts'), {
     recursive: true,
-    filter: source => /(?:^|\/)(?:scripts|lib|devtools-launcher\.ts|devtools-compatibility\.ts|devtools-update\.ts)$/.test(source),
+    filter: source => /(?:^|\/)(?:scripts|lib|devtools-launcher\.ts|devtools-compatibility\.ts|devtools-update\.ts|devtools-launcher-state\.ts)$/.test(source),
   })
   await mkdir(join(directory, 'tools/container-manifest'), { recursive: true })
   await cp('tools/container-manifest/compiler-compatibility.json', join(directory, 'tools/container-manifest/compiler-compatibility.json'))
@@ -87,6 +89,7 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   let ownedChild
   const launcher = await createLauncher({
     installRoot,
+    statePath: join(directory, 'launcher-state.json'),
     openBrowser: value => { page = value },
     chooseProject: async () => project,
     spawnProcess: (_executable, arguments_, options) => {
@@ -106,6 +109,9 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.match(launcherHtml, /DevTools/)
   assert.match(launcherHtml, /<option value="desktop" selected>Desktop Player<\/option>/)
   assert.match(launcherHtml, /<option value="web">Web Player<\/option>/)
+  assert.match(launcherHtml, /<option value="both">Desktop \+ Web Player<\/option>/)
+  assert.match(launcherHtml, /安装依赖/)
+  assert.match(launcherHtml, /最近项目/)
   const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
   const api = async (path, body, headers = {}) => fetch(new URL(path, pageUrl), {
     method: body === undefined ? 'GET' : 'POST',
@@ -145,7 +151,113 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.equal(webStart.status, 202)
   assert.deepEqual(spawnArguments, ['dev', '--project', await realpath(project), '--surface', 'web'])
   await api('/api/stop', {})
+  const remembered = await (await api('/api/status')).json()
+  assert.equal(remembered.lastProject, await realpath(project))
+  assert.equal(remembered.lastSurface, 'web')
+  assert.deepEqual(remembered.recentProjects, [await realpath(project)])
   await Promise.all([launcher.close(), launcher.close()])
+})
+
+test('launcher inspect CLI prints project pages and compiler facts', { skip: process.platform === 'win32' }, async t => {
+  const directory = await realpath(await temporaryDirectory(t))
+  await mkdir(join(directory, 'scripts/lib'), { recursive: true })
+  await cp('scripts/devtools-launcher.ts', join(directory, 'scripts/devtools-launcher.ts'))
+  await cp('scripts/devtools-compatibility.ts', join(directory, 'scripts/devtools-compatibility.ts'))
+  await cp('scripts/lib/devtools-update.ts', join(directory, 'scripts/lib/devtools-update.ts'))
+  await cp('scripts/lib/devtools-launcher-state.ts', join(directory, 'scripts/lib/devtools-launcher-state.ts'))
+  await mkdir(join(directory, 'tools/container-manifest'), { recursive: true })
+  await cp('tools/container-manifest/compiler-compatibility.json', join(directory, 'tools/container-manifest/compiler-compatibility.json'))
+  const project = join(directory, 'Example Mini Program')
+  await mkdir(project)
+  await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
+  await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
+  const output = execFileSync(process.execPath, [join(directory, 'scripts/devtools-launcher.ts'), 'inspect', '--project', project], { encoding: 'utf8' })
+  const result = JSON.parse(output)
+  assert.equal(result.project, project)
+  assert.deepEqual(result.pages, ['pages/index/index'])
+  assert.equal(result.compileType, 'miniprogram')
+})
+
+test('launcher restart, dependency install, and log clearing stay on the authenticated API', async t => {
+  const directory = await temporaryDirectory(t)
+  const installRoot = join(directory, 'DevTools Bundle')
+  const project = join(directory, 'Example Mini Program')
+  const simulatorExecutable = process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator'
+  await mkdir(join(installRoot, 'scripts'), { recursive: true })
+  await mkdir(join(installRoot, 'bin'), { recursive: true })
+  await mkdir(project)
+  await writeFile(join(installRoot, 'scripts/devtools-launcher.html'), await readFile(resolve(process.cwd(), 'scripts/devtools-launcher.html'), 'utf8'))
+  await writeFile(join(installRoot, 'bin', simulatorExecutable), 'fixture')
+  await chmod(join(installRoot, 'bin', simulatorExecutable), 0o755)
+  await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'fixture', dependencies: { leftpad: '1.0.0' } }))
+  await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
+  await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
+
+  const spawned = []
+  let ownedChild
+  let page
+  const launcher = await createLauncher({
+    installRoot,
+    statePath: join(directory, 'launcher-state.json'),
+    openBrowser: value => { page = value },
+    spawnProcess: (executable, arguments_, options) => {
+      spawned.push({ executable, arguments_, cwd: options.cwd })
+      ownedChild = new FakeChild()
+      return ownedChild
+    },
+  })
+  t.after(() => launcher.close())
+  const pageUrl = new URL(page)
+  const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
+  const api = async (path, body) => fetch(new URL(path, pageUrl), {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  const missing = await (await api('/api/preflight', { project })).json()
+  assert.equal(missing.dependenciesInstalled, false)
+  assert.deepEqual(missing.pages, ['pages/index/index'])
+
+  const install = await api('/api/install', { project })
+  assert.equal(install.status, 202)
+  assert.equal(spawned.at(-1).arguments_[0], 'install')
+  assert.equal((await (await api('/api/status')).json()).installing, true)
+  assert.equal((await api('/api/start', { project, surface: 'web' })).status, 409)
+  await api('/api/stop', {})
+  assert.equal((await (await api('/api/status')).json()).installing, false)
+
+  await mkdir(join(project, 'node_modules/leftpad'), { recursive: true })
+  await writeFile(join(project, 'node_modules/leftpad/package.json'), JSON.stringify({ name: 'leftpad', version: '1.0.0', main: 'index.js' }))
+  await writeFile(join(project, 'node_modules/leftpad/index.js'), 'module.exports = {}\n')
+  const start = await api('/api/start', { project, surface: 'both' })
+  assert.equal(start.status, 202, await start.clone().text())
+  assert.deepEqual(spawned.at(-1).arguments_, ['dev', '--project', await realpath(project), '--surface', 'both'])
+  const restart = await api('/api/restart', { project, surface: 'desktop' })
+  assert.equal(restart.status, 202)
+  assert.deepEqual(spawned.at(-1).arguments_, ['dev', '--project', await realpath(project), '--surface', 'desktop'])
+  await api('/api/logs/clear', {})
+  assert.deepEqual((await (await api('/api/status')).json()).logs, [])
+  await api('/api/stop', {})
+})
+
+test('launcher state keeps a bounded recent-project list', async t => {
+  const directory = await temporaryDirectory(t)
+  const statePath = join(directory, 'launcher-state.json')
+  assert.deepEqual(await loadLauncherState(statePath), emptyLauncherState())
+  let state = emptyLauncherState()
+  for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']) {
+    state = rememberProject(state, `/tmp/${name}`, 'web')
+  }
+  await saveLauncherState(state, statePath)
+  const loaded = await loadLauncherState(statePath)
+  assert.equal(loaded.lastProject, '/tmp/i')
+  assert.equal(loaded.lastSurface, 'web')
+  assert.deepEqual(loaded.recentProjects, ['/tmp/i', '/tmp/h', '/tmp/g', '/tmp/f', '/tmp/e', '/tmp/d', '/tmp/c', '/tmp/b'])
+})
+
+test('inspect reports a missing project path without a raw filesystem stack', async () => {
+  await assert.rejects(inspectProject('/tmp/does-not-exist-weapp-devtools'), /项目路径不可用/)
 })
 
 test('launcher validates the project and reports malformed project metadata', async t => {
@@ -157,7 +269,7 @@ test('launcher validates the project and reports malformed project metadata', as
   await mkdir(project)
   await writeFile(join(project, 'project.config.json'), '{')
   let page
-  const launcher = await createLauncher({ installRoot, openBrowser: value => { page = value } })
+  const launcher = await createLauncher({ installRoot, statePath: join(directory, 'launcher-state.json'), openBrowser: value => { page = value } })
   t.after(() => launcher.close())
   const pageUrl = new URL(page)
   const response = await fetch(new URL('/api/start', pageUrl), {
@@ -208,6 +320,8 @@ test('the fixed compatibility matrix accepts all four published source projects'
     assert.equal(result.compatibility.projectType, 'weapp-vite-miniprogram', project)
     assert.equal(basename(result.appPath), 'app.json', project)
     assert.equal(result.compatibility.compiler.expected, '0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e')
+    assert.ok(result.pages.length > 0, project)
+    assert.equal(result.compileType, 'miniprogram', project)
   }
 })
 
@@ -312,7 +426,7 @@ test('launcher refuses malformed installed DevTools metadata', async t => {
   const installRoot = join(directory, 'distribution')
   await mkdir(installRoot, { recursive: true })
   await writeFile(join(installRoot, 'weapp-devtools.json'), '{')
-  await assert.rejects(createLauncher({ installRoot, openBrowser() {} }), /JSON|position|property/i)
+  await assert.rejects(createLauncher({ installRoot, statePath: join(directory, 'launcher-state.json'), openBrowser() {} }), /JSON|position|property/i)
 })
 
 test('installer metadata rejects versions that cannot be represented safely', () => {

@@ -408,7 +408,7 @@ async function copyNodeRuntime(source, destination, windows) {
 }
 
 async function copyRuntimeSources(targetRoot) {
-  const files = ['simulator-watch.ts', 'simulator-source-credit.ts', 'simulator-watch-diagnostics.ts', 'device-dev-server.ts', 'devtools-launcher.ts', 'devtools-launcher.html', 'devtools-compatibility.ts', 'devtools-renderer-pins.json', 'lib/devtools-update.ts']
+  const files = ['simulator-watch.ts', 'simulator-source-credit.ts', 'simulator-watch-diagnostics.ts', 'device-dev-server.ts', 'devtools-launcher.ts', 'devtools-launcher.html', 'devtools-compatibility.ts', 'devtools-renderer-pins.json', 'lib/devtools-update.ts', 'lib/devtools-launcher-state.ts']
   await mkdir(join(targetRoot, 'scripts'), { recursive: true })
   for (const file of files) {
     const destination = join(targetRoot, 'scripts', file)

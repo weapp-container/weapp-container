@@ -45,15 +45,17 @@ Run `Unblock-File` on a ZIP before extracting it. If SmartScreen still appears, 
 
 ## Start the graphical launcher
 
-Run `bin/weapp-devtools` on macOS or Linux, or `bin/weapp-devtools.cmd` on Windows. The launcher opens a native app window where you can choose an existing `weapp-vite` project and start either the Desktop Player or Web Player. Desktop Player is selected by default.
+Run `bin/weapp-devtools` on macOS or Linux, or `bin/weapp-devtools.cmd` on Windows. The launcher opens a native app window where you can choose an existing `weapp-vite` project and start the Desktop Player, Web Player, or both. Desktop Player is selected by default. The launcher remembers the last project and a short recent-project list, can restart the current player, and can install missing project dependencies with the bundled `pnpm`.
 
-The archive includes the fixed `weapp-vite` compiler, its production dependencies, Node.js, the manifest packer, and the renderer resources used by the simulator. The selected project must have its declared dependencies installed. Use the bundled `pnpm` command in the package when the launcher reports missing dependencies.
+The archive includes the fixed `weapp-vite` compiler, its production dependencies, Node.js, the manifest packer, and the renderer resources used by the simulator. The selected project must have its declared dependencies installed. Use **Install dependencies** in the launcher, or the bundled `pnpm` command, when the launcher reports missing dependencies.
 
 ## Command line
 
 ```text
+bin/weapp-devtools inspect --project /absolute/project
 bin/weapp-devtools dev --project /absolute/project --surface web
 bin/weapp-devtools dev --project /absolute/project --surface desktop
+bin/weapp-devtools dev --project /absolute/project --surface both
 ```
 
 The Web Player listens on a local loopback port and can be opened from the launcher logs. Desktop Player requires a graphical session on the host operating system.
