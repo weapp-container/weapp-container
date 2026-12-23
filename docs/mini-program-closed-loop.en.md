@@ -125,7 +125,7 @@ test('the page completes an interaction', async ({ container }) => {
 })
 ```
 
-`weappContainer()` participates in the Vite/Vitest lifecycle, calls `weapp-vite/test`, and turns each complete compilation generation into a container artifact. The same plugin packs a mini-game when `compileType` is `game` or the source directory has only `game.json`. Watch mode reruns only the owning Vitest project after publishing a new generation. Compilation failures become test errors and never silently use stale output. `@weapp-container/vitest` still imports the same fixture.
+`weappContainer()` participates in the Vite/Vitest lifecycle, calls `weapp-vite/test`, and turns each complete compilation generation into a container artifact. The same plugin packs a mini-game when `compileType` is `game` or the source directory has only `game.json`. A native mini-program that omits compiler roots but already has `app.json` and `app.js` is packed from the project directory. Watch mode reruns only the owning Vitest project after publishing a new generation. Compilation failures become test errors and never silently use stale output. `@weapp-container/vitest` still imports the same fixture.
 
 Projects with an existing compiler or a fixed pack can use `weappContainerTest({ artifact })` from `@weapp-container/vitest/config`. That is the explicit artifact-factory path for an existing build system.
 

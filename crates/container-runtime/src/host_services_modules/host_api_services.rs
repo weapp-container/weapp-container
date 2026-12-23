@@ -1,4 +1,17 @@
 impl Session {
+    /// Let a testing session serve unmocked host APIs from the development sandbox.
+    /// Production embeddings keep native-only host APIs.
+    #[cfg(feature = "testing")]
+    pub fn enable_testing_host_fallback(&mut self) -> Result<(), BridgeError> {
+        if self.initialized || self.host_services.config.is_some() {
+            return Err(BridgeError::invalid(
+                "testing host fallback must be enabled before host services and app.init",
+            ));
+        }
+        self.host_services.sandbox_fallback = true;
+        Ok(())
+    }
+
     pub fn configure_host_services(
         &mut self,
         config: HostServicesConfig,
@@ -54,6 +67,7 @@ impl Session {
             registered: registered.clone(),
             sync_values: self.host_services.snapshots.clone(),
             host_app_id: config.application.host_app_id.clone(),
+            sandbox_fallback: self.host_services.sandbox_fallback,
         }));
         self.host_services.registered = registered;
         self.host_services.compatibility_cleanup_apis = compatibility_cleanup_apis;

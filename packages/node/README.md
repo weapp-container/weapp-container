@@ -60,7 +60,7 @@ await container.clock.advanceBy(10)
 const { pendingHostCalls } = await container.flush()
 ```
 
-host handler 在业务执行前安装，覆盖 App 启动期请求。同步 API 使用 `syncValues`；异步 API 使用现有 provider 完成协议。未匹配的 `wx.request` 默认失败；不会发出真实网络请求。其他 mock API 应在首次挂载前声明，之后可替换已声明 handler。handler 必须响应取消 signal 或最终完成，回收会等待它。
+host handler 在业务执行前安装，覆盖 App 启动期请求。同步 API 使用 `syncValues`；异步 API 使用现有 provider 完成协议。未匹配的 `wx.request` 默认失败；不会发出真实网络请求。未声明 mock 的其他宿主 API，例如 `wx.login` 和 `wx.getWindowInfo`，由测试宿主的开发沙箱提供确定性结果。其他 mock API 应在首次挂载前声明，之后可替换已声明 handler。handler 必须响应取消 signal 或最终完成，回收会等待它。
 
 `flush()` 处理 microtask、setData、已经完成的 host 回调和 View 更新，直到当前就绪工作收敛；不会推进未来 timer，也不会等待尚未完成的外部 mock。返回 `pendingHostCalls` 便于断言；超过 `flushBudget`（默认 100 轮）则失败。`clock.advanceBy` 推进会话 Date、guest `performance.now()` 与 timer 时间，随后 flush。不会覆盖真实执行预算、provider deadline、进程 watchdog 或 Node 的时间。
 

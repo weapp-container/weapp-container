@@ -60,7 +60,7 @@ await container.clock.advanceBy(10)
 const { pendingHostCalls } = await container.flush()
 ```
 
-Handlers install before business execution, including App startup requests. Synchronous APIs use `syncValues`; asynchronous APIs use the provider completion protocol. Unmatched `wx.request` calls fail without real network access. Declare other mock APIs before the first mount; existing handlers can then be replaced. Handlers must observe cancellation or eventually finish, because disposal waits for them.
+Handlers install before business execution, including App startup requests. Synchronous APIs use `syncValues`; asynchronous APIs use the provider completion protocol. Unmatched `wx.request` calls fail without real network access. Other host APIs that the test does not mock, such as `wx.login` and `wx.getWindowInfo`, receive deterministic results from the test host sandbox. Declare other mock APIs before the first mount; existing handlers can then be replaced. Handlers must observe cancellation or eventually finish, because disposal waits for them.
 
 `flush()` processes microtasks, setData, completed host callbacks and View updates until ready work converges. It neither advances future timers nor waits for unfinished external mocks. It returns `pendingHostCalls` for assertions and fails after `flushBudget` rounds (default 100). `clock.advanceBy` advances session Date, guest `performance.now()` and timers, then flushes. Real execution budgets, provider deadlines, process watchdogs and Node time remain independent.
 
