@@ -8,7 +8,8 @@
     :root { color-scheme: light; font: 14px/1.5 "Inter", "Segoe UI", sans-serif; color: #1f2933; background: #f4f6f8; }
     * { box-sizing: border-box; }
     body { margin: 0; min-width: 360px; }
-    main { width: min(760px, calc(100% - 40px)); margin: 48px auto; }
+    main { width: min(1180px, calc(100% - 40px)); margin: 32px auto; }
+    .workspace { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(360px, 480px); gap: 24px; align-items: start; }
     header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 1px solid #d7dde2; padding-bottom: 18px; }
     h1 { margin: 0; font-size: 20px; font-weight: 650; }
     #status, #version { color: #53616c; font-size: 13px; }
@@ -29,11 +30,13 @@
     #restart { border-color: #1d4f91; background: #1d4f91; color: white; }
     #stop { border-color: #b84545; background: #b84545; color: white; }
     #preview { display: none; color: #075d8b; font-weight: 600; text-decoration: none; }
+    #previewFrame { display: none; width: 100%; height: 720px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; }
     #message { min-height: 24px; margin-top: 12px; color: #a12d2d; }
     #compatibility, #update, #console { margin-top: 12px; padding: 10px 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #53616c; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
     #compatibility:empty, #update:empty, #console:empty { display: none; }
     h2 { margin: 22px 0 8px; font-size: 14px; }
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } #previewFrame { height: 640px; } }
     @media (max-width: 540px) { main { margin: 24px auto; } header { align-items: start; flex-direction: column; gap: 4px; } .path-row, .recent-row, .options { align-items: stretch; flex-direction: column; } .actions { justify-content: flex-end; } }
   </style>
 </head>
@@ -43,6 +46,8 @@
       <div><h1>Weapp Container DevTools</h1><div id="version">development</div></div>
       <div id="status">已停止</div>
     </header>
+    <div class="workspace">
+    <div>
     <form id="form">
       <label for="project">小程序项目目录</label>
       <div class="path-row">
@@ -55,9 +60,11 @@
       </div>
       <div class="options">
         <div><label for="surface">运行方式</label><select id="surface" name="surface"><option value="desktop" selected>Desktop Player</option><option value="web">Web Player</option><option value="both">Desktop + Web Player</option></select></div>
+        <div><label for="route">初始页面</label><select id="route" name="route"><option value="">首页</option></select></div>
+        <div><label for="viewport">视口</label><select id="viewport" name="viewport"><option value="375x667" selected>375×667</option><option value="390x844">390×844</option><option value="414x896">414×896</option><option value="430x932">430×932</option><option value="768x1024">768×1024</option></select></div>
         <div class="actions"><button id="start" type="submit">启动</button><button id="restart" type="button">重启</button><button id="stop" type="button" disabled>停止</button></div>
       </div>
-      <label class="check"><input id="autoOpen" type="checkbox" checked> Web Player 就绪后自动打开预览</label>
+      <label class="check"><input id="autoOpen" type="checkbox"> Web Player 就绪后同时在新窗口打开</label>
       <div id="message" role="status"></div>
       <div id="compatibility" role="status"></div>
       <div id="update" role="status"></div>
@@ -68,12 +75,21 @@
     <h2>运行日志</h2>
     <div class="log-actions"><button id="copyLogs" type="button">复制日志</button><button id="clearLogs" type="button">清空日志</button></div>
     <pre id="logs" aria-live="polite"></pre>
+    </div>
+    <section>
+      <h2>Web Player 预览</h2>
+      <iframe id="previewFrame" title="Web Player 预览"></iframe>
+    </section>
+    </div>
   </main>
   <script>
     const token = new URLSearchParams(location.hash.slice(1)).get('session') ?? ''
     const project = document.querySelector('#project')
     const surface = document.querySelector('#surface')
+    const route = document.querySelector('#route')
+    const viewport = document.querySelector('#viewport')
     const recent = document.querySelector('#recent')
+    const previewFrame = document.querySelector('#previewFrame')
     const message = document.querySelector('#message')
     const compatibility = document.querySelector('#compatibility')
     const update = document.querySelector('#update')
@@ -95,6 +111,13 @@
       if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`)
       return result
     }
+    function renderRoutes(pages, selected) {
+      const current = selected || route.value
+      route.replaceChildren(new Option('首页', ''))
+      for (const page of pages ?? []) route.append(new Option(page, page))
+      if (current && ![...route.options].some(option => option.value === current)) route.append(new Option(current, current))
+      route.value = [...route.options].some(option => option.value === current) ? current : ''
+    }
     function renderRecent(paths, selected) {
       const current = recent.value
       recent.replaceChildren(new Option('最近项目', ''))
@@ -109,11 +132,15 @@
         if (!restored) {
           if (!project.value && state.lastProject) project.value = state.lastProject
           if (state.lastSurface) surface.value = state.lastSurface
+          if (state.lastViewport) viewport.value = state.lastViewport
+          renderRoutes(state.preflight?.pages, state.lastRoute || '')
           restored = true
         } else if ((state.running || state.installing) && state.project) {
           project.value = state.project
         }
         if ((state.running || state.installing) && state.surface) surface.value = state.surface
+        if ((state.running || state.installing) && state.viewport) viewport.value = state.viewport
+        if (state.running || state.installing) renderRoutes(state.preflight?.pages, state.route || '')
         renderRecent(state.recentProjects, state.lastProject)
         const busy = state.running || state.installing || state.stopping
         start.disabled = busy
@@ -122,15 +149,24 @@
         install.disabled = busy
         logs.textContent = state.logs.join('\n')
         logs.scrollTop = logs.scrollHeight
-        if (state.previewUrl) {
+        if (state.previewUrl && /^http:\/\/127\.0\.0\.1:\d+$/.test(state.previewUrl)) {
           preview.href = state.previewUrl
           preview.style.display = 'inline-block'
+          if (previewFrame.getAttribute('src') !== state.previewUrl) previewFrame.src = state.previewUrl
+          previewFrame.style.display = 'block'
           if (autoOpen.checked && openedPreview !== state.previewUrl) {
             openedPreview = state.previewUrl
             window.open(state.previewUrl, '_blank', 'noopener')
           }
-        } else preview.style.display = 'none'
-        if (state.preflight) renderPreflight(state.preflight)
+        } else {
+          preview.style.display = 'none'
+          previewFrame.removeAttribute('src')
+          previewFrame.style.display = 'none'
+        }
+        if (state.preflight) {
+          renderPreflight(state.preflight)
+          if (!state.running && !state.installing) renderRoutes(state.preflight.pages, route.value || state.lastRoute || '')
+        }
         if (state.previewUrl) {
           const previewState = await api('/api/preview/state')
           runtimeConsole.textContent = previewState.available ? [
@@ -154,7 +190,11 @@
     }
     async function inspect() {
       message.textContent = ''
-      try { renderPreflight(await api('/api/preflight', { project: project.value })) }
+      try {
+        const result = await api('/api/preflight', { project: project.value })
+        renderPreflight(result)
+        renderRoutes(result.pages, route.value)
+      }
       catch (error) { compatibility.textContent = ''; message.textContent = error.message }
     }
     document.querySelector('#browse').addEventListener('click', async () => {
@@ -168,13 +208,13 @@
       event.preventDefault()
       message.textContent = ''
       openedPreview = ''
-      try { await inspect(); await api('/api/start', { project: project.value, surface: surface.value }); await refresh() }
+      try { await inspect(); await api('/api/start', { project: project.value, surface: surface.value, route: route.value, viewport: viewport.value }); await refresh() }
       catch (error) { message.textContent = error.message }
     })
     restart.addEventListener('click', async () => {
       message.textContent = ''
       openedPreview = ''
-      try { await inspect(); await api('/api/restart', { project: project.value, surface: surface.value }); await refresh() }
+      try { await inspect(); await api('/api/restart', { project: project.value, surface: surface.value, route: route.value, viewport: viewport.value }); await refresh() }
       catch (error) { message.textContent = error.message }
     })
     install.addEventListener('click', async () => {

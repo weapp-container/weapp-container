@@ -22,10 +22,36 @@ const runFile = promisify(execFile)
 const limitLogLines = 120
 const SURFACES = new Set(['web', 'desktop', 'both'])
 
-export function simulatorArguments(project, surface, { software = false, outDir } = {}) {
+export function normalizeLaunchRoute(value) {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string') throw new Error('初始页面必须是 app.json 中的页面路径')
+  const route = value.trim().replace(/^\//, '')
+  if (!route || !/^[A-Za-z0-9_./-]+$/.test(route) || route.includes('..')) {
+    throw new Error('初始页面必须是 app.json 中的页面路径')
+  }
+  return route
+}
+
+export function normalizeLaunchViewport(value) {
+  if (value === undefined || value === null || value === '') return '375x667'
+  if (typeof value !== 'string' || !/^\d{3,4}x\d{3,4}$/.test(value.trim())) {
+    throw new Error('视口必须是 WIDTHxHEIGHT，例如 375x667')
+  }
+  const [width, height] = value.trim().split('x').map(Number)
+  if (width < 200 || width > 4096 || height < 200 || height > 4096) {
+    throw new Error('视口宽高必须在 200 到 4096 之间')
+  }
+  return `${width}x${height}`
+}
+
+export function simulatorArguments(project, surface, { software = false, outDir, route, viewport } = {}) {
   if (!SURFACES.has(surface)) throw new Error('请选择 Web Player、Desktop Player 或同时运行')
+  const launchRoute = normalizeLaunchRoute(route)
+  const launchViewport = normalizeLaunchViewport(viewport)
   return [
     'dev', '--project', project, '--surface', surface,
+    ...(launchRoute ? ['--route', launchRoute] : []),
+    ...(launchViewport !== '375x667' ? ['--viewport', launchViewport] : []),
     ...(software ? ['--software'] : []),
     ...(outDir ? ['--out-dir', outDir] : []),
   ]
@@ -159,8 +185,10 @@ export async function createLauncher({
   let stopping = false
   let preflight
   let launcherState = await loadLauncherState(statePath)
-  const persist = async (nextProject, nextSurface) => {
-    launcherState = await saveLauncherState(rememberProject(launcherState, nextProject, nextSurface), statePath)
+  let route = launcherState.lastRoute
+  let viewport = launcherState.lastViewport || '375x667'
+  const persist = async (nextProject, nextSurface, extras = {}) => {
+    launcherState = await saveLauncherState(rememberProject(launcherState, nextProject, nextSurface, extras), statePath)
   }
   const addLog = line => {
     const value = String(line).slice(0, 2048)
@@ -183,9 +211,13 @@ export async function createLauncher({
       logs: [...logs],
       preflight,
       metadata,
+      route: route ?? launcherState.lastRoute,
+      viewport: viewport || launcherState.lastViewport || '375x667',
       recentProjects: [...launcherState.recentProjects],
       lastProject: launcherState.lastProject,
       lastSurface: launcherState.lastSurface,
+      lastRoute: launcherState.lastRoute,
+      lastViewport: launcherState.lastViewport,
     }
   }
   const occupy = (nextChild, kind) => {
@@ -210,7 +242,10 @@ export async function createLauncher({
     preflight = await inspectProject(input.project, { metadata, requireDependencies: true })
     project = preflight.project
     surface = SURFACES.has(input.surface) ? input.surface : (launcherState.lastSurface || 'desktop')
-    const args = simulatorArguments(project, surface, { software, outDir: outputRoot })
+    route = normalizeLaunchRoute(input.route)
+    if (route && !preflight.pages.includes(route)) throw new Error(`初始页面不在 app.json 中：${route}`)
+    viewport = normalizeLaunchViewport(input.viewport ?? launcherState.lastViewport)
+    const args = simulatorArguments(project, surface, { software, outDir: outputRoot, route, viewport })
     previewUrl = undefined
     exitCode = undefined
     stopping = false
@@ -227,8 +262,8 @@ export async function createLauncher({
     })
     attachLogs(nextChild, addLog)
     occupy(nextChild, 'player')
-    await persist(project, surface)
-    return { running: true, project, surface }
+    await persist(project, surface, { route, viewport })
+    return { running: true, project, surface, route, viewport }
   }
   const server = createServer(async (request, response) => {
     try {
@@ -242,7 +277,7 @@ export async function createLauncher({
           'content-type': 'text/html; charset=utf-8',
           'content-length': html.length,
           'cache-control': 'no-store',
-          'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+          'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src http://127.0.0.1:*; base-uri 'none'; frame-ancestors 'none'",
           'x-content-type-options': 'nosniff',
           'referrer-policy': 'no-referrer',
         })
@@ -292,7 +327,10 @@ export async function createLauncher({
       if (url.pathname === '/api/preflight' && request.method === 'POST') {
         const input = await readJson(request)
         preflight = await inspectProject(input.project, { metadata })
-        await persist(preflight.project, surface ?? launcherState.lastSurface)
+        await persist(preflight.project, surface ?? launcherState.lastSurface, {
+          route: route ?? launcherState.lastRoute,
+          viewport: viewport || launcherState.lastViewport,
+        })
         return sendJson(response, 200, preflight)
       }
       if (url.pathname === '/api/update/check' && request.method === 'GET') {
@@ -319,6 +357,8 @@ export async function createLauncher({
           return sendJson(response, 202, await startPlayer({
             project: input.project || project || launcherState.lastProject,
             surface: input.surface || surface || launcherState.lastSurface,
+            route: input.route ?? route ?? launcherState.lastRoute,
+            viewport: input.viewport ?? viewport ?? launcherState.lastViewport,
           }))
         } catch (error) {
           return sendJson(response, error.status === 409 ? 409 : 400, { error: error.message })

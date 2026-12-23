@@ -51,6 +51,9 @@ test('simulator CLI arguments keep paths with spaces as one argument', () => {
   assert.throws(() => simulatorArguments(project, 'mobile'), /请选择 Web Player、Desktop Player 或同时运行/)
   assert.deepEqual(simulatorArguments(project, 'web', { software: true }), ['dev', '--project', project, '--surface', 'web', '--software'])
   assert.deepEqual(simulatorArguments(project, 'web', { outDir: '/tmp/devtools output' }), ['dev', '--project', project, '--surface', 'web', '--out-dir', '/tmp/devtools output'])
+  assert.deepEqual(simulatorArguments(project, 'web', { route: 'pages/detail/index', viewport: '390x844' }), ['dev', '--project', project, '--surface', 'web', '--route', 'pages/detail/index', '--viewport', '390x844'])
+  assert.throws(() => simulatorArguments(project, 'web', { route: '../secret' }), /初始页面必须是 app.json 中的页面路径/)
+  assert.throws(() => simulatorArguments(project, 'web', { viewport: '10x10' }), /视口必须是 WIDTHxHEIGHT/)
 })
 
 test('direct DevTools CLI forwards the dev subcommand and host fixture path', { skip: process.platform === 'win32' }, async t => {
@@ -114,6 +117,10 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.match(launcherHtml, /安装依赖/)
   assert.match(launcherHtml, /最近项目/)
   assert.match(launcherHtml, /运行诊断/)
+  assert.match(launcherHtml, /初始页面/)
+  assert.match(launcherHtml, /Web Player 预览/)
+  assert.match(launcherHtml, /id="previewFrame"/)
+  assert.match(html.headers.get('content-security-policy') ?? '', /frame-src http:\/\/127\.0\.0\.1:\*/)
   const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
   const api = async (path, body, headers = {}) => fetch(new URL(path, pageUrl), {
     method: body === undefined ? 'GET' : 'POST',
@@ -149,13 +156,18 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.equal(ownedChild.signalCode, 'SIGINT')
   assert.equal((await (await api('/api/status')).json()).running, false)
 
-  const webStart = await api('/api/start', { project, surface: 'web' })
+  const missingRoute = await api('/api/start', { project, surface: 'web', route: 'pages/missing/index' })
+  assert.equal(missingRoute.status, 400)
+  assert.match((await missingRoute.json()).error, /初始页面不在 app.json 中/)
+  const webStart = await api('/api/start', { project, surface: 'web', route: 'pages/index/index', viewport: '390x844' })
   assert.equal(webStart.status, 202)
-  assert.deepEqual(spawnArguments, ['dev', '--project', await realpath(project), '--surface', 'web'])
+  assert.deepEqual(spawnArguments, ['dev', '--project', await realpath(project), '--surface', 'web', '--route', 'pages/index/index', '--viewport', '390x844'])
   await api('/api/stop', {})
   const remembered = await (await api('/api/status')).json()
   assert.equal(remembered.lastProject, await realpath(project))
   assert.equal(remembered.lastSurface, 'web')
+  assert.equal(remembered.lastRoute, 'pages/index/index')
+  assert.equal(remembered.lastViewport, '390x844')
   assert.deepEqual(remembered.recentProjects, [await realpath(project)])
   await Promise.all([launcher.close(), launcher.close()])
 })
