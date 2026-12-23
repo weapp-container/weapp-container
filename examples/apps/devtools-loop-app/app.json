@@ -1,6 +1,15 @@
 {
-  "pages": ["pages/index/index", "pages/detail/index"],
+  "pages": ["pages/index/index", "pages/detail/index", "pages/home/index", "pages/mine/index"],
   "window": {
     "navigationBarTitleText": "DevTools development loop"
+  },
+  "tabBar": {
+    "color": "#53616c",
+    "selectedColor": "#177245",
+    "backgroundColor": "#ffffff",
+    "list": [
+      { "pagePath": "pages/home/index", "text": "Home" },
+      { "pagePath": "pages/mine/index", "text": "Mine" }
+    ]
   }
 }

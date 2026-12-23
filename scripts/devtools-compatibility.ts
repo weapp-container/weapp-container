@@ -93,6 +93,8 @@ export async function inspectProject(value, { metadata = {}, requireDependencies
   if (!Array.isArray(app.pages) || app.pages.length === 0 || app.pages.some(page => typeof page !== 'string' || !page.trim())) {
     throw new Error('app.json 必须声明至少一个有效 pages 路由')
   }
+  const pages = app.pages.map(page => page.trim())
+  const tabBarPages = tabBarPagesFromApp(app, pages)
   if (config.miniprogramRoot && typeof config.miniprogramRoot !== 'string') {
     throw new Error('project.config.json 的 miniprogramRoot 必须是相对路径')
   }
@@ -127,12 +129,27 @@ export async function inspectProject(value, { metadata = {}, requireDependencies
     compileType: config.compileType,
     miniprogramRoot: typeof config.miniprogramRoot === 'string' ? config.miniprogramRoot : null,
     srcMiniprogramRoot: typeof config.srcMiniprogramRoot === 'string' ? config.srcMiniprogramRoot : null,
-    pages: app.pages.map(page => page.trim()),
+    pages,
+    tabBarPages,
     packagePath: packageJson ? packagePath : null,
     packageName: packageJson?.name || null,
     dependenciesInstalled,
     compatibility,
   }
+}
+
+export function tabBarPagesFromApp(app, pages) {
+  const list = app?.tabBar?.list
+  if (!Array.isArray(list)) return []
+  const declared = new Map(pages.map(page => [page.replace(/^\//, ''), page]))
+  const tabBarPages = []
+  for (const item of list) {
+    const pagePath = typeof item?.pagePath === 'string' ? item.pagePath.trim().replace(/^\//, '') : ''
+    const declaredPage = declared.get(pagePath)
+    if (!declaredPage || tabBarPages.includes(declaredPage)) continue
+    tabBarPages.push(declaredPage)
+  }
+  return tabBarPages
 }
 
 export function compatibilityMetadata() {

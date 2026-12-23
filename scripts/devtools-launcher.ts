@@ -62,12 +62,12 @@ export function normalizeLaunchViewport(value) {
   return `${width}x${height}`
 }
 
-const NAVIGATE_ACTIONS = new Set(['reLaunch', 'navigateTo', 'navigateBack'])
+const NAVIGATE_ACTIONS = new Set(['reLaunch', 'navigateTo', 'redirectTo', 'switchTab', 'navigateBack'])
 
 export function normalizeNavigateAction(value) {
   if (value === undefined || value === null || value === '') return 'reLaunch'
   if (typeof value !== 'string' || !NAVIGATE_ACTIONS.has(value)) {
-    throw new Error('打开页面只支持 reLaunch、navigateTo 或 navigateBack')
+    throw new Error('打开页面只支持 reLaunch、navigateTo、redirectTo、switchTab 或 navigateBack')
   }
   return value
 }
@@ -472,14 +472,21 @@ export async function createLauncher({
         const input = await readJson(request)
         const action = normalizeNavigateAction(input.action)
         const pages = preflight?.pages ?? []
+        const tabBarPages = preflight?.tabBarPages ?? []
         const target = action === 'navigateBack'
           ? null
           : (normalizeLaunchRoute(input.route) || pages[0] || null)
-        const targetQuery = action === 'navigateBack' ? '' : normalizeLaunchQuery(input.query)
+        const targetQuery = action === 'navigateBack' || action === 'switchTab' ? '' : normalizeLaunchQuery(input.query)
         const targetUrl = target && targetQuery ? `${target}?${targetQuery}` : target
         if (action !== 'navigateBack') {
           if (!target) throw new Error('请选择要打开的页面')
           if (pages.length && !pages.includes(target)) throw new Error(`页面不在 app.json 中：${target}`)
+          if (action === 'switchTab' && !tabBarPages.includes(target)) {
+            throw new Error(`切换 Tab 需要 tabBar 页面：${target}`)
+          }
+          if ((action === 'navigateTo' || action === 'redirectTo') && tabBarPages.includes(target)) {
+            throw new Error(`${action === 'navigateTo' ? '压入页面' : '重定向'}不能打开 tabBar 页面，请使用切换 Tab：${target}`)
+          }
         }
         const before = await readPreviewJson(previewUrl, '/api/state')
         if (typeof before.sessionId !== 'string' || !before.sessionId) {
@@ -516,7 +523,14 @@ export async function createLauncher({
           query = targetQuery
           if (project) await persist(project, surface ?? launcherState.lastSurface, { route, query, viewport })
         }
-        addLog(`已${action === 'navigateBack' ? '返回上一页' : `打开页面 ${target}`}：${after.route ?? target ?? ''}`)
+        const actionLabel = action === 'navigateBack'
+          ? '返回上一页'
+          : action === 'switchTab'
+            ? `切换到 Tab ${target}`
+            : action === 'redirectTo'
+              ? `重定向到 ${target}`
+              : `打开页面 ${target}`
+        addLog(`已${actionLabel}：${after.route ?? target ?? ''}`)
         return sendJson(response, 200, {
           route: after.route ?? null,
           pageStack: Array.isArray(after.pageStack) ? after.pageStack : [],

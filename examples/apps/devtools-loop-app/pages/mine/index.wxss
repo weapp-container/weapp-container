@@ -1,0 +1,23 @@
+.screen {
+  position: relative;
+  width: 327px;
+  height: 619px;
+  padding: 24px;
+  background: #ffffff;
+}
+
+.title,
+.visits {
+  display: block;
+  color: #17324d;
+}
+
+.title {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.visits {
+  margin-top: 24px;
+  font-size: 20px;
+}

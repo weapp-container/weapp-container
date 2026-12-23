@@ -59,7 +59,9 @@ test('simulator CLI arguments keep paths with spaces as one argument', () => {
   assert.throws(() => simulatorArguments(project, 'web', { viewport: '10x10' }), /视口必须是 WIDTHxHEIGHT/)
   assert.equal(normalizeNavigateAction(undefined), 'reLaunch')
   assert.equal(normalizeNavigateAction('navigateTo'), 'navigateTo')
-  assert.throws(() => normalizeNavigateAction('switchTab'), /打开页面只支持 reLaunch、navigateTo 或 navigateBack/)
+  assert.equal(normalizeNavigateAction('redirectTo'), 'redirectTo')
+  assert.equal(normalizeNavigateAction('switchTab'), 'switchTab')
+  assert.throws(() => normalizeNavigateAction('reLaunchApp'), /打开页面只支持 reLaunch、navigateTo、redirectTo、switchTab 或 navigateBack/)
 })
 
 test('direct DevTools CLI forwards the dev subcommand and host fixture path', { skip: process.platform === 'win32' }, async t => {
@@ -358,7 +360,10 @@ test('launcher opens a declared page through the Web Player bridge', async t => 
   await chmod(join(installRoot, 'bin', simulatorExecutable), 0o755)
   await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'fixture' }))
   await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
-  await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index', 'pages/detail/index'] }))
+  await writeFile(join(project, 'app.json'), JSON.stringify({
+    pages: ['pages/index/index', 'pages/detail/index', 'pages/home/index'],
+    tabBar: { list: [{ pagePath: 'pages/home/index', text: 'Home' }] },
+  }))
 
   let currentRoute = 'pages/index/index'
   let pageStack = [{ id: '1', path: 'pages/index/index', query: {} }]
@@ -390,6 +395,12 @@ test('launcher opens a declared page through the Web Player bridge', async t => 
         } else if (envelope.payload?.name === 'wx.navigateTo') {
           currentRoute = openedPath
           pageStack = [...pageStack, { id: String(pageStack.length + 1), path: currentRoute, query: openedQuery }]
+        } else if (envelope.payload?.name === 'wx.redirectTo') {
+          currentRoute = openedPath
+          pageStack = [...pageStack.slice(0, -1), { id: String(pageStack.length + 1), path: currentRoute, query: openedQuery }]
+        } else if (envelope.payload?.name === 'wx.switchTab') {
+          currentRoute = openedPath
+          pageStack = [{ id: 'tab', path: currentRoute, query: {} }]
         } else if (envelope.payload?.name === 'wx.navigateBack') {
           pageStack = pageStack.slice(0, -1)
           currentRoute = pageStack.at(-1)?.path ?? 'pages/index/index'
@@ -450,6 +461,22 @@ test('launcher opens a declared page through the Web Player bridge', async t => 
   assert.match((await rootBack.json()).error, /无法返回/)
   const unknown = await api('/api/preview/navigate', { route: 'pages/missing/index' })
   assert.equal(unknown.status, 400)
+  const redirected = await api('/api/preview/navigate', { route: 'pages/index/index', query: 'from=redirect', action: 'redirectTo' })
+  assert.equal(redirected.status, 200, await redirected.clone().text())
+  assert.equal((await redirected.json()).route, 'pages/index/index')
+  assert.equal(bridgeCalls.at(-1).payload.name, 'wx.redirectTo')
+  assert.equal(bridgeCalls.at(-1).payload.url, 'pages/index/index?from=redirect')
+  const tabPush = await api('/api/preview/navigate', { route: 'pages/home/index', action: 'navigateTo' })
+  assert.equal(tabPush.status, 400)
+  assert.match((await tabPush.json()).error, /切换 Tab/)
+  const switched = await api('/api/preview/navigate', { route: 'pages/home/index', query: 'id=9', action: 'switchTab' })
+  assert.equal(switched.status, 200, await switched.clone().text())
+  assert.equal((await switched.json()).route, 'pages/home/index')
+  assert.equal(bridgeCalls.at(-1).payload.name, 'wx.switchTab')
+  assert.equal(bridgeCalls.at(-1).payload.url, 'pages/home/index')
+  const ordinaryTab = await api('/api/preview/navigate', { route: 'pages/detail/index', action: 'switchTab' })
+  assert.equal(ordinaryTab.status, 400)
+  assert.match((await ordinaryTab.json()).error, /tabBar 页面/)
   await api('/api/stop', {})
 })
 
@@ -534,7 +561,15 @@ test('the fixed compatibility matrix accepts all four published source projects'
     assert.equal(result.compatibility.compiler.expected, '0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e')
     assert.ok(result.pages.length > 0, project)
     assert.equal(result.compileType, 'miniprogram', project)
+    assert.ok(Array.isArray(result.tabBarPages), project)
   }
+})
+
+test('project preflight reports declared tabBar pages', async () => {
+  const result = await inspectProject(resolve(process.cwd(), 'examples/apps/devtools-loop-app'))
+  assert.deepEqual(result.tabBarPages, ['pages/home/index', 'pages/mine/index'])
+  assert.ok(result.pages.includes('pages/home/index'))
+  assert.ok(result.pages.includes('pages/mine/index'))
 })
 
 test('stable update manifest generation is deterministic over verified installer assets', async t => {

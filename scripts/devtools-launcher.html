@@ -69,7 +69,7 @@
         <div><label for="route">初始页面</label><select id="route" name="route"><option value="">首页</option></select></div>
         <div><label for="query">页面参数</label><input id="query" name="query" type="text" autocomplete="off" placeholder="id=1&from=devtools"></div>
         <div><label for="viewport">视口</label><select id="viewport" name="viewport"><option value="375x667" selected>375×667</option><option value="390x844">390×844</option><option value="414x896">414×896</option><option value="430x932">430×932</option><option value="768x1024">768×1024</option></select></div>
-        <div class="actions"><button id="start" type="submit">启动</button><button id="restart" type="button">重启</button><button id="openPage" type="button" disabled>打开页面</button><button id="pushPage" type="button" disabled>压入页面</button><button id="navigateBack" type="button" disabled>返回</button><button id="stop" type="button" disabled>停止</button></div>
+        <div class="actions"><button id="start" type="submit">启动</button><button id="restart" type="button">重启</button><button id="openPage" type="button" disabled>打开页面</button><button id="pushPage" type="button" disabled>压入页面</button><button id="redirectPage" type="button" disabled>重定向</button><button id="switchTab" type="button" disabled>切换 Tab</button><button id="navigateBack" type="button" disabled>返回</button><button id="stop" type="button" disabled>停止</button></div>
       </div>
       <label class="check"><input id="autoOpen" type="checkbox"> Web Player 就绪后同时在新窗口打开</label>
       <div id="message" role="status"></div>
@@ -119,6 +119,8 @@
     const stop = document.querySelector('#stop')
     const openPage = document.querySelector('#openPage')
     const pushPage = document.querySelector('#pushPage')
+    const redirectPage = document.querySelector('#redirectPage')
+    const switchTab = document.querySelector('#switchTab')
     const navigateBack = document.querySelector('#navigateBack')
     const install = document.querySelector('#install')
     const preview = document.querySelector('#preview')
@@ -130,16 +132,19 @@
     const pageStack = document.querySelector('#pageStack')
     let restored = false
     let openedPreview = ''
+    let tabBarPages = []
+    let refreshSequence = 0
     async function api(path, body) {
       const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`)
       return result
     }
-    function renderRoutes(pages, selected) {
+    function renderRoutes(pages, selected, tabs = tabBarPages) {
       const current = selected || route.value
+      tabBarPages = tabs ?? []
       route.replaceChildren(new Option('首页', ''))
-      for (const page of pages ?? []) route.append(new Option(page, page))
+      for (const page of pages ?? []) route.append(new Option(tabBarPages.includes(page) ? `${page} · Tab` : page, page))
       if (current && ![...route.options].some(option => option.value === current)) route.append(new Option(current, current))
       route.value = [...route.options].some(option => option.value === current) ? current : ''
     }
@@ -150,8 +155,10 @@
       recent.value = [...recent.options].some(option => option.value === (selected || current)) ? (selected || current) : ''
     }
     async function refresh() {
+      const sequence = ++refreshSequence
       try {
         const state = await api('/api/status')
+        if (sequence !== refreshSequence) return
         version.textContent = state.metadata?.version ? `版本 ${state.metadata.version}` : 'development'
         status.textContent = state.stopping ? '正在停止' : state.installing ? '正在安装依赖' : state.running ? '运行中' : state.exitCode === undefined ? '已停止' : `已退出 (${state.exitCode})`
         project.title = project.value
@@ -160,14 +167,14 @@
           if (state.lastSurface) surface.value = state.lastSurface
           if (state.lastViewport) viewport.value = state.lastViewport
           if (state.lastQuery) query.value = state.lastQuery
-          renderRoutes(state.preflight?.pages, state.lastRoute || '')
+          renderRoutes(state.preflight?.pages, state.lastRoute || '', state.preflight?.tabBarPages)
           restored = true
         } else if ((state.running || state.installing) && state.project) {
           project.value = state.project
         }
         if ((state.running || state.installing) && state.surface) surface.value = state.surface
         if ((state.running || state.installing) && state.viewport) viewport.value = state.viewport
-        if (state.running || state.installing) renderRoutes(state.preflight?.pages, route.value || state.route || '')
+        if (state.running || state.installing) renderRoutes(state.preflight?.pages, route.value || state.route || '', state.preflight?.tabBarPages)
         renderRecent(state.recentProjects, state.lastProject)
         const busy = state.running || state.installing || state.stopping
         start.disabled = busy
@@ -176,6 +183,8 @@
         install.disabled = busy
         openPage.disabled = !state.running || !state.previewUrl || state.stopping
         pushPage.disabled = !state.running || !state.previewUrl || state.stopping
+        redirectPage.disabled = !state.running || !state.previewUrl || state.stopping
+        switchTab.disabled = !state.running || !state.previewUrl || state.stopping
         navigateBack.disabled = !state.running || !state.previewUrl || state.stopping
         logs.textContent = state.logs.join('\n')
         logs.scrollTop = logs.scrollHeight
@@ -197,10 +206,11 @@
         }
         if (state.preflight) {
           renderPreflight(state.preflight)
-          if (!state.running && !state.installing) renderRoutes(state.preflight.pages, route.value || state.lastRoute || '')
+          if (!state.running && !state.installing) renderRoutes(state.preflight.pages, route.value || state.lastRoute || '', state.preflight.tabBarPages)
         }
         if (state.running && state.previewUrl) {
           const previewState = await api('/api/preview/state')
+          if (sequence !== refreshSequence) return
           runtimeConsole.textContent = previewState.available ? [
             `状态：${previewState.status ?? '—'}`,
             `路由：${previewState.route ?? '—'} · ${previewState.lifecycleState ?? '—'}`,
@@ -226,7 +236,7 @@
           pageData.textContent = ''
           storageState.textContent = ''
         }
-      } catch (error) { message.textContent = error.message }
+      } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }
     function renderPreflight(value) {
       compatibility.textContent = [
@@ -234,6 +244,7 @@
         `入口：${value.appPath}`,
         `源目录：${value.sourceRoot}`,
         `页面：${(value.pages ?? []).join(', ') || '未声明'}`,
+        `Tab 页面：${(value.tabBarPages ?? []).join(', ') || '未声明'}`,
         `编译器：${value.compatibility.compiler.version} (${value.compatibility.compiler.expected})`,
         `依赖：${value.dependenciesInstalled ? '已准备' : `缺少 ${value.compatibility.missingDependencies.join(', ')}，可点击“安装依赖”或使用随包 pnpm`}`,
       ].join('\n')
@@ -243,7 +254,7 @@
       try {
         const result = await api('/api/preflight', { project: project.value })
         renderPreflight(result)
-        renderRoutes(result.pages, route.value)
+        renderRoutes(result.pages, route.value, result.tabBarPages)
       }
       catch (error) { compatibility.textContent = ''; message.textContent = error.message }
     }
@@ -287,6 +298,8 @@
     }
     openPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'reLaunch' }))
     pushPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'navigateTo' }))
+    redirectPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'redirectTo' }))
+    switchTab.addEventListener('click', () => navigatePreview({ route: route.value, action: 'switchTab' }))
     navigateBack.addEventListener('click', () => navigatePreview({ action: 'navigateBack' }))
     document.querySelector('#copyLogs').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(logs.textContent) }
