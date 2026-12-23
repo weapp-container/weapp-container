@@ -98,6 +98,8 @@ Start-Process "$env:USERPROFILE\Downloads\weapp-container-devtools-windows-x86_6
 
 **[千帆渡：从地图到可导入的小游戏](examples/apps/qianfan-du/)**。在仓库根目录安装依赖后运行 `pnpm demo:fleet`，将同一套 TypeScript 玩法构建为 Web 试玩版和可导入的 `artifacts/qianfan-du/qianfan-du.zip`。示例使用 npm 发布的 `@wevu/pixijs`，包含原创图集、首帧加载、阵型切换、双指输入和进度存档。详情见[案例说明](examples/apps/qianfan-du/README.md)。
 
+**[星糖消：容器里的三消小游戏](examples/apps/xing-tang-xiao/)**。运行 `pnpm demo:match3` 可构建浏览器试玩版和可导入的 `artifacts/xing-tang-xiao/xing-tang-xiao.zip`。玩法包含滑动交换、特殊糖、连消、关卡目标和进度存档。详情见[案例说明](examples/apps/xing-tang-xiao/README.md)。
+
 使用 `--game` 打包未加密、已解包的小游戏产物，并通过 QuickJS simulator 启动：
 
 ```sh

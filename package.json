@@ -5,6 +5,7 @@
   "packageManager": "pnpm@12.11.2",
   "scripts": {
     "demo:fleet": "tsc -p examples/apps/qianfan-du/tsconfig.build.json && node examples/apps/qianfan-du/build.mjs",
+    "demo:match3": "tsc -p examples/apps/xing-tang-xiao/tsconfig.build.json && node examples/apps/xing-tang-xiao/build.mjs",
     "demo:shop:pack": "node scripts/package-shop-demo.ts --platform web-wasm",
     "demo:shop:browser": "node scripts/shop-demo-browser-smoke.ts",
     "demo:shop:static-browser": "node scripts/shop-demo-static-browser-smoke.ts",

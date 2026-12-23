@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；补充千帆渡示例的双端构建和依赖要求。",
-      "reviewedChineseSha256": "df2fd644598c05b4f634848284183d3f009a8b318c3f81fb662c76e0953c9484",
+      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；补充千帆渡与星糖消示例的双端构建和依赖要求。",
+      "reviewedChineseSha256": "58f4fd2554cd498c6141c510585790f29f41ccbbb8aee679ca441746d7393a82",
       "legacyHeadingIds": []
     },
     {
@@ -513,6 +513,19 @@
       "reviewedChineseSummary": "字体固定装置",
       "reviewedChineseSha256": "f5e46755cc195e0424f0c7e79397fcb57c0beeab877aa988856b181728ecbffc",
       "legacyHeadingIds": []
+    },
+    {
+      "id": "examples/apps/xing-tang-xiao/README",
+      "zh": "examples/apps/xing-tang-xiao/README.md",
+      "en": "examples/apps/xing-tang-xiao/README.en.md",
+      "section": "examples",
+      "source": {
+        "repository": "weapp-container/weapp-container",
+        "path": "examples/apps/xing-tang-xiao/README.md"
+      },
+      "legacyHeadingIds": [],
+      "reviewedChineseSha256": "7dc92d8ab57adab526d1369636869f49aa5aefacbd86bb1802b8c0e9ab6b7520",
+      "reviewedChineseSummary": "星糖消三消示例：双端构建、滑动交换、特殊糖、连消关卡与存档。"
     },
     {
       "id": "packages/node/README",

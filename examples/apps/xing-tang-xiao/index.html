@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>星糖消</title>
+    <style>
+      html, body { height: 100%; margin: 0; background: #1a0b2e; }
+      body { display: grid; justify-items: center; }
+      canvas { display: block; width: min(100%, 51.72414vh); height: 100%; min-height: 0; touch-action: none; }
+      canvas:focus-visible { outline: 2px solid #ffd166; outline-offset: -3px; }
+    </style>
+  </head>
+  <body>
+    <canvas tabindex="0" aria-label="星糖消。滑动或点选相邻糖果进行交换，H 提示，P 暂停。">请使用支持 Canvas 的浏览器。</canvas>
+    <script type="module" src="./src/web.ts"></script>
+  </body>
+</html>
