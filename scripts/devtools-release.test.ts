@@ -117,6 +117,7 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   assert.match(launcherHtml, /安装依赖/)
   assert.match(launcherHtml, /最近项目/)
   assert.match(launcherHtml, /运行诊断/)
+  assert.match(launcherHtml, /控制台/)
   assert.match(launcherHtml, /初始页面/)
   assert.match(launcherHtml, /Web Player 预览/)
   assert.match(launcherHtml, /id="previewFrame"/)
@@ -278,6 +279,8 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
       response.end(JSON.stringify({
         status: 'ready', route: 'pages/index/index', lifecycleState: 'show', engine: 'quickjs', revision: 4,
         diagnostics: [{ severity: 'warning', code: 'WXSS', message: 'unused selector' }],
+        diagnosticHistory: { records: [{ severity: 'warning', code: 'WXSS', message: 'unused selector' }] },
+        console: [{ level: 'log', message: 'fixture ready' }],
       }))
       return
     }
@@ -316,6 +319,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.route, 'pages/index/index')
   assert.equal(diagnostics.revision, 4)
   assert.equal(diagnostics.diagnostics[0].code, 'WXSS')
+  assert.equal(diagnostics.console[0].message, 'fixture ready')
   await api('/api/stop', {})
 })
 

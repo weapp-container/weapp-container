@@ -449,6 +449,12 @@ fn publish_simulator_report_with_runtime(
             .and_then(|session| session.app_service().pages().current())
             .map(|page| page.id.0.to_string());
         object.insert("currentPageId".into(), json!(page_id));
+        object.insert(
+            "console".into(),
+            json!(simulator
+                .map(|simulator| simulator.console_entries())
+                .unwrap_or(&[])),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle

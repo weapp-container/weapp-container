@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；DevTools 启动器会记住最近项目、初始页面和视口，可安装依赖、重启 Player，并内嵌 Web Player 预览和诊断。",
-      "reviewedChineseSha256": "e55314b39a05c00d93d4fc34e3e3271916505da86a4c6615ca8049d8c375359d",
+      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；DevTools 启动器会记住最近项目、初始页面和视口，可安装依赖、重启 Player，并内嵌 Web Player 预览、诊断和控制台。",
+      "reviewedChineseSha256": "1ab74aefeb7bf31f814052cb7c938d6b860377d01b6ff020e8a1946880104d9e",
       "legacyHeadingIds": []
     },
     {

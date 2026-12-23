@@ -39,6 +39,7 @@
     #compatibility:empty, #update:empty, #console:empty { display: none; }
     h2 { margin: 22px 0 8px; font-size: 14px; }
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #runtimeConsole { height: 140px; }
     @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } #previewFrame { height: 640px; } }
     @media (max-width: 540px) { main { margin: 24px auto; } header { align-items: start; flex-direction: column; gap: 4px; } .path-row, .recent-row, .options { align-items: stretch; flex-direction: column; } .actions { justify-content: flex-end; } }
   </style>
@@ -75,6 +76,8 @@
     </form>
     <h2>运行诊断</h2>
     <div id="console" role="status"></div>
+    <h2>控制台</h2>
+    <pre id="runtimeConsole" aria-live="polite"></pre>
     <h2>运行日志</h2>
     <div class="log-actions"><button id="copyLogs" type="button">复制日志</button><button id="clearLogs" type="button">清空日志</button></div>
     <pre id="logs" aria-live="polite"></pre>
@@ -108,6 +111,7 @@
     const preview = document.querySelector('#preview')
     const autoOpen = document.querySelector('#autoOpen')
     const runtimeConsole = document.querySelector('#console')
+    const runtimeLogs = document.querySelector('#runtimeConsole')
     let restored = false
     let openedPreview = ''
     async function api(path, body) {
@@ -183,7 +187,13 @@
             `引擎：${previewState.engine ?? '—'} · rev ${previewState.revision ?? 0}`,
             ...(previewState.diagnostics ?? []).map(item => `[${item.severity ?? 'info'}] ${item.code ?? 'diagnostic'}: ${item.message ?? ''}`),
           ].join('\n') : (previewState.error ? `预览诊断暂不可用：${previewState.error}` : '')
-        } else runtimeConsole.textContent = ''
+          runtimeLogs.textContent = previewState.available
+            ? (previewState.console ?? []).map(item => `[${item.level ?? 'log'}] ${item.message ?? ''}`).join('\n')
+            : ''
+        } else {
+          runtimeConsole.textContent = ''
+          runtimeLogs.textContent = ''
+        }
       } catch (error) { message.textContent = error.message }
     }
     function renderPreflight(value) {

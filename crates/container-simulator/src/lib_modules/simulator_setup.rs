@@ -93,6 +93,7 @@ impl Simulator {
             next_request: 1,
             trace: TraceHistory::default(),
             dev_errors: Vec::new(),
+            dev_console: Vec::new(),
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -423,6 +424,8 @@ impl Simulator {
             self.trace
                 .append(next.trace, previous_next_request.saturating_sub(1));
             self.dev_errors = next.dev_errors;
+            self.dev_console.extend(next.dev_console);
+            self.trim_dev_console();
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;
@@ -475,6 +478,7 @@ impl Simulator {
             let batch = self
                 .host
                 .replace_browser_dev_presentation(&mut next.host, &payload)?;
+            self.record_dev_console(&batch);
             self.dev_errors = batch
                 .messages
                 .into_iter()
@@ -566,6 +570,7 @@ impl Simulator {
         // transaction. Its response batch acknowledges this exact render
         // payload, so recording it against view.reload loses operation identity.
         self.trace.push(&render_request, &render_batch);
+        self.record_dev_console(&render_batch);
         self.dev_errors = render_batch
             .messages
             .into_iter()
@@ -605,6 +610,27 @@ impl Simulator {
         BridgeBatch::new(std::mem::take(&mut self.dev_errors))
     }
 
+    /// Console entries retained for the current development session.
+    pub fn console_entries(&self) -> &[Value] {
+        &self.dev_console
+    }
+
+    fn record_dev_console(&mut self, batch: &BridgeBatch) {
+        if !self.config.dev_console {
+            return;
+        }
+        self.dev_console.extend(console_entries_from_batch(batch));
+        self.trim_dev_console();
+    }
+
+    fn trim_dev_console(&mut self) {
+        const MAX_CONSOLE_ENTRIES: usize = 200;
+        if self.dev_console.len() > MAX_CONSOLE_ENTRIES {
+            let drain = self.dev_console.len() - MAX_CONSOLE_ENTRIES;
+            self.dev_console.drain(..drain);
+        }
+    }
+
     /// Configure retained history without changing app, timer or bridge
     /// state. Lowering the budget immediately evicts older records. Any loss
     /// remains visible after switching back to full retention.
@@ -628,6 +654,13 @@ impl Simulator {
             return Ok(self.report("passed"));
         }
         let started = Instant::now();
+        if self.config.dev_console {
+            self.host
+                .session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .set_dev_console_enabled(true)
+                .map_err(HostSessionError::from)?;
+        }
         let route = (!self.manifest.is_game())
             .then(|| self.selected_route())
             .transpose()?;

@@ -46,6 +46,7 @@ impl Simulator {
                 &batch,
             );
         }
+        self.record_dev_console(&batch);
         if self.manifest.is_game() {
             return Ok(batch);
         }
@@ -284,6 +285,7 @@ impl Simulator {
             }
         }
         self.trace.push(&request, &response);
+        self.record_dev_console(&response);
         self.reconcile_browser_dev_pack();
         if self.started
             && !was_active
