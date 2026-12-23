@@ -679,6 +679,13 @@ impl WebSurfaceHandle {
             .unwrap_or_default()
     }
 
+    pub fn take_scan_requests(&self) -> Vec<Vec<u8>> {
+        self.shared
+            .lock()
+            .map(|mut shared| shared.scan_requests.drain(..).collect())
+            .unwrap_or_default()
+    }
+
     pub fn take_bridge_requests(&self) -> Vec<Vec<u8>> {
         self.shared
             .lock()

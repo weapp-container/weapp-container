@@ -19,7 +19,7 @@ fn write_blob(root: &Path, bytes: &[u8]) -> String {
     hash
 }
 
-fn network_pack(page_js: &str) -> PathBuf {
+pub(super) fn network_pack(page_js: &str) -> PathBuf {
     let nonce = NETWORK_PACK_ID.fetch_add(1, Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!(
         "weapp-simulator-network-{}-{nonce}",
@@ -106,6 +106,7 @@ fn network_pack(page_js: &str) -> PathBuf {
         "wx.connectSocket",
         "wx.chooseImage",
         "wx.chooseMedia",
+        "wx.scanCode",
     ] {
         manifest
             .capabilities
@@ -120,7 +121,7 @@ fn network_pack(page_js: &str) -> PathBuf {
     root
 }
 
-fn now_ns() -> u64 {
+pub(super) fn now_ns() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()

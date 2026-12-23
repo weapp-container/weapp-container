@@ -174,6 +174,20 @@ impl WebSurface {
                 (409, br#"{"ok":false,"error":"media request queue is full"}"#.as_slice())
             };
             self.queue_response(stream, status, "application/json", response)?;
+        } else if method == "POST" && path == "/api/scan" {
+            let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                if shared.scan_requests.len() >= 4 {
+                    return false;
+                }
+                shared.scan_requests.push_back(body.to_vec());
+                true
+            });
+            let (status, response) = if queued {
+                (202, br#"{"ok":true,"queued":true}"#.as_slice())
+            } else {
+                (409, br#"{"ok":false,"error":"scan request queue is full"}"#.as_slice())
+            };
+            self.queue_response(stream, status, "application/json", response)?;
         } else if method == "GET" && path == "/api/presentation" {
             let value = self.handle().presentation();
             let bytes = serde_json::to_vec(&value).unwrap_or_else(|_| b"{}".to_vec());

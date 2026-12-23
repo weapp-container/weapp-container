@@ -63,6 +63,19 @@ Page({
       }
     })
   },
+  onScanCode() {
+    wx.scanCode({
+      timeout: 120000,
+      success: (res) => {
+        this.setData({ transferStatus: 'Scan: ' + res.result + ' ' + res.scanType })
+        console.log('scanCode', res.result, res.scanType)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'scanCode failed' })
+        console.log('scanCode failed', error.errMsg || error.message)
+      }
+    })
+  },
   onSocket() {
     const url = (this.requestUrl || 'https://example.test/devtools-loop')
       .replace(/^http/, 'ws')

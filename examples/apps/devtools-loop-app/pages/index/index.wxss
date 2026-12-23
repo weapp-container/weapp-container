@@ -63,10 +63,14 @@
   top: 400px;
 }
 
+.scan {
+  top: 452px;
+}
+
 .transfer-status {
   position: absolute;
   left: 24px;
-  top: 456px;
+  top: 508px;
   display: block;
   width: 280px;
   color: #17324d;

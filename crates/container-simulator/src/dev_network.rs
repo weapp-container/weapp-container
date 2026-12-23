@@ -97,6 +97,11 @@ impl HostApiProvider for DevNetworkProvider {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
+        } else if name == "wx.scanCode" {
+            if let Err(error) = crate::dev_scan::validate_scan_code(payload) {
+                return ProviderStart::Ready(Err(error));
+            }
+            ProviderStart::Pending
         } else {
             self.sandbox.start_call(name, payload, context)
         }

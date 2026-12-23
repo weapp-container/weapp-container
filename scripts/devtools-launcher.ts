@@ -464,6 +464,7 @@ export async function createLauncher({
             pageChrome: state.pageChrome ?? null,
             network: Array.isArray(state.network) ? state.network.slice(-40) : [],
             mediaPicker: state.mediaPicker ?? null,
+            scanCode: state.scanCode ?? null,
             sessionId: state.sessionId ?? null,
           })
         } catch (error) {
@@ -687,6 +688,22 @@ export async function createLauncher({
         const text = await preview.text()
         if (!preview.ok) throw new Error(text || `媒体请求失败：HTTP ${preview.status}`)
         addLog(input.cancel ? '已取消媒体选择' : '已提交所选媒体')
+        return sendJson(response, 200, { ok: true })
+      }
+      if (url.pathname === '/api/preview/scan' && request.method === 'POST') {
+        if (!previewUrl || childKind !== 'player' || !childRunning(child)) {
+          return sendJson(response, 409, { error: '扫码需要正在运行的 Player' })
+        }
+        const input = await readJson(request)
+        const preview = await fetch(new URL('/api/scan', previewUrl), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+          signal: AbortSignal.timeout(4000),
+        })
+        const text = await preview.text()
+        if (!preview.ok) throw new Error(text || `扫码请求失败：HTTP ${preview.status}`)
+        addLog(input.cancel ? '已取消扫码' : '已提交扫码结果')
         return sendJson(response, 200, { ok: true })
       }
       sendJson(response, 404, { error: 'Not found' })

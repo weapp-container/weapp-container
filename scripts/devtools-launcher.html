@@ -113,6 +113,20 @@
       <input id="mediaFiles" type="file" multiple>
       <button id="mediaCancel" type="button">取消</button>
     </div>
+    <h2>扫码</h2>
+    <div id="scanCode" hidden>
+      <p id="scanCodeLabel"></p>
+      <input id="scanResult" type="text" placeholder="扫码结果">
+      <select id="scanType">
+        <option value="QR_CODE">QR_CODE</option>
+        <option value="WX_CODE">WX_CODE</option>
+        <option value="CODE_128">CODE_128</option>
+        <option value="DATA_MATRIX">DATA_MATRIX</option>
+        <option value="PDF_417">PDF_417</option>
+      </select>
+      <button id="scanSubmit" type="button">提交</button>
+      <button id="scanCancel" type="button">取消</button>
+    </div>
     <h2>网络</h2>
     <div id="networkState" aria-live="polite"></div>
     <pre id="networkDetail" hidden></pre>
@@ -174,6 +188,12 @@
     const mediaPickerLabel = document.querySelector('#mediaPickerLabel')
     const mediaFiles = document.querySelector('#mediaFiles')
     const mediaCancel = document.querySelector('#mediaCancel')
+    const scanCode = document.querySelector('#scanCode')
+    const scanCodeLabel = document.querySelector('#scanCodeLabel')
+    const scanResult = document.querySelector('#scanResult')
+    const scanType = document.querySelector('#scanType')
+    const scanSubmit = document.querySelector('#scanSubmit')
+    const scanCancel = document.querySelector('#scanCancel')
     let selectedNetwork = ''
     let restored = false
     let openedPreview = ''
@@ -292,6 +312,7 @@
             : ''
           renderNetwork(previewState.available ? (previewState.network ?? []) : [])
           renderMediaPicker(previewState.available ? previewState.mediaPicker : null)
+          renderScanCode(previewState.available ? previewState.scanCode : null)
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
@@ -300,6 +321,7 @@
           storageState.textContent = ''
           renderNetwork([])
           renderMediaPicker(null)
+          renderScanCode(null)
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }
@@ -384,6 +406,28 @@
       mediaFiles.value = ''
       await refresh()
     }
+    function renderScanCode(scan) {
+      scanCode.hidden = !scan
+      scanCode.dataset.callId = scan?.callId ?? ''
+      if (!scan) return
+      const types = (scan.scanType ?? []).join(', ') || 'qrCode'
+      scanCodeLabel.textContent = `wx.scanCode · ${types}`
+    }
+    async function submitScan(cancel) {
+      const callId = scanCode.dataset.callId
+      if (!callId) return
+      const body = { callId }
+      if (cancel) body.cancel = true
+      else {
+        const result = scanResult.value.trim()
+        if (!result) return
+        body.result = result
+        body.scanType = scanType.value
+      }
+      await api('/api/preview/scan', body)
+      scanResult.value = ''
+      await refresh()
+    }
     function renderPreflight(value) {
       compatibility.textContent = [
         `项目：${value.packageName ?? '未声明 package.json'}`,
@@ -449,6 +493,8 @@
     }
     mediaFiles.addEventListener('change', () => submitMedia(false).catch(error => { message.textContent = error.message }))
     mediaCancel.addEventListener('click', () => submitMedia(true).catch(error => { message.textContent = error.message }))
+    scanSubmit.addEventListener('click', () => submitScan(false).catch(error => { message.textContent = error.message }))
+    scanCancel.addEventListener('click', () => submitScan(true).catch(error => { message.textContent = error.message }))
     openPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'reLaunch' }))
     pushPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'navigateTo' }))
     redirectPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'redirectTo' }))

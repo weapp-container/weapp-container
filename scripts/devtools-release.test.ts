@@ -362,6 +362,11 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
       response.end(JSON.stringify({ ok: true, queued: true }))
       return
     }
+    if (request.method === 'POST' && request.url === '/api/scan') {
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
     if (request.url === '/api/state') {
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({
@@ -375,6 +380,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         pageChrome: { title: 'DevTools development loop', tabBar: { visible: true, selectedIndex: 0, list: [{ text: 'Home' }, { text: 'Mine' }] } },
         network: [{ id: '1', method: 'GET', url: 'https://example.test/fixture', state: 'completed', statusCode: 200, requestHeaders: { 'x-trace': 'devtools', authorization: '***' }, requestBody: { note: 'hello' }, responseHeaders: { 'content-type': 'application/json', 'set-cookie': '***' }, response: { ok: true } }],
         mediaPicker: { callId: 'media-1', name: 'wx.chooseImage', count: 1, mediaType: ['image'] },
+        scanCode: { callId: 'scan-1', name: 'wx.scanCode', onlyFromCamera: false, scanType: ['qrCode'] },
         sessionId: 'session-fixture',
       }))
       return
@@ -431,10 +437,15 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.network[0].response.ok, true)
   assert.equal(diagnostics.mediaPicker.callId, 'media-1')
   assert.equal(diagnostics.mediaPicker.name, 'wx.chooseImage')
+  assert.equal(diagnostics.scanCode.callId, 'scan-1')
+  assert.equal(diagnostics.scanCode.name, 'wx.scanCode')
   assert.equal(diagnostics.sessionId, 'session-fixture')
   const media = await api('/api/preview/media', { callId: 'media-1', cancel: true })
   assert.equal(media.status, 200)
   assert.equal((await media.json()).ok, true)
+  const scan = await api('/api/preview/scan', { callId: 'scan-1', cancel: true })
+  assert.equal(scan.status, 200)
+  assert.equal((await scan.json()).ok, true)
   await api('/api/stop', {})
 })
 

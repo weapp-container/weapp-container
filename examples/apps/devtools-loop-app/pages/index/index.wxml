@@ -8,5 +8,6 @@
   <view id="download" class="button download" bindtap="onDownload">Download</view>
   <view id="socket" class="button socket" bindtap="onSocket">Socket</view>
   <view id="chooseImage" class="button choose" bindtap="onChooseImage">Choose image</view>
+  <view id="scanCode" class="button scan" bindtap="onScanCode">Scan code</view>
   <text id="transferStatus" class="transfer-status">{{transferStatus}}</text>
 </view>

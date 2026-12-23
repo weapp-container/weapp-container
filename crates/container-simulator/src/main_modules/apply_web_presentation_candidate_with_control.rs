@@ -79,6 +79,7 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
                                 | "wx.socketTask.close"
                                 | "wx.chooseImage"
                                 | "wx.chooseMedia"
+                                | "wx.scanCode"
                         )
                     );
                 if !request_failure {
@@ -424,6 +425,53 @@ fn publish_web_diagnostic(
     }
 }
 
+fn interaction_call_id(state: Option<Value>) -> Option<String> {
+    state.and_then(|value| {
+        value
+            .get("callId")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    })
+}
+
+fn simulator_interaction_ids(simulator: &Simulator) -> (Option<String>, Option<String>) {
+    (
+        interaction_call_id(simulator.media_picker_state()),
+        interaction_call_id(simulator.scan_code_state()),
+    )
+}
+
+/// Pending media and scan calls are held during the host pump, after the
+/// bridge turn has already published `/api/state`. Holding either call
+/// produces an empty pump batch, so the player and launcher would keep the
+/// previous snapshot until another input arrived. Republish when that
+/// pending identity changes, including when the call completes or cancels.
+fn publish_changed_simulator_interaction(
+    handle: &container_simulator::web::WebSurfaceHandle,
+    simulator: &Simulator,
+    revision: u64,
+    published: &mut (Option<String>, Option<String>),
+) {
+    let current = simulator_interaction_ids(simulator);
+    if current == *published {
+        return;
+    }
+    *published = current;
+    let report = simulator.report("ready");
+    publish_simulator_report_with_runtime(handle, Some(simulator), revision, &report, "ready");
+}
+
+fn publish_changed_supervisor_interaction(
+    handle: &container_simulator::web::WebSurfaceHandle,
+    supervisor: &DevSupervisor,
+    published: &mut (Option<String>, Option<String>),
+) {
+    let Some(simulator) = supervisor.simulator() else {
+        return;
+    };
+    publish_changed_simulator_interaction(handle, simulator, supervisor.revision(), published);
+}
+
 fn publish_simulator_state(
     handle: &container_simulator::web::WebSurfaceHandle,
     supervisor: &DevSupervisor,
@@ -499,6 +547,10 @@ fn publish_simulator_report_with_runtime(
         object.insert(
             "mediaPicker".into(),
             json!(simulator.and_then(|simulator| simulator.media_picker_state())),
+        );
+        object.insert(
+            "scanCode".into(),
+            json!(simulator.and_then(|simulator| simulator.scan_code_state())),
         );
     }
     if let Some(simulator) = simulator {

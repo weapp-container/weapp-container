@@ -102,6 +102,7 @@ impl Simulator {
             dev_console: Vec::new(),
             dev_network: None,
             pending_media: None,
+            pending_scan: None,
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -438,6 +439,7 @@ impl Simulator {
                 network.cancel_all();
             }
             self.pending_media = None;
+            self.pending_scan = None;
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;

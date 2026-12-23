@@ -280,6 +280,7 @@ mod dev_media;
 mod dev_network;
 mod dev_network_socket;
 mod dev_network_transfer;
+mod dev_scan;
 use dev_network::{DevNetworkProvider, DevNetworkRuntime};
 
 #[derive(Clone, Debug)]
@@ -629,6 +630,8 @@ pub struct Simulator {
     dev_network: Option<DevNetworkRuntime>,
     /// Development media picker waiting for a local file selection.
     pending_media: Option<dev_media::PendingMediaPick>,
+    /// Development scan waiting for a submitted result.
+    pending_scan: Option<dev_scan::PendingScan>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -652,6 +655,7 @@ include!("lib_modules/simulator_setup.rs");
 include!("lib_modules/simulator_page_chrome.rs");
 include!("lib_modules/simulator_dispatch.rs");
 include!("lib_modules/simulator_media.rs");
+include!("lib_modules/simulator_scan.rs");
 
 /// Read AppService console entries out of a runtime bridge batch.
 pub fn console_entries_from_batch(batch: &BridgeBatch) -> Vec<Value> {
@@ -917,6 +921,9 @@ const fn engine_feature(engine: EngineKind) -> &'static str {
 #[cfg(test)]
 #[path = "dev_network_tests.rs"]
 mod dev_network_tests;
+#[cfg(test)]
+#[path = "dev_scan_tests.rs"]
+mod dev_scan_tests;
 #[cfg(test)]
 #[path = "page_chrome_state_tests.rs"]
 mod page_chrome_state_tests;

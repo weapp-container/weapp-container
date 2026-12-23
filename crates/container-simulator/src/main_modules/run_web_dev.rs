@@ -9,6 +9,7 @@ fn run_web_dev(
     handle.set_presentation(serde_json::to_value(&presentation)?);
     let mut cadence = FrameCadence::new(presentation.fps);
     let mut shutdown_reason = "error";
+    let mut published_interaction = (None, None);
     // Keep all `?` exits inside this scope so cleanup order does not depend
     // on the reverse Drop order of function parameters.
     let result: Result<(), Box<dyn std::error::Error>> = (|| {
@@ -26,6 +27,7 @@ fn run_web_dev(
             if let Some(event) = supervisor.pump_runtime_with_render(now_ns(), redraw)? {
                 publish_dev_event(&handle, &mut supervisor, event);
             }
+            publish_changed_supervisor_interaction(&handle, &supervisor, &mut published_interaction);
             if let Some(event) = supervisor.poll()? {
                 let exited = matches!(event, DevEvent::Exited(_));
                 publish_dev_event(&handle, &mut supervisor, event);
@@ -100,6 +102,7 @@ fn run_game_web(
     let shutdown = install_shutdown_handler()?;
     let mut cadence = FrameCadence::new(presentation.fps);
     let mut shutdown_reason = "error";
+    let mut published_interaction = (None, None);
     let result: Result<(), Box<dyn std::error::Error>> = (|| {
         loop {
             if shutdown.load(Ordering::SeqCst) {
@@ -109,6 +112,7 @@ fn run_game_web(
             surface.poll()?;
             apply_game_web_presentation(&handle, &mut presentation);
             apply_web_media_requests(&mut simulator, &handle);
+            apply_web_scan_requests(&mut simulator, &handle);
             let mut handled_bridge = false;
             for request in handle.take_fenced_bridge_requests() {
                 handled_bridge = true;
@@ -159,6 +163,12 @@ fn run_game_web(
                     "ready",
                 );
             }
+            publish_changed_simulator_interaction(
+                &handle,
+                &simulator,
+                0,
+                &mut published_interaction,
+            );
             if redraw {
                 publish_game_frame(&handle, &simulator, &presentation);
             }
@@ -342,6 +352,17 @@ fn apply_web_media_requests(
     }
 }
 
+fn apply_web_scan_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) {
+    for body in handle.take_scan_requests() {
+        if let Err(error) = simulator.apply_scan_request(&body) {
+            publish_diagnostic(handle, 0, "scan", "SCAN_CODE_FAILED", error.to_string());
+        }
+    }
+}
+
 fn dispatch_web_requests(
     supervisor: &mut DevSupervisor,
     handle: &container_simulator::web::WebSurfaceHandle,
@@ -349,6 +370,7 @@ fn dispatch_web_requests(
     apply_web_presented(supervisor, handle);
     if let Some(simulator) = supervisor.simulator_mut() {
         apply_web_media_requests(simulator, handle);
+        apply_web_scan_requests(simulator, handle);
     }
     let mut has_errors = false;
     let requests = handle.take_fenced_bridge_requests();

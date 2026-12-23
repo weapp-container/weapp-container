@@ -175,6 +175,7 @@ impl Simulator {
             );
             if session.pending_host_call_count() == 0 {
                 self.pending_media = None;
+                self.pending_scan = None;
             }
         }
         let requests = self
@@ -221,6 +222,7 @@ impl Simulator {
                         | "wx.socketTask.close"
                         | "wx.chooseImage"
                         | "wx.chooseMedia"
+                        | "wx.scanCode"
                 ) =>
                 {
                     let start = if method == "wx.connectSocket" {
@@ -271,6 +273,15 @@ impl Simulator {
                             },
                             |payload| self.hold_media_picker(call_id.clone(), &method, payload),
                         )
+                    } else if method == "wx.scanCode" {
+                        payload.as_object().map_or_else(
+                            || {
+                                Err(container_runtime::ProviderError::invalid(
+                                    "scan payload must be an object",
+                                ))
+                            },
+                            |payload| self.hold_scan_code(call_id.clone(), payload),
+                        )
                     } else {
                         self.dev_network
                             .as_mut()
@@ -297,6 +308,13 @@ impl Simulator {
                         .is_some_and(|pending| pending.call_id == call_id)
                     {
                         self.pending_media = None;
+                    }
+                    if self
+                        .pending_scan
+                        .as_ref()
+                        .is_some_and(|pending| pending.call_id == call_id)
+                    {
+                        self.pending_scan = None;
                     }
                 }
                 _ => {}
