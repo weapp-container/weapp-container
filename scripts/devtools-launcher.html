@@ -162,6 +162,14 @@
       </select>
       <button id="networkStatusSubmit" type="button">设置网络</button>
     </div>
+    <h2>设备</h2>
+    <div id="devicePanel" hidden>
+      <input id="deviceBrightness" type="number" min="0" max="1" step="0.1" placeholder="亮度">
+      <input id="deviceBattery" type="number" min="0" max="100" step="1" placeholder="电量">
+      <label><input id="deviceCharging" type="checkbox"> 充电中</label>
+      <button id="deviceSubmit" type="button">设置设备</button>
+      <p id="deviceState"></p>
+    </div>
     <h2>网络</h2>
     <div id="networkState" aria-live="polite"></div>
     <pre id="networkDetail" hidden></pre>
@@ -249,7 +257,15 @@
     const networkStatusPanel = document.querySelector('#networkStatusPanel')
     const networkType = document.querySelector('#networkType')
     const networkStatusSubmit = document.querySelector('#networkStatusSubmit')
+    const devicePanel = document.querySelector('#devicePanel')
+    const deviceBrightness = document.querySelector('#deviceBrightness')
+    const deviceBattery = document.querySelector('#deviceBattery')
+    const deviceCharging = document.querySelector('#deviceCharging')
+    const deviceSubmit = document.querySelector('#deviceSubmit')
+    const deviceState = document.querySelector('#deviceState')
     let selectedNetwork = ''
+    let deviceDirty = false
+    let pendingDevice = null
     let networkStatusDirty = false
     let pendingNetworkType = null
     let locationDirty = false
@@ -382,6 +398,7 @@
           locationUpdates.hidden = !(previewState.available && previewState.locationUpdates)
           renderClipboard(previewState.available ? previewState.clipboard : null)
           renderNetworkStatus(previewState.available ? previewState.networkStatus : null)
+          renderDevice(previewState.available ? previewState.device : null)
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
@@ -396,6 +413,7 @@
           renderOpenedLocation(null)
           renderClipboard(null)
           renderNetworkStatus(null)
+          renderDevice(null)
         }
       } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
     }
@@ -550,6 +568,37 @@
       }
       if (document.activeElement !== networkType) networkType.value = value
     }
+    function renderDevice(device) {
+      devicePanel.hidden = !device
+      if (!device) return
+      const brightness = typeof device.brightness === 'number' ? device.brightness : 1
+      const battery = typeof device.batteryLevel === 'number' ? device.batteryLevel : 100
+      const charging = device.batteryCharging === true
+      const vibrations = Array.isArray(device.vibrations) ? device.vibrations : []
+      const last = vibrations.length ? vibrations[vibrations.length - 1] : null
+      deviceState.textContent = `屏幕常亮：${device.keepScreenOn ? '开' : '关'}` + (last ? ` · 震动：${last.kind} ${last.durationMs}ms` : '')
+      if (pendingDevice) {
+        if (brightness === pendingDevice.brightness && battery === pendingDevice.batteryLevel && charging === pendingDevice.batteryCharging) {
+          pendingDevice = null
+          deviceDirty = false
+        } else {
+          return
+        }
+      } else if (deviceDirty) {
+        return
+      }
+      if (document.activeElement !== deviceBrightness) deviceBrightness.value = String(brightness)
+      if (document.activeElement !== deviceBattery) deviceBattery.value = String(battery)
+      if (document.activeElement !== deviceCharging) deviceCharging.checked = charging
+    }
+    async function submitDevice() {
+      const brightness = Number(deviceBrightness.value)
+      const batteryLevel = Number(deviceBattery.value)
+      pendingDevice = { brightness, batteryLevel, batteryCharging: deviceCharging.checked }
+      await api('/api/preview/device', pendingDevice)
+      message.textContent = ''
+      await refresh()
+    }
     async function submitNetworkStatus() {
       pendingNetworkType = networkType.value
       await api('/api/preview/network-status', { networkType: networkType.value })
@@ -697,6 +746,10 @@
     clipboardSubmit.addEventListener('click', () => submitClipboard().catch(error => { message.textContent = error.message }))
     networkType.addEventListener('change', () => { networkStatusDirty = true })
     networkStatusSubmit.addEventListener('click', () => submitNetworkStatus().catch(error => { message.textContent = error.message }))
+    deviceBrightness.addEventListener('input', () => { deviceDirty = true })
+    deviceBattery.addEventListener('input', () => { deviceDirty = true })
+    deviceCharging.addEventListener('change', () => { deviceDirty = true })
+    deviceSubmit.addEventListener('click', () => submitDevice().catch(error => { message.textContent = error.message }))
     for (const input of [chooseLocationName, chooseLocationAddress, chooseLocationLatitude, chooseLocationLongitude]) {
       input.addEventListener('input', () => { chooseLocationDirty = true })
     }

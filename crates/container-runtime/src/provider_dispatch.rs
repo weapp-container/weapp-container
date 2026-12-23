@@ -149,6 +149,51 @@ impl HostApiProvider for SandboxProvider {
         self.device.network_type
     }
 
+    fn device_snapshot(&self) -> Value {
+        let vibrations = self
+            .device
+            .vibrations
+            .iter()
+            .rev()
+            .take(8)
+            .rev()
+            .map(|record| {
+                json!({
+                    "kind": record.kind,
+                    "durationMs": record.duration_ms,
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({
+            "brightness": self.screen_brightness,
+            "keepScreenOn": self.device.keep_screen_on,
+            "batteryLevel": self.battery_level,
+            "batteryCharging": self.battery_charging,
+            "vibrations": vibrations,
+        })
+    }
+
+    fn set_screen_brightness(&mut self, value: f64) -> Result<(), ProviderError> {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            return Err(ProviderError::invalid(
+                "screen brightness must be a finite number between 0 and 1",
+            ));
+        }
+        self.screen_brightness = value;
+        Ok(())
+    }
+
+    fn set_battery(&mut self, level: u8, charging: bool) -> Result<(), ProviderError> {
+        if level > 100 {
+            return Err(ProviderError::invalid(
+                "battery level must be between 0 and 100",
+            ));
+        }
+        self.battery_level = level;
+        self.battery_charging = charging;
+        Ok(())
+    }
+
     fn location_updates_active(&self) -> bool {
         self.device.location_updates
     }

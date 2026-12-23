@@ -219,6 +219,29 @@ impl WebSurface {
                 };
                 self.queue_response(stream, status, "application/json", response)?;
             }
+        } else if method == "POST" && path == "/api/device" {
+            if let Err(error) = crate::dev_device::parse_device_update(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"invalid device"}"#.to_vec());
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.device_requests.len() >= 4 {
+                        return false;
+                    }
+                    shared.device_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (
+                        409,
+                        br#"{"ok":false,"error":"device request queue is full"}"#.as_slice(),
+                    )
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
         } else if method == "POST" && path == "/api/clipboard" {
             if let Err(error) = crate::dev_clipboard::parse_clipboard_update(body) {
                 let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))

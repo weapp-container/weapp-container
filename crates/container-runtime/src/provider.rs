@@ -291,6 +291,27 @@ pub trait HostApiProvider: Send {
         NetworkType::Wifi
     }
 
+    /// Brightness, battery, keep-screen-on, and recent vibrations.
+    fn device_snapshot(&self) -> Value {
+        json!({
+            "brightness": 1.0,
+            "keepScreenOn": false,
+            "batteryLevel": 100,
+            "batteryCharging": false,
+            "vibrations": [],
+        })
+    }
+
+    /// Replace the value returned by `wx.getScreenBrightness`.
+    fn set_screen_brightness(&mut self, _value: f64) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("screen brightness is unavailable"))
+    }
+
+    /// Replace the values returned by `wx.getBatteryInfo`.
+    fn set_battery(&mut self, _level: u8, _charging: bool) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("battery is unavailable"))
+    }
+
     /// Report whether `wx.startLocationUpdate` is currently active.
     fn location_updates_active(&self) -> bool {
         false

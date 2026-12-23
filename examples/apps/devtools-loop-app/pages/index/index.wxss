@@ -1,7 +1,7 @@
 .screen {
   position: relative;
   width: 327px;
-  height: 619px;
+  height: 640px;
   padding: 24px;
   background: #ffffff;
 }
@@ -91,10 +91,14 @@
   top: 526px;
 }
 
+.device {
+  top: 560px;
+}
+
 .transfer-status {
   position: absolute;
   left: 24px;
-  top: 562px;
+  top: 594px;
   display: block;
   width: 280px;
   color: #17324d;

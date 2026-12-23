@@ -11,8 +11,14 @@ fn main() {
 
     println!("cargo:rerun-if-changed={}", helper.display());
     println!("cargo:rerun-if-changed={}", source.display());
-    println!("cargo:rerun-if-changed={}", workspace_root.join("package.json").display());
-    println!("cargo:rerun-if-changed={}", workspace_root.join("pnpm-lock.yaml").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        workspace_root.join("package.json").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        workspace_root.join("pnpm-lock.yaml").display()
+    );
 
     let status = Command::new("node")
         .args(["--disable-warning=ExperimentalWarning"])
@@ -24,5 +30,8 @@ fn main() {
         .current_dir(workspace_root)
         .status()
         .expect("Node.js 24 is required to bundle the browser development control module");
-    assert!(status.success(), "tsdown failed to bundle browser development control module");
+    assert!(
+        status.success(),
+        "tsdown failed to bundle browser development control module"
+    );
 }

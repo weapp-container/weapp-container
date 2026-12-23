@@ -91,6 +91,18 @@ impl HostApiProvider for DevNetworkProvider {
         self.sandbox.current_network_type()
     }
 
+    fn device_snapshot(&self) -> serde_json::Value {
+        self.sandbox.device_snapshot()
+    }
+
+    fn set_screen_brightness(&mut self, value: f64) -> Result<(), ProviderError> {
+        self.sandbox.set_screen_brightness(value)
+    }
+
+    fn set_battery(&mut self, level: u8, charging: bool) -> Result<(), ProviderError> {
+        self.sandbox.set_battery(level, charging)
+    }
+
     fn location_updates_active(&self) -> bool {
         self.sandbox.location_updates_active()
     }

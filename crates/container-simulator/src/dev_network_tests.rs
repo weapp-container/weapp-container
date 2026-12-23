@@ -118,6 +118,11 @@ pub(super) fn network_pack(page_js: &str) -> PathBuf {
         "wx.getClipboardData",
         "wx.getNetworkType",
         "wx.onNetworkStatusChange",
+        "wx.getScreenBrightness",
+        "wx.setScreenBrightness",
+        "wx.setKeepScreenOn",
+        "wx.vibrateShort",
+        "wx.getBatteryInfo",
     ] {
         manifest
             .capabilities
@@ -605,12 +610,13 @@ fn headless_choose_image_keeps_the_sandbox_result() {
 #[cfg(feature = "quickjs-native")]
 fn development_choose_image_reads_the_selected_file() {
     let root = network_pack(
-        "Page({data:{message:'pending'},onLoad(){wx.chooseImage({count:1,timeout:120000,success:res=>{wx.getFileSystemManager().readFile({filePath:res.tempFilePaths[0],encoding:'utf8',success:file=>this.setData({message:file.data}),fail:error=>this.setData({message:error.errMsg||'read failed'})})},fail:error=>this.setData({message:error.errMsg||'failed'})})}});",
+        "Page({data:{message:'pending'},onLoad(){wx.chooseImage({count:1,timeout:120000,success:res=>{console.log('chooseImage', res.tempFilePaths[0]);wx.getFileSystemManager().readFile({filePath:res.tempFilePaths[0],encoding:'utf8',success:file=>this.setData({message:file.data}),fail:error=>this.setData({message:error.errMsg||'read failed'})})},fail:error=>this.setData({message:error.errMsg||'failed'})})}});",
     );
     let mut simulator = Simulator::from_pack_dir(
         &root,
         SimulatorConfig {
             dev_network: true,
+            dev_console: true,
             ..SimulatorConfig::default()
         },
     )
@@ -652,6 +658,15 @@ fn development_choose_image_reads_the_selected_file() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(simulator.media_picker_state().is_none());
+    assert!(
+        simulator.console_entries().iter().any(|entry| {
+            entry["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("chooseImage"))
+        }),
+        "media success console was not recorded: {:?}",
+        simulator.console_entries()
+    );
     let _ = fs::remove_dir_all(root);
 }
 

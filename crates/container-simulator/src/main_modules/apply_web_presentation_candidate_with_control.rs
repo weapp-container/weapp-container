@@ -582,6 +582,10 @@ fn publish_simulator_report_with_runtime(
             "networkStatus".into(),
             json!(simulator.map(|simulator| simulator.network_status_state())),
         );
+        object.insert(
+            "device".into(),
+            json!(simulator.map(|simulator| simulator.device_state())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle

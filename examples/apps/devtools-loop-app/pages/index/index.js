@@ -137,6 +137,27 @@ Page({
       }
     })
   },
+  onDevice() {
+    wx.setKeepScreenOn({ keepScreenOn: true })
+    wx.vibrateShort({ type: 'light' })
+    wx.getScreenBrightness({
+      success: (brightness) => {
+        wx.getBatteryInfo({
+          success: (battery) => {
+            this.setData({ transferStatus: 'Device: ' + brightness.value + ' ' + battery.level })
+            console.log('device', brightness.value, battery.level)
+          },
+          fail: (error) => {
+            this.setData({ transferStatus: error.errMsg || 'getBatteryInfo failed' })
+          }
+        })
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'getScreenBrightness failed' })
+        console.log('device failed', error.errMsg || error.message)
+      }
+    })
+  },
   onNetworkStatus() {
     if (!this.networkListening) {
       this.networkListening = true

@@ -43,12 +43,13 @@ fn headless_scan_code_keeps_the_sandbox_result() {
 #[cfg(feature = "quickjs-native")]
 fn development_scan_code_returns_the_submitted_result() {
     let root = scan_pack(
-        "Page({data:{message:'pending'},onLoad(){wx.scanCode({timeout:120000,success:res=>this.setData({message:res.result+'|'+res.scanType}),fail:error=>this.setData({message:error.errMsg||'failed'})})}});",
+        "Page({data:{message:'pending'},onLoad(){wx.scanCode({timeout:120000,success:res=>{console.log('scan', res.result);this.setData({message:res.result+'|'+res.scanType})},fail:error=>this.setData({message:error.errMsg||'failed'})})}});",
     );
     let mut simulator = Simulator::from_pack_dir(
         &root,
         SimulatorConfig {
             dev_network: true,
+            dev_console: true,
             ..SimulatorConfig::default()
         },
     )
@@ -91,6 +92,15 @@ fn development_scan_code_returns_the_submitted_result() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(simulator.scan_code_state().is_none());
+    assert!(
+        simulator.console_entries().iter().any(|entry| {
+            entry["message"].as_str().is_some_and(|message| {
+                message.contains("scan") && message.contains("devtools-scan")
+            })
+        }),
+        "scan success console was not recorded: {:?}",
+        simulator.console_entries()
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 

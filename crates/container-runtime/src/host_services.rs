@@ -587,6 +587,18 @@ impl HostApiProvider for DelegatingProvider {
         self.fallback.current_network_type()
     }
 
+    fn device_snapshot(&self) -> Value {
+        self.fallback.device_snapshot()
+    }
+
+    fn set_screen_brightness(&mut self, value: f64) -> Result<(), ProviderError> {
+        self.fallback.set_screen_brightness(value)
+    }
+
+    fn set_battery(&mut self, level: u8, charging: bool) -> Result<(), ProviderError> {
+        self.fallback.set_battery(level, charging)
+    }
+
     fn location_updates_active(&self) -> bool {
         self.fallback.location_updates_active()
     }

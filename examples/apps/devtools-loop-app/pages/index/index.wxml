@@ -15,5 +15,6 @@
   <view id="trackLocation" class="button track-location" bindtap="onTrackLocation">Track location</view>
   <view id="clipboard" class="button clipboard" bindtap="onClipboard">Clipboard</view>
   <view id="networkStatus" class="button network-status" bindtap="onNetworkStatus">Network</view>
+  <view id="device" class="button device" bindtap="onDevice">Device</view>
   <text id="transferStatus" class="transfer-status">{{transferStatus}}</text>
 </view>

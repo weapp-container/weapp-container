@@ -30,10 +30,12 @@ impl Simulator {
             )
         };
         let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
-        session
+        let batch = session
             .complete_host_call(&pending.call_id, result)
             .map_err(HostSessionError::from)
-            .map_err(SimulatorError::from)
+            .map_err(SimulatorError::from)?;
+        self.record_dev_console(&batch);
+        Ok(batch)
     }
 
     fn hold_scan_code(

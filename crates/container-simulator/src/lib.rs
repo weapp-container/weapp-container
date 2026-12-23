@@ -278,6 +278,7 @@ mod host_fixtures;
 pub use host_fixtures::HostFixtures;
 mod dev_choose_location;
 mod dev_clipboard;
+mod dev_device;
 mod dev_location;
 mod dev_media;
 mod dev_network;
@@ -671,6 +672,7 @@ include!("lib_modules/simulator_scan.rs");
 include!("lib_modules/simulator_location.rs");
 include!("lib_modules/simulator_clipboard.rs");
 include!("lib_modules/simulator_network_status.rs");
+include!("lib_modules/simulator_device.rs");
 include!("lib_modules/simulator_location_updates.rs");
 include!("lib_modules/simulator_choose_location.rs");
 
@@ -941,6 +943,9 @@ mod dev_choose_location_tests;
 #[cfg(test)]
 #[path = "dev_clipboard_tests.rs"]
 mod dev_clipboard_tests;
+#[cfg(test)]
+#[path = "dev_device_tests.rs"]
+mod dev_device_tests;
 #[cfg(test)]
 #[path = "dev_location_tests.rs"]
 mod dev_location_tests;

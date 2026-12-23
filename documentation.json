@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "开发会话可以查看并切换模拟网络类型，页面会收到网络状态变化。",
-      "reviewedChineseSha256": "1cff4596345d4e967194ccfbd79adce682fce487fef5117afc6cc325c1b66cef",
+      "reviewedChineseSummary": "开发会话可以查看设备状态，并修改亮度和电量。扫码和选图成功后的控制台输出会保留。",
+      "reviewedChineseSha256": "e5f0b0065bf8d8320817afcfb8138fc0e148a9c538515890b534ef0041efb2c1",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "开发会话发布网络状态，并接受模拟网络类型切换。",
-      "reviewedChineseSha256": "712f3c3fc8ddbe63279e21ffad7881b0ff7f0580bfb5cc7f1495dd8a15471276",
+      "reviewedChineseSummary": "开发会话发布设备状态，并接受亮度和电量修改。扫码和选图成功后的控制台输出会保留。",
+      "reviewedChineseSha256": "6a55bb90170895c1f97b8681165b54013cd50a02819c0a2ad0d8e4424ab7a0ed",
       "legacyHeadingIds": []
     },
     {
