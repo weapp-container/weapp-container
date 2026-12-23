@@ -40,6 +40,7 @@
     h2 { margin: 22px 0 8px; font-size: 14px; }
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     #runtimeConsole { height: 140px; }
+    #pageData, #storageState { height: 200px; }
     @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } #previewFrame { height: 640px; } }
     @media (max-width: 540px) { main { margin: 24px auto; } header { align-items: start; flex-direction: column; gap: 4px; } .path-row, .recent-row, .options { align-items: stretch; flex-direction: column; } .actions { justify-content: flex-end; } }
   </style>
@@ -78,6 +79,10 @@
     <div id="console" role="status"></div>
     <h2>控制台</h2>
     <pre id="runtimeConsole" aria-live="polite"></pre>
+    <h2>页面数据</h2>
+    <pre id="pageData" aria-live="polite"></pre>
+    <h2>本地存储</h2>
+    <pre id="storageState" aria-live="polite"></pre>
     <h2>运行日志</h2>
     <div class="log-actions"><button id="copyLogs" type="button">复制日志</button><button id="clearLogs" type="button">清空日志</button></div>
     <pre id="logs" aria-live="polite"></pre>
@@ -112,6 +117,8 @@
     const autoOpen = document.querySelector('#autoOpen')
     const runtimeConsole = document.querySelector('#console')
     const runtimeLogs = document.querySelector('#runtimeConsole')
+    const pageData = document.querySelector('#pageData')
+    const storageState = document.querySelector('#storageState')
     let restored = false
     let openedPreview = ''
     async function api(path, body) {
@@ -190,9 +197,17 @@
           runtimeLogs.textContent = previewState.available
             ? (previewState.console ?? []).map(item => `[${item.level ?? 'log'}] ${item.message ?? ''}`).join('\n')
             : ''
+          pageData.textContent = previewState.available && previewState.pageData
+            ? JSON.stringify(previewState.pageData, null, 2)
+            : ''
+          storageState.textContent = previewState.available && previewState.storage
+            ? JSON.stringify(previewState.storage, null, 2)
+            : ''
         } else {
           runtimeConsole.textContent = ''
           runtimeLogs.textContent = ''
+          pageData.textContent = ''
+          storageState.textContent = ''
         }
       } catch (error) { message.textContent = error.message }
     }

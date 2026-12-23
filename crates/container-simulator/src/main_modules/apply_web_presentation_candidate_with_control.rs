@@ -455,6 +455,14 @@ fn publish_simulator_report_with_runtime(
                 .map(|simulator| simulator.console_entries())
                 .unwrap_or(&[])),
         );
+        object.insert(
+            "pageData".into(),
+            json!(simulator.and_then(|simulator| simulator.current_page_state())),
+        );
+        object.insert(
+            "storage".into(),
+            json!(simulator.and_then(|simulator| simulator.storage_state())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle

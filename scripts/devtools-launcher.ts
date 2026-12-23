@@ -313,6 +313,8 @@ export async function createLauncher({
               ? state.diagnosticHistory.records.slice(-20)
               : Array.isArray(state.diagnostics) ? state.diagnostics.slice(-20) : [],
             console: Array.isArray(state.console) ? state.console.slice(-40) : [],
+            pageData: state.pageData ?? null,
+            storage: state.storage ?? null,
           })
         } catch (error) {
           return sendJson(response, 200, { available: false, error: error.message })
