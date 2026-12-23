@@ -1,3 +1,51 @@
+fn resolve_source_root(project: &Path) -> PathBuf {
+    let config = project.join("project.config.json");
+    if let Ok(bytes) = fs::read(&config) {
+        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            if let Some(root) = value
+                .get("srcMiniprogramRoot")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|root| safe_project_child(project, root))
+            {
+                return root;
+            }
+            if let Some(root) = value
+                .get("miniprogramRoot")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|root| safe_project_child(project, root))
+            {
+                return root;
+            }
+        }
+    }
+    project.to_path_buf()
+}
+
+fn project_is_game(project: &Path) -> bool {
+    let config = project.join("project.config.json");
+    if let Ok(bytes) = fs::read(config) {
+        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            if value.get("compileType").and_then(serde_json::Value::as_str) == Some("game") {
+                return true;
+            }
+        }
+    }
+    let root = resolve_source_root(project);
+    root.join("game.json").is_file() && !root.join("app.json").is_file()
+}
+
+fn resolve_source_game_json(project: &Path) -> PathBuf {
+    resolve_source_root(project).join("game.json")
+}
+
+fn resolve_source_game_script(project: &Path) -> Option<PathBuf> {
+    let root = resolve_source_root(project);
+    ["game.js", "game.mjs", "game.cjs", "game.ts", "game.mts", "game.cts"]
+        .into_iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
+}
+
 fn resolve_source_app_json(project: &Path) -> PathBuf {
     let config = project.join("project.config.json");
     if let Ok(bytes) = fs::read(config) {
@@ -34,6 +82,53 @@ fn resolve_source_app_json(project: &Path) -> PathBuf {
         }
     }
     project.join("app.json")
+}
+
+fn source_json_entry_error(path: &Path, label: &str) -> Option<(u64, PathBuf, String)> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            // A watch compiler can leave the previous generated tree in
+            // place when the source entry is deleted (or becomes
+            // temporarily unreadable).  Treat that as a source build
+            // failure instead of silently reusing the stale output.  The
+            // fingerprint is stable for the same filesystem error, so a
+            // long lived watcher emits one diagnostic until the file is
+            // restored or the error changes.
+            let mut fingerprint_hasher = DefaultHasher::new();
+            path.to_string_lossy().hash(&mut fingerprint_hasher);
+            error.kind().hash(&mut fingerprint_hasher);
+            let message = if error.kind() == io::ErrorKind::NotFound {
+                format!("source {label} is missing")
+            } else {
+                format!("cannot read source {label}: {error}")
+            };
+            return Some((fingerprint_hasher.finish(), path.to_path_buf(), message));
+        }
+    };
+    let mut fingerprint_hasher = DefaultHasher::new();
+    bytes.hash(&mut fingerprint_hasher);
+    serde_json::from_slice::<serde_json::Value>(&bytes)
+        .err()
+        .map(|error| (fingerprint_hasher.finish(), path.to_path_buf(), error.to_string()))
+}
+
+fn source_game_entry_error(project: &Path) -> Option<(u64, PathBuf, String)> {
+    let path = resolve_source_game_json(project);
+    if let Some(error) = source_json_entry_error(&path, "game.json") {
+        return Some(error);
+    }
+    if resolve_source_game_script(project).is_none() {
+        let script = resolve_source_root(project).join("game.js");
+        let mut fingerprint_hasher = DefaultHasher::new();
+        script.to_string_lossy().hash(&mut fingerprint_hasher);
+        return Some((
+            fingerprint_hasher.finish(),
+            script,
+            "source game.js is missing".to_owned(),
+        ));
+    }
+    None
 }
 
 /// Resolve a project-relative output path without allowing an absolute path or
@@ -428,4 +523,37 @@ fn collect_files(root: &Path, path: &Path, output: &mut Vec<(String, u64, u64)>)
 #[cfg(test)]
 #[path = "../dev_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod game_source_tests {
+    use super::*;
+
+    #[test]
+    fn game_projects_validate_game_json_and_entry_script() {
+        let root = std::env::temp_dir().join(format!(
+            "weapp-source-game-root-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("project.config.json"),
+            br#"{"compileType":"game","miniprogramRoot":"./"}"#,
+        )
+        .unwrap();
+        assert!(project_is_game(&root));
+        let missing = source_game_entry_error(&root).expect("missing game.json");
+        assert_eq!(missing.2, "source game.json is missing");
+        fs::write(root.join("game.json"), br#"{"deviceOrientation":"portrait"}"#).unwrap();
+        let missing_script = source_game_entry_error(&root).expect("missing game.js");
+        assert_eq!(missing_script.2, "source game.js is missing");
+        fs::write(root.join("game.js"), b"wx.createCanvas()\n").unwrap();
+        assert!(source_game_entry_error(&root).is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+}
 

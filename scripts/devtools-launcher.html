@@ -55,7 +55,7 @@
     <div class="workspace">
     <div>
     <form id="form">
-      <label for="project">小程序项目目录</label>
+        <label for="project">项目目录</label>
       <div class="path-row">
         <input id="project" name="project" type="text" autocomplete="off" placeholder="输入项目路径" required>
         <button id="browse" type="button">选择目录</button><button id="inspect" type="button">检查项目</button>
@@ -181,11 +181,15 @@
         restart.disabled = busy || !project.value
         stop.disabled = !(state.running || state.installing) || state.stopping
         install.disabled = busy
-        openPage.disabled = !state.running || !state.previewUrl || state.stopping
-        pushPage.disabled = !state.running || !state.previewUrl || state.stopping
-        redirectPage.disabled = !state.running || !state.previewUrl || state.stopping
-        switchTab.disabled = !state.running || !state.previewUrl || state.stopping
-        navigateBack.disabled = !state.running || !state.previewUrl || state.stopping
+        const game = state.preflight?.compileType === 'game'
+        route.disabled = game
+        query.disabled = game
+        const canNavigate = state.running && state.previewUrl && !state.stopping && !game
+        openPage.disabled = !canNavigate
+        pushPage.disabled = !canNavigate
+        redirectPage.disabled = !canNavigate
+        switchTab.disabled = !canNavigate
+        navigateBack.disabled = !canNavigate
         logs.textContent = state.logs.join('\n')
         logs.scrollTop = logs.scrollHeight
         if (state.running && state.previewUrl && /^http:\/\/127\.0\.0\.1:\d+$/.test(state.previewUrl)) {
@@ -213,7 +217,7 @@
           if (sequence !== refreshSequence) return
           runtimeConsole.textContent = previewState.available ? [
             `状态：${previewState.status ?? '—'}`,
-            `路由：${previewState.route ?? '—'} · ${previewState.lifecycleState ?? '—'}`,
+            (previewState.gameSurface || state.preflight?.compileType === 'game') ? '类型：小游戏' : `路由：${previewState.route ?? '—'} · ${previewState.lifecycleState ?? '—'}`,
             `引擎：${previewState.engine ?? '—'} · rev ${previewState.revision ?? 0}`,
             ...(previewState.diagnostics ?? []).map(item => `[${item.severity ?? 'info'}] ${item.code ?? 'diagnostic'}: ${item.message ?? ''}`),
           ].join('\n') : (previewState.error ? `预览诊断暂不可用：${previewState.error}` : '')
@@ -241,10 +245,13 @@
     function renderPreflight(value) {
       compatibility.textContent = [
         `项目：${value.packageName ?? '未声明 package.json'}`,
+        `类型：${value.compileType === 'game' ? '小游戏' : '小程序'}`,
         `入口：${value.appPath}`,
         `源目录：${value.sourceRoot}`,
-        `页面：${(value.pages ?? []).join(', ') || '未声明'}`,
-        `Tab 页面：${(value.tabBarPages ?? []).join(', ') || '未声明'}`,
+        ...(value.compileType === 'game' ? [] : [
+          `页面：${(value.pages ?? []).join(', ') || '未声明'}`,
+          `Tab 页面：${(value.tabBarPages ?? []).join(', ') || '未声明'}`,
+        ]),
         `编译器：${value.compatibility.compiler.version} (${value.compatibility.compiler.expected})`,
         `依赖：${value.dependenciesInstalled ? '已准备' : `缺少 ${value.compatibility.missingDependencies.join(', ')}，可点击“安装依赖”或使用随包 pnpm`}`,
       ].join('\n')
@@ -255,6 +262,8 @@
         const result = await api('/api/preflight', { project: project.value })
         renderPreflight(result)
         renderRoutes(result.pages, route.value, result.tabBarPages)
+        route.disabled = result.compileType === 'game'
+        query.disabled = result.compileType === 'game'
       }
       catch (error) { compatibility.textContent = ''; message.textContent = error.message }
     }

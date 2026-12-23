@@ -299,8 +299,8 @@ export async function createLauncher({
     preflight = await inspectProject(input.project, { metadata, requireDependencies: true })
     project = preflight.project
     surface = SURFACES.has(input.surface) ? input.surface : (launcherState.lastSurface || 'desktop')
-    route = normalizeLaunchRoute(input.route)
-    query = normalizeLaunchQuery(input.query)
+    route = preflight.compileType === 'game' ? null : normalizeLaunchRoute(input.route)
+    query = preflight.compileType === 'game' ? '' : normalizeLaunchQuery(input.query)
     if (query && !route) route = preflight.pages[0] || null
     if (route && !preflight.pages.includes(route)) throw new Error(`初始页面不在 app.json 中：${route}`)
     viewport = normalizeLaunchViewport(input.viewport ?? launcherState.lastViewport)
@@ -368,6 +368,7 @@ export async function createLauncher({
             status: state.status ?? null,
             engine: state.engine ?? null,
             revision: state.revision ?? null,
+            gameSurface: state.gameSurface === true,
             diagnostics: Array.isArray(state.diagnosticHistory?.records)
               ? state.diagnosticHistory.records.slice(-20)
               : Array.isArray(state.diagnostics) ? state.diagnostics.slice(-20) : [],
@@ -470,6 +471,7 @@ export async function createLauncher({
           return sendJson(response, 409, { error: '运行时打开页面需要正在运行的 Web Player' })
         }
         const input = await readJson(request)
+        if (preflight?.compileType === 'game') throw new Error('小游戏没有页面路由')
         const action = normalizeNavigateAction(input.action)
         const pages = preflight?.pages ?? []
         const tabBarPages = preflight?.tabBarPages ?? []

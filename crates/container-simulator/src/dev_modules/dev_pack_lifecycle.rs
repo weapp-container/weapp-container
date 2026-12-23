@@ -739,33 +739,11 @@ impl DevSupervisor {
     }
 
     fn source_app_json_error(&self) -> Option<(u64, PathBuf, String)> {
+        if project_is_game(&self.config.project) {
+            return source_game_entry_error(&self.config.project);
+        }
         let path = resolve_source_app_json(&self.config.project);
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                // A watch compiler can leave the previous generated tree in
-                // place when the source entry is deleted (or becomes
-                // temporarily unreadable).  Treat that as a source build
-                // failure instead of silently reusing the stale output.  The
-                // fingerprint is stable for the same filesystem error, so a
-                // long lived watcher emits one diagnostic until the file is
-                // restored or the error changes.
-                let mut fingerprint_hasher = DefaultHasher::new();
-                path.to_string_lossy().hash(&mut fingerprint_hasher);
-                error.kind().hash(&mut fingerprint_hasher);
-                let message = if error.kind() == io::ErrorKind::NotFound {
-                    "source app.json is missing".to_owned()
-                } else {
-                    format!("cannot read source app.json: {error}")
-                };
-                return Some((fingerprint_hasher.finish(), path, message));
-            }
-        };
-        let mut fingerprint_hasher = DefaultHasher::new();
-        bytes.hash(&mut fingerprint_hasher);
-        serde_json::from_slice::<serde_json::Value>(&bytes)
-            .err()
-            .map(|error| (fingerprint_hasher.finish(), path, error.to_string()))
+        source_json_entry_error(&path, "app.json")
     }
 
     /// Poll until `wv` exits.  The initial build and all subsequent rebuilds

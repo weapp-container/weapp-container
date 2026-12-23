@@ -3,9 +3,10 @@
 This package contains the directly runnable Weapp Container development tools.
 
 Stable packages are built from a fixed compatibility matrix. The launcher checks
-`project.config.json`, the source `app.json`, compiler identity, and project
-dependencies before starting a player. The supported source projects are the
-three community examples and `examples/apps/shop-demo`.
+`project.config.json`, either the mini-program source `app.json` or the mini-game
+`game.json` and `game.js`, compiler identity, and project dependencies before
+starting a player. The supported source projects are the three community
+examples and `examples/apps/shop-demo`.
 
 ## Install the desktop package
 
@@ -45,7 +46,7 @@ Run `Unblock-File` on a ZIP before extracting it. If SmartScreen still appears, 
 
 ## Start the graphical launcher
 
-Run `bin/weapp-devtools` on macOS or Linux, or `bin/weapp-devtools.cmd` on Windows. The launcher opens a native app window where you can choose an existing `weapp-vite` project and start the Desktop Player, Web Player, or both. Desktop Player is selected by default. The launcher remembers the last project, a short recent-project list, the initial page, page query, and the viewport. It can restart the current player, install missing project dependencies with the bundled `pnpm`, embed the Web Player preview, and show route, diagnostic state, mini-program console output, the page stack, page data, and local storage while a preview is running. Startup and in-session page opens can include a query string, and the page stack shows those query values. While a Web Player is running, the launcher can open, push, or redirect a declared page, switch to a tabBar page, or go back. Push and redirect cannot open a tabBar page.
+Run `bin/weapp-devtools` on macOS or Linux, or `bin/weapp-devtools.cmd` on Windows. The launcher opens a native app window where you can choose an existing `weapp-vite` mini-program or mini-game project and start the Desktop Player, Web Player, or both. A mini-game session watches `game.json` and `game.js` and repacks after an edit. Desktop Player is selected by default. The launcher remembers the last project, a short recent-project list, the initial page, page query, and the viewport. It can restart the current player, install missing project dependencies with the bundled `pnpm`, embed the Web Player preview, and show route, diagnostic state, mini-program console output, the page stack, page data, and local storage while a preview is running. Startup and in-session page opens can include a query string, and the page stack shows those query values. While a Web Player is running, the launcher can open, push, or redirect a declared page, switch to a tabBar page, or go back. Push and redirect cannot open a tabBar page.
 
 The archive includes the fixed `weapp-vite` compiler, its production dependencies, Node.js, the manifest packer, and the renderer resources used by the simulator. The selected project must have its declared dependencies installed. Use **Install dependencies** in the launcher, or the bundled `pnpm` command, when the launcher reports missing dependencies.
 

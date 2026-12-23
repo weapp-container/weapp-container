@@ -191,6 +191,54 @@ test('launcher serves a loopback-only authenticated API and owns child shutdown'
   await Promise.all([launcher.close(), launcher.close()])
 })
 
+test('launcher starts a mini-game without a page route', async t => {
+  const directory = await temporaryDirectory(t)
+  const installRoot = join(directory, 'DevTools Bundle')
+  const project = join(directory, 'Tap Counter Game')
+  const simulatorExecutable = process.platform === 'win32' ? 'weapp-simulator.exe' : 'weapp-simulator'
+  await mkdir(join(installRoot, 'scripts'), { recursive: true })
+  await mkdir(join(installRoot, 'bin'), { recursive: true })
+  await mkdir(project)
+  await writeFile(join(installRoot, 'scripts/devtools-launcher.html'), await readFile(resolve(process.cwd(), 'scripts/devtools-launcher.html'), 'utf8'))
+  await writeFile(join(installRoot, 'bin', simulatorExecutable), 'fixture')
+  await chmod(join(installRoot, 'bin', simulatorExecutable), 0o755)
+  await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'game', miniprogramRoot: './' }))
+  await writeFile(join(project, 'game.json'), JSON.stringify({ deviceOrientation: 'portrait' }))
+  await writeFile(join(project, 'game.js'), 'wx.createCanvas()\n')
+
+  let spawned
+  let page
+  let child
+  const launcher = await createLauncher({
+    installRoot,
+    statePath: join(directory, 'launcher-state.json'),
+    openBrowser: value => { page = value },
+    spawnProcess: (_executable, arguments_) => {
+      spawned = arguments_
+      child = new FakeChild()
+      return child
+    },
+  })
+  t.after(() => launcher.close())
+  const pageUrl = new URL(page)
+  const token = new URLSearchParams(pageUrl.hash.slice(1)).get('session')
+  const api = async (path, body) => fetch(new URL(path, pageUrl), {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  const started = await api('/api/start', { project, surface: 'web', route: 'pages/index/index', query: 'from=launcher' })
+  assert.equal(started.status, 202, await started.clone().text())
+  assert.deepEqual(spawned, ['dev', '--project', await realpath(project), '--surface', 'web'])
+  child.stdout.write('weapp-simulator: web surface http://127.0.0.1:43121\n')
+  await new Promise(resolveWait => setTimeout(resolveWait, 20))
+  const navigate = await api('/api/preview/navigate', { route: 'pages/index/index' })
+  assert.equal(navigate.status, 400)
+  assert.match((await navigate.json()).error, /小游戏没有页面路由/)
+  await api('/api/stop', {})
+})
+
 test('launcher inspect CLI prints project pages and compiler facts', { skip: process.platform === 'win32' }, async t => {
   const directory = await realpath(await temporaryDirectory(t))
   await mkdir(join(directory, 'scripts/lib'), { recursive: true })
@@ -338,6 +386,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.available, true)
   assert.equal(diagnostics.route, 'pages/index/index')
   assert.equal(diagnostics.revision, 4)
+  assert.equal(diagnostics.gameSurface, false)
   assert.equal(diagnostics.diagnostics[0].code, 'WXSS')
   assert.equal(diagnostics.console[0].message, 'fixture ready')
   assert.equal(diagnostics.pageData.data.count, 1)
@@ -570,6 +619,14 @@ test('project preflight reports declared tabBar pages', async () => {
   assert.deepEqual(result.tabBarPages, ['pages/home/index', 'pages/mine/index'])
   assert.ok(result.pages.includes('pages/home/index'))
   assert.ok(result.pages.includes('pages/mine/index'))
+})
+
+test('project preflight accepts the tap counter mini-game', async () => {
+  const result = await inspectProject(resolve(process.cwd(), 'examples/apps/tap-counter-game'))
+  assert.equal(result.compileType, 'game')
+  assert.equal(basename(result.appPath), 'game.json')
+  assert.deepEqual(result.pages, [])
+  assert.deepEqual(result.tabBarPages, [])
 })
 
 test('stable update manifest generation is deterministic over verified installer assets', async t => {

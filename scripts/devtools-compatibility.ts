@@ -73,7 +73,7 @@ export async function inspectProject(value, { metadata = {}, requireDependencies
   if (metadata.weappViteCommit && metadata.weappViteCommit !== DEVTOOLS_COMPATIBILITY.compiler.commit) {
     throw new Error('此 DevTools 的编译器来源与兼容矩阵不一致，请重新安装官方发行包')
   }
-  if (typeof value !== 'string' || !value.trim()) throw new Error('请选择小程序项目目录')
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请选择项目目录')
   const project = await realpath(value.trim()).catch(error => { throw new Error(`项目路径不可用：${error.message}`) })
   const projectStat = await stat(project).catch(error => { throw new Error(`项目路径不可用：${error.message}`) })
   if (!projectStat.isDirectory()) throw new Error('项目路径不是目录')
@@ -81,20 +81,39 @@ export async function inspectProject(value, { metadata = {}, requireDependencies
   const configPath = join(project, 'project.config.json')
   const config = await readJson(configPath, 'project.config.json')
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('project.config.json 必须是对象')
-  if (config.compileType !== 'miniprogram') {
-    throw new Error(`当前只支持 compileType=miniprogram，实际为 ${config.compileType}`)
+  if (config.compileType !== 'miniprogram' && config.compileType !== 'game') {
+    throw new Error(`当前只支持 compileType=miniprogram 或 compileType=game，实际为 ${config.compileType}`)
   }
 
   const sourceRoot = await projectRootFromConfig(project, config)
-  const appPath = join(sourceRoot, 'app.json')
-  if (!(await exists(appPath))) throw new Error(`小程序入口不存在：${relative(project, appPath)}`)
-  const app = await readJson(appPath, 'app.json')
-  if (!app || typeof app !== 'object' || Array.isArray(app)) throw new Error('app.json 必须是对象')
-  if (!Array.isArray(app.pages) || app.pages.length === 0 || app.pages.some(page => typeof page !== 'string' || !page.trim())) {
-    throw new Error('app.json 必须声明至少一个有效 pages 路由')
+  const game = config.compileType === 'game' || (await exists(join(sourceRoot, 'game.json')) && !(await exists(join(sourceRoot, 'app.json'))))
+  let appPath
+  let pages
+  let tabBarPages
+  if (game) {
+    appPath = join(sourceRoot, 'game.json')
+    if (!(await exists(appPath))) throw new Error(`小游戏入口不存在：${relative(project, appPath)}`)
+    const gameJson = await readJson(appPath, 'game.json')
+    if (!gameJson || typeof gameJson !== 'object' || Array.isArray(gameJson)) throw new Error('game.json 必须是对象')
+    const entry = ['game.js', 'game.mjs', 'game.cjs', 'game.ts', 'game.mts', 'game.cts'].map(name => join(sourceRoot, name))
+    let found = false
+    for (const candidate of entry) {
+      if (await exists(candidate)) { found = true; break }
+    }
+    if (!found) throw new Error(`小游戏入口不存在：${relative(project, join(sourceRoot, 'game.js'))}`)
+    pages = []
+    tabBarPages = []
+  } else {
+    appPath = join(sourceRoot, 'app.json')
+    if (!(await exists(appPath))) throw new Error(`小程序入口不存在：${relative(project, appPath)}`)
+    const app = await readJson(appPath, 'app.json')
+    if (!app || typeof app !== 'object' || Array.isArray(app)) throw new Error('app.json 必须是对象')
+    if (!Array.isArray(app.pages) || app.pages.length === 0 || app.pages.some(page => typeof page !== 'string' || !page.trim())) {
+      throw new Error('app.json 必须声明至少一个有效 pages 路由')
+    }
+    pages = app.pages.map(page => page.trim())
+    tabBarPages = tabBarPagesFromApp(app, pages)
   }
-  const pages = app.pages.map(page => page.trim())
-  const tabBarPages = tabBarPagesFromApp(app, pages)
   if (config.miniprogramRoot && typeof config.miniprogramRoot !== 'string') {
     throw new Error('project.config.json 的 miniprogramRoot 必须是相对路径')
   }
@@ -126,7 +145,7 @@ export async function inspectProject(value, { metadata = {}, requireDependencies
     configPath,
     sourceRoot,
     appPath,
-    compileType: config.compileType,
+    compileType: game ? 'game' : config.compileType,
     miniprogramRoot: typeof config.miniprogramRoot === 'string' ? config.miniprogramRoot : null,
     srcMiniprogramRoot: typeof config.srcMiniprogramRoot === 'string' ? config.srcMiniprogramRoot : null,
     pages,
