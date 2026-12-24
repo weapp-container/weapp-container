@@ -20,6 +20,62 @@ fn style_frame(commands: &[(&str, serde_json::Value)]) -> CanvasFrame {
 }
 
 #[test]
+fn fallback_text_covers_printable_ascii_without_reusing_the_unknown_box() {
+    use crate::fallback_glyph;
+    let unknown = fallback_glyph('中');
+    assert_eq!(unknown, [31, 17, 21, 17, 21, 17, 31]);
+    let mut seen = std::collections::HashSet::new();
+    for ch in '!'..='~' {
+        let rows = fallback_glyph(ch);
+        assert_ne!(rows, unknown, "{ch}");
+        assert_ne!(rows, [0; 7], "{ch}");
+        assert!(rows.iter().all(|&row| row < 32), "{ch}");
+        if ch.is_ascii_lowercase() {
+            assert_eq!(rows, fallback_glyph(ch.to_ascii_uppercase()));
+        } else {
+            assert!(seen.insert(rows), "indistinguishable glyph: {ch}");
+        }
+    }
+    for ch in [' ', '\t', '\r', '\n', '\u{a0}'] {
+        assert_eq!(fallback_glyph(ch), [0; 7]);
+    }
+}
+
+#[test]
+fn fallback_text_renders_tap_counter_with_blank_spaces_and_colon() {
+    use serde_json::json;
+    let mut frame = style_frame(&[
+        ("setFillStyle", json!(["#153e40"])),
+        ("fillRect", json!([0, 0, 320, 120])),
+        ("setFillStyle", json!(["#ffffff"])),
+        ("setFontSize", json!([20])),
+        ("fillText", json!(["Tap Counter", 24, 48])),
+        ("fillText", json!(["Score: 0", 24, 82])),
+    ]);
+    frame.width = 320;
+    frame.height = 120;
+    let mut service = CanvasService::default();
+    let image = service.commit(frame).unwrap();
+    // Sample the center of each 3x3 pixel block in a character cell.
+    let cell = |index: usize, baseline: usize| {
+        std::array::from_fn::<_, 7, _>(|row| {
+            let y = baseline - 21 + row * 3 + 1;
+            (0..5).fold(0u8, |bits, col| {
+                let x = 24 + index * 18 + col * 3 + 1;
+                (bits << 1) | u8::from(image.pixels[(y * 320 + x) * 4] == 255)
+            })
+        })
+    };
+    assert_eq!(cell(0, 48), [31, 4, 4, 4, 4, 4, 4]);
+    assert_eq!(cell(3, 48), [0; 7]);
+    assert_eq!(cell(4, 48), [14, 17, 16, 16, 16, 17, 14]);
+    assert_eq!(cell(1, 82), cell(4, 48));
+    assert_eq!(cell(5, 82), [0, 6, 6, 0, 6, 6, 0]);
+    assert_eq!(cell(6, 82), [0; 7]);
+    assert_eq!(cell(7, 82), [14, 17, 19, 21, 25, 17, 14]);
+}
+
+#[test]
 fn reserve_preserves_pixels_but_resets_style_path_ctm_and_save_stack() {
     use serde_json::json;
     let mut service = CanvasService::default();
