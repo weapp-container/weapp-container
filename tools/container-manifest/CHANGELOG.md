@@ -1,5 +1,13 @@
 # @weapp-container/container-manifest
 
+## 1.2.0
+
+### Minor Changes
+
+- 默认打包清单加入 `wx.chooseLocation` 和 `wx.openLocation`，并要求定位权限。
+
+- 默认打包清单加入 `wx.onLocationChange` 和 `wx.offLocationChange`，并要求定位权限。
+
 ## 1.1.0
 
 ### Minor Changes
