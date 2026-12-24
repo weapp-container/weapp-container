@@ -296,10 +296,39 @@ async function copyManifestPacker(targetRoot, target, temporaryRoot) {
   await collectPackage({ name: 'qrcode', from: root, sourceRoot: root, workspaceRoot: root, destinationRoot: qrcodeDestination, importerDestination: join(targetRoot, 'scripts'), target, temporaryRoot, seen: qrcodeSeen })
 }
 
-async function fetchBytes(url) {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`Download failed ${response.status}: ${url}`)
-  return Buffer.from(await response.arrayBuffer())
+const DOWNLOAD_ATTEMPTS = 5
+const RETRYABLE_DOWNLOAD_STATUS = new Set([408, 429, 500, 502, 503, 504])
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+function retryDelayMs(attempt, response) {
+  const header = response?.headers.get('retry-after')
+  if (header) {
+    const seconds = Number(header)
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 30_000)
+    const date = Date.parse(header)
+    if (!Number.isNaN(date)) return Math.min(Math.max(date - Date.now(), 0), 30_000)
+  }
+  return Math.min(500 * 2 ** (attempt - 1), 8_000)
+}
+
+export async function fetchBytes(url) {
+  let lastError
+  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+    let response
+    try {
+      response = await fetch(url)
+    } catch (error) {
+      lastError = error
+      if (attempt === DOWNLOAD_ATTEMPTS) throw error
+      await wait(retryDelayMs(attempt))
+      continue
+    }
+    if (response.ok) return Buffer.from(await response.arrayBuffer())
+    lastError = new Error(`Download failed ${response.status}: ${url}`)
+    if (!RETRYABLE_DOWNLOAD_STATUS.has(response.status) || attempt === DOWNLOAD_ATTEMPTS) throw lastError
+    await wait(retryDelayMs(attempt, response))
+  }
+  throw lastError
 }
 
 export async function prepareRendererAssets(targetRoot, temporaryRoot, suppliedAssets) {

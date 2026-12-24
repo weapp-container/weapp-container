@@ -9,7 +9,7 @@ import { basename, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { buildDebRoot, createDmg, debianPackageVersion, msiProductCode, msiProductVersion, renderDebControl, renderMsiSource, validateInstallerSigningEnvironment } from './lib/devtools-installers.ts'
-import { collectLicenses, copyCompiler, createArchive, extractArchive, packageDevtools } from './package-devtools-release.ts'
+import { collectLicenses, copyCompiler, createArchive, extractArchive, fetchBytes, packageDevtools } from './package-devtools-release.ts'
 import { createLauncher, normalizeLaunchQuery, normalizeNavigateAction, normalizePageDataAction, normalizePageDataPath, normalizeStorageAction, normalizeStorageKey, parseStorageValue, readPageDataPath, simulatorArguments } from './devtools-launcher.ts'
 import { canonicalUpdatePayload, checkForUpdate, verifyUpdateManifest } from './lib/devtools-update.ts'
 import { emptyLauncherState, loadLauncherState, rememberProject, saveLauncherState } from './lib/devtools-launcher-state.ts'
@@ -1102,4 +1102,30 @@ test('package refuses unknown targets before touching the output directory', asy
   const directory = await temporaryDirectory(t)
   const output = join(directory, 'must-not-exist')
   await assert.rejects(packageDevtools({ target: 'freebsd-x86_64', output }), /Unsupported target/)
+})
+
+test('release downloads retry rate limits and fail immediately on missing files', async t => {
+  let attempts = 0
+  const server = createServer((request, response) => {
+    if (request.url === '/missing') {
+      response.writeHead(404)
+      response.end('missing')
+      return
+    }
+    attempts += 1
+    if (attempts < 3) {
+      response.writeHead(429, { 'retry-after': '0' })
+      response.end('slow down')
+      return
+    }
+    response.writeHead(200)
+    response.end('font-license')
+  })
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => new Promise(resolveClose => server.close(resolveClose)))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  assert.equal((await fetchBytes(`${origin}/ofl`)).toString(), 'font-license')
+  assert.equal(attempts, 3)
+  await assert.rejects(fetchBytes(`${origin}/missing`), /Download failed 404/)
+  assert.equal(attempts, 3)
 })
