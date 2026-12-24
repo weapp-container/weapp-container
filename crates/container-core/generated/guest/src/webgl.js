@@ -221,6 +221,7 @@
 		let buffer = null;
 		let bufferWidth = 0;
 		let bufferHeight = 0;
+		let frameDirty = false;
 		let program = null;
 		let arrayBuffer = null;
 		let elementBuffer = null;
@@ -283,6 +284,7 @@
 				bufferWidth = width;
 				bufferHeight = height;
 				buffer = new Uint8Array(width * height * 4);
+				frameDirty = true;
 			}
 			return {
 				width,
@@ -453,6 +455,7 @@
 			}
 			const code = __container_webgl_draw(drawState(mode, first, count, indices));
 			if (code) fail(code);
+			else frameDirty = true;
 		}
 		function formatChannels(format) {
 			if (format === gl.RGBA) return 4;
@@ -533,6 +536,12 @@
 		}
 		gl.canvas = canvas;
 		Object.defineProperties(gl, {
+			__containerFlushGameFrame: { value: function(force) {
+				const { width, height } = size();
+				if (!frameDirty && !force || !width || !height) return;
+				__container_submit_game_gl(canvas.__containerCanvasId, width, height, buffer);
+				frameDirty = false;
+			} },
 			drawingBufferWidth: {
 				get: function() {
 					return size().width;
@@ -630,6 +639,7 @@
 		gl.clear = function(mask) {
 			if ((mask & gl.COLOR_BUFFER_BIT) === 0) return;
 			const extent = size();
+			frameDirty = true;
 			const pixel = [
 				0,
 				1,
