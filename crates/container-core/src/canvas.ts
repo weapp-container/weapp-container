@@ -653,10 +653,10 @@ function __container_submit_game_gl(canvasId, width, height, buffer) {
     const count = Math.min(rows, height - y);
     const id = bitmaps.length + 1;
     const bytes = buffer.subarray(y * width * 4, (y + count) * width * 4);
-    bitmaps.push({ id, width, height: count, rgba: encodeBase64(bytes) });
-    commands.push({ op: "drawImage", args: ["bitmap", id, 0, 0, width, count, 0, y, width, count] });
+    __container_canvas_intrinsics.append(bitmaps, { id, width, height: count, rgba: encodeBase64(bytes) });
+    __container_canvas_intrinsics.append(commands, { op: "drawImage", args: ["frameBitmap", id, 0, 0, width, count, 0, y, width, count] });
   }
-  __container_api_call("wx.canvas.draw", { canvasId, width, height, reserve: false, commands, bitmaps });
+  return __container_api_call("wx.canvas.draw", { canvasId, width, height, reserve: false, commands, bitmaps });
 }
 function __container_create_game_canvas(width, height) {
   const name = "wx.createCanvas";

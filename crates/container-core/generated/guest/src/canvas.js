@@ -998,16 +998,16 @@
 			const count = Math.min(rows, height - y);
 			const id = bitmaps.length + 1;
 			const bytes = buffer.subarray(y * width * 4, (y + count) * width * 4);
-			bitmaps.push({
+			__container_canvas_intrinsics.append(bitmaps, {
 				id,
 				width,
 				height: count,
 				rgba: encodeBase64(bytes)
 			});
-			commands.push({
+			__container_canvas_intrinsics.append(commands, {
 				op: "drawImage",
 				args: [
-					"bitmap",
+					"frameBitmap",
 					id,
 					0,
 					0,
@@ -1020,7 +1020,7 @@
 				]
 			});
 		}
-		__container_api_call("wx.canvas.draw", {
+		return __container_api_call("wx.canvas.draw", {
 			canvasId,
 			width,
 			height,

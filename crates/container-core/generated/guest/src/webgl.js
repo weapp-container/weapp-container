@@ -539,8 +539,12 @@
 			__containerFlushGameFrame: { value: function(force) {
 				const { width, height } = size();
 				if (!frameDirty && !force || !width || !height) return;
-				__container_submit_game_gl(canvas.__containerCanvasId, width, height, buffer);
+				const submission = __container_submit_game_gl(canvas.__containerCanvasId, width, height, buffer);
 				frameDirty = false;
+				submission.catch(function(error) {
+					frameDirty = true;
+					__container_report_error(error);
+				});
 			} },
 			drawingBufferWidth: {
 				get: function() {
