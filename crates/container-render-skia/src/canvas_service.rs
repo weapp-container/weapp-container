@@ -116,6 +116,38 @@ impl CanvasService {
         if frame.canvas_id.trim().is_empty() {
             return Err(RenderError::InvalidCanvas("canvasId is required".into()));
         }
+        // A WebGL swap replaces the whole display. Its strip IDs are local to
+        // this frame, never retained as sprite IDs or replayed by reserve.
+        if !frame.reserve
+            && frame.canvas_id == "game"
+            && frame.commands.iter().any(|cmd| {
+                cmd.op == "drawImage" && cmd.args.first().is_some_and(|kind| kind == "frameBitmap")
+            })
+        {
+            for cmd in &mut frame.commands {
+                if cmd.op == "drawImage" {
+                    if !cmd.args.first().is_some_and(|kind| kind == "frameBitmap") {
+                        return Err(RenderError::InvalidCanvas(
+                            "mixed game bitmap sources".into(),
+                        ));
+                    }
+                    cmd.args[0] = "bitmap".into();
+                }
+            }
+            let prepared = PreparedCanvasBatch::prepare_batches(
+                &frame,
+                &[],
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+            )?;
+            let snapshot = render(self, &prepared)?;
+            #[cfg(feature = "skia-backend")]
+            self.native_fonts.begin_render();
+            self.commands.remove(&frame.canvas_id);
+            self.batch_starts.remove(&frame.canvas_id);
+            self.snapshots.insert(frame.canvas_id, snapshot.clone());
+            return Ok(snapshot);
+        }
         let previous_len = if frame.reserve {
             self.commands.get(&frame.canvas_id).map_or(0, Vec::len)
         } else {
