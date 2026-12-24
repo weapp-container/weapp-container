@@ -1,5 +1,18 @@
 # @weapp-container/vite
 
+## 1.1.0
+
+### Minor Changes
+
+- 测试宿主用开发沙箱执行未 mock 的 `wx.login` 和窗口信息，启动失败时保留运行时错误说明。Vite 插件可以直接打包未设置编译根目录的原生小程序，并在小游戏缺少 `game.js` 时要求先构建。
+
+- 安装 `@weapp-container/vite` 即可编译小程序并打包小游戏。本版本支持 `weapp-vite` `7.14.0`：项目编译器在这个范围内时使用项目里的副本，超出范围时停止并提示升级 `@weapp-container/vite`。测试 fixture 继续从 `@weapp-container/vitest` 转出。
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-container/node@1.1.1
+
 ## 1.0.3
 
 ### Patch Changes

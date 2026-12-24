@@ -44,6 +44,11 @@
   dir: tools/container-manifest
   intents:
     - funny-hounds-hear
+"@weapp-container/container-manifest@1.2.0":
+  dir: tools/container-manifest
+  intents:
+    - choose-open-location
+    - location-updates
 "@weapp-container/lsp@0.1.0":
   dir: tools/container-lsp
   intents:
@@ -68,6 +73,10 @@
   dir: packages/node
   intents:
     - funny-hounds-hear
+"@weapp-container/node@1.1.1":
+  dir: packages/node
+  intents:
+    - sample-host-and-pack
 "@weapp-container/runtime-darwin-arm64@0.1.1":
   dir: packages/runtime/darwin-arm64
   intents:
@@ -168,7 +177,17 @@
   dir: packages/vite
   intents:
     - production-consumer
+"@weapp-container/vite@1.1.0":
+  dir: packages/vite
+  intents:
+    - sample-host-and-pack
+    - vite-out-of-box
 "@weapp-container/vitest@1.0.0":
   dir: packages/vitest
   intents:
     - production-consumer
+"@weapp-container/vitest@1.0.4":
+  dir: packages/vitest
+  intents:
+    - sample-host-and-pack
+    - vite-out-of-box

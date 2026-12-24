@@ -1,5 +1,13 @@
 # @weapp-container/agent
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies:
+  - @weapp-container/container-manifest@1.2.0
+  - @weapp-container/node@1.1.1
+
 ## 0.2.0
 
 ### Minor Changes
