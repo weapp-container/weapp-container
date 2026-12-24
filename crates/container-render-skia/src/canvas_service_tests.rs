@@ -54,8 +54,7 @@ fn fallback_text_renders_tap_counter_with_blank_spaces_and_colon() {
     ]);
     frame.width = 320;
     frame.height = 120;
-    let mut service = CanvasService::default();
-    let image = service.commit(frame).unwrap();
+    let image = crate::rasterize_canvas(&frame).unwrap();
     // Sample the center of each 3x3 pixel block in a character cell.
     let cell = |index: usize, baseline: usize| {
         std::array::from_fn::<_, 7, _>(|row| {
