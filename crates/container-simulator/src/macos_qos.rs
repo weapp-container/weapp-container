@@ -16,8 +16,17 @@ mod imp {
     pub(super) const LATENCY_QOS_TIER_0: c_int = (0xFF << 16) | 1;
     /// `THROUGHPUT_QOS_TIER_0`（`<mach/task_policy.h>`）
     pub(super) const THROUGHPUT_QOS_TIER_0: c_int = (0xFE << 16) | 1;
-    /// `NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical`
-    const NS_ACTIVITY_FOREGROUND_LATENCY_CRITICAL: u64 = 0x00FF_FFFF | 0xFF_0000_0000;
+    /// `NSActivityIdleSystemSleepDisabled`（`<Foundation/NSProcessInfo.h>`）
+    pub(super) const NS_ACTIVITY_IDLE_SYSTEM_SLEEP_DISABLED: u64 = 1u64 << 20;
+    /// `NSActivityIdleDisplaySleepDisabled`（`<Foundation/NSProcessInfo.h>`）
+    #[cfg(test)]
+    pub(super) const NS_ACTIVITY_IDLE_DISPLAY_SLEEP_DISABLED: u64 = 1u64 << 40;
+    /// `NSActivityLatencyCritical`（`<Foundation/NSProcessInfo.h>`，仅用于高优先级 IO，本处不启用）
+    #[cfg(test)]
+    pub(super) const NS_ACTIVITY_LATENCY_CRITICAL: u64 = 0xFF_0000_0000;
+    /// `NSActivityUserInitiatedAllowingIdleSystemSleep = (0x00FFFFFF & ~(1 << 20))`
+    pub(super) const NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP: u64 =
+        0x00FF_FFFF & !NS_ACTIVITY_IDLE_SYSTEM_SLEEP_DISABLED;
 
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,7 +142,7 @@ mod imp {
                     msg_begin(
                         process_info,
                         sel_begin,
-                        NS_ACTIVITY_FOREGROUND_LATENCY_CRITICAL,
+                        NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP,
                         reason,
                     )
                 } else {
@@ -284,8 +293,32 @@ pub(crate) use imp::ForegroundQosGuard;
 mod tests {
     use super::imp::{
         current_task_override_qos, current_thread_qos, ForegroundQosGuard, LATENCY_QOS_TIER_0,
+        NS_ACTIVITY_IDLE_DISPLAY_SLEEP_DISABLED, NS_ACTIVITY_IDLE_SYSTEM_SLEEP_DISABLED,
+        NS_ACTIVITY_LATENCY_CRITICAL, NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP,
         QOS_CLASS_USER_INTERACTIVE, THROUGHPUT_QOS_TIER_0,
     };
+
+    #[test]
+    fn activity_options_allow_idle_sleep_and_omit_latency_critical_io() {
+        assert_eq!(
+            NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP,
+            0x00EF_FFFF
+        );
+        assert_eq!(
+            NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP
+                & NS_ACTIVITY_IDLE_SYSTEM_SLEEP_DISABLED,
+            0
+        );
+        assert_eq!(
+            NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP
+                & NS_ACTIVITY_IDLE_DISPLAY_SLEEP_DISABLED,
+            0
+        );
+        assert_eq!(
+            NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP & NS_ACTIVITY_LATENCY_CRITICAL,
+            0
+        );
+    }
 
     #[test]
     fn foreground_qos_guard_elevates_current_thread_and_restores_on_drop() {
