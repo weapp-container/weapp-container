@@ -20,6 +20,8 @@ mod view;
 pub use view::V8ViewEngine;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 mod native_webgl;
+#[cfg(feature = "v8-native")]
+mod worker;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineMode {

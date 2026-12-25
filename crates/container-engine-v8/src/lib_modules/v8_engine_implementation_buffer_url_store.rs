@@ -18,7 +18,21 @@ impl V8Engine {
     #[cfg(feature = "v8-native")]
     pub fn set_wasm_assets(&self, assets: std::collections::BTreeMap<String, Vec<u8>>) {
         if let Some(native) = self.native.as_ref() {
-            *native.wasm_assets.borrow_mut() = assets;
+            let shared = std::sync::Arc::new(assets);
+            *native.wasm_assets.borrow_mut() = shared.clone();
+            native.workers.set_wasm_assets(shared);
+        }
+    }
+
+    /// 仅在 App 初始化阶段安装经过目录与摘要校验的包内 Worker 脚本。
+    #[cfg(feature = "v8-native")]
+    pub fn set_worker_scripts(
+        &self,
+        workers_dir: Option<String>,
+        scripts: std::collections::BTreeMap<String, String>,
+    ) {
+        if let Some(native) = self.native.as_ref() {
+            native.workers.set_worker_scripts(workers_dir, scripts);
         }
     }
 
@@ -436,6 +450,11 @@ impl V8Engine {
     /// native V8 tests and production event loops alike.
     #[cfg(feature = "v8-native")]
     pub fn drain_timers(&mut self, now_ms: u64) -> Result<container_core::ValueBatch, EngineError> {
+        if let Some(native) = self.native.as_mut() {
+            if native.drain_worker_messages() {
+                container_core::JsEngine::drain_microtasks(self).map_err(EngineError::Execution)?;
+            }
+        }
         container_core::JsEngine::call(
             self,
             container_core::CallTarget::Global {
