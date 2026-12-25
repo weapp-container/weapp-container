@@ -98,7 +98,10 @@ impl NativeV8 {
             buffer_urls: Box::new(buffer_urls),
             terminal_resources,
             route_rewrite: std::rc::Rc::new(container_core::RouteRewriteSlot::default()),
-            wasm_assets: Box::default(),
+            wasm_assets: Box::new(std::cell::RefCell::new(std::sync::Arc::new(
+                std::collections::BTreeMap::new(),
+            ))),
+            workers: Box::new(worker::Host::new(config.heap_limit_bytes)),
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
             webgl: Box::default(),
             _owner: std::marker::PhantomData,
@@ -109,6 +112,7 @@ impl NativeV8 {
         native.install_buffer_url_callback()?;
         native.install_route_rewrite_callback()?;
         native.install_wasm_asset_callback()?;
+        native.install_native_workers()?;
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
         native.install_native_webgl()?;
         // The registration globals must exist before the first generated
@@ -237,9 +241,24 @@ impl NativeV8 {
         }
     }
 
+    fn install_native_workers(&mut self) -> Option<()> {
+        let mut isolate = self.isolate.lock();
+        v8::scope!(let scope, &mut *isolate);
+        let context = v8::Local::new(scope, &self.context);
+        v8::scope_with_context!(let scope, scope, context);
+        self.workers.install(scope, context)
+    }
+
+    fn drain_worker_messages(&mut self) -> bool {
+        let mut isolate = self.isolate.lock();
+        v8::scope!(let scope, &mut *isolate);
+        let context = v8::Local::new(scope, &self.context);
+        v8::scope_with_context!(let scope, scope, context);
+        self.workers.drain_outbound(scope, context)
+    }
+
     fn install_wasm_asset_callback(&mut self) -> Option<()> {
-        let pointer = self.wasm_assets.as_ref()
-            as *const std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>>;
+        let pointer = self.wasm_assets.as_ref() as *const SharedWasmAssets;
         let mut isolate = self.isolate.lock();
         v8::scope!(let scope, &mut *isolate);
         let context = v8::Local::new(scope, &self.context);
@@ -280,10 +299,7 @@ impl NativeV8 {
         };
         let path = path.to_rust_string_lossy(scope);
         let key = path.strip_prefix('/').unwrap_or(&path);
-        let assets = unsafe {
-            &*(external.value()
-                as *const std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>>)
-        };
+        let assets = unsafe { &*(external.value() as *const SharedWasmAssets) };
         let bytes = assets.borrow().get(key).cloned();
         match bytes {
             Some(bytes) => {

@@ -36,6 +36,10 @@ struct PromiseRejectionSlot(usize);
 /// session and either instance to be disposed independently. The adapter stays
 /// thread-affine even though V8's shared isolate supports cross-thread locking.
 #[cfg(feature = "v8-native")]
+type SharedWasmAssets =
+    std::cell::RefCell<std::sync::Arc<std::collections::BTreeMap<String, Vec<u8>>>>;
+
+#[cfg(feature = "v8-native")]
 struct NativeV8 {
     batch_call: Option<v8::Global<v8::Function>>,
     host_environment: Option<v8::Global<v8::Function>>,
@@ -62,7 +66,8 @@ struct NativeV8 {
     buffer_urls: Box<std::sync::Arc<container_core::BufferUrlStore>>,
     terminal_resources: std::sync::Arc<container_core::EngineTerminalResources>,
     route_rewrite: std::rc::Rc<container_core::RouteRewriteSlot>,
-    wasm_assets: Box<std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>>>,
+    wasm_assets: Box<SharedWasmAssets>,
+    workers: Box<worker::Host>,
     #[cfg(all(feature = "native-webgl", target_os = "macos"))]
     webgl: Box<native_webgl::Host>,
     _owner: std::marker::PhantomData<std::rc::Rc<()>>,
@@ -72,6 +77,7 @@ struct NativeV8 {
 impl Drop for NativeV8 {
     fn drop(&mut self) {
         self.terminal_resources.retire();
+        self.workers.shutdown_all();
         let mut isolate = self.isolate.lock();
         isolate.set_promise_reject_callback(Self::ignore_promise_rejection);
         isolate.remove_slot::<PromiseRejectionSlot>();

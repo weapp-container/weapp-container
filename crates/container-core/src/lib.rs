@@ -46,7 +46,9 @@ pub use conformance_observation::{
     ConformanceReceiverBinding, ConformanceThrownValue,
 };
 
-pub use host_environment::{app_service_environment_bootstrap, HostEnvironmentSnapshot};
+pub use host_environment::{
+    app_service_environment_bootstrap, worker_webassembly_bootstrap, HostEnvironmentSnapshot,
+};
 mod route_transaction;
 pub use route_transaction::{
     RouteRewriteError, RouteRewriteLease, RouteRewriteSlot, RouteRewriteValidator,

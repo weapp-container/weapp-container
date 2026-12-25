@@ -86,6 +86,18 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
     .concat()
 }
 
+/// 独立 Worker 线程的最小 WebAssembly 引导脚本，复用宿主校验后的包内 `.wasm` 资产读取逻辑。
+pub fn worker_webassembly_bootstrap() -> String {
+    [
+        "(function() {\n",
+        include_guest_source!("native-wasm.js"),
+        "\n",
+        include_guest_bootstrap!("webassembly.js"),
+        "\n})();\n",
+    ]
+    .concat()
+}
+
 // No public object property carries an incarnation. Registration happens only
 // when the facade creates an actual receiver; reads never mint identities for
 // objects found in application-writable aliases. Captured intrinsics and own

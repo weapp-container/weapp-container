@@ -848,9 +848,18 @@ impl Session {
             .map(|route| module_reference_id(&route.entry_module))
             .collect::<BTreeSet<_>>();
         let component_modules = self.managed_module_ids();
+        let worker_prefix = self
+            .declared_workers_dir()?
+            .map(|dir| format!("module:{dir}/"));
         let mut roots = load_order
             .iter()
             .filter(|id| {
+                if worker_prefix
+                    .as_deref()
+                    .is_some_and(|prefix| id.starts_with(prefix) && id.ends_with(".js"))
+                {
+                    return false;
+                }
                 **id == entry_id
                     || route_ids.contains(*id)
                     || component_modules.contains(*id)

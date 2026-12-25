@@ -296,6 +296,7 @@ impl container_core::JsEngine for V8Engine {
         }
         #[cfg(feature = "v8-native")]
         if let Some(native) = &mut self.native {
+            let _ = native.drain_worker_messages();
             {
                 let platform = initialize_v8_platform();
                 let mut isolate = native.isolate.lock();
@@ -309,6 +310,9 @@ impl container_core::JsEngine for V8Engine {
                 if pumped {
                     isolate.perform_microtask_checkpoint();
                 }
+            }
+            if native.drain_worker_messages() {
+                native.isolate.lock().perform_microtask_checkpoint();
             }
             let result = native.flush_unhandled_rejections();
             if result
