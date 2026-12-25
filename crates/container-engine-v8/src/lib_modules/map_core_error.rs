@@ -18,6 +18,12 @@ fn initialize_v8_platform() -> &'static v8::SharedRef<v8::Platform> {
 
     static PLATFORM: OnceLock<v8::SharedRef<v8::Platform>> = OnceLock::new();
     PLATFORM.get_or_init(|| {
+        // 仅在显式开启模拟器 opt-in 开关时启用 Wasm eager TurboFan 编译，默认不改动全局 V8 编译策略。
+        if std::env::var_os("WEAPP_CONTAINER_V8_WASM_TIER").as_deref()
+            == Some(std::ffi::OsStr::new("eager"))
+        {
+            v8::V8::set_flags_from_string("--no-liftoff --no-wasm-lazy-compilation");
+        }
         let platform = v8::new_default_platform(0, false).make_shared();
         v8::V8::initialize_platform(platform.clone());
         v8::V8::initialize();
