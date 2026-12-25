@@ -317,14 +317,17 @@
             if (native) return native;
           }
           // 原生 WebAssembly 宿主优先在微任务内同步完成 Module/Instance 构造，避免后台编译错过当前微任务轮次；
-          // 若宿主限制同步编译体积（RangeError），仍回退到异步 api.instantiate。
+          // 仅对 new api.Module 的同步编译体积限制（RangeError）回退到异步 api.instantiate，
+          // 避免 imports getter 或 start 回调抛出的 RangeError 触发重试导致用户副作用执行两次。
           if (bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)) {
+            let module;
             try {
-              const module = new api.Module(bytes);
-              return { module: module, instance: new api.Instance(module, importObject) };
+              module = new api.Module(bytes);
             } catch (error) {
               if (!(error instanceof RangeError)) throw error;
+              return api.instantiate(bytes, importObject);
             }
+            return { module: module, instance: new api.Instance(module, importObject) };
           }
           return api.instantiate(bytes, importObject);
         });

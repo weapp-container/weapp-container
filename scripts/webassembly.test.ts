@@ -400,3 +400,47 @@ test('instantiate returns a promise and i64 constants survive a memory round tri
   new DataView(native.instance.exports.memory.buffer).setBigInt64(0, -1n, true)
   assert.equal(instance.exports.load(0), native.instance.exports.load(0))
 })
+
+test('WXWebAssembly instantiate does not retry Instance RangeError from imports getter or start callback', async () => {
+  const bytes = wasm([
+    types([functype([], [])]),
+    section(2, vec([[...nameBytes('env'), ...nameBytes('onStart'), 0x00, 0]])),
+    section(8, [0]),
+  ])
+  const nativeRealm: { WebAssembly: typeof WebAssembly, WXWebAssembly?: any } = { WebAssembly }
+  install(nativeRealm)
+  const targets = [
+    { label: 'software', wxWasm: realm.WXWebAssembly },
+    { label: 'native', wxWasm: nativeRealm.WXWebAssembly },
+  ]
+  for (const { label, wxWasm } of targets) {
+    let getterCalls = 0
+    const getterErr = new RangeError(`${label}: getter boom`)
+    const badImports = {
+      get env() {
+        getterCalls += 1
+        throw getterErr
+      },
+    }
+    await assert.rejects(
+      wxWasm.instantiate(bytes, badImports),
+      (error: unknown) => error === getterErr,
+    )
+    assert.equal(getterCalls, 1, `${label}: imports getter must run exactly once`)
+
+    let startCalls = 0
+    const startErr = new RangeError(`${label}: start boom`)
+    await assert.rejects(
+      wxWasm.instantiate(bytes, {
+        env: {
+          onStart() {
+            startCalls += 1
+            throw startErr
+          },
+        },
+      }),
+      (error: unknown) => error === startErr,
+    )
+    assert.equal(startCalls, 1, `${label}: start callback must run exactly once`)
+  }
+})

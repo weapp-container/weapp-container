@@ -2321,7 +2321,24 @@
 				instantiate: function(source, importObject) {
 					return Promise.resolve().then(function() {
 						const bytes = typeof source === "string" ? readPackage(source, api) : source;
-						return typeof __container_try_native_wasm === "function" && __container_try_native_wasm(api, bytes, importObject) || api.instantiate(bytes, importObject);
+						if (typeof __container_try_native_wasm === "function") {
+							const native = __container_try_native_wasm(api, bytes, importObject);
+							if (native) return native;
+						}
+						if (bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)) {
+							let module;
+							try {
+								module = new api.Module(bytes);
+							} catch (error) {
+								if (!(error instanceof RangeError)) throw error;
+								return api.instantiate(bytes, importObject);
+							}
+							return {
+								module,
+								instance: new api.Instance(module, importObject)
+							};
+						}
+						return api.instantiate(bytes, importObject);
 					});
 				}
 			};
