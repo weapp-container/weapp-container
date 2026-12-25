@@ -390,6 +390,85 @@ fn schema_v4_game_starts_canvas_and_dispatches_touch() {
 }
 
 #[test]
+fn game_presents_webgl_frames_without_claiming_a_2d_context() {
+    for kind in ["webgl", "webgl2"] {
+        let game = r#"
+            const screen = wx.createCanvas();
+            screen.width = 4;
+            screen.height = 4;
+            function start() {
+                const gl = screen.getContext('CONTEXT');
+                if (!gl || screen.getContext('2d')) throw Error('wrong context');
+                gl.clearColor(0, 0, 1, 1);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                const program = gl.createProgram();
+                function attach(type, source) {
+                    const shader = gl.createShader(type);
+                    gl.shaderSource(shader, source);
+                    gl.compileShader(shader);
+                    gl.attachShader(program, shader);
+                }
+                attach(gl.VERTEX_SHADER, 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }');
+                attach(gl.FRAGMENT_SHADER, 'void main(){ gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }');
+                gl.linkProgram(program);
+                gl.useProgram(program);
+                gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+                gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+                const position = gl.getAttribLocation(program, 'p');
+                gl.enableVertexAttribArray(position);
+                gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+                gl.viewport(0, 0, 4, 2);
+                wx.onTouchStart(() => gl.drawArrays(gl.TRIANGLES, 0, 3));
+            }
+            if ('CONTEXT' === 'webgl') start();
+            else requestAnimationFrame(start);
+        "#
+        .replace("CONTEXT", kind);
+        let mut config = SessionConfig {
+            engine: EngineKind::Quickjs,
+            ..Default::default()
+        };
+        config.host.window_width = 4;
+        config.host.window_height = 4;
+        let mut session = Session::new(game_manifest(&game), config).unwrap();
+        let mut sequence = 0;
+        let init = dispatch(
+            &mut session,
+            &mut sequence,
+            op::APP_INIT,
+            json!({"modules": [
+                {"id":"module:game.json","source":GAME_JSON},
+                {"id":"module:game.js","source":game}
+            ]}),
+        );
+        assert_eq!(init.messages[0].payload["ok"], true, "{kind}: {init:?}");
+        let launch = dispatch(
+            &mut session,
+            &mut sequence,
+            op::APP_LIFECYCLE,
+            json!({"event":"launch","launchOptions":{"scene":42}}),
+        );
+        assert_eq!(launch.messages[0].payload["ok"], true, "{launch:?}");
+        session.poll_timers(u64::MAX);
+        let blue = [0, 0, 255, 255];
+        let first = session.canvas_snapshot("game").expect("first GL frame");
+        assert_eq!(first.pixels, blue.repeat(16));
+        let touch = dispatch(
+            &mut session,
+            &mut sequence,
+            op::GAME_TOUCH,
+            json!({"type":"touchstart","touches":[{"identifier":1,"pageX":1,"pageY":1}],
+                "changedTouches":[{"identifier":1,"pageX":1,"pageY":1}]}),
+        );
+        assert_eq!(touch.messages[0].payload["ok"], true, "{touch:?}");
+        let frame = session.canvas_snapshot("game").unwrap();
+        assert_eq!(&frame.pixels[..32], blue.repeat(8));
+        assert_eq!(&frame.pixels[32..], [255, 0, 0, 255].repeat(8));
+        assert!(session.prepare_game_presentation(false).unwrap());
+    }
+}
+
+#[test]
 fn game_reuses_an_offscreen_bitmap_until_the_source_changes() {
     let game_js = r#"
         const screen = wx.createCanvas().getContext('2d');

@@ -100,8 +100,7 @@ globalThis.__container_enable_game_runtime = (function() {
   }
   function flushCanvas(force) {
     if (!canvas) return;
-    const context = canvas.getContext("2d");
-    context.__containerFlushGameFrame(!!force);
+    canvas.__containerFlushGameFrame(!!force);
   }
   function scheduleFrame() {
     if (frameScheduled || !visible || !frameOrder.length) return;
