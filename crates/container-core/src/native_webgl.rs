@@ -1,6 +1,7 @@
 //! Explicit, local-only native WebGL 1 backend shared by QuickJS and V8 engines.
 //! Each JS canvas retains its own native closure, not an application-controlled
 //! object ID or a shared context.
+mod binary;
 mod draw;
 mod packet;
 mod surface;
@@ -71,6 +72,7 @@ pub struct Canvas {
     live: Rc<Cell<usize>>,
     trace: bool,
     draws: u64,
+    bin_cmds: u64,
     reads: u64,
     composites: u64,
     captures: u64,
@@ -87,8 +89,9 @@ impl Drop for Canvas {
         if self.trace {
             let s = &self.pipeline.stats;
             eprintln!(
-                "native-webgl: draws={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={}",
+                "native-webgl: draws={} bin_cmds={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={}",
                 self.draws,
+                self.bin_cmds,
                 self.reads,
                 self.composites,
                 self.captures,
@@ -123,6 +126,7 @@ impl Canvas {
             live: live.clone(),
             trace,
             draws: 0,
+            bin_cmds: 0,
             reads: 0,
             composites: 0,
             captures: 0,
@@ -144,6 +148,45 @@ impl Canvas {
     /// 返回硬件支持的最大纹理尺寸（上限钳制为 4096）。
     pub fn max_texture_size(&self) -> u32 {
         self.surface.max_texture_size
+    }
+
+    /// 校验并同步执行一条二进制热路径命令（`clear` / `draw`），避免逐帧 JSON 序列化。
+    pub fn execute_binary(&mut self, cmd_bytes: &[u8], buffers: &[&[u8]]) -> Result<(), String> {
+        let cmd = binary::decode(cmd_bytes, &self.pipeline)?;
+        let _guard = self.surface.current()?;
+        match cmd {
+            binary::BinaryCommand::Clear(clear) => {
+                if !clear.valid() {
+                    return Err("invalid clear".into());
+                }
+                draw::clear(&self.surface.gl, &clear)?;
+                self.bin_cmds += 1;
+            }
+            binary::BinaryCommand::Draw(command) => {
+                let mut bytes = 0usize;
+                for buffer in buffers {
+                    bytes = bytes.saturating_add(buffer.len());
+                    if bytes > 32 * 1024 * 1024 {
+                        return Err("upload budget exceeded".into());
+                    }
+                }
+                command.validate(buffers, &self.pipeline)?;
+                self.pipeline.draw(&self.surface.gl, &command, buffers)?;
+                self.draws += 1;
+                self.bin_cmds += 1;
+                if self.trace && self.draws == 1 {
+                    eprintln!(
+                        "native-webgl: renderer={} first_draw={} instances={} upload_bytes={} depth={}",
+                        self.surface.renderer,
+                        command.count,
+                        command.instances,
+                        bytes,
+                        command.depth_func.is_some()
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     /// 校验并同步执行一条原生 WebGL JSON 命令与关联的二进制缓冲列表。

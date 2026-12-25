@@ -59,6 +59,47 @@ fn create<'js>(
     if let Some(id) = context {
         layers.register(id, &canvas);
     }
+    let canvas_bin = canvas.clone();
+    let invoke_bin = Function::new(
+        ctx.clone(),
+        MutFn::new(
+            move |ctx: Ctx<'js>,
+                  cmd_buf: ArrayBuffer<'js>,
+                  cmd_len: usize,
+                  args: Array<'js>|
+                  -> rquickjs::Result<Value<'js>> {
+                if args.len() > 25 {
+                    return Ok(Value::new_bool(ctx, false));
+                }
+                let Some(cmd_all) = (unsafe { cmd_buf.as_bytes() }) else {
+                    return Ok(Value::new_bool(ctx, false));
+                };
+                let Some(cmd_bytes) = cmd_all.get(..cmd_len) else {
+                    return Ok(Value::new_bool(ctx, false));
+                };
+                let handles = args
+                    .iter::<ArrayBuffer>()
+                    .collect::<rquickjs::Result<Vec<_>>>()?;
+                let mut buffers = Vec::with_capacity(handles.len());
+                for handle in &handles {
+                    // SAFETY: All conversions finished before execute_binary; no guest JS runs during execution.
+                    let Some(bytes) = (unsafe { handle.as_bytes() }) else {
+                        return Ok(Value::new_bool(ctx, false));
+                    };
+                    buffers.push(bytes);
+                }
+                match canvas_bin.borrow_mut().execute_binary(cmd_bytes, &buffers) {
+                    Ok(()) => Ok(Value::new_bool(ctx, true)),
+                    Err(error) => {
+                        if trace {
+                            eprintln!("native-webgl: rejected command: {error}");
+                        }
+                        Ok(Value::new_bool(ctx, false))
+                    }
+                }
+            },
+        ),
+    )?;
     let invoke = Function::new(
         ctx,
         MutFn::new(
@@ -97,6 +138,7 @@ fn create<'js>(
         ),
     )?;
     result.set("invoke", invoke)?;
+    result.set("invokeBin", invoke_bin)?;
     Ok(result.into_value())
 }
 

@@ -141,8 +141,17 @@ impl Host {
         let Some(invoke_key) = v8::String::new(scope, "invoke") else {
             return;
         };
+        let Some(invoke_bin_key) = v8::String::new(scope, "invokeBin") else {
+            return;
+        };
         let entry_ext = v8::External::new(scope, entry_ptr);
         let Some(invoke_fn) = v8::Function::builder(Self::invoke_callback)
+            .data(entry_ext.into())
+            .build(scope)
+        else {
+            return;
+        };
+        let Some(invoke_bin_fn) = v8::Function::builder(Self::invoke_bin_callback)
             .data(entry_ext.into())
             .build(scope)
         else {
@@ -165,7 +174,76 @@ impl Host {
             v8::Boolean::new(scope, context.is_some()).into(),
         );
         let _ = result.set(scope, invoke_key.into(), invoke_fn.into());
+        let _ = result.set(scope, invoke_bin_key.into(), invoke_bin_fn.into());
         rv.set(result.into());
+    }
+
+    fn invoke_bin_callback(
+        scope: &mut v8::PinScope,
+        args: v8::FunctionCallbackArguments,
+        mut rv: v8::ReturnValue,
+    ) {
+        let Ok(external) = v8::Local::<v8::External>::try_from(args.data()) else {
+            rv.set(v8::Boolean::new(scope, false).into());
+            return;
+        };
+        // SAFETY: CanvasEntry is boxed inside Host.canvases and lives until Host drops after isolate.
+        let entry = unsafe { &*external.value().cast::<CanvasEntry>() };
+        let Ok(cmd_ab) = v8::Local::<v8::ArrayBuffer>::try_from(args.get(0)) else {
+            rv.set(v8::Boolean::new(scope, false).into());
+            return;
+        };
+        if cmd_ab.was_detached() {
+            rv.set(v8::Boolean::new(scope, false).into());
+            return;
+        }
+        let Some(cmd_len) = args.get(1).uint32_value(scope) else {
+            rv.set(v8::Boolean::new(scope, false).into());
+            return;
+        };
+        let Ok(array) = v8::Local::<v8::Array>::try_from(args.get(2)) else {
+            rv.set(v8::Boolean::new(scope, false).into());
+            return;
+        };
+        let len = array.length();
+        if len > 25 {
+            rv.set(v8::Boolean::new(scope, false).into());
+            return;
+        }
+        let cmd_store = cmd_ab.get_backing_store();
+        let Some(cmd_bytes) = backing_store_bytes(&cmd_store).get(..cmd_len as usize) else {
+            rv.set(v8::Boolean::new(scope, false).into());
+            return;
+        };
+        let mut stores = Vec::with_capacity(len as usize);
+        for i in 0..len {
+            let Some(item) = array.get_index(scope, i) else {
+                rv.set(v8::Boolean::new(scope, false).into());
+                return;
+            };
+            let Ok(ab) = v8::Local::<v8::ArrayBuffer>::try_from(item) else {
+                rv.set(v8::Boolean::new(scope, false).into());
+                return;
+            };
+            if ab.was_detached() {
+                rv.set(v8::Boolean::new(scope, false).into());
+                return;
+            }
+            stores.push(ab.get_backing_store());
+        }
+        let mut buffers = Vec::with_capacity(stores.len());
+        for store in &stores {
+            buffers.push(backing_store_bytes(store));
+        }
+        match entry.canvas.borrow_mut().execute_binary(cmd_bytes, &buffers) {
+            Ok(()) => rv.set(v8::Boolean::new(scope, true).into()),
+            Err(error) => {
+                if entry.trace {
+                    eprintln!("native-webgl: rejected command: {error}");
+                }
+                rv.set(v8::Boolean::new(scope, false).into());
+            }
+        }
     }
 
     fn invoke_callback(

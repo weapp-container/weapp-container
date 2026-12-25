@@ -7,6 +7,7 @@ use std::collections::{
     HashSet,
 };
 
+use super::binary::{ProgramLayout, ProgramSchema};
 use super::packet::{desktop, name, slice_max_index, BufferRef, ResourceLookup, Texture};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -218,6 +219,19 @@ pub(super) struct Pipeline {
     textures: HashMap<u32, NativeTexture>,
     enabled: Vec<u32>,
     pub(super) stats: PipelineStats,
+}
+
+impl ProgramSchema for Pipeline {
+    fn schema(&self, program: u32) -> Option<ProgramLayout> {
+        let prog = self.programs.get(&program)?;
+        let uniforms = prog
+            .uniforms
+            .iter()
+            .map(|(name, kind, _, _)| Ok((name.clone(), glsl(*kind)?)))
+            .collect::<Result<Vec<_>, String>>()
+            .ok()?;
+        Some((prog.bindings.clone(), uniforms))
+    }
 }
 
 impl ResourceLookup for Pipeline {
