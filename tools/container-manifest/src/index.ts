@@ -101,6 +101,8 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
   'wx.offError': 'partial',
   'wx.onPageNotFound': 'partial',
   'wx.onNetworkStatusChange': 'partial',
+  'wx.onMemoryWarning': 'partial',
+  'wx.offMemoryWarning': 'partial',
   'getCurrentPages': 'partial',
   // Session-owned component references; selector/export/host parity stays partial.
   'Page.selectComponent': 'partial',

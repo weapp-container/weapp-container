@@ -70,7 +70,11 @@ impl HostApiProvider for DevNetworkProvider {
     }
 
     fn capabilities(&self) -> BTreeMap<String, CapabilitySupport> {
-        self.sandbox.capabilities()
+        let mut capabilities = self.sandbox.capabilities();
+        capabilities
+            .entry("wx.createCanvasContext".to_owned())
+            .or_insert(CapabilitySupport::Full);
+        capabilities
     }
 
     fn sync_file_snapshot(&self) -> BTreeMap<String, Vec<u8>> {

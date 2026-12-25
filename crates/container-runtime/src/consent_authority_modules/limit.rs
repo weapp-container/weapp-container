@@ -17,9 +17,10 @@ impl From<u64> for StrictU64 {
         Self(value)
     }
 }
-impl TryFrom<&str> for StrictU64 {
-    type Error = ConsentAuthorityError;
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+impl core::str::FromStr for StrictU64 {
+    type Err = ConsentAuthorityError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value.is_empty()
             || (value.len() > 1 && value.starts_with('0'))
             || !value.bytes().all(|byte| byte.is_ascii_digit())
@@ -30,6 +31,12 @@ impl TryFrom<&str> for StrictU64 {
             .parse()
             .map(Self)
             .map_err(|_| ConsentAuthorityError::InvalidInput)
+    }
+}
+impl TryFrom<&str> for StrictU64 {
+    type Error = ConsentAuthorityError;
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 impl Serialize for StrictU64 {

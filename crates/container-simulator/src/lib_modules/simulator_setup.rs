@@ -74,6 +74,41 @@ impl Simulator {
                 .ok_or(HostSessionError::NotLoaded)?
                 .set_provider(Box::new(provider));
         }
+        let mut memory_warning = None;
+        if !manifest.is_game()
+            && config.memory_warning_provider == MemoryWarningProviderMode::Auto
+        {
+            if let Some(source) = PlatformMemoryPressureSource::try_start() {
+                let session = host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+                if !config.dev_network {
+                    session.set_provider(Box::new(SimulatorSandboxProvider::new()));
+                }
+                session
+                    .configure_host_services(container_runtime::HostServicesConfig {
+                        application: container_runtime::TrustedApplication {
+                            host_app_id: "weapp-simulator".to_owned(),
+                            tenant_id: "simulator".to_owned(),
+                            publisher_id: "simulator".to_owned(),
+                            app_id: "simulator-app".to_owned(),
+                            environment: "develop".to_owned(),
+                            version: "0.1.0".to_owned(),
+                            pack_root: manifest.integrity.root.clone(),
+                        },
+                        account: container_runtime::HostAccount {
+                            principal_id: None,
+                            epoch: SIMULATOR_MEMORY_WARNING_ACCOUNT_EPOCH,
+                        },
+                        apis: vec!["wx.onMemoryWarning".to_owned()],
+                        sync_values: BTreeMap::new(),
+                    })
+                    .map_err(HostSessionError::from)?;
+                memory_warning = Some(SimulatorMemoryWarningHost::new(
+                    source,
+                    config.session_id.clone(),
+                    SIMULATOR_MEMORY_WARNING_ACCOUNT_EPOCH,
+                ));
+            }
+        }
         match policy {
             RasterPresentationPolicy::Synchronous => {}
             RasterPresentationPolicy::ExplicitDev => host
@@ -112,6 +147,8 @@ impl Simulator {
             pending_choose_location: None,
             dev_opened_location,
             last_location_update: None,
+            memory_warning,
+            pending_host_requests: Vec::new(),
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -453,6 +490,8 @@ impl Simulator {
             self.dev_location = next.dev_location;
             self.dev_opened_location = next.dev_opened_location;
             self.last_location_update = None;
+            self.memory_warning = next.memory_warning;
+            self.pending_host_requests = next.pending_host_requests;
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;
@@ -835,33 +874,59 @@ impl Simulator {
                     .get("simulatorControl")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                if control != "advance" {
-                    return Err(SimulatorError::Jsonl {
-                        line: line_number,
-                        message: format!("unsupported simulatorControl {control}"),
-                    });
-                }
-                let advance_ms =
-                    value
-                        .get("advanceMs")
-                        .and_then(Value::as_u64)
-                        .ok_or_else(|| SimulatorError::Jsonl {
-                            line: line_number,
-                            message: "advance requires integer advanceMs".into(),
+                match control {
+                    "advance" => {
+                        let advance_ms = value
+                            .get("advanceMs")
+                            .and_then(Value::as_u64)
+                            .ok_or_else(|| SimulatorError::Jsonl {
+                                line: line_number,
+                                message: "advance requires integer advanceMs".into(),
+                            })?;
+                        let batch = self.advance_host_clock(advance_ms).map_err(|error| {
+                            SimulatorError::Jsonl {
+                                line: line_number,
+                                message: error.to_string(),
+                            }
                         })?;
-                let batch = self.advance_host_clock(advance_ms).map_err(|error| {
-                    SimulatorError::Jsonl {
-                        line: line_number,
-                        message: error.to_string(),
+                        output.push(json!({
+                            "simulatorControl": "advance",
+                            "advanceMs": advance_ms,
+                            "ok": true,
+                            "hostClockMs": self.host_clock_ns / 1_000_000,
+                            "messages": batch.messages.len(),
+                        }));
                     }
-                })?;
-                output.push(json!({
-                    "simulatorControl": "advance",
-                    "advanceMs": advance_ms,
-                    "ok": true,
-                    "hostClockMs": self.host_clock_ns / 1_000_000,
-                    "messages": batch.messages.len(),
-                }));
+                    "memoryWarning" => {
+                        let level = value
+                            .get("level")
+                            .and_then(Value::as_u64)
+                            .and_then(|raw| u8::try_from(raw).ok())
+                            .ok_or_else(|| SimulatorError::Jsonl {
+                                line: line_number,
+                                message: "memoryWarning requires integer level (5, 10, or 15)"
+                                    .into(),
+                            })?;
+                        let batch = self.inject_memory_warning(level).map_err(|error| {
+                            SimulatorError::Jsonl {
+                                line: line_number,
+                                message: error.to_string(),
+                            }
+                        })?;
+                        output.push(json!({
+                            "simulatorControl": "memoryWarning",
+                            "level": level,
+                            "ok": true,
+                            "messages": batch.messages.len(),
+                        }));
+                    }
+                    other => {
+                        return Err(SimulatorError::Jsonl {
+                            line: line_number,
+                            message: format!("unsupported simulatorControl {other}"),
+                        });
+                    }
+                }
             } else {
                 let batch = self
                     .dispatch_json(line)

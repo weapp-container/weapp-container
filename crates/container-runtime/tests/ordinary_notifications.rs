@@ -560,3 +560,163 @@ fn four_device_payloads_keep_their_shape_and_off_cancels_only_subscription_creat
         }
     }
 }
+
+#[test]
+fn unregistered_ordinary_producer_stays_unsupported_without_host_services_config() {
+    for engine in engines() {
+        let mut manifest = ContainerManifestV1::default();
+        manifest.compiler.commit = "unregistered-ordinary-producer".into();
+        manifest.app.app_json = "app.json".into();
+        manifest.app.entry_module = "app.js".into();
+        manifest.modules.push(Module {
+            id: MODULE.into(),
+            sha256: hex_digest(SOURCE.as_bytes()),
+            format: ModuleFormat::Commonjs,
+            scope: ModuleScope::App,
+            dependencies: Vec::new(),
+        });
+        manifest
+            .capabilities
+            .insert("wx.onMemoryWarning".into(), CapabilitySupport::Partial);
+        manifest
+            .capabilities
+            .insert("wx.offMemoryWarning".into(), CapabilitySupport::Partial);
+        manifest
+            .capabilities
+            .insert("wx.canIUse".into(), CapabilitySupport::Full);
+        manifest.refresh_integrity().unwrap();
+        let mut session = Session::new(
+            manifest,
+            SessionConfig {
+                session_id: SESSION.into(),
+                engine,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let init = session.dispatch(BridgeEnvelope::request(
+            SESSION,
+            "init-1",
+            op::APP_INIT,
+            json!({"modules":[{"id":MODULE,"source":SOURCE}]}),
+        ));
+        assert_eq!(init.messages[0].payload["ok"], true, "{init:?}");
+        assert_eq!(
+            init.messages[0].payload["capabilities"]["wx.onMemoryWarning"],
+            json!("unsupported")
+        );
+        let can_use = session.dispatch(BridgeEnvelope::request(
+            SESSION,
+            "caniuse-1",
+            op::API_CALL,
+            json!({"name":"wx.canIUse","capability":"onMemoryWarning"}),
+        ));
+        assert_eq!(can_use.messages[0].payload["result"], false);
+        assert_eq!(can_use.messages[0].payload["support"], "unsupported");
+        let denied = session.dispatch(BridgeEnvelope::request(
+            SESSION,
+            "call-1",
+            op::MODULE_CALL,
+            json!({"moduleId":MODULE,"export":"tryListen","args":["MemoryWarning"]}),
+        ));
+        assert_eq!(
+            denied.messages[0].payload["result"][0]["value"],
+            "ERR_UNSUPPORTED_CAPABILITY"
+        );
+    }
+}
+
+#[test]
+fn registered_memory_warning_admits_counterpart_off_when_omitted_from_manifest() {
+    for engine in engines() {
+        let mut manifest = ContainerManifestV1::default();
+        manifest.compiler.commit = "legacy-pack-memory-warning".into();
+        manifest.app.app_json = "app.json".into();
+        manifest.app.entry_module = "app.js".into();
+        manifest.modules.push(Module {
+            id: MODULE.into(),
+            sha256: hex_digest(SOURCE.as_bytes()),
+            format: ModuleFormat::Commonjs,
+            scope: ModuleScope::App,
+            dependencies: Vec::new(),
+        });
+        manifest
+            .capabilities
+            .insert("wx.canIUse".into(), CapabilitySupport::Full);
+        manifest.refresh_integrity().unwrap();
+        let root = manifest.integrity.root.clone();
+        let mut session = Session::new(
+            manifest,
+            SessionConfig {
+                session_id: SESSION.into(),
+                engine,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        session
+            .configure_host_services(HostServicesConfig {
+                application: TrustedApplication {
+                    host_app_id: "host".into(),
+                    tenant_id: "tenant".into(),
+                    publisher_id: "publisher".into(),
+                    app_id: "ordinary-app".into(),
+                    environment: "develop".into(),
+                    version: "1".into(),
+                    pack_root: root,
+                },
+                account: HostAccount {
+                    principal_id: None,
+                    epoch: u64::MAX,
+                },
+                apis: vec!["wx.onMemoryWarning".into()],
+                sync_values: BTreeMap::new(),
+            })
+            .unwrap();
+        let init = session.dispatch(BridgeEnvelope::request(
+            SESSION,
+            "init-1",
+            op::APP_INIT,
+            json!({"modules":[{"id":MODULE,"source":SOURCE}]}),
+        ));
+        assert_eq!(init.messages[0].payload["ok"], true, "{init:?}");
+        assert_eq!(
+            init.messages[0].payload["capabilities"]["wx.onMemoryWarning"],
+            json!("partial")
+        );
+        assert_eq!(
+            init.messages[0].payload["capabilities"]["wx.offMemoryWarning"],
+            json!("partial")
+        );
+        let listen = session.dispatch(BridgeEnvelope::request(
+            SESSION,
+            "listen-1",
+            op::MODULE_CALL,
+            json!({"moduleId":MODULE,"export":"listen","args":["MemoryWarning","legacy"]}),
+        ));
+        assert_eq!(listen.messages[0].payload["ok"], true, "{listen:?}");
+        let calls: Vec<_> = session
+            .take_host_requests()
+            .into_iter()
+            .filter_map(|request| match request {
+                HostRequest::Call { call_id, .. } => Some(call_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls.len(), 1);
+        session
+            .complete_host_api_call(&calls[0], Ok(json!({})))
+            .unwrap();
+        let remove = session.dispatch(BridgeEnvelope::request(
+            SESSION,
+            "remove-1",
+            op::MODULE_CALL,
+            json!({"moduleId":MODULE,"export":"remove","args":["MemoryWarning","legacy"]}),
+        ));
+        assert_eq!(remove.messages[0].payload["ok"], true, "{remove:?}");
+        let cancelled = session.take_host_requests();
+        assert!(cancelled.iter().any(
+            |request| matches!(request, HostRequest::Cancel { call_id } if call_id == &calls[0])
+        ));
+    }
+}
