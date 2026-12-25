@@ -1,13 +1,17 @@
 # @weapp-container/test
 
-Run `npm install -D @weapp-container/test vitest` from your mini-program root. Tests run in Node with a separate QuickJS subprocess per test.
+Run `npm install -D @weapp-container/test vitest` in the test project. Put the native mini-program’s `app.json`, `app.js` and `pages/` under `mini/`, keeping tests and `node_modules` outside the source directory. Tests run in Node with a separate QuickJS subprocess per test.
 
 ```ts
 // vitest.config.ts
 import { defineConfig } from 'vitest/config'
 import { weappContainer } from '@weapp-container/test/config'
 
-export default defineConfig({ plugins: [weappContainer()] })
+import { fileURLToPath } from 'node:url'
+
+export default defineConfig({
+  plugins: [weappContainer({ weappVite: { cwd: fileURLToPath(new URL('./mini', import.meta.url)) } })],
+})
 ```
 
 ```ts
