@@ -32,7 +32,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     VIEWPORT: 2978, SCISSOR_BOX: 3088, COLOR_CLEAR_VALUE: 3106, COLOR_WRITEMASK: 3107,
     UNPACK_ALIGNMENT: 3317, PACK_ALIGNMENT: 3333, MAX_TEXTURE_SIZE: 3379, MAX_VIEWPORT_DIMS: 3386,
     SUBPIXEL_BITS: 3408, RED_BITS: 3410, GREEN_BITS: 3411, BLUE_BITS: 3412, ALPHA_BITS: 3413, DEPTH_BITS: 3414, STENCIL_BITS: 3415,
-    TEXTURE_2D: 3553, TEXTURE0: 33984, TEXTURE_BINDING_2D: 32873,
+    TEXTURE_2D: 3553, TEXTURE0: 33984, TEXTURE1: 33985, TEXTURE2: 33986, TEXTURE3: 33987, TEXTURE4: 33988, TEXTURE5: 33989, TEXTURE6: 33990, TEXTURE7: 33991, TEXTURE_BINDING_2D: 32873,
     BYTE: 5120, UNSIGNED_BYTE: 5121, SHORT: 5122, UNSIGNED_SHORT: 5123, INT: 5124, UNSIGNED_INT: 5125, FLOAT: 5126,
     FLOAT_VEC2: 35664, FLOAT_VEC3: 35665, FLOAT_VEC4: 35666, FLOAT_MAT2: 35674, FLOAT_MAT3: 35675, BOOL: 35670, FLOAT_MAT4: 35676, SAMPLER_2D: 35678,
     RGBA: 6408, RGB: 6407, ALPHA: 6406, LUMINANCE: 6409, LUMINANCE_ALPHA: 6410,
@@ -394,9 +394,18 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       elements(mode, count, type, offset, instances | 0);
     }
   };
-  gl.getSupportedExtensions = function() { return version2 ? [] : ["ANGLE_instanced_arrays"]; };
+  let nextBufferId = 1, nextTextureId = 1, floatTextureEnabled = false;
+  const oesFloat = {};
+  gl.getSupportedExtensions = function() {
+    if (version2) return [];
+    return native ? ["ANGLE_instanced_arrays", "OES_texture_float"] : ["ANGLE_instanced_arrays"];
+  };
   gl.getExtension = function(name) {
-    return !version2 && String(name).toLowerCase() === "angle_instanced_arrays" ? angle : null;
+    if (version2) return null;
+    const lower = String(name).toLowerCase();
+    if (lower === "angle_instanced_arrays") return angle;
+    if (native && lower === "oes_texture_float") { floatTextureEnabled = true; return oesFloat; }
+    return null;
   };
   gl.getVertexAttrib = function(index, name) {
     const slot = attribs[index >>> 0];
@@ -412,7 +421,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       case gl.SHADING_LANGUAGE_VERSION: return native ? "WebGL GLSL ES 1.0 (weapp-container native subset)" : "WebGL GLSL ES 1.0 (weapp-container software subset)";
       case gl.VENDOR: return "weapp-container";
       case gl.RENDERER: return native ? native.renderer : "software-canvas";
-      case gl.MAX_TEXTURE_SIZE: return 2048;
+      case gl.MAX_TEXTURE_SIZE: return native ? native.maxTextureSize : 2048;
       case gl.MAX_RENDERBUFFER_SIZE: return 2048;
       case gl.MAX_VIEWPORT_DIMS: return new Int32Array([2048, 2048]);
       case gl.MAX_VERTEX_ATTRIBS: return 16;
@@ -420,7 +429,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       case gl.MAX_FRAGMENT_UNIFORM_VECTORS: return 128;
       case gl.MAX_VARYING_VECTORS: return 8;
       case gl.MAX_TEXTURE_IMAGE_UNITS: return 8;
-      case gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS: return 0;
+      case gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS: return native ? native.maxVertexTextureImageUnits : 0;
       case gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS: return 8;
       case gl.ALIASED_LINE_WIDTH_RANGE: return new Float32Array([1, 1]);
       case gl.ALIASED_POINT_SIZE_RANGE: return new Float32Array([1, 1]);
@@ -669,9 +678,9 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     if (prog) prog.deleteStatus = true;
     if (program === prog) program = null;
   };
-  gl.createBuffer = function() { return expose({ __kind: "buffer", data: null }); };
+  gl.createBuffer = function() { return expose({ __kind: "buffer", id: nextBufferId++, version: 0, data: null }); };
   gl.createTexture = function() {
-    return expose({ __kind: "texture", width: 0, height: 0, data: null, minFilter: gl.NEAREST_MIPMAP_LINEAR, magFilter: gl.LINEAR, wrapS: gl.REPEAT, wrapT: gl.REPEAT, mipmap: false });
+    return expose({ __kind: "texture", id: nextTextureId++, allocVersion: 0, dataVersion: 0, type: gl.UNSIGNED_BYTE, width: 0, height: 0, data: null, minFilter: gl.NEAREST_MIPMAP_LINEAR, magFilter: gl.LINEAR, wrapS: gl.REPEAT, wrapT: gl.REPEAT, mipmap: false });
   };
   gl.createFramebuffer = function() { return expose(resource("framebuffer")); };
   gl.createRenderbuffer = function() { return expose(resource("renderbuffer")); };
@@ -714,12 +723,14 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       if (bytes < 0) { fail(gl.INVALID_VALUE); return; }
       if (bytes > 16777216) { fail(gl.OUT_OF_MEMORY); return; }
       buf.data = new Uint8Array(bytes);
+      buf.version += 1;
       return;
     }
     const copy = copyBytes(data);
     if (!copy) { fail(gl.INVALID_VALUE); return; }
     if (copy.length > 16777216) { fail(gl.OUT_OF_MEMORY); return; }
     buf.data = copy;
+    buf.version += 1;
   };
   gl.bufferSubData = function(target, offset, data) {
     const buf = target === gl.ARRAY_BUFFER ? arrayBuffer : target === gl.ELEMENT_ARRAY_BUFFER ? elementBuffer : null;
@@ -730,6 +741,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     if (dest < 0 || !copy || dest + copy.length > buf.data.length) { fail(gl.INVALID_VALUE); return; }
     if (native) buf.data.set(copy, dest);
     else for (let index = 0; index < copy.length; index += 1) buf.data[dest + index] = copy[index];
+    buf.version += 1;
   };
   gl.pixelStorei = function(pname, param) {
     if (pname === gl.UNPACK_ALIGNMENT) {
@@ -787,22 +799,48 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     }
     if (arguments.length > 6 && (border | 0) !== 0) { fail(gl.INVALID_VALUE); return; }
     if (internalFormat !== sourceFormat) { fail(gl.INVALID_OPERATION); return; }
+    const maxTex = native ? native.maxTextureSize : 2048;
+    if (native && floatTextureEnabled && sourceType === gl.FLOAT) {
+      if (arguments.length <= 6 || sourceFormat !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
+      if (sourceWidth < 0 || sourceHeight < 0 || sourceWidth > maxTex || sourceHeight > maxTex || sourceWidth * sourceHeight * 16 > 16777216) { fail(gl.INVALID_VALUE); return; }
+      if (!sourceWidth || !sourceHeight) {
+        texture.width = 0; texture.height = 0; texture.type = gl.FLOAT; texture.data = null; texture.mipmap = false;
+        texture.allocVersion += 1; texture.dataVersion += 1; return;
+      }
+      const byteLen = sourceWidth * sourceHeight * 16;
+      if (source != null && (!(source instanceof Float32Array) || source.length < sourceWidth * sourceHeight * 4)) { fail(gl.INVALID_OPERATION); return; }
+      const same = texture.type === gl.FLOAT && texture.width === sourceWidth && texture.height === sourceHeight && texture.data?.byteLength === byteLen;
+      const dest = same ? texture.data : new Uint8Array(byteLen);
+      if (source) dest.set(new Uint8Array(source.buffer, source.byteOffset, byteLen));
+      else if (same) dest.fill(0);
+      texture.width = sourceWidth; texture.height = sourceHeight; texture.type = gl.FLOAT; texture.data = dest; texture.mipmap = false;
+      if (!same) texture.allocVersion += 1;
+      texture.dataVersion += 1;
+      return;
+    }
     if (sourceType !== gl.UNSIGNED_BYTE) { fail(gl.INVALID_ENUM); return; }
-    if (sourceWidth < 0 || sourceHeight < 0 || sourceWidth > 2048 || sourceHeight > 2048) { fail(gl.INVALID_VALUE); return; }
+    if (sourceWidth < 0 || sourceHeight < 0 || sourceWidth > maxTex || sourceHeight > maxTex) { fail(gl.INVALID_VALUE); return; }
     if (!sourceWidth || !sourceHeight) {
       texture.width = 0;
       texture.height = 0;
+      texture.type = gl.UNSIGNED_BYTE;
       texture.data = null;
       texture.mipmap = false;
+      texture.allocVersion += 1;
+      texture.dataVersion += 1;
       return;
     }
     const bytes = source ? copyBytes(source) : null;
     const uploaded = uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
     if (!uploaded) return;
+    const same = texture.type === gl.UNSIGNED_BYTE && texture.width === sourceWidth && texture.height === sourceHeight && texture.data?.byteLength === uploaded.byteLength;
     texture.width = sourceWidth;
     texture.height = sourceHeight;
+    texture.type = gl.UNSIGNED_BYTE;
     texture.data = uploaded;
     texture.mipmap = false;
+    if (!same) texture.allocVersion += 1;
+    texture.dataVersion += 1;
   };
   function imageBytes(source) {
     if (!source) return null;
@@ -825,7 +863,33 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     }
     return null;
   }
-  gl.texSubImage2D = function() { fail(gl.INVALID_OPERATION); };
+  gl.texSubImage2D = function(target, level, xoffset, yoffset, width, height, format, type, pixels) {
+    if (!native) { fail(gl.INVALID_OPERATION); return; }
+    if (target !== gl.TEXTURE_2D) { fail(gl.INVALID_ENUM); return; }
+    const texture = textureUnits[activeUnit];
+    if (!texture || !texture.data) { fail(gl.INVALID_OPERATION); return; }
+    if ((level | 0) !== 0) { fail(gl.INVALID_VALUE); return; }
+    const x = xoffset | 0, y = yoffset | 0, w = width | 0, h = height | 0;
+    if (x < 0 || y < 0 || w < 0 || h < 0 || x + w > texture.width || y + h > texture.height) { fail(gl.INVALID_VALUE); return; }
+    if (format !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
+    if (type === gl.FLOAT) {
+      if (!floatTextureEnabled || texture.type !== gl.FLOAT) { fail(gl.INVALID_OPERATION); return; }
+      if (!w || !h) return;
+      if (!(pixels instanceof Float32Array) || pixels.length < w * h * 4) { fail(gl.INVALID_OPERATION); return; }
+      const src = new Uint8Array(pixels.buffer, pixels.byteOffset, w * h * 16);
+      if (x === 0 && w === texture.width) texture.data.set(src, y * texture.width * 16);
+      else for (let row = 0; row < h; row++) texture.data.set(src.subarray(row * w * 16, (row + 1) * w * 16), ((y + row) * texture.width + x) * 16);
+      texture.dataVersion += 1;
+      return;
+    }
+    if (type !== gl.UNSIGNED_BYTE || texture.type !== gl.UNSIGNED_BYTE) { fail(gl.INVALID_OPERATION); return; }
+    if (!w || !h) return;
+    const uploaded = uploadTexture(format, w, h, pixels ? copyBytes(pixels) : null);
+    if (!uploaded) return;
+    if (x === 0 && w === texture.width) texture.data.set(uploaded, y * texture.width * 4);
+    else for (let row = 0; row < h; row++) texture.data.set(uploaded.subarray(row * w * 4, (row + 1) * w * 4), ((y + row) * texture.width + x) * 4);
+    texture.dataVersion += 1;
+  };
   gl.activeTexture = function(unit) {
     const index = (unit | 0) - gl.TEXTURE0;
     if (index < 0 || index >= textureUnits.length) { fail(gl.INVALID_ENUM); return; }
@@ -990,7 +1054,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     if ((count | 0) < 0 || (offset | 0) < 0) { fail(gl.INVALID_VALUE); return; }
     if (type !== gl.UNSIGNED_SHORT && type !== gl.UNSIGNED_BYTE && !(version2 && type === 5125 && gl.__webgl2UintIndices)) { fail(gl.INVALID_ENUM); return; }
     if (!elementBuffer || !elementBuffer.data) { fail(gl.INVALID_OPERATION); return; }
-    paint(mode, 0, count | 0, { data: elementBuffer.data, type: type, offset: offset | 0 }, instances);
+    paint(mode, 0, count | 0, { buffer: elementBuffer, data: elementBuffer.data, type: type, offset: offset | 0 }, instances);
   }
   gl.drawElements = function(mode, count, type, offset) {
     elements(mode, count, type, offset);
@@ -1009,6 +1073,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     if (arrayBuffer === value) arrayBuffer = null;
     if (elementBuffer === value) elementBuffer = null;
     for (let i = 0; i < attribs.length; i++) if (attribs[i].buffer === value) attribs[i].buffer = null;
+    native.deleteBuffer(value.id);
     value.deleted = true;
     value.data = null;
   };
@@ -1017,6 +1082,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     if (!native || !handle) return;
     if (value?.__kind !== 'texture') return fail(gl.INVALID_OPERATION);
     for (let i = 0; i < textureUnits.length; i++) if (textureUnits[i] === value) textureUnits[i] = null;
+    native.deleteTexture(value.id);
     value.deleted = true;
     value.data = null;
   };

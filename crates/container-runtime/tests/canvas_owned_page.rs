@@ -1444,3 +1444,104 @@ Page({
         json!({"a":[0,255,0,255],"b":[0,0,0,0],"error":0,"depth":0,"bad":false,"alive":false})
     );
 }
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_float_vtf_bone_texture_and_vbo_reuse() {
+    let mut f = Fixture::with_page(
+        EngineKind::Quickjs,
+        false,
+        PageRenderMode::Raster,
+        r#"
+Page({
+  selectCanvasNode(){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const g=node.getContext('webgl',{depth:false});
+      const ext=g.getExtension('OES_texture_float');
+      const vtfUnits=g.getParameter(g.MAX_VERTEX_TEXTURE_IMAGE_UNITS);
+      const maxTex=g.getParameter(g.MAX_TEXTURE_SIZE);
+      const p=g.createProgram();
+      function shader(type,src){const sh=g.createShader(type);g.shaderSource(sh,src);g.compileShader(sh);return sh;}
+      const v=shader(g.VERTEX_SHADER,
+        'attribute vec2 a; uniform sampler2D uBones; varying mediump vec2 vUv; ' +
+        'void main(){ vec4 row=texture2D(uBones, vec2(7.5/8.0, 2047.5/2048.0)); gl_Position=vec4(a + row.xy, 0.0, 1.0); vUv=vec2(0.5, 0.5); }');
+      const frag=shader(g.FRAGMENT_SHADER,
+        'precision mediump float; uniform sampler2D uAlbedo; varying mediump vec2 vUv; ' +
+        'void main(){ gl_FragColor=texture2D(uAlbedo, vUv); }');
+      g.attachShader(p,v);g.attachShader(p,frag);g.linkProgram(p);g.useProgram(p);
+      const loc=g.getAttribLocation(p,'a');
+      const vbo=g.createBuffer();
+      g.bindBuffer(g.ARRAY_BUFFER,vbo);
+      g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1, 0,-1, -1,0]),g.STATIC_DRAW);
+      g.vertexAttribPointer(loc,2,g.FLOAT,false,0,0);g.enableVertexAttribArray(loc);
+      const ibo=g.createBuffer();
+      g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,ibo);
+      g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array([0,1,2]),g.STATIC_DRAW);
+
+      // Unit 0: RGBA8 albedo texture (coexists with unit 1 float bone texture)
+      g.activeTexture(g.TEXTURE0);
+      const albedo=g.createTexture();g.bindTexture(g.TEXTURE_2D,albedo);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,1,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array([0,255,0,255]));
+      g.uniform1i(g.getUniformLocation(p,'uAlbedo'),0);
+
+      // Unit 1: RGBA FLOAT bone texture (8 cols x 2048 rows), NEAREST + CLAMP_TO_EDGE
+      g.activeTexture(g.TEXTURE1);
+      const bonesTex=g.createTexture();g.bindTexture(g.TEXTURE_2D,bonesTex);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);
+      const w=8, h=2048;
+      const bones=new Float32Array(w*h*4);
+      // Sampled at (col=7, row=2047) -> offset (0, 0) paints bottom-left quadrant (0,0)
+      bones[((h-1)*w + 7)*4 + 0]=0.0;
+      bones[((h-1)*w + 7)*4 + 1]=0.0;
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,w,h,0,g.RGBA,g.FLOAT,bones);
+      g.uniform1i(g.getUniformLocation(p,'uBones'),1);
+
+      g.clearColor(0,0,0,1);g.clear(g.COLOR_BUFFER_BIT);
+      g.drawElements(g.TRIANGLES,3,g.UNSIGNED_SHORT,0);
+      const p1=new Uint8Array(4);g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,p1);
+
+      // Update bone texture via texSubImage2D (shift triangle to top-right quadrant +1,+1)
+      // Static VBO & IBO unchanged -> reused on GPU without gl.bufferData.
+      const patch=new Float32Array(w*4);
+      patch[7*4 + 0]=1.0;
+      patch[7*4 + 1]=1.0;
+      g.texSubImage2D(g.TEXTURE_2D,0,0,h-1,w,1,g.RGBA,g.FLOAT,patch);
+      g.clear(g.COLOR_BUFFER_BIT);
+      g.drawElements(g.TRIANGLES,3,g.UNSIGNED_SHORT,0);
+      const p2bl=new Uint8Array(4);g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,p2bl);
+      const p2tr=new Uint8Array(4);g.readPixels(2,2,1,1,g.RGBA,g.UNSIGNED_BYTE,p2tr);
+
+      // Also verify 4x4096 allocation succeeds
+      const tall=g.createTexture();g.bindTexture(g.TEXTURE_2D,tall);
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,4,4096,0,g.RGBA,g.FLOAT,null);
+      const err=g.getError();
+
+      g.deleteTexture(tall);g.deleteTexture(bonesTex);g.deleteTexture(albedo);
+      g.deleteBuffer(vbo);g.deleteBuffer(ibo);g.deleteProgram(p);
+      this.canvasSelection={ext:!!ext,vtfUnits,maxTex,p1:Array.from(p1),p2bl:Array.from(p2bl),p2tr:Array.from(p2tr),err};
+    }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+  }
+});
+"#,
+        r#"<canvas id="gpu" type="webgl" width="4" height="4" style="width:4px;height:4px"/>"#,
+    );
+    f.render();
+    f.call("selectCanvasNode", json!([]));
+    let info = f.call("inspectCanvasNode", json!([]));
+    eprintln!("GPU VTF/VBO page: {info}");
+    assert_eq!(info["ext"], true);
+    assert!(info["vtfUnits"].as_u64().unwrap_or(0) > 0);
+    assert!(info["maxTex"].as_u64().unwrap_or(0) >= 4096);
+    assert_eq!(info["p1"], json!([0, 255, 0, 255]));
+    assert_eq!(info["p2bl"], json!([0, 0, 0, 255]));
+    assert_eq!(info["p2tr"], json!([0, 255, 0, 255]));
+    assert_eq!(info["err"], 0);
+}

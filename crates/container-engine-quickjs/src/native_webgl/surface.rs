@@ -132,6 +132,8 @@ fn check(gl: &glow::Context) -> Result<(), String> {
 pub(super) struct Surface {
     pub(super) gl: glow::Context,
     pub(super) renderer: String,
+    pub(super) max_vertex_texture_units: u32,
+    pub(super) max_texture_size: u32,
     context: Context,
     vao: glow::VertexArray,
     framebuffer: glow::Framebuffer,
@@ -148,6 +150,12 @@ impl Surface {
         let gl = load_gl()?;
         unsafe {
             let renderer = gl.get_parameter_string(glow::RENDERER);
+            let max_vertex_texture_units = gl
+                .get_parameter_i32(glow::MAX_VERTEX_TEXTURE_IMAGE_UNITS)
+                .clamp(0, 8) as u32;
+            let max_texture_size = gl
+                .get_parameter_i32(glow::MAX_TEXTURE_SIZE)
+                .clamp(2048, 4096) as u32;
             check(&gl)?;
             let vao = gl.create_vertex_array()?;
             let framebuffer = gl.create_framebuffer()?;
@@ -166,6 +174,8 @@ impl Surface {
             let mut surface = Self {
                 gl,
                 renderer,
+                max_vertex_texture_units,
+                max_texture_size,
                 context,
                 vao,
                 framebuffer,

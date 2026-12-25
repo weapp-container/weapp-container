@@ -73,9 +73,18 @@ impl Drop for Canvas {
             self.pipeline.dispose(&self.surface.gl);
         }
         if self.trace {
+            let s = &self.pipeline.stats;
             eprintln!(
-                "native-webgl: draws={} readbacks={} gpu_composites={} snapshot_reads={}",
-                self.draws, self.reads, self.composites, self.captures
+                "native-webgl: draws={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={}",
+                self.draws,
+                self.reads,
+                self.composites,
+                self.captures,
+                s.vbo_uploads,
+                s.vbo_reuses,
+                s.tex_uploads,
+                s.tex_sub_uploads,
+                s.tex_reuses
             );
         }
     }
@@ -122,6 +131,8 @@ impl Canvas {
                 )))
             }
             Command::Delete { program } => self.pipeline.delete(&self.surface.gl, program),
+            Command::DeleteBuffer { id } => self.pipeline.delete_buffer(&self.surface.gl, id),
+            Command::DeleteTexture { id } => self.pipeline.delete_texture(&self.surface.gl, id),
             Command::Finish => unsafe { self.surface.gl.finish() },
             Command::Flush => unsafe { self.surface.gl.flush() },
             Command::Read => {
@@ -142,7 +153,7 @@ impl Canvas {
                     }
                     buffers.push(buffer);
                 }
-                command.validate(&buffers)?;
+                command.validate(&buffers, &self.pipeline)?;
                 self.pipeline.draw(&self.surface.gl, &command, &buffers)?;
                 self.draws += 1;
                 if self.trace && self.draws == 1 {
@@ -178,6 +189,8 @@ fn create<'js>(
     // 私有句柄不能经过客体为 Object.prototype 设置的访问器。
     let result = Object::new_proto(ctx.clone(), None)?;
     result.set("renderer", surface.renderer.as_str())?;
+    result.set("maxVertexTextureImageUnits", surface.max_vertex_texture_units)?;
+    result.set("maxTextureSize", surface.max_texture_size)?;
     live.set(live.get() + 1);
     let canvas = Rc::new(RefCell::new(Canvas {
         surface,

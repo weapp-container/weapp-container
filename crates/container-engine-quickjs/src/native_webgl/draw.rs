@@ -2,13 +2,18 @@
 
 use super::{Clear, Draw};
 use glow::{Context, HasContext};
-use std::collections::hash_map::{Entry, HashMap};
+use std::collections::{
+    hash_map::{Entry, HashMap},
+    HashSet,
+};
 
-use super::packet::{desktop, name};
+use super::packet::{desktop, name, slice_max_index, BufferRef, ResourceLookup, Texture};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 const MAX_PROGRAMS: usize = 32;
+const MAX_BUFFERS: usize = 1024;
+const MAX_TEXTURES: usize = 256;
 
 struct Program {
     handle: glow::Program,
@@ -178,18 +183,83 @@ impl Program {
     }
 }
 
-struct BufferSlot {
+struct NativeBuffer {
     handle: glow::Buffer,
-    uploaded: bool,
+    version: u64,
+    byte_len: usize,
+    index_bytes: Option<Vec<u8>>,
+    max_u8_full: Option<usize>,
+    max_u16_full: Option<usize>,
+}
+
+struct NativeTexture {
+    handle: glow::Texture,
+    alloc_version: u64,
+    data_version: u64,
+    width: i32,
+    height: i32,
+    is_float: bool,
+}
+
+#[derive(Default)]
+pub(super) struct PipelineStats {
+    pub vbo_uploads: u64,
+    pub vbo_reuses: u64,
+    pub tex_uploads: u64,
+    pub tex_sub_uploads: u64,
+    pub tex_reuses: u64,
 }
 
 #[derive(Default)]
 pub(super) struct Pipeline {
     programs: HashMap<u32, Program>,
     next: u32,
-    buffers: HashMap<usize, BufferSlot>,
-    textures: HashMap<u32, glow::Texture>,
+    buffers: HashMap<u32, NativeBuffer>,
+    textures: HashMap<u32, NativeTexture>,
     enabled: Vec<u32>,
+    pub(super) stats: PipelineStats,
+}
+
+impl ResourceLookup for Pipeline {
+    fn buffer_len(&self, id: u32, version: u64) -> Option<usize> {
+        self.buffers
+            .get(&id)
+            .filter(|b| b.version == version)
+            .map(|b| b.byte_len)
+    }
+
+    fn max_index(
+        &self,
+        id: u32,
+        version: u64,
+        kind: u32,
+        offset: usize,
+        count: usize,
+    ) -> Option<usize> {
+        let buffer = self.buffers.get(&id).filter(|b| b.version == version)?;
+        if offset == 0 && kind == glow::UNSIGNED_SHORT && count.checked_mul(2) == Some(buffer.byte_len)
+        {
+            if let Some(max) = buffer.max_u16_full {
+                return Some(max);
+            }
+        }
+        if offset == 0 && kind == glow::UNSIGNED_BYTE && count == buffer.byte_len {
+            if let Some(max) = buffer.max_u8_full {
+                return Some(max);
+            }
+        }
+        slice_max_index(buffer.index_bytes.as_deref()?, kind, offset, count)
+    }
+
+    fn texture_ready(&self, t: &Texture) -> bool {
+        self.textures.get(&t.id).is_some_and(|tex| {
+            tex.alloc_version == t.alloc_version
+                && tex.data_version == t.data_version
+                && tex.width == t.width
+                && tex.height == t.height
+                && tex.is_float == t.float
+        })
+    }
 }
 
 impl Pipeline {
@@ -228,44 +298,107 @@ impl Pipeline {
         }
     }
 
+    pub(super) fn delete_buffer(&mut self, gl: &Context, id: u32) {
+        if let Some(buffer) = self.buffers.remove(&id) {
+            unsafe { gl.delete_buffer(buffer.handle) }
+        }
+    }
+
+    pub(super) fn delete_texture(&mut self, gl: &Context, id: u32) {
+        if let Some(texture) = self.textures.remove(&id) {
+            unsafe { gl.delete_texture(texture.handle) }
+        }
+    }
+
     fn bind_buffer(
         &mut self,
         gl: &Context,
         target: u32,
-        slot: usize,
+        buf_ref: &BufferRef,
         buffers: &[&[u8]],
+        seen: &mut HashSet<u32>,
+        is_index: bool,
     ) -> Result<(), String> {
-        let bytes = buffers.get(slot).ok_or("missing WebGL buffer")?;
+        let first_in_draw = seen.insert(buf_ref.id);
         unsafe {
-            let buffer = match self.buffers.entry(slot) {
-                Entry::Occupied(e) => e.into_mut(),
-                Entry::Vacant(e) => e.insert(BufferSlot {
-                    handle: gl.create_buffer()?,
-                    uploaded: false,
-                }),
-            };
-            gl.bind_buffer(target, Some(buffer.handle));
-            if !buffer.uploaded {
-                gl.buffer_data_u8_slice(target, bytes, glow::STREAM_DRAW);
-                buffer.uploaded = true;
+            if let Some(slot) = buf_ref.upload {
+                let bytes = buffers.get(slot).ok_or("missing WebGL buffer")?;
+                let count = self.buffers.len();
+                let buffer = match self.buffers.entry(buf_ref.id) {
+                    Entry::Occupied(e) => e.into_mut(),
+                    Entry::Vacant(e) => {
+                        if count >= MAX_BUFFERS {
+                            return Err("too many live native buffers".into());
+                        }
+                        e.insert(NativeBuffer {
+                            handle: gl.create_buffer()?,
+                            version: 0,
+                            byte_len: 0,
+                            index_bytes: None,
+                            max_u8_full: None,
+                            max_u16_full: None,
+                        })
+                    }
+                };
+                gl.bind_buffer(target, Some(buffer.handle));
+                if buffer.version != buf_ref.version {
+                    if buffer.version != 0 && buffer.byte_len == bytes.len() {
+                        gl.buffer_sub_data_u8_slice(target, 0, bytes);
+                    } else {
+                        gl.buffer_data_u8_slice(target, bytes, glow::STATIC_DRAW);
+                    }
+                    if let Err(err) = check(gl, "buffer upload") {
+                        buffer.version = 0;
+                        buffer.byte_len = 0;
+                        buffer.index_bytes = None;
+                        buffer.max_u8_full = None;
+                        buffer.max_u16_full = None;
+                        return Err(err);
+                    }
+                    buffer.version = buf_ref.version;
+                    buffer.byte_len = bytes.len();
+                    buffer.index_bytes = None;
+                    buffer.max_u8_full = None;
+                    buffer.max_u16_full = None;
+                    self.stats.vbo_uploads += 1;
+                } else if first_in_draw {
+                    self.stats.vbo_reuses += 1;
+                }
+                if is_index && buffer.index_bytes.is_none() {
+                    buffer.max_u16_full = bytes
+                        .len()
+                        .is_multiple_of(2)
+                        .then(|| slice_max_index(bytes, glow::UNSIGNED_SHORT, 0, bytes.len() / 2))
+                        .flatten();
+                    buffer.max_u8_full =
+                        slice_max_index(bytes, glow::UNSIGNED_BYTE, 0, bytes.len());
+                    buffer.index_bytes = Some(bytes.to_vec());
+                }
+            } else {
+                let buffer = self
+                    .buffers
+                    .get(&buf_ref.id)
+                    .filter(|b| b.version == buf_ref.version)
+                    .ok_or("missing cached WebGL buffer")?;
+                gl.bind_buffer(target, Some(buffer.handle));
+                if first_in_draw {
+                    self.stats.vbo_reuses += 1;
+                }
             }
         }
         Ok(())
     }
 
     fn bind_buffers(&mut self, gl: &Context, draw: &Draw, buffers: &[&[u8]]) -> Result<(), String> {
+        let mut seen = HashSet::new();
         unsafe {
             for location in self.enabled.drain(..) {
                 gl.disable_vertex_attrib_array(location);
             }
-            // A packet may share one interleaved buffer across attributes and indices.
-            for buffer in self.buffers.values_mut() {
-                buffer.uploaded = false;
-            }
             for attr in &draw.attributes {
                 let location = attr.location;
-                if let Some(slot) = attr.buffer {
-                    self.bind_buffer(gl, glow::ARRAY_BUFFER, slot, buffers)?;
+                if let Some(buf_ref) = &attr.buffer {
+                    self.bind_buffer(gl, glow::ARRAY_BUFFER, buf_ref, buffers, &mut seen, false)?;
                     gl.vertex_attrib_pointer_f32(
                         location,
                         attr.size,
@@ -283,7 +416,14 @@ impl Pipeline {
                 }
             }
             if let Some(indices) = &draw.indices {
-                self.bind_buffer(gl, glow::ELEMENT_ARRAY_BUFFER, indices.buffer, buffers)?;
+                self.bind_buffer(
+                    gl,
+                    glow::ELEMENT_ARRAY_BUFFER,
+                    &indices.buffer,
+                    buffers,
+                    &mut seen,
+                    true,
+                )?;
             }
         }
         Ok(())
@@ -297,12 +437,25 @@ impl Pipeline {
     ) -> Result<(), String> {
         unsafe {
             for t in &draw.textures {
-                let handle = match self.textures.entry(t.unit) {
-                    Entry::Occupied(e) => *e.get(),
-                    Entry::Vacant(e) => *e.insert(gl.create_texture()?),
+                let count = self.textures.len();
+                let tex = match self.textures.entry(t.id) {
+                    Entry::Occupied(e) => e.into_mut(),
+                    Entry::Vacant(e) => {
+                        if count >= MAX_TEXTURES {
+                            return Err("too many live native textures".into());
+                        }
+                        e.insert(NativeTexture {
+                            handle: gl.create_texture()?,
+                            alloc_version: 0,
+                            data_version: 0,
+                            width: 0,
+                            height: 0,
+                            is_float: false,
+                        })
+                    }
                 };
                 gl.active_texture(glow::TEXTURE0 + t.unit);
-                gl.bind_texture(glow::TEXTURE_2D, Some(handle));
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex.handle));
                 for (key, value) in [
                     (glow::TEXTURE_MIN_FILTER, t.min),
                     (glow::TEXTURE_MAG_FILTER, t.mag),
@@ -311,25 +464,75 @@ impl Pipeline {
                 ] {
                     gl.tex_parameter_i32(glow::TEXTURE_2D, key, value as i32);
                 }
-                let pixels = *buffers.get(t.buffer).ok_or("missing WebGL texture")?;
-                if t.width <= 0
-                    || t.height <= 0
-                    || pixels.len() != t.width as usize * t.height as usize * 4
-                {
-                    return Err("invalid WebGL RGBA8 extent".into());
+                if let Some(slot) = t.upload {
+                    let pixels = *buffers.get(slot).ok_or("missing WebGL texture")?;
+                    let bpp = if t.float { 16usize } else { 4usize };
+                    if t.width <= 0
+                        || t.height <= 0
+                        || pixels.len() != t.width as usize * t.height as usize * bpp
+                    {
+                        return Err("invalid WebGL texture extent".into());
+                    }
+                    let (internal, pixel_type) = if t.float {
+                        (glow::RGBA32F as i32, glow::FLOAT)
+                    } else {
+                        (glow::RGBA8 as i32, glow::UNSIGNED_BYTE)
+                    };
+                    if tex.alloc_version != 0
+                        && tex.alloc_version == t.alloc_version
+                        && tex.width == t.width
+                        && tex.height == t.height
+                        && tex.is_float == t.float
+                    {
+                        gl.tex_sub_image_2d(
+                            glow::TEXTURE_2D,
+                            0,
+                            0,
+                            0,
+                            t.width,
+                            t.height,
+                            glow::RGBA,
+                            pixel_type,
+                            glow::PixelUnpackData::Slice(Some(pixels)),
+                        );
+                        if let Err(err) = check(gl, "texture sub-upload") {
+                            tex.alloc_version = 0;
+                            tex.data_version = 0;
+                            tex.width = 0;
+                            tex.height = 0;
+                            return Err(err);
+                        }
+                        tex.data_version = t.data_version;
+                        self.stats.tex_sub_uploads += 1;
+                    } else {
+                        gl.tex_image_2d(
+                            glow::TEXTURE_2D,
+                            0,
+                            internal,
+                            t.width,
+                            t.height,
+                            0,
+                            glow::RGBA,
+                            pixel_type,
+                            glow::PixelUnpackData::Slice(Some(pixels)),
+                        );
+                        if let Err(err) = check(gl, "texture upload") {
+                            tex.alloc_version = 0;
+                            tex.data_version = 0;
+                            tex.width = 0;
+                            tex.height = 0;
+                            return Err(err);
+                        }
+                        tex.alloc_version = t.alloc_version;
+                        tex.data_version = t.data_version;
+                        tex.width = t.width;
+                        tex.height = t.height;
+                        tex.is_float = t.float;
+                        self.stats.tex_uploads += 1;
+                    }
+                } else {
+                    self.stats.tex_reuses += 1;
                 }
-                // The private context uses default unpack state; RGBA8 rows are 4-byte aligned.
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    glow::RGBA8 as i32,
-                    t.width,
-                    t.height,
-                    0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(pixels)),
-                );
             }
         }
         Ok(())
@@ -393,7 +596,7 @@ impl Pipeline {
                 gl.delete_buffer(buffer.handle);
             }
             for (_, texture) in self.textures.drain() {
-                gl.delete_texture(texture);
+                gl.delete_texture(texture.handle);
             }
         }
     }

@@ -319,3 +319,14 @@ test('flip-y changes which texel is at the bottom, and a bound framebuffer is no
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   assert.equal(gl.getError(), gl.INVALID_FRAMEBUFFER_OPERATION)
 })
+
+test('software WebGL 1 does not expose OES_texture_float or vertex texture units', () => {
+  const gl = context(2, 2)
+  assert.equal(gl.getExtension('OES_texture_float'), null)
+  assert.equal(gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS), 0)
+  assert.equal(gl.TEXTURE1, gl.TEXTURE0 + 1)
+  const tex = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D, tex)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(4))
+  assert.equal(gl.getError(), gl.INVALID_ENUM)
+})

@@ -23,6 +23,12 @@ pub(super) enum Command {
     Delete {
         program: u32,
     },
+    DeleteBuffer {
+        id: u32,
+    },
+    DeleteTexture {
+        id: u32,
+    },
     Finish,
     Flush,
 }
@@ -63,10 +69,18 @@ pub(super) struct Draw {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct BufferRef {
+    pub id: u32,
+    pub version: u64,
+    pub upload: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Attribute {
     pub name: String,
     pub location: u32,
-    pub buffer: Option<usize>,
+    pub buffer: Option<BufferRef>,
     pub size: i32,
     #[serde(rename = "type")]
     pub kind: u32,
@@ -91,7 +105,12 @@ pub(super) struct Uniform {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Texture {
     pub unit: u32,
-    pub buffer: usize,
+    pub id: u32,
+    pub alloc_version: u64,
+    pub data_version: u64,
+    pub upload: Option<usize>,
+    #[serde(default)]
+    pub float: bool,
     pub width: i32,
     pub height: i32,
     pub min: u32,
@@ -103,10 +122,35 @@ pub(super) struct Texture {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Indices {
-    pub buffer: usize,
+    pub buffer: BufferRef,
     pub offset: i32,
     #[serde(rename = "type")]
     pub kind: u32,
+}
+
+pub(super) trait ResourceLookup {
+    fn buffer_len(&self, id: u32, version: u64) -> Option<usize>;
+    fn max_index(&self, id: u32, version: u64, kind: u32, offset: usize, count: usize) -> Option<usize>;
+    fn texture_ready(&self, t: &Texture) -> bool;
+}
+
+pub(super) fn slice_max_index(data: &[u8], kind: u32, start: usize, count: usize) -> Option<usize> {
+    match kind {
+        glow::UNSIGNED_BYTE => data
+            .get(start..start.checked_add(count)?)?
+            .iter()
+            .max()
+            .copied()
+            .map(usize::from),
+        glow::UNSIGNED_SHORT if start.is_multiple_of(2) => data
+            .get(start..start.checked_add(count.checked_mul(2)?)?)?
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| usize::from(u16::from_le_bytes(*c)))
+            .max(),
+        _ => None,
+    }
 }
 
 fn rect([x, y, w, h]: [i32; 4]) -> bool {
@@ -227,7 +271,7 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
 }
 
 impl Draw {
-    fn max_index(&self, buffers: &[&[u8]]) -> Option<usize> {
+    fn max_index(&self, buffers: &[&[u8]], lookup: &dyn ResourceLookup) -> Option<usize> {
         let Some(idx) = &self.indices else {
             return self
                 .first
@@ -236,29 +280,18 @@ impl Draw {
                 .try_into()
                 .ok();
         };
-        let data = buffers.get(idx.buffer)?;
         let start = usize::try_from(idx.offset).ok()?;
         let count = self.count as usize;
-        match idx.kind {
-            glow::UNSIGNED_BYTE => data
-                .get(start..start + count)?
-                .iter()
-                .max()
-                .copied()
-                .map(usize::from),
-            glow::UNSIGNED_SHORT if start.is_multiple_of(2) => data
-                .get(start..start + count * 2)?
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|c| usize::from(u16::from_le_bytes(*c)))
-                .max(),
-            _ => None,
+        if let Some(slot) = idx.buffer.upload {
+            let data = buffers.get(slot)?;
+            slice_max_index(data, idx.kind, start, count)
+        } else {
+            lookup.max_index(idx.buffer.id, idx.buffer.version, idx.kind, start, count)
         }
     }
 
     // 在交给驱动前独立核对最后一次顶点与实例读取，不能信任来宾的属性或索引范围。
-    pub fn validate(&self, buffers: &[&[u8]]) -> Result<(), String> {
+    pub fn validate(&self, buffers: &[&[u8]], lookup: &dyn ResourceLookup) -> Result<(), String> {
         if !matches!(
             self.mode,
             glow::TRIANGLES | glow::TRIANGLE_STRIP | glow::TRIANGLE_FAN
@@ -285,7 +318,7 @@ impl Draw {
         {
             return Err("invalid native draw state".into());
         }
-        let last = self.max_index(buffers).ok_or("invalid element range")?;
+        let last = self.max_index(buffers, lookup).ok_or("invalid element range")?;
         let mut slots = 0u32;
         let mut names = HashSet::new();
         for a in &self.attributes {
@@ -301,8 +334,14 @@ impl Draw {
                 return Err("invalid native attribute".into());
             }
             slots |= 1 << a.location;
-            let Some(index) = a.buffer else { continue };
-            let data = buffers.get(index).ok_or("missing attribute buffer")?;
+            let Some(buf_ref) = &a.buffer else { continue };
+            let data_len = if let Some(slot) = buf_ref.upload {
+                buffers.get(slot).ok_or("missing attribute buffer")?.len()
+            } else {
+                lookup
+                    .buffer_len(buf_ref.id, buf_ref.version)
+                    .ok_or("missing cached attribute buffer")?
+            };
             let component = match a.kind {
                 glow::BYTE | glow::UNSIGNED_BYTE => 1,
                 glow::UNSIGNED_SHORT => 2,
@@ -323,30 +362,42 @@ impl Draw {
             let start = a.offset as usize;
             if !start.is_multiple_of(component)
                 || !stride.is_multiple_of(component)
-                || start + stride * element + width > data.len()
+                || start.checked_add(stride.checked_mul(element).ok_or("attribute overflow")?)
+                    .and_then(|end| end.checked_add(width))
+                    .is_none_or(|end| end > data_len)
             {
                 return Err("attribute outside buffer".into());
             }
         }
         let mut units = 0u32;
         for t in &self.textures {
+            let bpp = if t.float { 16usize } else { 4usize };
+            let expected = (t.width as usize)
+                .checked_mul(t.height as usize)
+                .and_then(|px| px.checked_mul(bpp));
             if t.unit >= 8
                 || units & (1 << t.unit) != 0
-                || !(1..=2048).contains(&t.width)
-                || !(1..=2048).contains(&t.height)
+                || !(1..=4096).contains(&t.width)
+                || !(1..=4096).contains(&t.height)
+                || expected.is_none_or(|n| n > 16 * 1024 * 1024)
                 || !matches!(t.min, glow::NEAREST | glow::LINEAR)
                 || !matches!(t.mag, glow::NEAREST | glow::LINEAR)
+                || (t.float && (t.min != glow::NEAREST || t.mag != glow::NEAREST))
                 || [t.wrap_s, t.wrap_t].iter().any(|v| {
                     !matches!(
                         *v,
                         glow::REPEAT | glow::MIRRORED_REPEAT | glow::CLAMP_TO_EDGE
                     )
                 })
-                || buffers
-                    .get(t.buffer)
-                    .is_none_or(|bytes| bytes.len() != (t.width * t.height * 4) as usize)
             {
                 return Err("invalid native texture".into());
+            }
+            if let Some(slot) = t.upload {
+                if buffers.get(slot).is_none_or(|bytes| Some(bytes.len()) != expected) {
+                    return Err("invalid native texture".into());
+                }
+            } else if !lookup.texture_ready(t) {
+                return Err("missing cached native texture".into());
             }
             units |= 1 << t.unit;
         }
@@ -381,12 +432,25 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    struct EmptyLookup;
+    impl ResourceLookup for EmptyLookup {
+        fn buffer_len(&self, _: u32, _: u64) -> Option<usize> {
+            None
+        }
+        fn max_index(&self, _: u32, _: u64, _: u32, _: usize, _: usize) -> Option<usize> {
+            None
+        }
+        fn texture_ready(&self, _: &Texture) -> bool {
+            false
+        }
+    }
+
     fn triangle() -> Box<Draw> {
         let Command::Draw(draw) = serde_json::from_value(json!({
             "op":"draw", "program":1, "mode":4, "count":3, "first":0,"instances":2,
-            "indices":{"buffer":1,"type":5123,"offset":0},"depthRange":[0,1],
+            "indices":{"buffer":{"id":2,"version":1,"upload":1},"type":5123,"offset":0},"depthRange":[0,1],
             "viewport":[0,0,4,4],"colorMask":[true,true,true,true],"frontFace":2305,"depthMask":true,
-            "attributes":[{"name":"pos","location":0,"buffer":0,"size":2,"type":5126,
+            "attributes":[{"name":"pos","location":0,"buffer":{"id":1,"version":1,"upload":0},"size":2,"type":5126,
             "normalized":false,"stride":8,"offset":0,"divisor":0,"value":[0,0,0,1]}],
             "uniforms":[],"textures":[]
         })).unwrap() else { unreachable!() };
@@ -397,34 +461,63 @@ mod tests {
         let mut draw = triangle();
         let vertices = [0; 24];
         let valid = [0, 0, 1, 0, 2, 0];
-        assert!(draw.validate(&[&vertices, &valid]).is_ok());
-        assert!(draw.validate(&[&vertices, &valid[..5]]).is_err());
-        assert!(draw.validate(&[&vertices, &[0, 0, 1, 0, 3, 0]]).is_err());
+        assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_ok());
+        assert!(draw.validate(&[&vertices, &valid[..5]], &EmptyLookup).is_err());
+        assert!(draw.validate(&[&vertices, &[0, 0, 1, 0, 3, 0]], &EmptyLookup).is_err());
         draw.attributes[0].divisor = 2;
         draw.instances = 6;
-        assert!(draw.validate(&[&vertices, &valid]).is_ok());
+        assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_ok());
         draw.instances = 7;
-        assert!(draw.validate(&[&vertices, &valid]).is_err());
+        assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_err());
         draw.attributes[0].offset = i32::MAX;
-        assert!(draw.validate(&[&vertices, &valid]).is_err());
+        assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_err());
     }
     #[test]
     fn rejects_unbounded_control_and_invalid_texture_lengths() {
         assert!(desktop("void main(){while(true){}}", true).is_err());
         assert!(desktop("void main(){for(int i=0;i<1000;++i){}}", true).is_err());
         assert!(desktop("#version 410\nvoid main(){}", true).is_err());
+        let vtf = desktop(
+            "uniform sampler2D uBones; attribute vec2 aPos; void main(){ vec4 b = texture2D(uBones, aPos); gl_Position = b; }",
+            true,
+        )
+        .unwrap();
+        assert!(vtf.contains("texture(uBones, aPos)"));
         let mut draw = triangle();
         draw.textures.push(Texture {
             unit: 0,
+            id: 1,
+            alloc_version: 1,
+            data_version: 1,
+            upload: Some(2),
+            float: false,
             width: 1,
             height: 1,
             min: 9728,
             mag: 9728,
             wrap_s: 33071,
             wrap_t: 33071,
-            buffer: 2,
         });
-        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 3]]).is_err());
-        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4]]).is_ok());
+        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 3]], &EmptyLookup).is_err());
+        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4]], &EmptyLookup).is_ok());
+        // Float RGBA32F texture requires 16 bytes per texel and NEAREST filtering.
+        draw.textures.push(Texture {
+            unit: 1,
+            id: 2,
+            alloc_version: 1,
+            data_version: 1,
+            upload: Some(3),
+            float: true,
+            width: 4,
+            height: 2,
+            min: 9728,
+            mag: 9728,
+            wrap_s: 33071,
+            wrap_t: 33071,
+        });
+        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 127]], &EmptyLookup).is_err());
+        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &EmptyLookup).is_ok());
+        draw.textures[1].mag = glow::LINEAR;
+        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &EmptyLookup).is_err());
     }
 }
