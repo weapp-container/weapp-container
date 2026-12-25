@@ -14,7 +14,7 @@ const artifact = await packArtifact({ projectPath: resolve(root, 'packages/node/
 function run(command, args, cwd) { return execFileSync(command, args, { cwd, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }); }
 try {
   const tarballs = [];
-  const packages = ['tools/container-manifest', `packages/runtime/${process.platform}-${process.arch}`, 'packages/node', 'packages/vite', 'packages/vitest'];
+  const packages = ['tools/container-manifest', `packages/runtime/${process.platform}-${process.arch}`, 'packages/node', 'packages/vite', 'packages/vitest', 'packages/test'];
   for (const path of packages) {
     const output = run('pnpm', ['pack', '--pack-destination', temp], resolve(root, path));
     const name = output.trim().split('\n').findLast(line => line.endsWith('.tgz'));
@@ -69,7 +69,7 @@ try {
   console.log(execFileSync(process.execPath, ['test.cjs'], { cwd: consumer, env, encoding: 'utf8' }).trim());
   await writeFile(join(consumer, 'vitest.config.mjs'), `
     import {defineConfig} from 'vitest/config';
-    import {weappContainerTest} from '@weapp-container/vitest/config';
+    import {weappContainerTest} from '@weapp-container/test/config';
     export default defineConfig({
       plugins:[weappContainerTest({artifact:{build:()=>({
         packPath:new URL('./pack',import.meta.url).pathname,
@@ -79,7 +79,12 @@ try {
     });
   `);
   await writeFile(join(consumer, 'sample.test.mjs'), `
-    import {test,expect} from '@weapp-container/vitest';
+    import {test,expect} from '@weapp-container/test';
+    import {test as legacyTest} from '@weapp-container/vitest';
+    legacyTest('existing fixture still starts with independent state',async({container})=>{
+      const page=await container.renderPage('/pages/counter/index');
+      expect(await page.data('count')).toBe(0);
+    });
     test('installed fixture drives the packaged runtime',async({container})=>{
       const page=await container.renderPage('/pages/counter/index');
       await(await page.query('#increment')).tap();

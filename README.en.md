@@ -24,6 +24,8 @@ Install the Node bindings directly from npm. Supported Node versions are `22.23.
 npm install -D @weapp-container/vite
 ```
 
+For tests, run `npm install -D @weapp-container/test vitest`. Import `weappContainer` from `@weapp-container/test/config` in your config and `test` and `expect` from `@weapp-container/test` in your tests. See the [counter example](packages/test/README.en.md).
+
 `@weapp-container/vite` installs the QuickJS runtime and `weapp-vite@7.14.0`. This release supports the `weapp-vite` range `7.14.0`. When the project's version is outside that range, the plugin asks you to upgrade `@weapp-container/vite`. `vite` is a peer dependency, and npm 7+ and pnpm install it alongside this package. Configure `weappContainer()` in `vite.config.ts` or `vitest.config.ts`. Install `vitest` when writing tests, and import `test` and `expect` from `@weapp-container/vite/vitest`. `@weapp-container/vitest` re-exports that same entry. Projects that already have a portable pack and only drive the runtime can install `@weapp-container/node` on its own. See [`packages/node/README.en.md`](packages/node/README.en.md), [`packages/vite/README.en.md`](packages/vite/README.en.md), and [`packages/vitest/README.en.md`](packages/vitest/README.en.md) for the API and lifecycle contract.
 
 ## Repository development checks
