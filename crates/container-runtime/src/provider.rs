@@ -413,10 +413,10 @@ impl NetworkType {
     }
 }
 
-impl TryFrom<&str> for NetworkType {
-    type Error = ProviderError;
+impl core::str::FromStr for NetworkType {
+    type Err = ProviderError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_lowercase().as_str() {
             "wifi" => Ok(Self::Wifi),
             "5g" => Ok(Self::FiveG),
@@ -430,6 +430,14 @@ impl TryFrom<&str> for NetworkType {
                     .to_string(),
             )),
         }
+    }
+}
+
+impl TryFrom<&str> for NetworkType {
+    type Error = ProviderError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 
