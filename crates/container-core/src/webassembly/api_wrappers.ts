@@ -312,7 +312,21 @@
       instantiate: function(source, importObject) {
         return Promise.resolve().then(function() {
           const bytes = typeof source === "string" ? readPackage(source, api) : source;
-          return (typeof __container_try_native_wasm === "function" && __container_try_native_wasm(api, bytes, importObject)) || api.instantiate(bytes, importObject);
+          if (typeof __container_try_native_wasm === "function") {
+            const native = __container_try_native_wasm(api, bytes, importObject);
+            if (native) return native;
+          }
+          // 原生 WebAssembly 宿主优先在微任务内同步完成 Module/Instance 构造，避免后台编译错过当前微任务轮次；
+          // 若宿主限制同步编译体积（RangeError），仍回退到异步 api.instantiate。
+          if (bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)) {
+            try {
+              const module = new api.Module(bytes);
+              return { module: module, instance: new api.Instance(module, importObject) };
+            } catch (error) {
+              if (!(error instanceof RangeError)) throw error;
+            }
+          }
+          return api.instantiate(bytes, importObject);
         });
       },
     };

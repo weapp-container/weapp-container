@@ -2,7 +2,7 @@
 
 use container_core::native_webgl::{
     encode_rgba_base64, env_composite_enabled, env_gpu_enabled, env_trace_enabled, Canvas, Layers,
-    Reply,
+    PrewarmedSurface, Reply,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -23,6 +23,7 @@ pub(crate) struct Host {
     // Box keeps each CanvasEntry at a stable address for V8 External callbacks even if Vec grows.
     #[allow(clippy::vec_box)]
     canvases: RefCell<Vec<Box<CanvasEntry>>>,
+    prewarm: RefCell<Option<PrewarmedSurface>>,
 }
 
 impl Default for Host {
@@ -33,6 +34,7 @@ impl Default for Host {
             trace: env_trace_enabled(),
             composite: env_composite_enabled(),
             canvases: RefCell::new(Vec::new()),
+            prewarm: RefCell::new(None),
         }
     }
 }
@@ -47,6 +49,7 @@ impl Host {
         if !env_gpu_enabled() {
             return Some(());
         }
+        *self.prewarm.borrow_mut() = Some(PrewarmedSurface::spawn(self.composite));
         let external = v8::External::new(scope, (self as *const Host).cast_mut().cast());
         let open = v8::Function::builder(Self::open_callback)
             .data(external.into())
@@ -93,7 +96,13 @@ impl Host {
         } else {
             None
         };
-        let canvas = match Canvas::open(&host.live, host.trace, premultiplied) {
+        let mut prewarm = host.prewarm.borrow_mut().take();
+        let canvas = match Canvas::open_with_prewarm(
+            &host.live,
+            host.trace,
+            premultiplied,
+            prewarm.as_mut(),
+        ) {
             Ok(canvas) => canvas,
             Err(error) => {
                 if host.trace {

@@ -2,10 +2,7 @@
 
 use super::{Clear, Draw};
 use glow::{Context, HasContext};
-use std::collections::{
-    hash_map::{Entry, HashMap},
-    HashSet,
-};
+use std::collections::hash_map::{Entry, HashMap};
 
 use super::binary::{ProgramLayout, ProgramSchema};
 use super::packet::{desktop, name, slice_max_index, BufferRef, ResourceLookup, Texture};
@@ -203,6 +200,25 @@ struct NativeTexture {
 }
 
 #[derive(Default)]
+struct SeenBuffers {
+    ids: [u32; 18],
+    len: usize,
+}
+
+impl SeenBuffers {
+    fn insert(&mut self, id: u32) -> bool {
+        if self.ids[..self.len].contains(&id) {
+            return false;
+        }
+        if self.len < self.ids.len() {
+            self.ids[self.len] = id;
+            self.len += 1;
+        }
+        true
+    }
+}
+
+#[derive(Default)]
 pub(super) struct PipelineStats {
     pub vbo_uploads: u64,
     pub vbo_reuses: u64,
@@ -330,7 +346,7 @@ impl Pipeline {
         target: u32,
         buf_ref: &BufferRef,
         buffers: &[&[u8]],
-        seen: &mut HashSet<u32>,
+        seen: &mut SeenBuffers,
         is_index: bool,
     ) -> Result<(), String> {
         let first_in_draw = seen.insert(buf_ref.id);
@@ -356,8 +372,9 @@ impl Pipeline {
                 };
                 gl.bind_buffer(target, Some(buffer.handle));
                 if buffer.version != buf_ref.version {
-                    if buffer.version != 0 && buffer.byte_len == bytes.len() {
-                        gl.buffer_sub_data_u8_slice(target, 0, bytes);
+                    if buffer.version != 0 {
+                        // 对逐帧更新的动态 VBO 使用 STREAM_DRAW 孤立重分配，避免驱动等待上一帧 GPU 读取完成产生尖峰停顿。
+                        gl.buffer_data_u8_slice(target, bytes, glow::STREAM_DRAW);
                     } else {
                         gl.buffer_data_u8_slice(target, bytes, glow::STATIC_DRAW);
                     }
@@ -404,7 +421,7 @@ impl Pipeline {
     }
 
     fn bind_buffers(&mut self, gl: &Context, draw: &Draw, buffers: &[&[u8]]) -> Result<(), String> {
-        let mut seen = HashSet::new();
+        let mut seen = SeenBuffers::default();
         unsafe {
             for location in self.enabled.drain(..) {
                 gl.disable_vertex_attrib_array(location);
