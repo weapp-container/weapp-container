@@ -218,6 +218,10 @@ impl QuickJsEngine {
         let performance_callback = performance_lifetime.clone();
         let performance_retirement = performance_lifetime.clone();
         execution.retire_on_fault(move || performance_retirement.retire());
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        let webgl = native_webgl::Layers::default();
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        let wasm_assets = native_wasm::Assets::default();
         let buffer_urls = std::sync::Arc::new(container_core::BufferUrlStore::default());
         let buffer_callback = buffer_urls.clone();
         let buffer_retirement = buffer_urls.clone();
@@ -230,6 +234,11 @@ impl QuickJsEngine {
         let performance_origin = web_time::Instant::now();
         context
             .with(|ctx| -> rquickjs::Result<()> {
+                #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                {
+                    native_webgl::install(&ctx, &webgl)?;
+                    native_wasm::install(&ctx, &wasm_assets)?;
+                }
                 let log_callback = rquickjs::Function::new(ctx.clone(), move |text: rquickjs::function::Opt<String>| {
                     text.0.map_or_else(|| log_writer.is_active(), |text| log_writer.append_json(&text))
                 })?;
@@ -451,6 +460,10 @@ impl QuickJsEngine {
             },
         )));
         Ok(NativeQuickJs {
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            webgl,
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            wasm_assets,
             #[cfg(feature = "testing")]
             testing,
             batch_call,

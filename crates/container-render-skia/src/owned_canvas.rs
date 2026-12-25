@@ -424,6 +424,16 @@ pub(super) fn attach(
 }
 
 impl SkiaRenderer {
+    /// 原生图层沿用当前页面背景；外部纹理提交成功后才推进呈现版本。
+    pub fn publish_canvas_layer(&mut self, owner: &CanvasOwnerKey) -> Result<(), RenderError> {
+        if !self.canvas_bindings.contains(owner) || self.snapshot_ref().is_none() {
+            return Err(RenderError::InvalidCanvas("retired GPU canvas".into()));
+        }
+        self.software_fallback.snapshot_revision = self.snapshot_revision().checked_add(1)
+            .ok_or_else(|| RenderError::InvalidCanvas("GPU revision overflow".into()))?;
+        Ok(())
+    }
+
     pub(super) fn commit_retained_page_frame(
         &mut self,
         frame: RenderFrame,
@@ -464,6 +474,15 @@ impl SkiaRenderer {
         frame: CanvasFrame,
     ) -> Result<PreparedPageFrame<'_>, RenderError> {
         self.prepare_owned_canvas_draw_with(owner, frame, CanvasService::prepare_owned_node_update)
+    }
+
+    /// 提交页面 WebGL 颜色缓冲区，只允许当前帧随附的位图，不查找其他画布。
+    pub fn prepare_owned_canvas_webgl_draw(
+        &mut self,
+        owner: &CanvasOwnerKey,
+        frame: CanvasFrame,
+    ) -> Result<PreparedPageFrame<'_>, RenderError> {
+        self.prepare_owned_canvas_draw_with(owner, frame, CanvasService::prepare_owned_webgl_update)
     }
 
     fn prepare_owned_canvas_draw_with(

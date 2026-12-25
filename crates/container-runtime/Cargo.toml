@@ -22,6 +22,8 @@ restricted-showcase = []
 # This opt-in feature links the actual rquickjs provider and validates it when
 # a QuickJS session is requested.
 quickjs-native = ["dep:container-engine-quickjs", "container-engine-quickjs/quickjs-native"]
+native-webgl = ["quickjs-native", "container-engine-quickjs/native-webgl"]
+compiled-wasm = ["native-webgl", "container-engine-quickjs/compiled-wasm"]
 quickjs-native-android = [
     "quickjs-native",
     "container-engine-quickjs/quickjs-native-android",

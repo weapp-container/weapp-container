@@ -48,3 +48,17 @@ debug = 1
 # exhausts the browser host stack while loading normal bundled page modules.
 [profile.dev.package.rquickjs-sys]
 opt-level = 2
+
+# The optional compiler runs synchronously on the first WXWebAssembly load.
+# Optimize its hot passes without disabling debugging in the simulator itself.
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+
+[profile.dev.package.wasmtime-environ]
+opt-level = 2
+
+[profile.dev.package.wasmparser]
+opt-level = 2
