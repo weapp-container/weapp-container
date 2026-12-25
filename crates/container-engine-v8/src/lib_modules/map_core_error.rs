@@ -13,15 +13,22 @@ fn map_core_error(error: container_core::EngineError) -> EngineError {
 }
 
 #[cfg(feature = "v8-native")]
-fn initialize_v8_platform() {
-    use std::sync::Once;
+fn initialize_v8_platform() -> &'static v8::SharedRef<v8::Platform> {
+    use std::sync::OnceLock;
 
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
+    static PLATFORM: OnceLock<v8::SharedRef<v8::Platform>> = OnceLock::new();
+    PLATFORM.get_or_init(|| {
+        // 仅在显式开启模拟器 opt-in 开关时启用 Wasm eager TurboFan 编译，默认不改动全局 V8 编译策略。
+        if std::env::var_os("WEAPP_CONTAINER_V8_WASM_TIER").as_deref()
+            == Some(std::ffi::OsStr::new("eager"))
+        {
+            v8::V8::set_flags_from_string("--no-liftoff --no-wasm-lazy-compilation");
+        }
         let platform = v8::new_default_platform(0, false).make_shared();
-        v8::V8::initialize_platform(platform);
+        v8::V8::initialize_platform(platform.clone());
         v8::V8::initialize();
-    });
+        platform
+    })
 }
 
 #[cfg(feature = "v8-native")]
@@ -91,6 +98,7 @@ impl NativeV8 {
             buffer_urls: Box::new(buffer_urls),
             terminal_resources,
             route_rewrite: std::rc::Rc::new(container_core::RouteRewriteSlot::default()),
+            wasm_assets: Box::default(),
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
             webgl: Box::default(),
             _owner: std::marker::PhantomData,
@@ -100,6 +108,7 @@ impl NativeV8 {
         native.install_log_manager()?;
         native.install_buffer_url_callback()?;
         native.install_route_rewrite_callback()?;
+        native.install_wasm_asset_callback()?;
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
         native.install_native_webgl()?;
         // The registration globals must exist before the first generated
@@ -225,6 +234,64 @@ impl NativeV8 {
             ))
         } else {
             Ok(())
+        }
+    }
+
+    fn install_wasm_asset_callback(&mut self) -> Option<()> {
+        let pointer = self.wasm_assets.as_ref()
+            as *const std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>>;
+        let mut isolate = self.isolate.lock();
+        v8::scope!(let scope, &mut *isolate);
+        let context = v8::Local::new(scope, &self.context);
+        v8::scope_with_context!(let scope, scope, context);
+        let external = v8::External::new(scope, pointer.cast_mut().cast());
+        let function = v8::Function::builder(Self::wasm_asset_callback)
+            .data(external.into())
+            .build(scope)?;
+        let key = v8::String::new(scope, "__container_native_wasm_asset")?;
+        context
+            .global(scope)
+            .define_own_property(
+                scope,
+                key.into(),
+                function.into(),
+                v8::PropertyAttribute::DONT_ENUM,
+            )?
+            .then_some(())
+    }
+
+    fn wasm_asset_callback(
+        scope: &mut v8::PinScope,
+        arguments: v8::FunctionCallbackArguments,
+        mut result: v8::ReturnValue,
+    ) {
+        let Ok(external) = v8::Local::<v8::External>::try_from(arguments.data()) else {
+            result.set(v8::null(scope).into());
+            return;
+        };
+        let arg = arguments.get(0);
+        if !arg.is_string() {
+            result.set(v8::null(scope).into());
+            return;
+        }
+        let Some(path) = arg.to_string(scope) else {
+            result.set(v8::null(scope).into());
+            return;
+        };
+        let path = path.to_rust_string_lossy(scope);
+        let key = path.strip_prefix('/').unwrap_or(&path);
+        let assets = unsafe {
+            &*(external.value()
+                as *const std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>>)
+        };
+        let bytes = assets.borrow().get(key).cloned();
+        match bytes {
+            Some(bytes) => {
+                let store = v8::ArrayBuffer::new_backing_store_from_vec(bytes).make_shared();
+                let ab = v8::ArrayBuffer::with_backing_store(scope, &store);
+                result.set(ab.into());
+            }
+            None => result.set(v8::null(scope).into()),
         }
     }
 

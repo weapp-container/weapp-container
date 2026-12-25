@@ -296,7 +296,20 @@ impl container_core::JsEngine for V8Engine {
         }
         #[cfg(feature = "v8-native")]
         if let Some(native) = &mut self.native {
-            native.isolate.lock().perform_microtask_checkpoint();
+            {
+                let platform = initialize_v8_platform();
+                let mut isolate = native.isolate.lock();
+                // 排空 V8 前台任务队列（例如 WebAssembly 异步编译/实例化及 JIT 分层编译完成回调）。
+                while v8::Platform::pump_message_loop(platform, &isolate, false) {}
+                isolate.perform_microtask_checkpoint();
+                let mut pumped = false;
+                while v8::Platform::pump_message_loop(platform, &isolate, false) {
+                    pumped = true;
+                }
+                if pumped {
+                    isolate.perform_microtask_checkpoint();
+                }
+            }
             let result = native.flush_unhandled_rejections();
             if result
                 .as_ref()

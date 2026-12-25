@@ -39,7 +39,7 @@ pub(super) struct Composite {
 }
 
 impl Composite {
-    fn new(gl: &Context) -> Result<Self, String> {
+    pub(super) fn new(gl: &Context) -> Result<Self, String> {
         unsafe {
             let program = gl.create_program()?;
             let result = (|| {

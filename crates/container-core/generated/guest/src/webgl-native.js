@@ -5,6 +5,8 @@
 	delete globalThis.__container_host_encode;
 	const __container_open_native_gl = (function() {
 		const Bytes = Uint8Array;
+		const BufCtor = ArrayBuffer;
+		const ViewCtor = DataView;
 		const parse = JSON.parse;
 		const MapCtor = WeakMap;
 		const NativeMap = Map;
@@ -37,7 +39,28 @@
 			const host = __container_native_webgl(presentation.context, presentation.layer, !!premultiplied);
 			if (!host) return null;
 			const invoke = host.invoke;
+			const invokeBin = host.invokeBin;
 			const push = __container_canvas_intrinsics.append;
+			let cmdBuf = new BufCtor(65536);
+			let cmdView = new ViewCtor(cmdBuf);
+			function ensureCmd(needed) {
+				if (needed <= cmdBuf.byteLength) return true;
+				if (needed > 262144) return false;
+				let next = cmdBuf.byteLength;
+				while (next < needed) next *= 2;
+				if (next > 262144) next = 262144;
+				const grown = new BufCtor(next);
+				new Bytes(grown).set(new Bytes(cmdBuf));
+				cmdBuf = grown;
+				cmdView = new ViewCtor(cmdBuf);
+				return true;
+			}
+			function writeU64(off, value) {
+				const lo = value >>> 0;
+				const hi = (value - lo) / 4294967296 >>> 0;
+				cmdView.setUint32(off, lo, true);
+				cmdView.setUint32(off + 4, hi, true);
+			}
 			const handles = new MapCtor(), records = new MapCtor();
 			const sources = new MapCtor();
 			const uploadedBuffers = new NativeMap();
@@ -101,7 +124,7 @@
 						return {
 							id: buf.id,
 							version: buf.version,
-							upload: null
+							upload: -1
 						};
 					}
 					const slot = upload(buf.data);
@@ -112,48 +135,25 @@
 						upload: slot
 					};
 				}
-				const attributes = [], uniforms = [], textures = [];
-				for (let i = 0; i < state.linked.attributes.length; i++) {
-					const input = state.linked.attributes[i];
-					const a = state.attribs[input.location];
-					let ref = null;
-					if (a.enabled) {
-						ref = bufferRef(a.buffer);
-						if (!ref) return false;
-					}
-					push(attributes, {
-						name: input.name,
-						location: input.location,
-						buffer: ref,
-						size: a.size,
-						type: a.type,
-						normalized: a.normalized,
-						stride: a.stride,
-						offset: a.offset,
-						divisor: a.divisor || 0,
-						value: a.value
-					});
-				}
+				const attrCount = state.linked.attributes.length;
+				const uniformCount = state.linked.uniforms.length;
+				const textures = [];
 				let units = 0;
-				for (let i = 0; i < state.linked.uniforms.length; i++) {
+				let uniformFloats = 0;
+				for (let i = 0; i < uniformCount; i++) {
 					const input = state.linked.uniforms[i];
-					const { data, unit } = state.uniforms[input.name];
-					push(uniforms, {
-						name: input.name,
-						type: input.type,
-						data,
-						unit
-					});
-					if (input.type !== "sampler2D" || units & 1 << unit) continue;
-					units |= 1 << unit;
-					const bound = state.textures[unit];
+					const entry = state.uniforms[input.name];
+					uniformFloats += entry.data.length;
+					if (input.type !== "sampler2D" || units & 1 << entry.unit) continue;
+					units |= 1 << entry.unit;
+					const bound = state.textures[entry.unit];
 					const isFloat = bound?.type === 5126;
 					const complete = __webgl_texture_complete(bound) && (!isFloat || bound.minFilter === 9728 && bound.magFilter === 9728);
 					const texture = complete ? bound : black;
 					const floatTex = texture.type === 5126;
 					const cached = mapGet(uploadedTextures, texture.id);
 					const ready = cached && cached.allocVersion === texture.allocVersion && cached.dataVersion === texture.dataVersion;
-					let uploadSlot = null;
+					let uploadSlot = -1;
 					if (!ready) {
 						uploadSlot = upload(texture.data);
 						push(pendingTextures, [
@@ -163,7 +163,7 @@
 						]);
 					}
 					push(textures, {
-						unit,
+						unit: entry.unit,
 						id: texture.id,
 						allocVersion: texture.allocVersion,
 						dataVersion: texture.dataVersion,
@@ -182,38 +182,182 @@
 				if (index) {
 					const ref = bufferRef(index.buffer);
 					if (!ref) return false;
-					indexRef = {
-						buffer: ref,
-						offset: index.offset,
-						type: index.type
-					};
+					indexRef = ref;
 				}
-				const ok = invoke(__receiver_snapshot_json({
-					op: "draw",
-					program: state.linked.id,
-					depthRange: state.depthRange,
-					mode: state.mode,
-					first: state.first,
-					count: state.count,
-					instances,
-					indices: indexRef,
-					viewport: state.viewport,
-					scissor: state.scissorEnabled ? state.scissor : null,
-					colorMask: state.colorMask,
-					depthFunc: state.depthFunc,
-					depthMask: state.depthMask,
-					cullFace: state.cullEnabled ? state.cullFace : null,
-					frontFace: state.frontFace,
-					blend: state.blendEnabled ? [
-						state.blendSrcRgb,
-						state.blendDstRgb,
-						state.blendSrcA,
-						state.blendDstA
-					] : null,
-					attributes,
-					uniforms,
-					textures
-				}), buffers);
+				const attrRefs = [];
+				for (let i = 0; i < attrCount; i++) {
+					const input = state.linked.attributes[i];
+					const a = state.attribs[input.location];
+					let ref = null;
+					if (a.enabled) {
+						ref = bufferRef(a.buffer);
+						if (!ref) return false;
+					}
+					push(attrRefs, [
+						input.location,
+						a,
+						ref
+					]);
+				}
+				const estimated = 160 + attrCount * 40 + textures.length * 56 + uniformCount * 4 + uniformFloats * 4;
+				if (!ensureCmd(estimated)) return false;
+				let o = 0;
+				cmdView.setUint8(o++, 87);
+				cmdView.setUint8(o++, 1);
+				cmdView.setUint8(o++, 2);
+				cmdView.setUint8(o++, 0);
+				cmdView.setUint32(o, state.linked.id, true);
+				o += 4;
+				cmdView.setUint32(o, state.mode, true);
+				o += 4;
+				cmdView.setInt32(o, state.first, true);
+				o += 4;
+				cmdView.setInt32(o, state.count, true);
+				o += 4;
+				cmdView.setInt32(o, instances, true);
+				o += 4;
+				cmdView.setFloat64(o, state.depthRange[0], true);
+				o += 8;
+				cmdView.setFloat64(o, state.depthRange[1], true);
+				o += 8;
+				cmdView.setInt32(o, state.viewport[0], true);
+				o += 4;
+				cmdView.setInt32(o, state.viewport[1], true);
+				o += 4;
+				cmdView.setInt32(o, state.viewport[2], true);
+				o += 4;
+				cmdView.setInt32(o, state.viewport[3], true);
+				o += 4;
+				const flags = (indexRef ? 1 : 0) | (state.scissorEnabled ? 2 : 0) | (state.depthFunc != null ? 4 : 0) | (state.depthMask ? 8 : 0) | (state.cullEnabled ? 16 : 0) | (state.blendEnabled ? 32 : 0);
+				const cm = state.colorMask;
+				const cmBits = (cm[0] ? 1 : 0) | (cm[1] ? 2 : 0) | (cm[2] ? 4 : 0) | (cm[3] ? 8 : 0);
+				cmdView.setUint8(o++, flags);
+				cmdView.setUint8(o++, cmBits);
+				cmdView.setUint8(o++, attrCount);
+				cmdView.setUint8(o++, textures.length);
+				cmdView.setUint16(o, uniformCount, true);
+				o += 2;
+				cmdView.setUint16(o, 0, true);
+				o += 2;
+				cmdView.setUint32(o, state.frontFace, true);
+				o += 4;
+				if (indexRef) {
+					cmdView.setUint32(o, indexRef.id, true);
+					o += 4;
+					writeU64(o, indexRef.version);
+					o += 8;
+					cmdView.setInt32(o, indexRef.upload, true);
+					o += 4;
+					cmdView.setInt32(o, index.offset, true);
+					o += 4;
+					cmdView.setUint32(o, index.type, true);
+					o += 4;
+				}
+				if (state.scissorEnabled) {
+					cmdView.setInt32(o, state.scissor[0], true);
+					o += 4;
+					cmdView.setInt32(o, state.scissor[1], true);
+					o += 4;
+					cmdView.setInt32(o, state.scissor[2], true);
+					o += 4;
+					cmdView.setInt32(o, state.scissor[3], true);
+					o += 4;
+				}
+				if (state.depthFunc != null) {
+					cmdView.setUint32(o, state.depthFunc, true);
+					o += 4;
+				}
+				if (state.cullEnabled) {
+					cmdView.setUint32(o, state.cullFace, true);
+					o += 4;
+				}
+				if (state.blendEnabled) {
+					cmdView.setUint32(o, state.blendSrcRgb, true);
+					o += 4;
+					cmdView.setUint32(o, state.blendDstRgb, true);
+					o += 4;
+					cmdView.setUint32(o, state.blendSrcA, true);
+					o += 4;
+					cmdView.setUint32(o, state.blendDstA, true);
+					o += 4;
+				}
+				for (let i = 0; i < attrCount; i++) {
+					const [location, a, ref] = attrRefs[i];
+					cmdView.setUint32(o, location, true);
+					o += 4;
+					cmdView.setUint8(o++, ref ? 1 : 0);
+					cmdView.setUint8(o++, a.size);
+					cmdView.setUint8(o++, a.normalized ? 1 : 0);
+					cmdView.setUint8(o++, 0);
+					cmdView.setUint32(o, a.type, true);
+					o += 4;
+					cmdView.setInt32(o, a.stride, true);
+					o += 4;
+					cmdView.setInt32(o, a.offset, true);
+					o += 4;
+					cmdView.setUint32(o, a.divisor || 0, true);
+					o += 4;
+					if (ref) {
+						cmdView.setUint32(o, ref.id, true);
+						o += 4;
+						writeU64(o, ref.version);
+						o += 8;
+						cmdView.setInt32(o, ref.upload, true);
+						o += 4;
+					} else {
+						cmdView.setFloat32(o, a.value[0], true);
+						o += 4;
+						cmdView.setFloat32(o, a.value[1], true);
+						o += 4;
+						cmdView.setFloat32(o, a.value[2], true);
+						o += 4;
+						cmdView.setFloat32(o, a.value[3], true);
+						o += 4;
+					}
+				}
+				for (let i = 0; i < textures.length; i++) {
+					const t = textures[i];
+					cmdView.setUint32(o, t.unit, true);
+					o += 4;
+					cmdView.setUint32(o, t.id, true);
+					o += 4;
+					writeU64(o, t.allocVersion);
+					o += 8;
+					writeU64(o, t.dataVersion);
+					o += 8;
+					cmdView.setInt32(o, t.upload, true);
+					o += 4;
+					cmdView.setUint8(o++, t.float ? 1 : 0);
+					cmdView.setUint8(o++, 0);
+					cmdView.setUint8(o++, 0);
+					cmdView.setUint8(o++, 0);
+					cmdView.setInt32(o, t.width, true);
+					o += 4;
+					cmdView.setInt32(o, t.height, true);
+					o += 4;
+					cmdView.setUint32(o, t.min, true);
+					o += 4;
+					cmdView.setUint32(o, t.mag, true);
+					o += 4;
+					cmdView.setUint32(o, t.wrapS, true);
+					o += 4;
+					cmdView.setUint32(o, t.wrapT, true);
+					o += 4;
+				}
+				for (let i = 0; i < uniformCount; i++) {
+					const input = state.linked.uniforms[i];
+					const { data, unit } = state.uniforms[input.name];
+					const len = data.length;
+					cmdView.setUint16(o, len, true);
+					o += 2;
+					cmdView.setUint8(o++, unit);
+					cmdView.setUint8(o++, 0);
+					for (let j = 0; j < len; j++) {
+						cmdView.setFloat32(o, data[j], true);
+						o += 4;
+					}
+				}
+				const ok = invokeBin(cmdBuf, o, buffers);
 				if (ok) {
 					for (let i = 0; i < pendingBuffers.length; i++) mapSet(uploadedBuffers, pendingBuffers[i][0], pendingBuffers[i][1]);
 					for (let i = 0; i < pendingTextures.length; i++) {
@@ -277,15 +421,42 @@
 					}), []);
 				},
 				clear(mask, color, depth, depthMask, colorMask, scissor) {
-					return invoke(__receiver_snapshot_json({
-						op: "clear",
-						mask,
-						color,
-						depth,
-						depthMask,
-						colorMask,
-						scissor
-					}), []);
+					let o = 0;
+					cmdView.setUint8(o++, 87);
+					cmdView.setUint8(o++, 1);
+					cmdView.setUint8(o++, 1);
+					cmdView.setUint8(o++, 0);
+					cmdView.setUint32(o, mask >>> 0, true);
+					o += 4;
+					cmdView.setFloat32(o, color[0], true);
+					o += 4;
+					cmdView.setFloat32(o, color[1], true);
+					o += 4;
+					cmdView.setFloat32(o, color[2], true);
+					o += 4;
+					cmdView.setFloat32(o, color[3], true);
+					o += 4;
+					cmdView.setFloat32(o, depth, true);
+					o += 4;
+					cmdView.setUint8(o++, depthMask ? 1 : 0);
+					cmdView.setUint8(o++, colorMask[0] ? 1 : 0);
+					cmdView.setUint8(o++, colorMask[1] ? 1 : 0);
+					cmdView.setUint8(o++, colorMask[2] ? 1 : 0);
+					cmdView.setUint8(o++, colorMask[3] ? 1 : 0);
+					cmdView.setUint8(o++, scissor ? 1 : 0);
+					cmdView.setUint16(o, 0, true);
+					o += 2;
+					if (scissor) {
+						cmdView.setInt32(o, scissor[0], true);
+						o += 4;
+						cmdView.setInt32(o, scissor[1], true);
+						o += 4;
+						cmdView.setInt32(o, scissor[2], true);
+						o += 4;
+						cmdView.setInt32(o, scissor[3], true);
+						o += 4;
+					}
+					return invokeBin(cmdBuf, o, []);
 				},
 				read() {
 					const bytes = invoke("{\"op\":\"read\"}", []);

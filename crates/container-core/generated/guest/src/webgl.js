@@ -1229,7 +1229,23 @@
 					fail(gl.OUT_OF_MEMORY);
 					return;
 				}
-				buf.data = new Uint8Array(bytes);
+				if (native && buf.data && buf.data.byteLength === bytes) buf.data.fill(0);
+				else buf.data = new Uint8Array(bytes);
+				buf.version += 1;
+				return;
+			}
+			if (native && (data instanceof ArrayBuffer || ArrayBuffer.isView(data))) {
+				const src = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+				if (src.byteLength > 16777216) {
+					fail(gl.OUT_OF_MEMORY);
+					return;
+				}
+				if (buf.data && buf.data.byteLength === src.byteLength) buf.data.set(src);
+				else {
+					const owned = new Uint8Array(src.byteLength);
+					owned.set(src);
+					buf.data = owned;
+				}
 				buf.version += 1;
 				return;
 			}

@@ -145,6 +145,10 @@ pub(super) struct Surface {
 
 impl Surface {
     pub(super) fn new() -> Result<Self, String> {
+        Self::new_with_options(false)
+    }
+
+    pub(super) fn new_with_options(prewarm_composite: bool) -> Result<Self, String> {
         let context = Context::new()?;
         let _guard = context.current()?;
         let gl = load_gl()?;
@@ -171,6 +175,15 @@ impl Surface {
                 Some(depth),
             );
             check(&gl)?;
+            let composite = if prewarm_composite {
+                let comp = composite::Composite::new(&gl)?;
+                gl.use_program(None);
+                gl.bind_vertex_array(Some(vao));
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+                Some(comp)
+            } else {
+                None
+            };
             let mut surface = Self {
                 gl,
                 renderer,
@@ -180,7 +193,7 @@ impl Surface {
                 vao,
                 framebuffer,
                 color,
-                composite: None,
+                composite,
                 depth,
                 size: (0, 0),
             };

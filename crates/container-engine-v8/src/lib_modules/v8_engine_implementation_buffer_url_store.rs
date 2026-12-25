@@ -14,6 +14,14 @@ impl V8Engine {
         layers.compose_webgl(context, size, background, revision, rect, capture)
     }
 
+    /// 仅在 App 初始化阶段安装宿主已验证的包内 WASM，不映射用户文件系统。
+    #[cfg(feature = "v8-native")]
+    pub fn set_wasm_assets(&self, assets: std::collections::BTreeMap<String, Vec<u8>>) {
+        if let Some(native) = self.native.as_ref() {
+            *native.wasm_assets.borrow_mut() = assets;
+        }
+    }
+
     pub fn buffer_url_store(&self) -> Option<std::sync::Arc<container_core::BufferUrlStore>> {
         #[cfg(feature = "v8-native")]
         {
