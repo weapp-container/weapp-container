@@ -676,7 +676,7 @@ Page({
                 if f.session.accepted_page_observation().unwrap().snapshot.is_none() {
                     // 外部纹理只在显式截图时读回，不允许把旧 CPU 图像作为当前帧。
                     assert_eq!(kind, "webgl");
-                    assert_eq!(engine, EngineKind::Quickjs);
+                    assert!(matches!(engine, EngineKind::Quickjs | EngineKind::V8));
                     assert_eq!(std::env::var("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref(), Ok("1"));
                     assert!(node.image.is_none());
                 } else {
@@ -1544,4 +1544,82 @@ Page({
     assert_eq!(info["p2bl"], json!([0, 0, 0, 255]));
     assert_eq!(info["p2tr"], json!([0, 255, 0, 255]));
     assert_eq!(info["err"], 0);
+}
+
+#[cfg(all(target_os = "macos", feature = "v8-native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL, v8-native-webgl, and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_v8_hardware_vtf_vbo_and_native_wasm() {
+    let mut f = Fixture::with_page(
+        EngineKind::V8,
+        false,
+        PageRenderMode::Raster,
+        r#"
+Page({
+  selectCanvasNode(){
+    // Minimal valid wasm module exporting add(i32, i32) -> i32
+    const wasmBytes = new Uint8Array([
+      0x00,0x61,0x73,0x6d,0x01,0x00,0x00,0x00,
+      0x01,0x07,0x01,0x60,0x02,0x7f,0x7f,0x01,0x7f,
+      0x03,0x02,0x01,0x00,
+      0x07,0x07,0x01,0x03,0x61,0x64,0x64,0x00,0x00,
+      0x0a,0x09,0x01,0x07,0x00,0x20,0x00,0x20,0x01,0x6a,0x0b
+    ]);
+    const mod = new WXWebAssembly.Module(wasmBytes);
+    const inst = new WXWebAssembly.Instance(mod);
+    const sum = inst.exports.add(20, 22);
+    const nativeWasm = WXWebAssembly.Instance === WebAssembly.Instance;
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const g=node.getContext('webgl',{depth:false});
+      const ext=g.getExtension('OES_texture_float');
+      const vtfUnits=g.getParameter(g.MAX_VERTEX_TEXTURE_IMAGE_UNITS);
+      const p=g.createProgram();
+      function shader(type,src){const sh=g.createShader(type);g.shaderSource(sh,src);g.compileShader(sh);return sh;}
+      const v=shader(g.VERTEX_SHADER,
+        'attribute vec2 a; uniform sampler2D uBones; void main(){ vec4 b=texture2D(uBones, vec2(0.5,0.5)); gl_Position=vec4(a+b.xy,0.0,1.0); }');
+      const frag=shader(g.FRAGMENT_SHADER,
+        'precision mediump float; void main(){ gl_FragColor=vec4(1.0,0.0,0.0,1.0); }');
+      g.attachShader(p,v);g.attachShader(p,frag);g.linkProgram(p);g.useProgram(p);
+      const loc=g.getAttribLocation(p,'a');
+      const vbo=g.createBuffer();
+      g.bindBuffer(g.ARRAY_BUFFER,vbo);
+      g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1, 0,-1, -1,0]),g.STATIC_DRAW);
+      g.vertexAttribPointer(loc,2,g.FLOAT,false,0,0);g.enableVertexAttribArray(loc);
+      g.activeTexture(g.TEXTURE1);
+      const tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,tex);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,1,1,0,g.RGBA,g.FLOAT,new Float32Array([0,0,0,1]));
+      g.uniform1i(g.getUniformLocation(p,'uBones'),1);
+      g.clearColor(0,0,1,1);g.clear(g.COLOR_BUFFER_BIT);
+      g.drawArrays(g.TRIANGLES,0,3);
+      const p1=new Uint8Array(4);g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,p1);
+      g.texSubImage2D(g.TEXTURE_2D,0,0,0,1,1,g.RGBA,g.FLOAT,new Float32Array([1,1,0,1]));
+      g.clear(g.COLOR_BUFFER_BIT);
+      g.drawArrays(g.TRIANGLES,0,3);
+      const p2=new Uint8Array(4);g.readPixels(2,2,1,1,g.RGBA,g.UNSIGNED_BYTE,p2);
+      this.canvasSelection={driver:g.getParameter(g.RENDERER),ext:!!ext,vtfUnits,sum,nativeWasm,p1:Array.from(p1),p2:Array.from(p2),err:g.getError()};
+    }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+  }
+});
+"#,
+        r#"<canvas id="gpu" type="webgl" width="4" height="4" style="width:4px;height:4px"/>"#,
+    );
+    f.render();
+    f.call("selectCanvasNode", json!([]));
+    let info = f.call("inspectCanvasNode", json!([]));
+    eprintln!("V8 GPU + WASM page: {info}");
+    assert_ne!(info["driver"], "software-canvas");
+    assert_eq!(info["ext"], true);
+    assert!(info["vtfUnits"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(info["sum"], 42);
+    assert_eq!(info["nativeWasm"], true);
+    assert_eq!(info["p1"], json!([255, 0, 0, 255]));
+    assert_eq!(info["p2"], json!([255, 0, 0, 255]));
+    assert_eq!(info["err"], 0);
+    let shot = f.snapshot();
+    assert_eq!(pixel(&shot, 0, 3), [0, 0, 255, 255]);
+    assert_eq!(pixel(&shot, 2, 1), [255, 0, 0, 255]);
 }

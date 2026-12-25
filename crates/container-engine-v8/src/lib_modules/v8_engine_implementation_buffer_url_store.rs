@@ -1,4 +1,19 @@
 impl V8Engine {
+    /// 只由已经验证接收者、页面与结点代次的宿主调用。画布纹理不会跨运行域共享。
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    pub fn compose_webgl(
+        &self,
+        context: u64,
+        size: [u32; 2],
+        background: &[u8],
+        revision: u64,
+        rect: [f32; 4],
+        capture: bool,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let layers = &self.native.as_ref().ok_or("retired WebGL layer")?.webgl.layers;
+        layers.compose_webgl(context, size, background, revision, rect, capture)
+    }
+
     pub fn buffer_url_store(&self) -> Option<std::sync::Arc<container_core::BufferUrlStore>> {
         #[cfg(feature = "v8-native")]
         {

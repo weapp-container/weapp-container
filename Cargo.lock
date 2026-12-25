@@ -5440,7 +5440,9 @@ dependencies = [
 name = "weapp-container-core"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "getrandom 0.4.4",
+ "glow",
  "libc",
  "ryu-js",
  "serde",
@@ -5451,10 +5453,7 @@ dependencies = [
 name = "weapp-container-engine-quickjs"
 version = "0.1.0"
 dependencies = [
- "base64",
- "glow",
  "rquickjs",
- "serde",
  "serde_json",
  "wasmtime",
  "weapp-container-core",

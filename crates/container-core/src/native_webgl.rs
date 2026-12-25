@@ -1,0 +1,269 @@
+//! Explicit, local-only native WebGL 1 backend shared by QuickJS and V8 engines.
+//! Each JS canvas retains its own native closure, not an application-controlled
+//! object ID or a shared context.
+mod draw;
+mod packet;
+mod surface;
+
+use base64::prelude::{Engine as _, BASE64_STANDARD};
+use glow::HasContext;
+use packet::{Clear, Command, Draw};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    rc::{Rc, Weak},
+};
+
+/// 最多允许同一运行域同时存活的原生 WebGL 上下文数量。
+pub const MAX_LIVE_CONTEXTS: usize = 4;
+
+/// 同一运行域内的原生 WebGL 图层弱引用注册表，仅用于已验证页面的本地合成。
+#[derive(Clone, Default)]
+pub struct Layers(Rc<RefCell<BTreeMap<u64, Weak<RefCell<Canvas>>>>>);
+
+impl Layers {
+    /// 注册一个页面级 GPU 合成画布图层。
+    pub fn register(&self, id: u64, canvas: &Rc<RefCell<Canvas>>) {
+        let mut registry = self.0.borrow_mut();
+        registry.retain(|_, weak| weak.strong_count() > 0);
+        registry.insert(id, Rc::downgrade(canvas));
+    }
+
+    /// 合成指定上下文的 WebGL 图层到页面背景上，按需返回 RGBA 像素快照。
+    pub fn compose_webgl(
+        &self,
+        context: u64,
+        size: [u32; 2],
+        background: &[u8],
+        revision: u64,
+        rect: [f32; 4],
+        capture: bool,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let layer = self
+            .0
+            .borrow()
+            .get(&context)
+            .and_then(Weak::upgrade)
+            .ok_or("retired WebGL layer")?;
+        let mut c = layer.try_borrow_mut().map_err(|_| "WebGL layer busy")?;
+        let _guard = c.surface.current()?;
+        if !capture || c.background != Some(revision) {
+            let premultiplied = c.premultiplied;
+            c.surface
+                .compose(size[0], size[1], background, revision, rect, premultiplied)?;
+            c.background = Some(revision);
+            c.composites += 1;
+        }
+        if capture {
+            let pixels = c.surface.read_composite()?;
+            c.captures += 1;
+            Ok(Some(pixels))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+/// 单个画布私有的原生 OpenGL 4.1 上下文与绘制管线状态。
+pub struct Canvas {
+    surface: surface::Surface,
+    pipeline: draw::Pipeline,
+    live: Rc<Cell<usize>>,
+    trace: bool,
+    draws: u64,
+    reads: u64,
+    composites: u64,
+    captures: u64,
+    background: Option<u64>,
+    premultiplied: bool,
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        self.live.set(self.live.get() - 1);
+        if let Ok(_guard) = self.surface.current() {
+            self.pipeline.dispose(&self.surface.gl);
+        }
+        if self.trace {
+            let s = &self.pipeline.stats;
+            eprintln!(
+                "native-webgl: draws={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={}",
+                self.draws,
+                self.reads,
+                self.composites,
+                self.captures,
+                s.vbo_uploads,
+                s.vbo_reuses,
+                s.tex_uploads,
+                s.tex_sub_uploads,
+                s.tex_reuses
+            );
+        }
+    }
+}
+
+/// 原生 WebGL 单条命令执行结果。
+pub enum Reply {
+    Ok,
+    Pixels(Vec<u8>),
+    Shader(Result<serde_json::Value, String>),
+}
+
+impl Canvas {
+    /// 创建一个新的原生 WebGL 画布实例，受运行域并发上下文配额约束。
+    pub fn open(live: &Rc<Cell<usize>>, trace: bool, premultiplied: bool) -> Result<Self, String> {
+        if live.get() >= MAX_LIVE_CONTEXTS {
+            return Err("live native WebGL context limit reached".into());
+        }
+        let surface = surface::Surface::new()?;
+        live.set(live.get() + 1);
+        Ok(Self {
+            surface,
+            pipeline: draw::Pipeline::new(),
+            live: live.clone(),
+            trace,
+            draws: 0,
+            reads: 0,
+            composites: 0,
+            captures: 0,
+            background: None,
+            premultiplied,
+        })
+    }
+
+    /// 返回实际硬件渲染器名称。
+    pub fn renderer(&self) -> &str {
+        &self.surface.renderer
+    }
+
+    /// 返回硬件支持的顶点纹理单元数（上限钳制为 8）。
+    pub fn max_vertex_texture_units(&self) -> u32 {
+        self.surface.max_vertex_texture_units
+    }
+
+    /// 返回硬件支持的最大纹理尺寸（上限钳制为 4096）。
+    pub fn max_texture_size(&self) -> u32 {
+        self.surface.max_texture_size
+    }
+
+    /// 校验并同步执行一条原生 WebGL JSON 命令与关联的二进制缓冲列表。
+    pub fn execute(&mut self, json: &str, buffers: &[&[u8]]) -> Result<Reply, String> {
+        if json.len() > 256 * 1024 {
+            return Err("command budget exceeded".into());
+        }
+        let cmd: Command = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let _guard = self.surface.current()?;
+        match cmd {
+            Command::Resize { width, height } => self.surface.resize(width, height)?,
+            Command::Clear(clear) => {
+                if !clear.valid() {
+                    return Err("invalid clear".into());
+                }
+                draw::clear(&self.surface.gl, &clear)?;
+            }
+            Command::Compile { vertex, source } => {
+                return Ok(Reply::Shader(draw::compile(
+                    &self.surface.gl,
+                    vertex,
+                    &source,
+                )))
+            }
+            Command::Link {
+                vertex,
+                fragment,
+                bindings,
+            } => {
+                return Ok(Reply::Shader(self.pipeline.link(
+                    &self.surface.gl,
+                    &vertex,
+                    &fragment,
+                    bindings,
+                )))
+            }
+            Command::Delete { program } => self.pipeline.delete(&self.surface.gl, program),
+            Command::DeleteBuffer { id } => self.pipeline.delete_buffer(&self.surface.gl, id),
+            Command::DeleteTexture { id } => self.pipeline.delete_texture(&self.surface.gl, id),
+            Command::Finish => unsafe { self.surface.gl.finish() },
+            Command::Flush => unsafe { self.surface.gl.flush() },
+            Command::Read => {
+                let bytes = self.surface.read()?;
+                self.reads += 1;
+                return Ok(Reply::Pixels(bytes));
+            }
+            Command::Draw(command) => {
+                let mut bytes = 0usize;
+                for buffer in buffers {
+                    bytes = bytes.saturating_add(buffer.len());
+                    if bytes > 32 * 1024 * 1024 {
+                        return Err("upload budget exceeded".into());
+                    }
+                }
+                command.validate(buffers, &self.pipeline)?;
+                self.pipeline.draw(&self.surface.gl, &command, buffers)?;
+                self.draws += 1;
+                if self.trace && self.draws == 1 {
+                    eprintln!(
+                        "native-webgl: renderer={} first_draw={} instances={} upload_bytes={} depth={}",
+                        self.surface.renderer,
+                        command.count,
+                        command.instances,
+                        bytes,
+                        command.depth_func.is_some()
+                    );
+                }
+            }
+        }
+        Ok(Reply::Ok)
+    }
+}
+
+/// 将 RGBA 像素切片（按需反预乘）编码为 Base64 字符串，供位图回放路径使用。
+pub fn encode_rgba_base64(
+    pixels: &[u8],
+    premultiplied: bool,
+    offset: usize,
+    length: usize,
+) -> Result<String, &'static str> {
+    if length > 4 * 1024 * 1024 || !length.is_multiple_of(4) {
+        return Err("invalid native bitmap range");
+    }
+    let bytes = offset
+        .checked_add(length)
+        .and_then(|end| pixels.get(offset..end))
+        .ok_or("invalid native bitmap range")?;
+    if premultiplied
+        && bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] != 255 && p[3] != 0)
+    {
+        let mut straight = bytes.to_vec();
+        for p in straight.as_chunks_mut::<4>().0 {
+            let a = u32::from(p[3]);
+            if a > 0 && a < 255 {
+                for c in &mut p[..3] {
+                    *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+                }
+            }
+        }
+        return Ok(BASE64_STANDARD.encode(straight));
+    }
+    Ok(BASE64_STANDARD.encode(bytes))
+}
+
+/// 检查是否显式启用原生 WebGL GPU 加速。
+pub fn env_gpu_enabled() -> bool {
+    std::env::var_os("WEAPP_CONTAINER_WEBGL_GPU").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+/// 检查是否启用原生 WebGL 诊断日志输出。
+pub fn env_trace_enabled() -> bool {
+    std::env::var_os("WEAPP_CONTAINER_WEBGL_TRACE").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+/// 检查是否启用原生 WebGL 页面 GPU 图层合成。
+pub fn env_composite_enabled() -> bool {
+    std::env::var_os("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+}

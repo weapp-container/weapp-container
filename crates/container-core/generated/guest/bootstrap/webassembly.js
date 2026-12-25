@@ -2331,7 +2331,10 @@
 			const force = !!(options && options.force);
 			const existing = root.WebAssembly;
 			const keep = !force && existing && typeof existing.Module === "function" && typeof existing.Instance === "function";
-			if (keep) return existing;
+			if (keep) {
+				if (!root.WXWebAssembly) root.WXWebAssembly = createWx(existing);
+				return existing;
+			}
 			const api = createApi();
 			root.WebAssembly = api;
 			root.WXWebAssembly = createWx(api);
