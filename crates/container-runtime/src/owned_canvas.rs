@@ -697,9 +697,7 @@ impl Session {
         let gpu = payload.get("gpuLayer") == Some(&Value::Bool(true));
         #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
         let gpu = false;
-        let (width, height, stride, format);
-        let retired_page;
-        if gpu {
+        let (width, height, stride, format, retired_page) = if gpu {
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
             {
                 if !typed_node || declaration.node_kind != Some("webgl") {
@@ -713,15 +711,15 @@ impl Session {
                         .map(|v| v as u32)
                         .ok_or_else(|| BridgeError::invalid("invalid GPU extent"))
                 };
-                width = dimension("width")?;
-                height = dimension("height")?;
-                stride = width * 4;
-                format = String::from("rgba8-premultiplied");
+                let width = dimension("width")?;
+                let height = dimension("height")?;
+                let stride = width * 4;
+                let format = String::from("rgba8-premultiplied");
                 self.submit_gpu_layer(context_id, key)?;
-                retired_page = None;
+                (width, height, stride, format, None)
             }
             #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
-            unreachable!();
+            unreachable!()
         } else {
             let frame =
                 CanvasFrame::from_payload(&payload, frame_id, None).map_err(render_bridge_error)?;
@@ -737,14 +735,14 @@ impl Session {
             let snapshot = prepared.owned_canvas_snapshot().ok_or_else(|| {
                 BridgeError::invalid("owned Canvas candidate omitted its snapshot")
             })?;
-            (width, height, stride, format) = (
+            (
                 snapshot.width,
                 snapshot.height,
                 snapshot.stride,
                 snapshot.format.clone(),
-            );
-            retired_page = Some(prepared.accept());
-        }
+                Some(prepared.accept()),
+            )
+        };
         self.canvas_frame_sequence = frame_id;
         self.record_last_frame_input(provenance);
         self.carry_canvas_repaint_authority(authority, previous_target);
