@@ -108,6 +108,8 @@ function __container_capability(name) {
   const canonical = raw.indexOf(".") < 0 && raw !== "getCurrentPages" ? "wx." + raw : raw;
   return __container_capabilities[raw]
     || __container_capabilities[canonical]
+    || (raw === "createOffscreenCanvas.object.type" || raw === "wx.createOffscreenCanvas.object.type"
+      ? (__container_capabilities["wx.createOffscreenCanvas"] || "unsupported") : null)
     || (canonical === "wx.innerAudioContext" ? (__container_capabilities["wx.createInnerAudioContext"] || "unsupported") : null)
     || (canonical === "wx.audioContext" ? (__container_capabilities["wx.createAudioContext"] || "unsupported") : null)
     || (canonical === "wx.cameraContext" ? (__container_capabilities["wx.createCameraContext"] || "unsupported") : null)

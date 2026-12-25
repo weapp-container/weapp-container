@@ -688,7 +688,12 @@ impl Session {
     /// pixels from the same passive backend peek. Does not initialize Skia or
     /// infer that a retained frame is the current route's presented document.
     pub fn accepted_page_observation(&self) -> Option<AcceptedPageObservation<'_>> {
-        AcceptedPageObservation::from_renderer(self.skia_backend.renderer.peek()?)
+        let observation = AcceptedPageObservation::from_renderer(self.skia_backend.renderer.peek()?)?;
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if self.has_gpu_layer() {
+            return Some(AcceptedPageObservation {snapshot:None,..observation});
+        }
+        Some(observation)
     }
 
     /// Observe configuration/allocation without creating a page object, raster
@@ -735,6 +740,10 @@ impl Session {
     /// frame mode preserves its on-demand software diagnostic behavior; passive
     /// accepted-page observations only borrow already materialized pixels.
     pub fn render_snapshot(&self) -> Option<RenderSnapshot> {
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if self.has_gpu_layer() {
+            return self.capture_gpu_layer();
+        }
         self.skia_backend
             .renderer
             .peek()

@@ -13,6 +13,21 @@
 
 `web::DevRasterWebSession` 是一个独立的、明确的库入口，用于在单个运行时中实现有票软件的 Raster HTTP/SSE/ACK/input 功能。实验性示例 `serve_dev_raster` 拥有独立的端口和清理机制。它不启用正常 CLI，不将旧版 HTML 附加到二进制帧 v2，也不提供浏览器/GPU 验收。详见 [严格协议、限制和生命周期](../../docs/dev-raster-http.md)。
 
+## macOS 原生 WebGL 1（实验性）
+
+仅用于本地可信小程序包。使用 macOS 系统 OpenGL 4.1 加速上下文，着色器会交给系统驱动编译。构建与运行均须显式启用：
+
+```bash
+cargo build --locked -p container-simulator --no-default-features --features native-webgl
+WEAPP_CONTAINER_WEBGL_GPU=1 WEAPP_CONTAINER_WEBGL_TRACE=1 target/debug/weapp-simulator run --pack <包目录> --route <页面路由> --script <时钟脚本.jsonl>
+```
+
+`WEAPP_CONTAINER_WEBGL_TRACE=1` 在标准错误输出实际设备、首次提交的顶点数、实例数、上传字节、深度开关，以及画布销毁时的绘制和读回次数。页面 `gl.getParameter(gl.RENDERER)` 返回硬件名称或 `software-canvas`。该开关只改变 QuickJS 页面 WebGL 1 绘制，页面合成仍通过原有 RGBA 读回管线；报告中的页面 `renderer` 不是 WebGL 设备名。普通提交不等待 GPU，像素读回会同步。
+
+支持三角图元、实例化、索引、深度、混合、剪裁、级别 0 纹理及受限 GLSL ES 1.00 转换。每个运行域最多四个同时存活的硬件上下文，每个上下文最多 32 个活动程序；绘图缓冲上限 2048×2048。不支持用户帧缓冲、模板测试和任意 GLSL 控制流。未开启、无加速设备、超出上下文数量或请求模板时在创建阶段回退软件。已经创建的硬件上下文不会在绘制失败时切换到另一份软件缓冲。V8、小游戏、WebGL 2 和其他平台仍走原路径。
+
+硬件验收：`WEAPP_CONTAINER_WEBGL_GPU=1 cargo test --locked -p weapp-container-runtime --features native-webgl --test canvas_owned_page native_webgl_hardware -- --ignored --nocapture`。关闭加速时取消设置 `WEAPP_CONTAINER_WEBGL_GPU`。
+
 <a id="browser-runtime-preparation-for-embedding"></a>
 ## 浏览器运行时嵌入准备
 

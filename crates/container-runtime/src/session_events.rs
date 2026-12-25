@@ -201,6 +201,33 @@ impl Session {
         self.prepare_engine_environment()?;
         #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
         self.install_host_services_bridge()?;
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if let Some(engine) = self.quickjs_engine.as_ref().filter(|_| {
+            std::env::var_os("WEAPP_CONTAINER_NATIVE_WASM").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        }) {
+            let mut modules = BTreeMap::new();
+            let mut total = 0;
+            for asset in self
+                .manifest
+                .assets
+                .iter()
+                .filter(|a| a.path.ends_with(".wasm"))
+            {
+                let bytes =
+                    lookup_render_blob(&self.render_blobs, &format!("sha256:{}", asset.sha256))?;
+                total += bytes.len();
+                if bytes.len() > 4 * 1024 * 1024
+                    || total > 16 * 1024 * 1024
+                    || bytes.len() as u64 != asset.size
+                    || container_ir::hex_digest(bytes) != asset.sha256
+                {
+                    return Err(BridgeError::invalid("invalid package WASM size or digest"));
+                }
+                modules.insert(asset.path.clone(), bytes.to_vec());
+            }
+            engine.set_wasm_assets(modules);
+        }
         if self.manifest.is_game() && self.engine_provider_available() {
             self.call_engine(
                 CallTarget::Global {

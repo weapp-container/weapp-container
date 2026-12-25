@@ -193,6 +193,14 @@
 				height: details.height
 			};
 			let ctx;
+			let selected;
+			function schedule(flush) {
+				if (dirty.length >= MAX_PENDING) throw fail("dirty Canvas budget exceeded", "ERR_RESOURCE_LIMIT");
+				push(dirty, {
+					owner: captured,
+					flush
+				});
+			}
 			function resize(axis, value) {
 				const number = Number(value);
 				if (!Number.isInteger(number) || number < 0 || number > 16384) throw new RangeError("invalid Canvas " + axis);
@@ -212,23 +220,36 @@
 				set height(value) {
 					resize("height", value);
 				},
-				getContext: function(kind) {
-					if (kind !== "2d" || !live(captured)) return null;
-					if (!ctx) {
-						const registration = context(canvasId, receiver, details.generation);
-						ctx = __container_canvas_context_impl(canvasId, size, registration, function(flush) {
-							if (dirty.length >= MAX_PENDING) throw fail("dirty Canvas budget exceeded", "ERR_RESOURCE_LIMIT");
-							push(dirty, {
-								owner: captured,
-								flush
-							});
-						});
+				getContext: function(kind, attributes) {
+					if (!live(captured)) return null;
+					if (kind === "experimental-webgl") kind = "webgl";
+					if (kind === "experimental-webgl2") kind = "webgl2";
+					const declared = details.kind || "2d";
+					if (kind !== declared && !(declared === "webgl" && kind === "webgl2")) return null;
+					if (ctx) return selected === kind ? ctx : null;
+					if (kind !== "2d" && attributes && attributes.failIfMajorPerformanceCaveat) return null;
+					const registration = context(canvasId, receiver, details.generation);
+					if (kind === "2d") {
+						ctx = __container_canvas_context_impl(canvasId, size, registration, schedule);
 						__host_define(ctx, "canvas", {
 							__proto__: null,
 							value: canvas,
 							enumerable: true
 						});
+					} else {
+						const presentation = {
+							id: canvasId,
+							context: registration.id,
+							layer: details.gpuLayer === true,
+							size,
+							schedule,
+							submit: function(frame) {
+								draw(registration, frame);
+							}
+						};
+						ctx = kind === "webgl2" ? __container_create_webgl2_context(canvas, attributes, presentation) : __container_create_webgl_context(canvas, presentation, false, attributes);
 					}
+					selected = kind;
 					return ctx;
 				}
 			};
@@ -266,6 +287,7 @@
 			if (context.generation !== undefined) {
 				put(request.options, "width", options.width);
 				put(request.options, "height", options.height);
+				if (__receiver_value(options, "gpuLayer") === true) put(request.options, "gpuLayer", true);
 				if (options.bitmaps) put(request.options, "bitmaps", options.bitmaps);
 			}
 			if (count >= MAX_PENDING) throw fail("owned canvas callback budget exceeded", "ERR_RESOURCE_LIMIT");
@@ -286,6 +308,7 @@
 				reject,
 				callback,
 				owner: context.owner,
+				node: context.generation !== undefined,
 				settle
 			});
 			count += 1;
@@ -337,7 +360,7 @@
 			if (error != null) {
 				const failure = parse(__receiver_snapshot_json(error));
 				record.reject(failure);
-				if (record.settle && alive && failure.code !== "ERR_CANCELLED") __container_report_error(failure);
+				if (record.node && alive && failure.code !== "ERR_CANCELLED") __container_report_error(failure);
 			} else if (!alive) record.reject(fail("owned canvas receiver was retired before delivery"));
 			else {
 				const result = parse(__receiver_snapshot_json(__receiver_value(payload, "result")));

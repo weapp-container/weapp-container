@@ -32,6 +32,21 @@ software Raster HTTP/SSE/ACK/input on one original runtime. The experimental
 normal CLI, attach legacy HTML to binary frame v2, or provide browser/GPU
 acceptance. See the [strict wire, limits and lifecycle](../../docs/dev-raster-http.en.md).
 
+## Native WebGL 1 on macOS (experimental)
+
+Use only with trusted local packs. Shaders are compiled by the system driver in an accelerated OpenGL 4.1 context. Both build and runtime opt-in are required:
+
+```bash
+cargo build --locked -p container-simulator --no-default-features --features native-webgl
+WEAPP_CONTAINER_WEBGL_GPU=1 WEAPP_CONTAINER_WEBGL_TRACE=1 target/debug/weapp-simulator run --pack <pack> --route <page> --script <clock.jsonl>
+```
+
+The optional trace on stderr records the actual device, first draw, instance and upload counts, depth state and final draw/readback counters. Check `gl.getParameter(gl.RENDERER)` for the device or `software-canvas`. The page `renderer` report still describes composition, not the WebGL device. Submission does not wait for GPU completion; transferring the frame to the existing page compositor uses synchronous RGBA readback.
+
+This is a QuickJS page WebGL 1 subset: triangles, instancing, indices, depth, blending, scissor, level-zero textures and restricted GLSL ES 1.00 translation. No user framebuffers, stencil test or arbitrary shader control flow. Limits: four live native contexts per realm, 32 live programs per context, 2048×2048 drawing buffer. Unset `WEAPP_CONTAINER_WEBGL_GPU` to disable. Unavailable hardware, context exhaustion and stencil requests select software at creation. Draw errors never switch backing stores. Games, WebGL 2, V8 and other platforms retain their existing paths.
+
+Hardware check: `WEAPP_CONTAINER_WEBGL_GPU=1 cargo test --locked -p weapp-container-runtime --features native-webgl --test canvas_owned_page native_webgl_hardware -- --ignored --nocapture`.
+
 <a id="浏览器运行时嵌入准备"></a>
 ## Browser runtime preparation for embedding
 
