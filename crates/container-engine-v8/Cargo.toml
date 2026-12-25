@@ -21,6 +21,7 @@ conformance-observation = ["container-core/conformance-observation"]
 # the stub implementation: a native build either exposes V8 or fails at
 # build/initialization time.
 v8-native = ["dep:v8"]
+native-webgl = ["v8-native", "container-core/native-webgl"]
 
 view-batch-diagnostics = ["container-core/view-batch-diagnostics"]
 android-view-atrace = ["view-batch-diagnostics", "container-core/android-view-atrace"]

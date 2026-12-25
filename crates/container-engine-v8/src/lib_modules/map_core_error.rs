@@ -91,6 +91,8 @@ impl NativeV8 {
             buffer_urls: Box::new(buffer_urls),
             terminal_resources,
             route_rewrite: std::rc::Rc::new(container_core::RouteRewriteSlot::default()),
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            webgl: Box::default(),
             _owner: std::marker::PhantomData,
         };
         native.install_api_delivery_callback()?;
@@ -98,6 +100,8 @@ impl NativeV8 {
         native.install_log_manager()?;
         native.install_buffer_url_callback()?;
         native.install_route_rewrite_callback()?;
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        native.install_native_webgl()?;
         // The registration globals must exist before the first generated
         // app/page module is evaluated. This is a deterministic script with
         // no host callbacks, so a failure indicates a broken provider setup.
@@ -317,6 +321,15 @@ impl NativeV8 {
             return;
         };
         result.set_bool(journal.append_json(&text.to_rust_string_lossy(scope)));
+    }
+
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    fn install_native_webgl(&mut self) -> Option<()> {
+        let mut isolate = self.isolate.lock();
+        v8::scope!(let scope, &mut *isolate);
+        let context = v8::Local::new(scope, &self.context);
+        v8::scope_with_context!(let scope, scope, context);
+        self.webgl.install(scope, context)
     }
 
     fn install_buffer_url_callback(&mut self) -> Option<()> {

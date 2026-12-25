@@ -10,9 +10,16 @@ pub(super) struct GpuLayer {
 
 impl Session {
     pub(super) fn gpu_layer_rect(&self, owner: &CanvasOwnerKey) -> Option<[f32; 4]> {
+        let supported_engine = match self.config.engine {
+            EngineKind::Quickjs => true,
+            #[cfg(feature = "v8-native")]
+            EngineKind::V8 => true,
+            #[cfg(not(feature = "v8-native"))]
+            EngineKind::V8 => false,
+        };
         if self.page_render_mode() != PageRenderMode::Raster
             || self.dev_raster_presentation_required()
-            || self.config.engine != EngineKind::Quickjs
+            || !supported_engine
             || !self.has_current_skia_scene()
             || self.app_service.pages().current()?.id.0 != owner.page_id
         {
@@ -95,18 +102,37 @@ impl Session {
             .renderer_if_initialized()
             .and_then(SkiaRenderer::snapshot_ref)
             .ok_or_else(|| cancelled("missing page underlay"))?;
-        self.quickjs_engine
-            .as_ref()
-            .ok_or_else(|| cancelled("retired GPU engine"))?
-            .compose_webgl(
-                id,
-                [base.width, base.height],
-                &base.pixels,
-                revision,
-                rect,
-                capture,
-            )
-            .map_err(BridgeError::invalid)
+        match self.config.engine {
+            EngineKind::Quickjs => self
+                .quickjs_engine
+                .as_ref()
+                .ok_or_else(|| cancelled("retired GPU engine"))?
+                .compose_webgl(
+                    id,
+                    [base.width, base.height],
+                    &base.pixels,
+                    revision,
+                    rect,
+                    capture,
+                )
+                .map_err(BridgeError::invalid),
+            #[cfg(feature = "v8-native")]
+            EngineKind::V8 => self
+                .v8_engine
+                .as_ref()
+                .ok_or_else(|| cancelled("retired GPU engine"))?
+                .compose_webgl(
+                    id,
+                    [base.width, base.height],
+                    &base.pixels,
+                    revision,
+                    rect,
+                    capture,
+                )
+                .map_err(BridgeError::invalid),
+            #[cfg(not(feature = "v8-native"))]
+            EngineKind::V8 => Err(cancelled("unsupported GPU engine")),
+        }
     }
     pub(super) fn submit_gpu_layer(
         &mut self,

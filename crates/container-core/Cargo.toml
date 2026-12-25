@@ -29,6 +29,12 @@ conformance-observation = []
 view-batch-diagnostics = ["dep:libc"]
 # Android markers additionally require the platform tracing service to enable them.
 android-view-atrace = ["view-batch-diagnostics"]
+# Explicit macOS-only native WebGL 1 backend shared by QuickJS and V8 engines.
+native-webgl = ["dep:glow", "dep:base64"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+glow = { version = "0.18", optional = true }
+base64 = { version = "0.23", optional = true }
 
 [target.'cfg(any(target_os = "android", target_os = "linux", target_os = "macos", target_os = "ios"))'.dependencies]
 libc = { version = "=0.2.191", optional = true }

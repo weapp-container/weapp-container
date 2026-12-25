@@ -18,6 +18,8 @@ use std::time::Instant as TurnSchedulerInstant;
 
 mod view;
 pub use view::V8ViewEngine;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+mod native_webgl;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineMode {

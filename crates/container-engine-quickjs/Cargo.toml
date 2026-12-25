@@ -18,7 +18,7 @@ stub = []
 testing = ["quickjs-native"]
 conformance-observation = ["container-core/conformance-observation"]
 quickjs-native = ["dep:rquickjs"]
-native-webgl = ["quickjs-native", "dep:glow", "dep:serde", "dep:base64"]
+native-webgl = ["quickjs-native", "container-core/native-webgl"]
 compiled-wasm = ["native-webgl", "dep:wasmtime"]
 # Android triples have no bundled rquickjs-sys bindings. Require the NDK
 # sysroot and bindgen explicitly instead of using a desktop ABI layout.
@@ -42,9 +42,6 @@ rquickjs = { version = "0.15.0", default-features = false, features = ["std", "l
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wasmtime = { version = "52.0.1", optional = true, default-features = false, features = ["cranelift", "runtime", "std"] }
-glow = { version = "0.18", optional = true }
-serde = { workspace = true, optional = true }
-base64 = { version = "0.23", optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 web-time = "1.1.0"

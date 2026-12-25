@@ -33,6 +33,8 @@ pub use engine_terminal_resources::EngineTerminalResources;
 mod engine_execution;
 pub use engine_execution::{EngineExecutionBudget, EngineTurnGuard};
 mod buffer_urls;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+pub mod native_webgl;
 #[cfg(feature = "conformance-observation")]
 mod conformance_observation;
 mod host_environment;

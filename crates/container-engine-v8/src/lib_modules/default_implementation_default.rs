@@ -62,6 +62,8 @@ struct NativeV8 {
     buffer_urls: Box<std::sync::Arc<container_core::BufferUrlStore>>,
     terminal_resources: std::sync::Arc<container_core::EngineTerminalResources>,
     route_rewrite: std::rc::Rc<container_core::RouteRewriteSlot>,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    webgl: Box<native_webgl::Host>,
     _owner: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
