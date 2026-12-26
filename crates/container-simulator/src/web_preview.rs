@@ -441,6 +441,11 @@ impl WebSurfaceHandle {
         );
         requests
     }
+    pub fn has_preview_owner(&self) -> Result<bool, String> {
+        let shared = self.shared.lock().map_err(|_| "Web surface unavailable")?;
+        Ok(shared.preview.owner.is_some())
+    }
+
     pub fn preview_transfer_required(&self, request: &PreviewRequest) -> Result<bool, String> {
         let shared = self.shared.lock().map_err(|_| "Web surface unavailable")?;
         if shared.preview.sse_binding_enabled {

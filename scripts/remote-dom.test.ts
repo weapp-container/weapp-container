@@ -346,6 +346,29 @@ test('a delayed transport callback keeps its captured request revision and never
   assert.deepEqual(h.remote.fence({ logicalWidth: 420 }).preview, { clientId: 'tab-one', epoch: '1' })
 })
 
+test('retired geometry requires a fresh presentation even without a render revision change', async t => {
+  const h = harness(t)
+  await h.connect()
+  const presenter = h.surfaces[0], previous = presenter.current
+  const geometry = () => presenter.onGeometry({ version: '1.0', key: presenter.current.key, epoch: '2', nodes: [] })
+  h.failures.set('view.geometry', { code: 'ERR_CANCELLED', message: 'browser geometry awaits presentation' })
+  h.held.set('view.presented', [])
+  await assert.rejects(geometry(), /awaits presentation/)
+  await tick()
+  assert.equal(previous.inputEnabled, false)
+  assert.notEqual(presenter.current, previous)
+  assert.equal(h.held.get('view.presented').length, 1)
+  assert.notEqual(presenter.current.inputEnabled, true)
+  h.held.get('view.presented').shift()()
+  await tick(); await tick()
+  assert.equal(presenter.current.inputEnabled, true)
+  await assert.rejects(geometry(), /awaits presentation/)
+  await tick()
+  assert.equal(presenter.current.inputEnabled, false)
+  assert.equal(h.bridge.filter(value => value.op === 'view.prepare').length, 2, 'persistent rejection cannot spin')
+  assert.equal(h.bridge.some(value => value.op === 'view.events'), false)
+})
+
 test('lease loss freezes input; reconnect waits for a new epoch and fresh presentation', async t => {
   const h = harness(t)
   await h.connect()

@@ -68,6 +68,7 @@ let __container_capabilities = {
   "wx.shareAppMessage": "partial", "wx.shareTimeline": "partial",
   "wx.setStorage": "partial", "wx.setStorageSync": "partial",
   "wx.batchSetStorage": "partial", "wx.batchSetStorageSync": "partial",
+  "wx.batchGetStorage": "partial", "wx.batchGetStorageSync": "partial",
   "wx.getStorage": "partial", "wx.getStorageSync": "full",
   "wx.getStorageInfo": "full", "wx.getStorageInfoSync": "full",
   "wx.removeStorage": "full", "wx.removeStorageSync": "full",

@@ -211,8 +211,14 @@ test('a long-lived serve provider cannot block a completed app generation', t =>
   assert.equal(f.receipts().filter(row => row.kind === 'success').length, 1)
 })
 
-test('public compiler setup prebuilds npm, recovers consumed initial END, and closes resources', async t => {
+test('public compiler setup builds declared workers, prebuilds npm, recovers initial END, and closes resources', async t => {
   const f = fixture(t)
+  mkdirSync(resolve(f.project, 'src/jobs/sync'), { recursive: true })
+  writeFileSync(resolve(f.project, 'project.config.json'), '{"srcMiniprogramRoot":"src"}')
+  writeFileSync(resolve(f.project, 'src/app.json'), '{"workers":{"path":"jobs/"}}')
+  writeFileSync(resolve(f.project, 'src/jobs/echo.js'), 'worker.onMessage(v => worker.postMessage(v))')
+  writeFileSync(resolve(f.project, 'src/jobs/sync/index.ts'), 'worker.postMessage(1)')
+  writeFileSync(resolve(f.project, 'src/jobs/sync/type.d.ts'), 'declare const worker: unknown')
   f.watcher.off('event', f.controller.event)
   const abort = new AbortController()
   const calls = []
@@ -227,6 +233,7 @@ test('public compiler setup prebuilds npm, recovers consumed initial END, and cl
       assert.equal(options.cliPlatform, 'weapp')
       assert.equal(options.outputRoot, f.outputRoot)
       assert.equal(options.inlineConfig.weapp.hmr.runtime, 'classic')
+      assert.deepEqual(options.inlineConfig.weapp.worker.entry, ['echo.js', 'sync/index.ts'])
       assert.equal(options.inlineConfig.build.outDir, f.outputRoot)
       const { ignored, ...backendOptions } = options.inlineConfig.server.watch
       assert.deepEqual(backendOptions, resolveWatchBackend().options)

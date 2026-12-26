@@ -1,20 +1,162 @@
 import { computedAnimationBaseline, stageAnimationStyles } from './dom-animation-sample.mjs'
 import { DOM_BASE_CSS, DomPointerContacts, aborted, buttonInteractions, buttonOnPath, cancelled, clone, fail, record, restoreDomTextControlState, scalar, truth, unsupported, attr } from './dom-presenter-support.mjs'
 
+// A setData publication replaces the sandbox. Seed the next instance with
+// the previous *computed* values, then let the browser apply the new cascade,
+// delays and easing only after the geometry transaction has been accepted.
+// No rule text, custom properties or leased resources cross document owners.
+function transitionStarts(elements, plan, previous, view) {
+  if (!previous || !plan.transitions) return;
+  const starts = [];
+  let all;
+  for (const [id, element] of elements) {
+    const snapshot = previous.get(id), old = snapshot?.source;
+    if (!old?.isConnected || element.nodeType !== 1 || old.localName !== element.localName
+        || old.id !== element.id || old.hidden || element.hidden) continue;
+    const node = plan.allElements.get(id), before = snapshot.owner;
+    if (before.documentId !== node.ownership.documentId || before.componentScope !== node.ownership.componentScope
+        || before.eventOwner !== node.ownership.eventOwner || before.slotOwner !== node.ownership.slotOwner) continue;
+    const next = view.getComputedStyle(element);
+    if (next.transitionProperty === 'none' || next.display === 'none'
+        || ![next.transitionDuration, next.transitionDelay].some(list => list.split(',').some(time => parseFloat(time) > 0))) continue;
+    const prior = old.ownerDocument.defaultView.getComputedStyle(old);
+    if (prior.display === 'none') continue;
+    const list = next.transitionProperty.split(',').map(name => name.trim());
+    const names = list.includes('all') ? (all ??= new Set([...plan.properties, ...previous.properties])) : list;
+    let start;
+    for (const name of names) {
+      const key = name === 'background' ? 'background-color' : name;
+      if (/^(?:--|(?:-webkit-)?(?:animation|transition)|display$|visibility$|pointer-events$|content$|cursor$|all$|none$)/i.test(key)) continue;
+      const value = prior.getPropertyValue(key);
+      if (!value || value === next.getPropertyValue(key) || /(?:url|image-set)\s*\(/i.test(value)) continue;
+      (start ??= []).push([key, value]);
+    }
+    if (start) starts.push({ element, start, style: element.getAttribute('style') });
+  }
+  // Read all values before writing any: a parent's temporary width or color
+  // must not affect its children's target values or force per-node layouts.
+  for (const { element, start } of starts) {
+    element.style.setProperty('transition-property', 'none', 'important');
+    for (const [name, value] of start) element.style.setProperty(name, value, 'important');
+  }
+  return starts;
+}
+
+// Press feedback belongs to one interactive iframe, never to the evaluated
+// document. Several contacts can hold the same ancestor at once.
+function hoverFeedback() {
+  const active = new Map(), presses = new Map();
+  function reset(state) {
+    clearTimeout(state.timer);
+    if (state.shown) {
+      if (state.original === null) state.element.removeAttribute('class');
+      else state.element.setAttribute('class', state.original);
+    }
+    active.delete(state.element);
+  }
+  function start(element, hover) {
+    const state = { element, original: element.getAttribute('class'), count: 0, shown: false, stay: hover.stay };
+    active.set(element, state);
+    const show = () => {
+      for (const name of hover.classes) element.classList.add(name);
+      state.shown = true;
+    };
+    if (hover.start) state.timer = setTimeout(show, hover.start);
+    else show();
+    return state;
+  }
+  function end(pointerId, cancel) {
+    const press = presses.get(pointerId);
+    if (!press) return;
+    presses.delete(pointerId);
+    for (const state of press.targets) {
+      if (--state.count) continue;
+      if (cancel || !state.shown || !state.stay) reset(state);
+      else state.timer = setTimeout(() => reset(state), state.stay);
+    }
+  }
+  return {
+    down(event, path, nativeNodes, plan) {
+      if (event.button !== 0) return;
+      let press;
+      for (const element of path) {
+        const hover = plan.allElements.get(nativeNodes.get(element))?.hover;
+        if (!hover) continue;
+        if (hover.classes.length) {
+          if (!press) {
+            press = { x: event.clientX, y: event.clientY, targets: [] };
+            presses.set(event.pointerId, press);
+          }
+          const state = active.get(element) ?? start(element, hover);
+          if (state.shown) clearTimeout(state.timer);
+          state.count++; press.targets.push(state);
+        }
+        if (hover.stop) break;
+      }
+    },
+    move(event) {
+      const press = presses.get(event.pointerId);
+      if (press && (Math.abs(event.clientX - press.x) > 10 || Math.abs(event.clientY - press.y) > 10)) end(event.pointerId, true);
+    },
+    end,
+    clear() { presses.clear(); for (const state of active.values()) reset(state); },
+  };
+}
+
+// Some WKWebViews suppress even the embedding realm's listeners when the
+// child sandbox disables scripts. Probe before mounting any application data.
+const listenerModeHosts = new WeakSet();
+const viewportScroll = Symbol('viewport scroll');
+const surfaceDocument = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src blob: data: http: https:; media-src blob:;"></head><body></body></html>`;
+
+function deliversEvents(document) {
+  let received = false;
+  const mark = () => { received = true; };
+  const probe = new Event('weapp-listener-probe');
+  document.addEventListener(probe.type, mark);
+  try { document.dispatchEvent(probe); }
+  finally { document.removeEventListener(probe.type, mark); }
+  return received;
+}
+
+async function openSurface(container, viewport, signal) {
+  const owner = container.ownerDocument;
+  let listenerMode = listenerModeHosts.has(owner);
+  for (;;) {
+    const iframe = owner.createElement('iframe');
+    // Only this fixed, CSP-locked srcdoc may use listener mode. Never navigate
+    // it to an app URL or interpolate markup into the document.
+    iframe.setAttribute('sandbox', listenerMode ? 'allow-same-origin allow-scripts' : 'allow-same-origin');
+    iframe.setAttribute('title', 'Weapp Container DOM surface');
+    iframe.inert = true;
+    iframe.style.cssText = `border:0;width:${viewport.width}px;height:${viewport.height}px;position:absolute;visibility:hidden;pointer-events:none;`;
+    const loaded = Promise.withResolvers();
+    iframe.addEventListener('load', loaded.resolve, { once: true });
+    iframe.addEventListener('error', () => loaded.reject(new Error('DOM surface load failed')), { once: true });
+    iframe.srcdoc = surfaceDocument;
+    container.append(iframe);
+    try {
+      await aborted(loaded.promise, signal);
+      if (!iframe.contentDocument?.body || !iframe.contentWindow?.CSS?.supports) unsupported('same-origin isolated DOM and CSS.supports');
+      if (deliversEvents(iframe.contentDocument)) {
+        if (listenerMode) listenerModeHosts.add(owner);
+        return iframe;
+      }
+      if (listenerMode) unsupported('embedded DOM event delivery');
+    } catch (error) { iframe.remove(); throw error; }
+    iframe.remove();
+    listenerMode = true;
+  }
+}
+
 export async function createBrowserCandidate(container, viewport, signal) {
   if (!record(viewport) || !['width', 'height'].every(key => Number.isFinite(viewport[key]) && viewport[key] > 0 && viewport[key] <= 4096)) fail('invalid logical viewport');
-  const iframe = container.ownerDocument.createElement('iframe');
-  iframe.setAttribute('sandbox', 'allow-same-origin'); iframe.setAttribute('title', 'Weapp Container DOM surface');
-  iframe.inert = true;
-  iframe.style.cssText = `border:0;width:${viewport.width}px;height:${viewport.height}px;position:absolute;visibility:hidden;pointer-events:none;`;
-  const loaded = new Promise((resolve, reject) => { iframe.addEventListener('load', resolve, { once: true }); iframe.addEventListener('error', () => reject(new Error('DOM surface load failed')), { once: true }); });
-  iframe.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src blob: data: http: https:; media-src blob:;"></head><body></body></html>';
-  container.append(iframe);
-  try { await aborted(loaded, signal); } catch (error) { iframe.remove(); throw error; }
+  const iframe = await openSurface(container, viewport, signal);
   const document = iframe.contentDocument, window = iframe.contentWindow;
-  if (!document?.body || !window?.CSS?.supports) { iframe.remove(); unsupported('same-origin isolated DOM and CSS.supports'); }
   const elements = new Map(), nativeNodes = new WeakMap(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
   const population = new AbortController();
+  const hover = hoverFeedback();
+  let transitions;
   let root, plan, disposed = false, activated = false, interactive = false, restoringFocus = false, observer, disposalResult;
   const notifyNativeSurface = () => {
     const CustomEvent = container.ownerDocument?.defaultView?.CustomEvent;
@@ -28,11 +170,14 @@ export async function createBrowserCandidate(container, viewport, signal) {
   };
   signal?.addEventListener('abort', cancelPopulation, { once: true });
   if (signal?.aborted) cancelPopulation();
+  // WebKit suspends RAF in a visibility:hidden iframe. The embedding window
+  // must own both the layout checkpoint and its cancellation before commit.
+  const frameWindow = container.ownerDocument.defaultView;
   const nextFrame = () => new Promise((resolve, reject) => {
     if (population.signal.aborted) { reject(cancelled()); return; }
     let frameId;
-    const cancel = () => { window.cancelAnimationFrame(frameId); population.signal.removeEventListener('abort', cancel); reject(cancelled()); };
-    frameId = window.requestAnimationFrame(() => { population.signal.removeEventListener('abort', cancel); resolve(); });
+    const cancel = () => { frameWindow.cancelAnimationFrame(frameId); population.signal.removeEventListener('abort', cancel); reject(cancelled()); };
+    frameId = frameWindow.requestAnimationFrame(() => { population.signal.removeEventListener('abort', cancel); resolve(); });
     population.signal.addEventListener('abort', cancel, { once: true });
   });
   const candidate = {
@@ -51,7 +196,8 @@ export async function createBrowserCandidate(container, viewport, signal) {
       notifyNativeSurface();
     },
     setInteractive(value) {
-      if (!value) contacts.clear();
+      if (!value) { contacts.clear(); hover.clear(); }
+      if (value) root.removeAttribute('data-wc-preparing');
       interactive = value; iframe.inert = !value; iframe.style.pointerEvents = value ? 'auto' : 'none';
       notifyNativeSurface();
       if (value && candidate.focus) {
@@ -67,8 +213,13 @@ export async function createBrowserCandidate(container, viewport, signal) {
     async populate(value) {
       if (population.signal.aborted || disposed) throw cancelled();
       plan = value;
-      const style = document.createElement('style'); style.textContent = DOM_BASE_CSS + plan.css; document.head.append(style);
-      root = document.createElement('wx-page'); root.setAttribute('data-wc-owner', 'p'); root.setAttribute('data-wc-tag', 'page'); document.body.append(root);
+      // The permit binds exact rectangles. Transform keyframes must not move
+      // the candidate between measurement and the runtime acknowledgement.
+      const style = document.createElement('style');
+      style.textContent = DOM_BASE_CSS + plan.css + 'wx-page[data-wc-preparing],wx-page[data-wc-preparing] *{animation-play-state:paused!important;}';
+      document.head.append(style);
+      root = document.createElement('wx-page'); root.setAttribute('data-wc-owner', 'p'); root.setAttribute('data-wc-tag', 'page');
+      root.setAttribute('data-wc-preparing', ''); document.body.append(root);
       function append(parent, nodes) {
         for (const node of nodes) {
           if (node.kind === 'text') { const text = document.createTextNode(node.value); parent.append(text); elements.set(node.occurrenceId, text); continue; }
@@ -80,12 +231,11 @@ export async function createBrowserCandidate(container, viewport, signal) {
           }
           for (const [name, value] of Object.entries(node.domAttributes)) element.setAttribute(name, value);
           element.style.cssText = node.inlineStyle; element.hidden = truth(attr(node, 'hidden'));
-          if (node.tag === 'text') element.style.userSelect = truth(attr(node, 'selectable')) ? 'text' : 'none';
+          if (node.clickable) element.setAttribute('data-wc-clickable', 'true');
           if (node.tag === 'image') {
-            element.alt = scalar(attr(node, 'alt'), 'alt'); element.style.objectFit = { scaleToFill: 'fill', aspectFit: 'contain', aspectFill: 'cover' }[node.imageMode];
+            element.alt = scalar(attr(node, 'alt'), 'alt');
             if (node.imageUrl) { element.src = node.imageUrl; images.push(element); }
           }
-          if (node.tag === 'scroll-view') { element.style.overflowX = truth(attr(node, 'scroll-x')) ? 'auto' : 'hidden'; element.style.overflowY = truth(attr(node, 'scroll-y')) ? 'auto' : 'hidden'; }
           if (node.textControl) {
             const control = node.textControl;
             if (node.tag === 'input') element.type = control.type;
@@ -127,20 +277,61 @@ export async function createBrowserCandidate(container, viewport, signal) {
       await aborted(document.fonts.ready, population.signal);
       await nextFrame();
     },
-    snapshot() {
+    snapshot({ editorsOnly = false } = {}) {
       const state = new Map();
+      if (!editorsOnly) {
+        state.properties = plan.properties;
+        const scroller = document.scrollingElement;
+        if (scroller) state.set(viewportScroll, { scrollTop: scroller.scrollTop, scrollLeft: scroller.scrollLeft });
+      }
       for (const [id, node] of elements) if (node.nodeType === 1) {
-        const input = ['INPUT', 'TEXTAREA'].includes(node.tagName) ? node : null;
+        const planned = plan.allElements.get(id), control = planned.textControl;
+        if (editorsOnly && !control) continue;
+        const input = control ? node : null;
         const focusable = input ?? (node.tagName === 'BUTTON' ? node : null);
-        const control = plan.allElements.get(id)?.textControl;
-        state.set(id, { scrollTop: node.scrollTop, scrollLeft: node.scrollLeft, value: input?.value, sourceValue: control?.value, controlIdentity: control?.identity,
+        state.set(id, { source: editorsOnly ? undefined : node, owner: planned.ownership,
+          scrollTop: node.scrollTop, scrollLeft: node.scrollLeft, value: input?.value, sourceValue: control?.value, controlIdentity: control?.identity,
+          ...(planned?.canvasIdentity ? { canvas: node, canvasIdentity: planned.canvasIdentity } : {}),
           focus: focusable !== null && document.activeElement === focusable, selectionStart: input?.selectionStart, selectionEnd: input?.selectionEnd, selectionDirection: input?.selectionDirection });
       }
       return state;
     },
+    startTransitions() {
+      if (!transitions) return;
+      for (const { element, style } of transitions) {
+        if (style === null) element.removeAttribute('style');
+        else element.setAttribute('style', style);
+      }
+      transitions = undefined;
+    },
     restore(state) {
+      transitions = transitionStarts(elements, plan, state, window);
+      let canvasPixels = 0;
       for (const [id, element] of elements) if (element.nodeType === 1) {
-        const node = plan.allElements.get(id), old = state?.get(id);
+        const node = plan.allElements.get(id), previous = state?.get(id);
+        // A new button or scroller can reuse a former editor's occurrence.
+        // Do not carry focus or scroll offsets across a control identity change.
+        const old = previous?.controlIdentity === node.textControl?.identity ? previous : undefined;
+        if (node.canvasIdentity) {
+          // A legacy WXML canvas with no intrinsic size paints in layout pixels.
+          // clientWidth/Height ignore CSS transforms, unlike its bounding box.
+          const css = window.getComputedStyle(element);
+          const width = element.hasAttribute('width') || !element.clientWidth ? element.width
+            : Math.round(element.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
+          const height = element.hasAttribute('height') || !element.clientHeight ? element.height
+            : Math.round(element.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom));
+          if (!(width > 0 && height > 0 && width <= 4096 && height <= 4096 && width * height <= 4194304)
+            || (canvasPixels += width * height) > 8388608) fail('canvas bitmap budget exceeded');
+          if (element.width !== width) element.width = width;
+          if (element.height !== height) element.height = height;
+          // The presenter snapshots only the same session/page/generation. Copy
+          // before it retires the predecessor, never merely by public canvas-id.
+          if (old?.canvasIdentity === node.canvasIdentity && old.canvas.width === width && old.canvas.height === height) {
+            const context = element.getContext('2d');
+            if (!context) fail('canvas bitmap restoration unavailable');
+            context.drawImage(old.canvas, 0, 0);
+          }
+        }
         if (node.textControl) {
           const restored = restoreDomTextControlState(node.textControl, old);
           element.value = restored.value;
@@ -149,11 +340,17 @@ export async function createBrowserCandidate(container, viewport, signal) {
         } else if (element.tagName === 'BUTTON' && old?.focus && !element.disabled) candidate.focus = { element };
         // Restore content before offsets: the browser clamps scroll against
         // the current value. A reused occurrence is not an editing identity.
-        const scroll = node.textControl && old?.controlIdentity !== node.textControl.identity ? undefined : old;
         for (const [attribute, property] of [['scroll-top', 'scrollTop'], ['scroll-left', 'scrollLeft']]) {
-          const value = node.tag === 'scroll-view' ? attr(node, attribute) : undefined, offset = value == null ? scroll?.[property] ?? 0 : Number(value);
+          const value = node.tag === 'scroll-view' ? attr(node, attribute) : undefined, offset = value == null ? old?.[property] ?? 0 : Number(value);
           if (!Number.isFinite(offset)) fail('invalid scroll offset'); element[property] = offset;
         }
+      }
+      // Restore after control contents, before measuring the hidden candidate.
+      // Browser layout owns clamping when a page shrinks between renders.
+      const viewportOffset = state?.get(viewportScroll), scroller = document.scrollingElement;
+      if (viewportOffset && scroller) {
+        scroller.scrollTop = viewportOffset.scrollTop;
+        scroller.scrollLeft = viewportOffset.scrollLeft;
       }
     },
     measureViewportScroll() {
@@ -187,9 +384,14 @@ export async function createBrowserCandidate(container, viewport, signal) {
         const listener = event => {
           if (!interactive) { event.stopImmediatePropagation(); if (event.cancelable) event.preventDefault(); return; }
           if (restoringFocus && ['focusin', 'focusout'].includes(native)) return;
+          // Viewport scrolls target the document, not a WXML occurrence.
+          // Refresh client rectangles without inventing an application event.
+          if (native === 'scroll' && event.target === document) { changed?.(); return; }
           if (native === 'keydown' && !['Enter', ' ', 'Spacebar'].includes(event.key)) return;
           if (native === 'pointermove' && !event.buttons && event.pointerType !== 'touch') return;
-          const target = event.composedPath().find(element => nativeNodes.has(element)); if (!target) return;
+          if (type === 'touchend' || type === 'touchcancel') hover.end(event.pointerId, type === 'touchcancel');
+          if (type === 'touchmove') hover.move(event);
+          const path = event.composedPath(), target = path.find(element => nativeNodes.has(element)); if (!target) return;
           const id = nativeNodes.get(target), element = elements.get(id);
           const control = plan.allElements.get(id).textControl;
           if (control?.disabled) { event.stopImmediatePropagation(); if (event.cancelable) event.preventDefault(); return; }
@@ -204,7 +406,10 @@ export async function createBrowserCandidate(container, viewport, signal) {
           // A multiline editor keeps the browser's normal newline behavior.
           if (native === 'keydown' && (event.isComposing || event.keyCode === 229 || !control || control.type === 'textarea')) return;
           const facts = contacts.update(type, event); if (!facts) return;
-          if (native === 'pointerdown') try { target.setPointerCapture(event.pointerId); } catch { /* Detached targets cannot capture; registry is still cleared on freeze. */ }
+          if (native === 'pointerdown') {
+            hover.down(event, path, nativeNodes, plan);
+            try { target.setPointerCapture(event.pointerId); } catch { /* Detached targets cannot capture; registry is still cleared on freeze. */ }
+          }
           const detail = control && ['input', 'focus', 'blur', 'confirm'].includes(type)
             ? { value: element.value, cursor: element.selectionEnd, selectionStart: element.selectionStart, selectionEnd: element.selectionEnd }
             : { x: event.clientX ?? 0, y: event.clientY ?? 0, pointerId: event.pointerId ?? null, value: event.target.value ?? null, scrollTop: element.scrollTop, scrollLeft: element.scrollLeft };
@@ -212,6 +417,14 @@ export async function createBrowserCandidate(container, viewport, signal) {
         };
         document.addEventListener(native, listener, { capture: true, passive: false }); listeners.push([native, listener]);
       }
+      // Transforms do not trigger ResizeObserver. Refresh the accepted
+      // rectangles when CSS settles, including interrupted hover transitions.
+      if (plan.transitions) for (const type of ['transitionend', 'transitioncancel']) {
+        const refresh = () => { if (interactive) changed?.(); };
+        document.addEventListener(type, refresh, true);
+        listeners.push([type, refresh]);
+      }
+      window.addEventListener('blur', hover.clear);
       if (typeof window.ResizeObserver === 'function') {
         observer = new window.ResizeObserver(() => changed?.());
         observer.observe(root); for (const element of elements.values()) if (element.nodeType === 1) observer.observe(element);
@@ -219,7 +432,8 @@ export async function createBrowserCandidate(container, viewport, signal) {
     },
     dispose() {
       if (disposed) return disposalResult ?? []; disposed = true;
-      interactive = false; contacts.clear(); observer?.disconnect(); cancelPopulation();
+      interactive = false; contacts.clear(); hover.clear(); observer?.disconnect(); cancelPopulation();
+      window.removeEventListener('blur', hover.clear);
       signal?.removeEventListener('abort', cancelPopulation);
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
       for (const element of document.querySelectorAll?.('[data-weapp-native-media]') || []) element.__weappNativeDispose?.();

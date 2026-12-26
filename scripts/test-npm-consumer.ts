@@ -52,7 +52,7 @@ try {
       '@weapp-container/vitest': version,
       'vite': '^8.4.1',
       'vitest': '^5.1.2',
-      'weapp-vite': '^7.13.0',
+      'weapp-vite': '7.16.0',
     },
   }, null, 2) + '\n')
 

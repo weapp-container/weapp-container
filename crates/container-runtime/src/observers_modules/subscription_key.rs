@@ -58,9 +58,10 @@ struct RelativeRoot {
     margins: [f64; 4], // top, right, bottom, left
 }
 
-struct ResolvedRoots {
+#[derive(Default)]
+struct ResolvedRoots<Id = usize> {
     relative: Geometry,
-    native_root: Option<usize>,
+    native_root: Option<Id>,
     available: bool,
 }
 
@@ -160,6 +161,7 @@ impl ObserverRegistry {
     fn measure(
         &self,
         frame: Option<&RenderFrame>,
+        browser: Option<&BrowserObservation<'_>>,
         page: Option<PageId>,
         viewport: (f64, f64),
         now_ns: u64,
@@ -183,8 +185,11 @@ impl ObserverRegistry {
         };
         for (key, subscription) in &self.subscriptions {
             let mut next = ObservationState::default();
-            match &subscription.kind {
-                Observation::Media(query) => {
+            match (&subscription.kind, browser) {
+                (Observation::Media(query), _) => {
+                    if viewport.0 == 0.0 || viewport.1 == 0.0 {
+                        continue;
+                    }
                     let matches = query.matches(viewport);
                     if subscription.state.matches != Some(matches) {
                         let mut value = notification(key, json!({"matches":matches}));
@@ -198,10 +203,30 @@ impl ObserverRegistry {
                     }
                     next.matches = Some(matches);
                 }
-                Observation::Intersection(options) => {
-                    let Some(frame) =
-                        frame.filter(|_| subscription.page.is_none() || subscription.page == page)
-                    else {
+                (Observation::Intersection(_), _)
+                    if subscription.page.is_some() && subscription.page != page =>
+                {
+                    continue;
+                }
+                (Observation::Intersection(options), Some(browser)) => {
+                    if !browser.owns(subscription) {
+                        continue;
+                    }
+                    let notifications = result.intersections(subscription);
+                    let start = notifications.len();
+                    match browser.measure(options, subscription, now_ns, |value| {
+                        notifications.push(subscription.intersection_notification(key, value));
+                    }) {
+                        Ok(state) => next = state,
+                        Err(error) => {
+                            notifications.truncate(start);
+                            result.errors.push(error);
+                            continue;
+                        }
+                    }
+                }
+                (Observation::Intersection(options), None) => {
+                    let Some(frame) = frame else {
                         continue;
                     };
                     let targets = match frame.query_scoped(
@@ -230,6 +255,8 @@ impl ObserverRegistry {
                             continue;
                         }
                     };
+                    let notifications = result.intersections(subscription);
+                    let start = notifications.len();
                     let mut failure = None;
                     for target in targets {
                         let index = *indexes
@@ -243,23 +270,9 @@ impl ObserverRegistry {
                                     .event_identity
                                     .clone()
                                     .unwrap_or_else(|| format!("node:{index}:{}", target.id));
-                                let previous = subscription
-                                    .state
-                                    .ratios
-                                    .get(&identity)
-                                    .copied()
-                                    .unwrap_or(options.initial_ratio);
-                                if options.crossed(previous, ratio) {
-                                    let mut value = notification(key, value);
-                                    if let Some((owner, page, _)) =
-                                        &subscription.intersection_identity
-                                    {
-                                        value["ownerToken"] = json!(owner);
-                                        value["pageToken"] = json!(page);
-                                        result.intersection_notifications.push(value);
-                                    } else {
-                                        result.notifications.push(value);
-                                    }
+                                if options.crossed(subscription.state.ratios.get(&identity), ratio) {
+                                    notifications
+                                        .push(subscription.intersection_notification(key, value));
                                 }
                                 next.ratios.insert(identity, ratio);
                             }
@@ -271,12 +284,7 @@ impl ObserverRegistry {
                     }
                     if let Some(error) = failure {
                         // A rejected observation must not advance threshold state.
-                        result.notifications.retain(|value| {
-                            value["observerId"] != key.0 || value["subscriptionId"] != key.1
-                        });
-                        result.intersection_notifications.retain(|value| {
-                            value["observerId"] != key.0 || value["subscriptionId"] != key.1
-                        });
+                        notifications.truncate(start);
                         result.errors.push(error);
                         continue;
                     }
@@ -291,6 +299,27 @@ impl ObserverRegistry {
             }
         }
         result
+    }
+}
+
+impl Measurements {
+    fn intersections(&mut self, subscription: &Subscription) -> &mut Vec<Value> {
+        if subscription.intersection_identity.is_some() {
+            &mut self.intersection_notifications
+        } else {
+            &mut self.notifications
+        }
+    }
+}
+
+impl Subscription {
+    fn intersection_notification(&self, key: &SubscriptionKey, value: Value) -> Value {
+        let mut entry = notification(key, value);
+        if let Some((owner, page, _)) = &self.intersection_identity {
+            entry["ownerToken"] = json!(owner);
+            entry["pageToken"] = json!(page);
+        }
+        entry
     }
 }
 

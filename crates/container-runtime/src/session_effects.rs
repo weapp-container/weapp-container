@@ -374,6 +374,9 @@ impl Session {
                                         "native engine synchronous API call is missing name",
                                     )
                                 })?;
+                            if PluginDescriptor::is_reserved_name(name) {
+                                return Err(BridgeError::invalid("plugin APIs are asynchronous"));
+                            }
                             let options = event_object
                                 .get("options")
                                 .and_then(Value::as_object)
@@ -415,16 +418,16 @@ impl Session {
             .get("name")
             .and_then(Value::as_str)
             .ok_or_else(|| BridgeError::invalid("native engine API call is missing name"))?;
-        let options = event
-            .get("options")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
         if id >= private_selector::FIRST_PRIVATE_ID {
             return Err(BridgeError::invalid(
                 "public API request cannot use a private selector identity",
             ));
         }
+        let wire = event.get("options").unwrap_or(&Value::Null);
+        if name == "weappContainer.invoke" || PluginDescriptor::is_reserved_name(name) {
+            return self.apply_host_invocation(id, name, wire);
+        }
+        let options = wire.as_object().cloned().unwrap_or_default();
         if name == "wx.canvas.draw" {
             // Canvas commits are runtime-owned. They must remain synchronous
             // even when a host service registry happens to include the API.
@@ -443,6 +446,9 @@ impl Session {
         if name == random_values::API {
             let result = self.random_values_api_result(&options, None, None);
             return self.resolve_engine_api(id, name, result);
+        }
+        if preview_chrome::APIS.contains(&name) || self.preview_handles(name) {
+            return self.preview_engine_call(id, name, options);
         }
         if self.host_service_registered(name) {
             if self.effective_capability(name) == CapabilitySupport::Unsupported {
@@ -464,51 +470,18 @@ impl Session {
                     .map_err(provider_bridge_error);
                 return self.resolve_engine_api(id, name, result);
             }
-            let result = self
-                .validate_host_service_call(name, &options)
-                .and_then(|()| {
-                    if self.effective_capability(name) == CapabilitySupport::Unsupported {
-                        return Err(BridgeError::new(
-                            BridgeErrorCode::UnsupportedCapability,
-                            format!("{name} is unsupported on this session"),
-                        ));
-                    }
-                    let context = self.provider_context(&options, 60_000)?;
-                    self.queue_host_call(
-                        name,
-                        Value::Object(options.clone()),
-                        context,
-                        async_host::CallTargetKind::Engine {
-                            id,
-                            name: name.to_owned(),
-                        },
-                    )
-                });
-            return match result {
-                Ok(_) => Ok(()),
-                Err(error) => self.resolve_engine_api(id, name, Err(error)),
-            };
-        }
-        if name == "weappContainer.invoke" {
-            let method = options.get("method").and_then(Value::as_str).unwrap_or("");
-            let result = if !self.has_host_method(method) {
-                Err(BridgeError::new(
-                    BridgeErrorCode::UnsupportedCapability,
-                    format!("host method {method} is not registered"),
-                ))
-            } else {
-                self.provider_context(&options, 30_000).and_then(|context| {
-                    self.queue_host_call(
-                        method,
-                        options.get("payload").cloned().unwrap_or(Value::Null),
-                        context,
-                        async_host::CallTargetKind::Engine {
-                            id,
-                            name: name.to_owned(),
-                        },
-                    )
-                })
-            };
+            let result = self.validate_host_service_call(name, &options).and_then(|()| {
+                let context = self.provider_context(&options, 60_000)?;
+                self.queue_host_call(
+                    name,
+                    Value::Object(options),
+                    context,
+                    async_host::CallTargetKind::Engine {
+                        id,
+                        name: name.to_owned(),
+                    },
+                )
+            });
             return match result {
                 Ok(_) => Ok(()),
                 Err(error) => self.resolve_engine_api(id, name, Err(error)),

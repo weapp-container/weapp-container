@@ -23,6 +23,7 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
     readFile(resolve(repository, 'examples/hosts/web-wasm/dom-animation-sample.mjs')),
   ])
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
+  const webp = Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAQAAAA8Q87//8x8OMqL/AQA=', 'base64')
   const report = { schemaVersion: 1, status: 'running', headless: true, scope: 'standalone-browser-dom-presenter', startedAt: new Date().toISOString(), sourceSha256: sha(source), cases: [], cleanup: {}, limitations: ['Synthetic evaluated ViewDocument fixture; no end-to-end runtime or official WeChat comparison.', 'No GPU, native WebView, accessibility audit or performance acceptance.'] }
   let server, browser, context, page, cdp, failure
   const html = `<!doctype html><meta charset="utf-8"><title>DOM presenter verification</title><div id="surface"></div><script type="module">
@@ -30,7 +31,7 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
     window.batches=[];window.geometries=[];window.released=0;window.errors=[];
     window.presenter=new DomViewPresenter(document.querySelector('#surface'),{
       onEventBatch:batch=>window.batches.push(batch),onGeometry:batch=>window.geometries.push(batch),onError:error=>window.errors.push(String(error)),
-      resolveResource:async descriptor=>{const bytes=await(await fetch('/pixel.png')).arrayBuffer();
+      resolveResource:async descriptor=>{const bytes=await(await fetch('/'+descriptor.path)).arrayBuffer();
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),value=>value.toString(16).padStart(2,'0')).join('');
         if(hash!==descriptor.sha256||bytes.byteLength!==descriptor.size)throw new Error('resource integrity mismatch');
         const url=URL.createObjectURL(new Blob([bytes],{type:descriptor.mime}));return{url,release(){URL.revokeObjectURL(url);window.released++}};
@@ -40,7 +41,7 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
   const resources = new Map([['/', [Buffer.from(html), 'text/html']], ['/dom-presenter.mjs', [source, 'text/javascript']],
     ['/dom-presenter-support.mjs', [supportSource, 'text/javascript']], ['/dom-view-presenter.mjs', [implementationSource, 'text/javascript']],
     ['/dom-browser-candidate.mjs', [candidateSource, 'text/javascript']],
-    ['/dom-animation-sample.mjs', [animationSource, 'text/javascript']], ['/pixel.png', [png, 'image/png']]])
+    ['/dom-animation-sample.mjs', [animationSource, 'text/javascript']], ['/assets/pixel.png', [png, 'image/png']], ['/assets/pixel.webp', [webp, 'image/webp']]])
   const fixture = { version: '1.0', sessionId: 'dom-smoke', pageId: 1, revision: 1, routePath: 'pages/home', profile: 'webview', nodes: [
     element('root', 'view', { attrs: { style: 'width:600rpx;display:flex;flex-direction:column;gap:10rpx' }, events: [binding('capture', 'tap', 'capture'), binding('outer')], children: [
       element('text', 'text', { events: [binding('caught', 'tap', 'bubble', true)], children: [{ kind: 'text', occurrenceId: 'text-value', value: 'Browser layout', ownership: { documentId: 'pages/home.wxml' } }] }),
@@ -70,11 +71,12 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
     const { chromium } = await import(pathToFileURL(resolve(process.env.WEAPP_CONTAINER_PLAYWRIGHT_MODULE || resolve(repository, 'vendor/weapp-vite/node_modules/playwright/index.mjs'))).href)
     browser = await chromium.launch({ headless: true, handleSIGINT: false, handleSIGTERM: false })
     report.browser = await browser.version()
-    context = await browser.newContext({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: 2 })
+    context = await browser.newContext({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: 2, hasTouch: true })
     page = await context.newPage(); page.setDefaultTimeout(10000)
     await page.goto(report.url); await page.waitForFunction(() => window.ready)
     const first = await page.evaluate(fixture => window.presenter.submit(fixture, { viewport: { width: 375, height: 667 }, frameId: 1, configGeneration: 0 }), fixture)
     assert.equal(first.acknowledgement, 'standalone-compatibility')
+    assert.equal(await page.locator('iframe').getAttribute('sandbox'), 'allow-same-origin', 'working host listeners must not require script permission')
     const geometry = id => first.geometry.find(entry => entry.occurrenceId === id)
     assert.equal(geometry('root').width, 300); assert.equal(geometry('image').width, 16); assert.equal(geometry('inside').width, 40)
     assert.equal(geometry('inside').height, 20)
@@ -164,22 +166,26 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
     assert.equal(await page.evaluate(() => window.presenter.measure().revision), 2)
     report.cases.push({ id: 'state-retention-and-failed-candidate', status: 'passed', receipt: second })
 
-    const resized = await page.evaluate(fixture => window.presenter.submit(fixture, { viewport: { width: 750, height: 667 }, frameId: 3, configGeneration: 1 }), fixture)
-    assert.equal(resized.geometry.find(entry => entry.occurrenceId === 'inside').width, 80)
-    assert.equal(resized.geometry.find(entry => entry.occurrenceId === 'root').width, 600)
-    report.cases.push({ id: 'logical-resize-native-relayout', status: 'passed', receipt: resized })
-
     const events = () => page.evaluate(() => window.batches.flatMap(batch => batch.events))
     const inputControl = frame.locator('[data-wc-id="input"]')
     await inputControl.focus()
     await inputControl.evaluate(element => element.setSelectionRange(2, 5, 'backward'))
-    // Two RAFs let native focus and its original geometry/event lane settle.
+    // Let native focus and its original geometry/event lane settle before resize.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const focusCount = (await events()).filter(event => event.type === 'focus' && event.targetOccurrenceId === 'input').length
+    const editState = () => inputControl.evaluate(element => ({ value: element.value, start: element.selectionStart, end: element.selectionEnd, direction: element.selectionDirection, focused: element.ownerDocument.activeElement === element }))
+    const expectedEdit = { value: 'edited', start: 2, end: 5, direction: 'backward', focused: true }
+    const resized = await page.evaluate(fixture => window.presenter.submit(fixture, { viewport: { width: 750, height: 667 }, frameId: 3, configGeneration: 1 }), fixture)
+    assert.equal(resized.geometry.find(entry => entry.occurrenceId === 'inside').width, 80)
+    assert.equal(resized.geometry.find(entry => entry.occurrenceId === 'root').width, 600)
+    assert.deepEqual(await editState(), expectedEdit)
+    assert.equal(await frame.locator('[data-wc-id="silent-input"]').inputValue(), 'native-only')
+    report.cases.push({ id: 'logical-resize-native-relayout', status: 'passed', receipt: resized })
+
     fixture.revision = 3
     await page.evaluate(fixture => window.presenter.submit(fixture, { viewport: { width: 750, height: 667 }, frameId: 4, configGeneration: 1 }), fixture)
-    const retainedEdit = await inputControl.evaluate(element => ({ value: element.value, start: element.selectionStart, end: element.selectionEnd, direction: element.selectionDirection, focused: element.ownerDocument.activeElement === element }))
-    assert.deepEqual(retainedEdit, { value: 'edited', start: 2, end: 5, direction: 'backward', focused: true })
+    const retainedEdit = await editState()
+    assert.deepEqual(retainedEdit, expectedEdit)
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     assert.equal((await events()).filter(event => event.type === 'focus' && event.targetOccurrenceId === 'input').length, focusCount)
     report.cases.push({ id: 'native-selection-direction-and-focus-restoration-without-business-feedback', status: 'passed', retainedEdit, focusCount })
@@ -247,27 +253,101 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
     await inputControl.press('Enter')
     await page.waitForFunction(count => window.batches.flatMap(batch => batch.events).filter(event => event.type === 'confirm').length === count + 1, beforeImeConfirm)
     report.cases.push({ id: 'native-cdp-ime-selection-enter-is-not-confirm', status: 'passed', observations: ime, limitation: 'One native composition within an unchanged document; cross-render IME continuity remains unverified and incomplete.' })
-    await cdp.detach(); cdp = null; report.cleanup.imeCdpDetached = true
     await page.screenshot({ path: resolve(out, 'surface.png') })
+
+    const feedback = { ...fixture, revision: 8, nodes: [
+      element('outer', 'view', { attrs: { 'hover-class': 'held', 'hover-start-time': '0', 'hover-stay-time': '0' }, children: [
+        element('press', 'button', { attrs: { class: 'base', 'open-type': 'share', 'hover-class': 'base active', 'hover-stop-propagation': 'true', 'hover-start-time': '20', 'hover-stay-time': '50' }, children: [
+          element('photo', 'image', { attrs: { src: '../assets/pixel.webp?v=1', webp: '', style: 'width:64px;height:32px' } }),
+        ] }),
+        element('row', 'scroll-view', { attrs: { 'scroll-x': 'true', 'enable-flex': '', style: 'width:120px' }, children: [
+          element('dot', 'view', { attrs: { class: 'dot', style: 'animation-delay:150ms;flex:none;width:60px;height:60px;background:blue' } }),
+          element('next', 'view', { attrs: { style: 'flex:none;width:100px;height:60px' } }),
+        ] }),
+      ] }),
+      element('off', 'button', { attrs: { 'hover-class': 'none', 'hover-start-time': '0' } }),
+      element('disabled', 'button', { typedAttrs: { disabled: true, 'hover-class': 'active', 'hover-start-time': 0 } }),
+    ], styleRoots: ['style:app.wxss'], styles: [sheet('app.wxss', [
+      rule('.active', { background: 'rgb(0, 128, 0)', filter: 'brightness(0.92)' }), rule('.dot', { animation: 'pulse 1s linear infinite' }),
+      { atRule: '@keyframes pulse', selectors: [], declarations: [], nested: [rule('0%', { opacity: '0.2', transform: 'translateX(0)' }), rule('100%', { opacity: '1', transform: 'translateX(8px)' })] },
+    ])], resources: [{ path: 'assets/pixel.webp', mime: 'image/webp', size: webp.length, sha256: sha(webp) }] }
+    await page.evaluate(async value => {
+      const presentationKey = { sessionId: value.sessionId, pageId: '1', documentRevision: String(value.revision), presentationRevision: '9', surfaceGeneration: '2', profile: 'webview' }
+      const pending = await window.presenter.prepare(value, { viewport: { width: 375, height: 667 }, presentationKey })
+      const view = document.querySelector('iframe:last-of-type').contentDocument
+      const [animation] = view.querySelector('.dot').getAnimations()
+      if (animation.playState !== 'paused') throw new Error('candidate animation started before geometry permit')
+      const checkpoint = Promise.withResolvers()
+      requestAnimationFrame(() => requestAnimationFrame(checkpoint.resolve))
+      await checkpoint.promise
+      const receipt = window.presenter.commit(pending, { version: '1.0', key: presentationKey, epoch: pending.preparation.epoch, permitId: 'feedback' })
+      window.presenter.confirm(receipt)
+    }, feedback)
+    const item = id => frame.locator(`[data-wc-id="${id}"]`)
+    assert.deepEqual(await item('photo').evaluate(image => [image.naturalWidth, image.naturalHeight]), [2, 1])
+    const row = await item('row').evaluate(node => ({
+      display: getComputedStyle(node).display, overflow: node.scrollWidth - node.clientWidth,
+      aligned: node.firstElementChild.offsetTop === node.lastElementChild.offsetTop,
+    }))
+    assert.deepEqual(row, { display: 'flex', overflow: 40, aligned: true })
+    const timing = await item('dot').evaluate(async dot => {
+      const [animation] = dot.getAnimations()
+      await animation.ready
+      const effect = animation.effect
+      return { delay: effect.getTiming().delay, opacity: effect.getKeyframes().map(step => step.opacity), state: animation.playState }
+    })
+    assert.deepEqual(timing, { delay: 150, opacity: ['0.2', '1'], state: 'running' })
+    const pressed = frame.locator('[data-wc-id="press"].active')
+    await item('photo').hover(); await page.mouse.down()
+    await pressed.waitFor()
+    assert.equal(await item('press').evaluate(button => getComputedStyle(button).backgroundColor), 'rgb(0, 128, 0)')
+    assert.equal(await item('press').evaluate(button => getComputedStyle(button).filter), 'brightness(0.92)')
+    assert.equal(await item('outer').getAttribute('class'), null)
+    await page.screenshot({ path: resolve(out, 'pressed.png') })
+    await page.mouse.up()
+    await pressed.waitFor({ state: 'detached' })
+    assert.equal(await item('press').getAttribute('class'), 'base')
+    assert.equal(await item('press').evaluate(button => getComputedStyle(button).filter), 'none')
+    assert.equal((await events()).filter(event => event.type === 'tap' && event.targetOccurrenceId === 'photo').length, 1)
+    for (const id of ['off', 'disabled']) {
+      await item(id).hover(); await page.mouse.down()
+      assert.equal(await item(id).getAttribute('class'), null)
+      await page.mouse.up()
+    }
+    const dot = await item('dot').boundingBox()
+    const touch = (type, offset = 0) => cdp.send('Input.dispatchTouchEvent', { type,
+      touchPoints: type === 'touchStart' || type === 'touchMove' ? [{ x: dot.x + dot.width / 2 + offset, y: dot.y + dot.height / 2, id: 7 }] : [] })
+    const held = frame.locator('[data-wc-id="outer"].held')
+    await touch('touchStart')
+    await held.waitFor()
+    await touch('touchMove', 20)
+    await held.waitFor({ state: 'detached' })
+    await touch('touchEnd')
+    await touch('touchStart')
+    await held.waitFor()
+    await touch('touchCancel')
+    await held.waitFor({ state: 'detached' })
+    await cdp.detach(); cdp = null; report.cleanup.imeCdpDetached = true
+    await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2); await page.mouse.down()
+    assert.equal(await item('outer').getAttribute('class'), 'held')
+    await page.evaluate(() => window.presenter.suspendInput())
+    assert.equal(await item('outer').getAttribute('class'), null)
+    await page.mouse.up()
+    report.cases.push({ id: 'webp-press-feedback-scoped-css-animation', status: 'passed', timing })
     const released = await page.evaluate(async () => { await window.presenter.disposeAsync(); return { frames: document.querySelectorAll('iframe').length, released: window.released, errors: window.errors } })
-    assert.equal(released.frames, 0); assert.equal(released.released, 9); assert.deepEqual(released.errors, [])
+    assert.equal(released.frames, 0); assert.equal(released.released, 10); assert.deepEqual(released.errors, [])
     report.cleanup.presenter = released
-    // Exercise the built-in provider in a real iframe while controlling only
-    // that iframe's owned RAF delivery. No fake DOM, decoder or resource drain.
+    // Hold the embedding window's RAF without stalling the test driver.
     await page.evaluate(() => {
-      const container = document.createElement('div'); container.id = 'cancellation-surface'; document.body.append(container)
-      const presenter = window.cancellationPresenter = new window.presenter.constructor(container)
-      const create = presenter.createCandidate.bind(presenter)
+      const host = document.createElement('iframe'); host.id = 'cancellation-surface'; document.body.append(host)
+      window.cancellationPresenter = new window.presenter.constructor(host.contentDocument.body)
+      const view = host.contentWindow
+      const request = view.requestAnimationFrame.bind(view), cancel = view.cancelAnimationFrame.bind(view)
       window.ownedRaf = { requested: [], canceled: [] }
-      presenter.createCandidate = async (...args) => {
-        const candidate = await create(...args), view = candidate.iframe.contentWindow
-        const request = view.requestAnimationFrame.bind(view), cancel = view.cancelAnimationFrame.bind(view)
-        view.requestAnimationFrame = callback => {
-          const id = request(() => {}); window.ownedRaf.requested.push(id); return id
-        }
-        view.cancelAnimationFrame = id => { window.ownedRaf.canceled.push(id); cancel(id) }
-        return candidate
+      view.requestAnimationFrame = () => {
+        const id = request(() => {}); window.ownedRaf.requested.push(id); return id
       }
+      view.cancelAnimationFrame = id => { window.ownedRaf.canceled.push(id); cancel(id) }
     })
     const cancelFixture = { ...fixture, revision: 4, nodes: [element('cancel-root', 'view')], resources: [], styles: [], styleRoots: [] }
     await page.evaluate(fixture => {
@@ -283,7 +363,7 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
       const outcome = await window.cancelOutcome
       await presenter.disposeAsync()
       const result = { ...window.ownedRaf, outcome, cleanupPending: release.cleanupPending,
-        frames: document.querySelector('#cancellation-surface').querySelectorAll('iframe').length }
+        frames: document.querySelector('#cancellation-surface').contentDocument.querySelectorAll('iframe').length }
       document.querySelector('#cancellation-surface').remove()
       return result
     })

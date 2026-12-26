@@ -636,8 +636,9 @@ impl Session {
         // adapters; a previous Skia page cannot supply their DOM geometry.
         self.browser_route_active()
             && ((is_selector_query_api(name) && !self.browser_queries_enabled())
-                || name == "wx.createIntersectionObserver"
-                || name == "wx.pageScrollTo")
+                || (name == "wx.createIntersectionObserver"
+                    && !(self.browser_intersection_configured() && self.browser_queries_enabled()))
+                || (name == "wx.pageScrollTo" && !self.preview_browser_api(name)))
     }
 
     pub fn is_browser_view_presented(&self) -> bool {

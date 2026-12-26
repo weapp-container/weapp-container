@@ -38,7 +38,7 @@ for (const engine of ['quickjs', 'v8']) {
     assert.deepEqual(events(blocked),[]);
     assert.deepEqual(blocked.json('log'),['ERR_UNSUPPORTED_CAPABILITY','complete']);
   });
-  test(`${engine}: unfinished visibility and icon contracts fail through callbacks and Promise`, async () => {
+  test(`${engine}: missing visibility and icon grants fail through callbacks and Promise`, async () => {
     const value = realm();
     value.run(`globalThis.log=[]; globalThis.pending=wx.showTabBar({animation:true,fail:r=>log.push(r.code)});pending.catch(()=>{});`);
     await assert.rejects(value.run('pending'),error=>error.code==='ERR_UNSUPPORTED_CAPABILITY');

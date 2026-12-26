@@ -588,6 +588,7 @@ dependencies = [
  "mio",
  "nix",
  "reqwest",
+ "rquickjs",
  "serde",
  "serde_json",
  "sha2",

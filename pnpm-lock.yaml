@@ -204,7 +204,7 @@ importers:
         version: 0.33.0
       tsdown:
         specifier: 0.23.10
-        version: 0.23.10(@arethetypeswrong/core@0.18.5)(@volar/typescript@2.4.33(typescript@6.0.3))(@vue/language-core@3.4.1)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.1(typescript@6.0.3))
+        version: 0.23.10(@arethetypeswrong/core@0.18.5)(@volar/typescript@2.4.36(typescript@6.0.3))(@vue/language-core@3.4.4)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.4(typescript@6.0.3))
       turbo:
         specifier: 2.11.14
         version: 2.11.14
@@ -280,8 +280,8 @@ importers:
         specifier: ^4.2.0
         version: 4.2.0
       weapp-vite:
-        specifier: 7.14.0
-        version: 7.14.0(@oxc-project/types@0.162.0)(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(lightningcss@1.33.0)(miniprogram-api-typings@5.3.2)(oxc-resolver@11.25.0)(rollup@4.71.1)(srvx@1.0.10)(supports-color@7.2.0)(tailwindcss@4.3.5)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)
+        specifier: 7.16.0
+        version: 7.16.0(@oxc-project/types@0.164.0)(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(lightningcss@1.33.0)(miniprogram-api-typings@5.3.2)(rollup@4.71.1)(srvx@1.0.10)(supports-color@7.2.0)(tailwindcss@4.3.5)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)
     devDependencies:
       tsd:
         specifier: 0.33.0
@@ -318,8 +318,8 @@ importers:
         specifier: 1.66.0
         version: 1.66.0
       weapp-vite:
-        specifier: 7.14.0
-        version: 7.14.0(@oxc-project/types@0.162.0)(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(lightningcss@1.33.0)(miniprogram-api-typings@5.3.2)(oxc-resolver@11.25.0)(rollup@4.71.1)(srvx@1.0.10)(supports-color@7.2.0)(tailwindcss@4.3.5)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)
+        specifier: 7.16.0
+        version: 7.16.0(@oxc-project/types@0.162.0)(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(lightningcss@1.33.0)(miniprogram-api-typings@5.3.2)(rollup@4.71.1)(srvx@1.0.10)(supports-color@7.2.0)(tailwindcss@4.3.5)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)
     devDependencies:
       tsd:
         specifier: 0.33.0
@@ -482,8 +482,8 @@ packages:
     resolution: {integrity: sha512-j1nvOQCZYSgp7HLmisnCXFTpVvFODiijQ9QHkORfGKWH6YDtskTEeCJS7eV545GZ9UBzrq0e2xsOd5QQ5PjIqw==}
     engines: {node: '>=6.9.0'}
 
-  '@babel/core@8.1.8':
-    resolution: {integrity: sha512-OjxntTfWAy184nySj9rZPkN3XqW2VAN9E9r1dvla61+HMUiPMlOrl8mN59i22MoFAVooE20rnZrezM8JGpI2mA==}
+  '@babel/core@8.1.9':
+    resolution: {integrity: sha512-O6KiOenOU86KVgv+93zq8QKLvg1pljxWHMApSi2wdWC7ZV4Mgt/v7htasbYWsBh4OMLCNVQqgJX5ALYl93l68g==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
   '@babel/generator@7.29.14':
@@ -496,6 +496,10 @@ packages:
 
   '@babel/generator@8.1.8':
     resolution: {integrity: sha512-cc0SiuGKgdSOW4Mi8RUg2Z7LOwP+ZF+eBKb4C1gfHH+GPxYNLdyV6rjnDycX/t7pcaf08WUxFaUgPxOUc8TEKg==}
+    engines: {node: ^22.18.0 || >=24.11.0}
+
+  '@babel/generator@8.1.9':
+    resolution: {integrity: sha512-Xifz+mfkJT1FhZ2H5UhimkjQ1vn97uJPaKWL5UQcm7EIHFzIOiO39xuhjAS58oe/nT0xvNs96+B2rbuQ/Ydiqg==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
   '@babel/helper-annotate-as-pure@8.1.5':
@@ -636,6 +640,11 @@ packages:
 
   '@babel/parser@8.1.8':
     resolution: {integrity: sha512-vkFZwndN5f1M+pAPAYVqZo8G00Sc4UA3YnHfPbv5yKAgyPq6PwmDnX/W16/7cW3/p52EF1S6aoh+Ex8oSEGo3w==}
+    engines: {node: ^22.18.0 || >=24.11.0}
+    hasBin: true
+
+  '@babel/parser@8.1.9':
+    resolution: {integrity: sha512-TzWdWYNtpmAFzJ/CVivK0FpOSUuh0DpYrPYFPp7jFv3TzNEmPJwLDtPXLx/4owCcQPQTdvIFJDRIl6Xpf5fmXw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     hasBin: true
 
@@ -2177,22 +2186,30 @@ packages:
     resolution: {integrity: sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A==}
     engines: {node: '>=20'}
 
-  '@modelcontextprotocol/node@2.1.2':
-    resolution: {integrity: sha512-IIcIqBpr6NCQQs5DgJTgvbSOAw+3iaR/uquqg+e0nXCdudfjPg/80x0TseUnQx14AUAtE4fsJCEpJKPyb6WPVA==}
+  '@modelcontextprotocol/core@2.6.0':
+    resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/node@2.1.3':
+    resolution: {integrity: sha512-pihvu4sR2v/D2+oCBYDOFOu3ma0/yXjrDrmWaQV5JxC0WfJHjUDpRFUSCr1w18hH87VoMhwGjR341TxhYIdT5Q==}
     engines: {node: '>=20'}
     peerDependencies:
-      '@modelcontextprotocol/server': ^2.4.0
+      '@modelcontextprotocol/server': ^2.6.0
 
   '@modelcontextprotocol/server@2.5.0':
     resolution: {integrity: sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g==}
     engines: {node: '>=20'}
 
-  '@mpcore/simulator@1.3.9':
-    resolution: {integrity: sha512-2fYdJg8ala2McFuIqoB66T1ujJqgvhYkr/IOYOs1dUni64v+ccLJ0e0H8+zahKgNsNomBn5BMYapiDG4Y4L0FA==}
+  '@modelcontextprotocol/server@2.6.0':
+    resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
+    engines: {node: '>=20'}
+
+  '@mpcore/simulator@1.4.1':
+    resolution: {integrity: sha512-rGTu0QNCPGu3dGyAelSshA08C9DuqOvZMeHEV6yjABhFM/siaQbKaHwrNS48/43os4a6BZ5LmTNtgt+R+uzqrA==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@mpcore/test@1.3.0':
-    resolution: {integrity: sha512-B+YzEcwr2Q2VPbychZV++Yu5l30j6Sc3NaEcWxrAJUhtOI4dh2tNtNd7XmAfJQ4DKUCIkJh+G8Qn26PNGdbZqw==}
+  '@mpcore/test@1.4.1':
+    resolution: {integrity: sha512-U7mMbITdTSGFFmdDkehj1eZcjbbpY8Hvy33B3XOoU3LrjC+ZEiIJLB/dDVR/JlATxnNiMVmLeo34DQsHj6xkSA==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
   '@napi-rs/wasm-runtime@1.2.7':
@@ -2271,22 +2288,16 @@ packages:
     resolution: {integrity: sha512-XRO0zi2NIUKq2lUk3T1ecFSld1fMWRKE6naRFGkgkdeosx7IslyUKNv5Dcb5PJTja9tHJoFu0v/7yEpAkrkrTg==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
-  '@oxc-parser/binding-android-arm-eabi@0.160.0':
-    resolution: {integrity: sha512-IGhHufQ5uRhivrpzCcUJ92Mj4kYyFVhghaWk9hgZP/b+7WxdzdhFqBbH+PwEcfssDdIW10YHXcFvWib3kMX4Zg==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm]
-    os: [android]
-
   '@oxc-parser/binding-android-arm-eabi@0.162.0':
     resolution: {integrity: sha512-zQPzW27l3cG4C35bgQRErvfJnpeeO3A0Aj8raXQMH7619SS+Wjlg+m3hB2QQXGPrGP+ea3ZyAI9YLwXcwP3aBA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [android]
 
-  '@oxc-parser/binding-android-arm64@0.160.0':
-    resolution: {integrity: sha512-VxqVDFdTJG/QrJJ5pc/JIocKExtxCGcKf9qBsjIMS2VymVnHNdDu58d35pkgxIMFhxJ92YD79+66SBv86GXfCw==}
+  '@oxc-parser/binding-android-arm-eabi@0.164.0':
+    resolution: {integrity: sha512-HNSNG7aBy7NDzHKxMHY+Ir+rHfA+4Bst7d8CyUTNCjfCnXIZshFpPgEIv5F7CT7SW5BSx2bFQhSuL9szcFTofw==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
+    cpu: [arm]
     os: [android]
 
   '@oxc-parser/binding-android-arm64@0.162.0':
@@ -2295,11 +2306,11 @@ packages:
     cpu: [arm64]
     os: [android]
 
-  '@oxc-parser/binding-darwin-arm64@0.160.0':
-    resolution: {integrity: sha512-W5ULJkX2YAZAi6h2gkWCZCq1Ws5ZTIejBXjQP3tdf/UOeJaNQes4Vo5659/szYrFoBTef+WWcOU4HaY3TT4OYQ==}
+  '@oxc-parser/binding-android-arm64@0.164.0':
+    resolution: {integrity: sha512-440KT9PuYwDkrlh2yRa42ERaBiSPsATVtQFt/kS57UWv85dDjUUmFJoY/d6XdsVmex98MeTAHysAqrUounQ4sw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
-    os: [darwin]
+    os: [android]
 
   '@oxc-parser/binding-darwin-arm64@0.162.0':
     resolution: {integrity: sha512-gUcP8eunHV2jJ1qJ2iNMmSUTq2NhBLYiErhRLzHUv0bFg0FxWjRr3LvcewO5a9DskSD+3VL5Om2FUUycX2Yjjw==}
@@ -2307,10 +2318,10 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@oxc-parser/binding-darwin-x64@0.160.0':
-    resolution: {integrity: sha512-NNV6qakT/DX8SLqpe/gJ2ab2yDVJ+y6DKdJrbyTAdkpMjTP1KljiUxtAwoKVlHVPqfGMFPpSHIU9yL3FAWG/3w==}
+  '@oxc-parser/binding-darwin-arm64@0.164.0':
+    resolution: {integrity: sha512-UOPylsGU0Y4hbRfLrxb1li+GsGaKgCTFLx+IgYLNZYntr8PP7iSRMYgUywfx3rwUvS9bsgmRs1/z9noUpZEU2w==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
+    cpu: [arm64]
     os: [darwin]
 
   '@oxc-parser/binding-darwin-x64@0.162.0':
@@ -2319,11 +2330,11 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@oxc-parser/binding-freebsd-x64@0.160.0':
-    resolution: {integrity: sha512-P1Ay7bTnFJarHefoBOOrzZ8ynRluk0w92p/+PwkAYgg38Fh5Z2eQN2slzYqODyNQRDd2YrdecLV038V6KmqfXw==}
+  '@oxc-parser/binding-darwin-x64@0.164.0':
+    resolution: {integrity: sha512-vhm4x32gG/SbH85QclvNJAPJ/qcxCPFX3XtK83aS4eINWlcXFDAK9rEGVh6nJA0ueVx9xmcQayEb0+6ruTQjHQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
-    os: [freebsd]
+    os: [darwin]
 
   '@oxc-parser/binding-freebsd-x64@0.162.0':
     resolution: {integrity: sha512-p2F0MoN+s93VuQeUO1E2NcwhjWyuHSSM7v5F1+pqOePLXj3M24FJvptckhP1H14hSBj+FLWJbrKx+mx0S//cQA==}
@@ -2331,11 +2342,11 @@ packages:
     cpu: [x64]
     os: [freebsd]
 
-  '@oxc-parser/binding-linux-arm-gnueabihf@0.160.0':
-    resolution: {integrity: sha512-jw16rzFMeyaGRTVoHTiKAe5qHa6T5v54GX0TGoAvbEskN+hQcK0pZQ+pi5n3yGZ7b1+vTF2eBuqQP98mgcd6XA==}
+  '@oxc-parser/binding-freebsd-x64@0.164.0':
+    resolution: {integrity: sha512-CZkkbAc0B6ECAW0WidAJa3MyM78dwzeSwXlvZ8R2s1YmRV/Vx0F68waqyiySgTRFK1A3g5r5IYxmwQeYqy0d0w==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm]
-    os: [linux]
+    cpu: [x64]
+    os: [freebsd]
 
   '@oxc-parser/binding-linux-arm-gnueabihf@0.162.0':
     resolution: {integrity: sha512-9PvEejW0r1J+AWX8Vs1sKdBMbz13W0MIEYzip0hMnJ3ZcvKkU73r70NrC7PowiELT1jlvEssHI56brapPVQOqQ==}
@@ -2343,8 +2354,8 @@ packages:
     cpu: [arm]
     os: [linux]
 
-  '@oxc-parser/binding-linux-arm-musleabihf@0.160.0':
-    resolution: {integrity: sha512-B55bnJn8XMC8NDBbEsL6Za2ZuFx6RIG49GMSlHYfpIc2pWQ6sbJRwarP+iKXnPgpJ1N7wfOAotMp58NUYjzQaQ==}
+  '@oxc-parser/binding-linux-arm-gnueabihf@0.164.0':
+    resolution: {integrity: sha512-+40wyVsoDDC23/CThRrdVeRiia0BuJiC8h32cc5BPcYa8OT49XVjvQ5tRgUI0pnhVYxKtgAzNexyLK8TxxJqYw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [linux]
@@ -2355,12 +2366,11 @@ packages:
     cpu: [arm]
     os: [linux]
 
-  '@oxc-parser/binding-linux-arm64-gnu@0.160.0':
-    resolution: {integrity: sha512-YKVHxONDpWXTPfilLv2MKvaI7VbYnKHARr5wJ3KKKGk0OkauDc0tVFyZlKFwIy9+br46fh8AjTVCnz6+9gKxVA==}
+  '@oxc-parser/binding-linux-arm-musleabihf@0.164.0':
+    resolution: {integrity: sha512-Bx6RVF879M9EsZoXMw3gc75RRgdzyrFjp4i+cRUJdwTSG1pi8TxZEkBITj0MXhjgbzE+E2oraTzoNvn880FuLA==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
+    cpu: [arm]
     os: [linux]
-    libc: [glibc]
 
   '@oxc-parser/binding-linux-arm64-gnu@0.162.0':
     resolution: {integrity: sha512-/PCrxa6cymN9yOLCxfrgK9uC56GhKwcsU02c6v1lgYT+XsPL4wTVSt9oW0dI4+9XAJIbllRY6c8zEmJutZ017w==}
@@ -2369,12 +2379,12 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-arm64-musl@0.160.0':
-    resolution: {integrity: sha512-uiVA0AemCVB3+oZ3JmjQCSEqiGIgl+o3+bLqORIfviJbyYlVUChoRh6cVbyyDG6zm4fW0RtQIdKq3fVYuNTA3Q==}
+  '@oxc-parser/binding-linux-arm64-gnu@0.164.0':
+    resolution: {integrity: sha512-saVFKonzJQ56qkHSlfbWE9YAmTUsbS2F8K0yQjZiXVUKWKIL2Ps+JREB4SDLqH5t36iae2Iefnvm7w+eeu5tRQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
+    libc: [glibc]
 
   '@oxc-parser/binding-linux-arm64-musl@0.162.0':
     resolution: {integrity: sha512-eCg2aFpQrzUsii1yRpLEOhnTOHPpHA7cmNcLmWZsdaYMNn8QN1rO+i1xD9AO9J28yIz3NOnSCjca9Rs9Olh8uw==}
@@ -2383,12 +2393,12 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@oxc-parser/binding-linux-ppc64-gnu@0.160.0':
-    resolution: {integrity: sha512-h/tr4lWGdRXs4rUktl84Z0CprQhdDlxN4D82/cCcoKr0Kb4TEIJriXZVqHPznp12/uBWcV+BiihUBPbeyZm1KQ==}
+  '@oxc-parser/binding-linux-arm64-musl@0.164.0':
+    resolution: {integrity: sha512-k/Vhp3ZzVsvLfTETmqyFCgbnPKv73QiMS3IwGs0iy313vwmQbkGctl/WUR1w1I0Ul1ZCjjmLrVDPZaCc6V417g==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [ppc64]
+    cpu: [arm64]
     os: [linux]
-    libc: [glibc]
+    libc: [musl]
 
   '@oxc-parser/binding-linux-ppc64-gnu@0.162.0':
     resolution: {integrity: sha512-kVs7RCSB26PMta4vlAsWLwry42ba3zSIgK1EG9VGUlpftTDYAwyiAdtrstNuJQIk0SAY0Q+MyAB45yik4Nrijg==}
@@ -2397,10 +2407,10 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-riscv64-gnu@0.160.0':
-    resolution: {integrity: sha512-bA/Ba24KZYxorIUBHF2NbXM0OVY24xowGu4L0YBzpXhivt+ks1z8BT/c+BYGSfdFFqWrfNkC5TJjQGWdRkUHWQ==}
+  '@oxc-parser/binding-linux-ppc64-gnu@0.164.0':
+    resolution: {integrity: sha512-CpmW/qmW18afJlTjEqaCjz2UXjA+1bgdjRFqPdxW2qwRI+G/qY8OtD56ryojPXov7lYam8bUtvU6id4Ctl4Tcw==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [riscv64]
+    cpu: [ppc64]
     os: [linux]
     libc: [glibc]
 
@@ -2411,12 +2421,12 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-riscv64-musl@0.160.0':
-    resolution: {integrity: sha512-1uI9RghjO7/JQzkL9M/EDnG0Egy5z4v3k5TCUbPESZVUawHEmC52MMnCLe7f2CjMtiLjsm879CnO2HkRtsECNA==}
+  '@oxc-parser/binding-linux-riscv64-gnu@0.164.0':
+    resolution: {integrity: sha512-CowM5GzfcVdBCM0EsGi2CWW3s7UWRboLBuHjVKHdFFWxnc4wCr2dbV4gJzHiVw2NXLouKjIqRSESss/vEFi71Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [riscv64]
     os: [linux]
-    libc: [musl]
+    libc: [glibc]
 
   '@oxc-parser/binding-linux-riscv64-musl@0.162.0':
     resolution: {integrity: sha512-Px2tEtkEHMJ+dXWVnFVlR4olKWd/Y47gU062RUm6krG5ZmqaWPGi3zkz+BmD5InvV8tEhEPTqtpphHj5l5mkTg==}
@@ -2425,12 +2435,12 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@oxc-parser/binding-linux-s390x-gnu@0.160.0':
-    resolution: {integrity: sha512-1gaVKLXjT+UML8w8ypK93KUJurvUUmegqgQ/7qijDNpGCuogmTOIu0KgsYqL2hH//amY3AtfQhTTMlw9l363wA==}
+  '@oxc-parser/binding-linux-riscv64-musl@0.164.0':
+    resolution: {integrity: sha512-FiA3QxAQROIaVPF352qxV4iGqRdbko1gjhFlOE2zOAv8ayi8yyNt4r3rSkBlIJJrE2lINCZ5Qzl+pkLAn84fFg==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [s390x]
+    cpu: [riscv64]
     os: [linux]
-    libc: [glibc]
+    libc: [musl]
 
   '@oxc-parser/binding-linux-s390x-gnu@0.162.0':
     resolution: {integrity: sha512-NNCW2bNXkvCawhYRXom+ysAcd0WCSnmJ2G1ubXqVQlUQaYw4UoCmiaRu8Xo2lr3nxknGKmL43oF6S+1XG9StpA==}
@@ -2439,10 +2449,10 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-x64-gnu@0.160.0':
-    resolution: {integrity: sha512-v44/JCrzpIof2jAJwF9W1j9l7mZKEaKihd8vBECBaNyIPcOiO4dtkeGX51MxnGmrJbsltdvTJb60VXLyMyAD2w==}
+  '@oxc-parser/binding-linux-s390x-gnu@0.164.0':
+    resolution: {integrity: sha512-FE9KhbDbIU30Yid/OKKFdehPdO+e1q/1YLrqG4C+fywiezdOGftYFMCjk8tDictNbXac/2EQMZmQRykqv31RHQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
+    cpu: [s390x]
     os: [linux]
     libc: [glibc]
 
@@ -2453,12 +2463,12 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-x64-musl@0.160.0':
-    resolution: {integrity: sha512-NOT9x+x27Aitn+z6PggidaeHiKOpbglRXwzcHg+3VqbMT7nv/C3fnXKeVESy4o0u3Yb3mEocwPrtzlT5O53JSA==}
+  '@oxc-parser/binding-linux-x64-gnu@0.164.0':
+    resolution: {integrity: sha512-04GLHIjJBlWCcWMaH0uDwaqHiJv57tnez1JOX1OW5movdqKT7WBoznltDe21t3ovyzotrxdWcFuiOlnlUHZU8w==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
+    libc: [glibc]
 
   '@oxc-parser/binding-linux-x64-musl@0.162.0':
     resolution: {integrity: sha512-O9QVr+/47UajoPnVG6YJT9LjrDzTgwjDr6Xze8RQSkz9V1fRuCW8BzTJIV15wIWyGgB1xrgTtirK+ECYCZYlIg==}
@@ -2467,11 +2477,12 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@oxc-parser/binding-openharmony-arm64@0.160.0':
-    resolution: {integrity: sha512-kXFdUqEkbB1E66dfqu7sk65w0CaDVp+uPeJ4eOacxBuVgKk/poy+b8/XpFfV443UNB8LUUvzgTzyWLxDQte2Dw==}
+  '@oxc-parser/binding-linux-x64-musl@0.164.0':
+    resolution: {integrity: sha512-g8cLKikzmNEEG7mNF4i1PMkn1sJVrGeO/jNGFffRjMFkpBKezp5U3TUZJ+HTmzopUZ/aiaJYMGF7TtK/DHy/1A==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [openharmony]
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
 
   '@oxc-parser/binding-openharmony-arm64@0.162.0':
     resolution: {integrity: sha512-XqNNENQ3onb5WkQmchSv6zvMMSne1PjWpCFfOYf+8KYgiaRSqWbo/h/8djZ9T5JwU+C6JxInJ33KgyY22/cP/g==}
@@ -2479,11 +2490,11 @@ packages:
     cpu: [arm64]
     os: [openharmony]
 
-  '@oxc-parser/binding-win32-arm64-msvc@0.160.0':
-    resolution: {integrity: sha512-tzYHz6BOwmKCY2c8txeV06CkMzwEVQhFwug8OR75q2UVRMfksf9yD5UBjAeauPEiFhzNogg1RRyk8UZ0bjMXvg==}
+  '@oxc-parser/binding-openharmony-arm64@0.164.0':
+    resolution: {integrity: sha512-z9mSeJgvdrcuQ+1c3vbglY2RHjGzct22hCIVk87d9Kzd+g652UgttcXzHUetz6EBeEbx6y2WyL9ySRlAgapQ/g==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
-    os: [win32]
+    os: [openharmony]
 
   '@oxc-parser/binding-win32-arm64-msvc@0.162.0':
     resolution: {integrity: sha512-2Q01su/r/5GLelVShWdUYXP1oIRKA+PiHcQ9YegDJIj/R4GyRejyqunO0/fgdlFGUMx0XexMojQSA2T8UNHtZA==}
@@ -2491,10 +2502,10 @@ packages:
     cpu: [arm64]
     os: [win32]
 
-  '@oxc-parser/binding-win32-ia32-msvc@0.160.0':
-    resolution: {integrity: sha512-vyYZ4gcWUPuPANDj66eBnZ7+CFzUU0pzX28a5armxejWxM7onM3awHkM4PB/al8eEZ3MH8l0AprX/1jXrfGh7Q==}
+  '@oxc-parser/binding-win32-arm64-msvc@0.164.0':
+    resolution: {integrity: sha512-onrvIxMpgyQlLYa6plS07nKn6wjOqcgf+4GdD7u6XsGLVkGHz/bshxdslmct484d68aLtw+1b7ZRvF23SyMDFw==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [ia32]
+    cpu: [arm64]
     os: [win32]
 
   '@oxc-parser/binding-win32-ia32-msvc@0.162.0':
@@ -2503,10 +2514,10 @@ packages:
     cpu: [ia32]
     os: [win32]
 
-  '@oxc-parser/binding-win32-x64-msvc@0.160.0':
-    resolution: {integrity: sha512-KvENUAjmLfLBJBTF9yQ2wb5/DH41+FPM45oM7NMTgW0R3kN49NUj314SaDqqqkba+4cNTBt8NA2Ux5dekZB68w==}
+  '@oxc-parser/binding-win32-ia32-msvc@0.164.0':
+    resolution: {integrity: sha512-JnIoZVntpT6/Z75cA5SqzwZWhm+5AXHYFssN0RaMGMJMHtg3ZDanlHBESGqOesc2GxdMmeXsCVsIrZ/3F4P7Ag==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
+    cpu: [ia32]
     os: [win32]
 
   '@oxc-parser/binding-win32-x64-msvc@0.162.0':
@@ -2515,11 +2526,20 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@oxc-project/types@0.160.0':
-    resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
+  '@oxc-parser/binding-win32-x64-msvc@0.164.0':
+    resolution: {integrity: sha512-NZUxtKwJO/Hk7+mfBFSy3M+SBVMJC4vpRu79uYcxhmj5TnUkcCaNBrOBRHr1dwGAaOwGzXZIzK3XiV/xMmUe0g==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [win32]
 
   '@oxc-project/types@0.162.0':
     resolution: {integrity: sha512-SVukuGasuFVkkizEZzNKauDslMfxkN7zxH/62XF81EBwOutSbuiR+ZfhUNB5ub3qPou2Wdr0Pho2Q5fGal2hLQ==}
+
+  '@oxc-project/types@0.163.0':
+    resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
+
+  '@oxc-project/types@0.164.0':
+    resolution: {integrity: sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g==}
 
   '@oxc-resolver/binding-android-arm-eabi@11.25.0':
     resolution: {integrity: sha512-NjOpdsT7Wic2LA/TJC6MNVjeJ5CHMLs/NMczMfG8FGtaOcWQmQTdJnPD7NIa5KoO9dpGXC5lvDzOmEnPHtDqNQ==}
@@ -2827,22 +2847,16 @@ packages:
   '@quansync/fs@1.1.0':
     resolution: {integrity: sha512-qAPG/t3HqML1TlN7sY/pTbEjzFVAKsMjNNMGheyDosro+kT4iw2KCUoHcVdmliwWjorm4elZbgNQyU2eD97eDg==}
 
-  '@rolldown/binding-android-arm-eabi@1.3.4':
-    resolution: {integrity: sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm]
-    os: [android]
-
   '@rolldown/binding-android-arm-eabi@1.5.0':
     resolution: {integrity: sha512-mVGBvtgeA4lVt+S5Cpd9fz+E/bzJTCSZkI+LX+SEayvqIR9LtN8Ue2WccYM2AOx7t4ggsEUmMi/OQt+xmqmlew==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [android]
 
-  '@rolldown/binding-android-arm64@1.3.4':
-    resolution: {integrity: sha512-5lifIO+b/prcM9sx/bkPN4w6UEToEfQ3gjhx0+0neuL+dkYskI792CfAq03T51jc8JFcaYXs2hi3l8RjiH/VWQ==}
+  '@rolldown/binding-android-arm-eabi@1.5.1':
+    resolution: {integrity: sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
+    cpu: [arm]
     os: [android]
 
   '@rolldown/binding-android-arm64@1.5.0':
@@ -2851,11 +2865,11 @@ packages:
     cpu: [arm64]
     os: [android]
 
-  '@rolldown/binding-darwin-arm64@1.3.4':
-    resolution: {integrity: sha512-RCgxTI4AJQxhVF//BI3ImQOsXTHrF4Eg+f99jBy8WoETA2kSEGFxpnrVmW0leQq/2aBR4R5AC6csmy3rc66e3Q==}
+  '@rolldown/binding-android-arm64@1.5.1':
+    resolution: {integrity: sha512-ZGDeOW5VTJjqNGBccaRLQ2xCU8FmeZ/7uKLGt8ud2CrhCtOf77ejZvVqifZPfKDtVd3DLC+zRYuRj3VDpFcGbw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
-    os: [darwin]
+    os: [android]
 
   '@rolldown/binding-darwin-arm64@1.5.0':
     resolution: {integrity: sha512-/cjoSJ0hlNkhQXGFBLj1XYqBx8LuxSomWroAO4++ilW2hlq9kIwQuaipj2FZEqJEYNPFobDAYTdmKwPz3+lt0w==}
@@ -2863,10 +2877,10 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@rolldown/binding-darwin-x64@1.3.4':
-    resolution: {integrity: sha512-zNPJVVPUaDEj+L0lImoK3rFv2b+Z5gNijI6DWu/fcD3/1TfmRXKb9ZyxbSN+2AhlctqjbNzUvCsMa+EBhnEM4Q==}
+  '@rolldown/binding-darwin-arm64@1.5.1':
+    resolution: {integrity: sha512-rLXMSLD/YiQp+rvjB8lQZXILCLvt1fXTUkHF72tkCo0YaKA4zHD/L3KltDIWybiiFCixlfFeZxcC/wNnTNRzuA==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
+    cpu: [arm64]
     os: [darwin]
 
   '@rolldown/binding-darwin-x64@1.5.0':
@@ -2875,11 +2889,11 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@rolldown/binding-freebsd-x64@1.3.4':
-    resolution: {integrity: sha512-upP6g7ZIRy5by1RDQ/EphHIdJ5xK0eUD7sUgfZFWJ49s4XdbYsIvIlAPtrFpayR70Hhf9J22lb4Pm8/9FhrZmg==}
+  '@rolldown/binding-darwin-x64@1.5.1':
+    resolution: {integrity: sha512-0jj1HVC0M+ofl/6/URm/LtD3YvOhyUsVjBtVvJyaNE4OAY8xLTz7M0+25YxHTPV/ryiAyEvGOSv1HTnUNd2DXQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
-    os: [freebsd]
+    os: [darwin]
 
   '@rolldown/binding-freebsd-x64@1.5.0':
     resolution: {integrity: sha512-IqXtiHXyrlUj/pXRIJj4TQV3jQTAQp9OPD5axSTsRWXMwCxC6G73nQlPOGw6L9hVdoc7W6SmcBGlpufBdbL70Q==}
@@ -2887,11 +2901,11 @@ packages:
     cpu: [x64]
     os: [freebsd]
 
-  '@rolldown/binding-linux-arm-gnueabihf@1.3.4':
-    resolution: {integrity: sha512-SAX5C5+poMLCxu8dkPF6h5yst40rkzs+9Y3cbPn2OFSydmHjAEprrGi64zGgnYyPIVZfdGUFqJ2fJbfbnHI+mA==}
+  '@rolldown/binding-freebsd-x64@1.5.1':
+    resolution: {integrity: sha512-pkyga8EVQe6g6JlPm8Qsx1UQSPKKV56b3FsZi7Gwm6ojrZYgsuxiqLsFlFmTT3yy3IqIJKgG+NHfUwocCtODxg==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm]
-    os: [linux]
+    cpu: [x64]
+    os: [freebsd]
 
   '@rolldown/binding-linux-arm-gnueabihf@1.5.0':
     resolution: {integrity: sha512-osVxlPHDj4eazfX13w6ZFE258WhXjA6cvLX5gL+yoB+xg3dv1eSgO4fWywpCHbJBIuzKzbq6a53OsEBLsch9YA==}
@@ -2899,12 +2913,11 @@ packages:
     cpu: [arm]
     os: [linux]
 
-  '@rolldown/binding-linux-arm64-gnu@1.3.4':
-    resolution: {integrity: sha512-nwHqdlRZS6GWBef3dG5/pMY6RNTBBUjj7s0Da+m6xsFpe7jx6IC46SLZcCu8f46JOfCovZmwnrz51EzGE+7Fyw==}
+  '@rolldown/binding-linux-arm-gnueabihf@1.5.1':
+    resolution: {integrity: sha512-rZmS50ekyXBRBIiVCIV1PJT/JBnaON/5wTHJprgz1vXGo8c+MsFviaR0BV9oveelE+uc1pg3cW/nPBrTAk7lgQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
+    cpu: [arm]
     os: [linux]
-    libc: [glibc]
 
   '@rolldown/binding-linux-arm64-gnu@1.5.0':
     resolution: {integrity: sha512-pzi7JtsrlMqIX0n4QJkU5hkJbAGhr3LXkrZB6RmUvKdTZ7YS7Wwg7A/SC/fa7Frz/1iofd1RPl2U/u2SaoiPzw==}
@@ -2913,12 +2926,12 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rolldown/binding-linux-arm64-musl@1.3.4':
-    resolution: {integrity: sha512-Gr78X2ur/AgLCkmZgHffk/FerIX8S5zb/eII4bCcvJo0ANzeXhTShahdNbpnY6bpiszIAgIfiuKS9ziziWsamw==}
+  '@rolldown/binding-linux-arm64-gnu@1.5.1':
+    resolution: {integrity: sha512-vvm+sVfYdnlvOS4dnwQcbb073UofKXT/zKkexXfOpo1JvYfLjQZypfQoKNLCmuft1+T4uvcNvmJKVAPox2gXbQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
+    libc: [glibc]
 
   '@rolldown/binding-linux-arm64-musl@1.5.0':
     resolution: {integrity: sha512-e080M1+iChdjPXk+1wDjGu2M2D7tzr8v1K/JQQYiw/iWNhqACSLBRsiMlJtAEg4uuLvGrR4z+7A7p4EwtIEK4Q==}
@@ -2927,12 +2940,12 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@rolldown/binding-linux-ppc64-gnu@1.3.4':
-    resolution: {integrity: sha512-o9Wcn8nWrsQasaBRYM4d//FwhlBsTJYWkPVlhlt6FwzpwEoovY4IopRZjk5Fq3+ntRuSDORJjF/nA8sFeF2q6w==}
+  '@rolldown/binding-linux-arm64-musl@1.5.1':
+    resolution: {integrity: sha512-JSgb8j4QgWrgy7jAahyXi9rzDO7NBWVcUsuQXm+D7EDMii26mmUzPgHdEHkHuSioRPMr294zYw6lE7biBM70wQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [ppc64]
+    cpu: [arm64]
     os: [linux]
-    libc: [glibc]
+    libc: [musl]
 
   '@rolldown/binding-linux-ppc64-gnu@1.5.0':
     resolution: {integrity: sha512-IGQJ85f2ektUMPYc7rIgSsDRjrW2J4bewSCEQR2YO8HIBoz+GSSHlhD57OlwclERsltLQ6UlzdmxsHnX1CqGvQ==}
@@ -2941,10 +2954,10 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rolldown/binding-linux-s390x-gnu@1.3.4':
-    resolution: {integrity: sha512-UDWu4jkVcx2kiBKm3Ec//4lVCbeTWj8gmJ9SyLWCdLWtTlyq7fQVeVV/14nXvRtSLErvJ2+yA/Ux5taS31Y17Q==}
+  '@rolldown/binding-linux-ppc64-gnu@1.5.1':
+    resolution: {integrity: sha512-czYIoOm19bvWk25s7SANOyC7qVQsOXY53jB9qS2T78cR01JtuK4L0XITSatoc+/35HnigrKFIA/aIhzhm/TvTA==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [s390x]
+    cpu: [ppc64]
     os: [linux]
     libc: [glibc]
 
@@ -2955,10 +2968,10 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rolldown/binding-linux-x64-gnu@1.3.4':
-    resolution: {integrity: sha512-W9mGtTa0w4fWh8RLMNPyaEhhcuqUfO07Q4I1bBc4PDMNg7gQSw0yPQNQ3D0qwbkXwxbyL4YrIzc8n6k1vuFExQ==}
+  '@rolldown/binding-linux-s390x-gnu@1.5.1':
+    resolution: {integrity: sha512-RIlcvgIY44YYm+BpfnMjA8q99+5mXB+ZCmD51hQgva4Hvly1sGxsMEvfYdW+dVlxlvw2xkW7u2LrxSK1MP/ofA==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
+    cpu: [s390x]
     os: [linux]
     libc: [glibc]
 
@@ -2969,12 +2982,12 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rolldown/binding-linux-x64-musl@1.3.4':
-    resolution: {integrity: sha512-8B+ofyQZ7/aCmkqnyMonPr5zKLqMVNczhRGFNtdIuItiwNn8iQWJawMq2E58r7bxD1XEbtRRsULY/eCWwZQ01Q==}
+  '@rolldown/binding-linux-x64-gnu@1.5.1':
+    resolution: {integrity: sha512-yzBS3zezW2JNz2r7yaMNafe5A6bJ+Tno/ZaKPsNDF6Kocor7Km+Hom+OBOw00FwtwfFT7d0uIlT+7S8yT+D45Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
+    libc: [glibc]
 
   '@rolldown/binding-linux-x64-musl@1.5.0':
     resolution: {integrity: sha512-j8wB+JsyOAE4XqaAxWTRPcISliktBN9BJAGNwt5uw1UNzJCGrxb0R24iqEiTbW7oH9pqSP5Q6R6y9Sz+es6mlA==}
@@ -2983,11 +2996,12 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@rolldown/binding-openharmony-arm64@1.3.4':
-    resolution: {integrity: sha512-TlD0FSZaC7o2B4NCe9V5N11ugTnhzTM9ksj4sgRLvrKosDzjEkvlsTX3ehkw4ZlPv8AADimZZTvJGEa16pfXug==}
+  '@rolldown/binding-linux-x64-musl@1.5.1':
+    resolution: {integrity: sha512-kdjVQjMca17YQINBABfgA8VTjD+T99DEtIqvRfb7RSOuzNu1L0X7SqPJ05uAVkMX9U3TddfWB4dGiBhNwZo1jg==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [openharmony]
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
 
   '@rolldown/binding-openharmony-arm64@1.5.0':
     resolution: {integrity: sha512-bKG7Fa7UMZ6krZf1Ax7mlfJkNoGJw1N8qaivPBJ8iCZ95wEshSeYSL1G3LCO5YwFCXNEy09NUh0gcmD2onJVZw==}
@@ -2995,21 +3009,21 @@ packages:
     cpu: [arm64]
     os: [openharmony]
 
-  '@rolldown/binding-wasm32-wasi@1.3.4':
-    resolution: {integrity: sha512-jwO8P3o53ygo7b5061B7BeaJ1BGv3BKZ6jroFdw/01qWry7Z+qNBlDvulzbTle5s/A0Fc1FRgsTxrke9DvsSbA==}
-    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
-    cpu: [wasm32]
+  '@rolldown/binding-openharmony-arm64@1.5.1':
+    resolution: {integrity: sha512-MuRe65OibGqW1SaXKIZHnnVqMYlbXeSWZyHs5eKjCDVtY/iQGNsK8Tuz2DphcZI9XXBKccpEPQXw2tFwoPmgHQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [openharmony]
 
   '@rolldown/binding-wasm32-wasi@1.5.0':
     resolution: {integrity: sha512-s1/VxbWvRYVtP7VpkngKOENCl6XNEmEUGNiy0TmKWQAcSYdF7ZFv3i51JsSrDzlBGUXHQQTxe/1U9QH49WmlgQ==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
     cpu: [wasm32]
 
-  '@rolldown/binding-win32-arm64-msvc@1.3.4':
-    resolution: {integrity: sha512-8adGMrNtrdzi2WD1ozhYapER59gD8Q/DV6SCKJlyG2HqULPdeQUBvMa33lTsiEYwIqTZUaIU2MmvPp5f1wbtXA==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [win32]
+  '@rolldown/binding-wasm32-wasi@1.5.1':
+    resolution: {integrity: sha512-Uo9BtMJVVStHrMSkvo2Q2vzPt5lfpUyQe1QYP9qBQhJP2uYmJNrCY+uZjoc79qSJS3b7zDZKgXAWjS0nbqrQqg==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    cpu: [wasm32]
 
   '@rolldown/binding-win32-arm64-msvc@1.5.0':
     resolution: {integrity: sha512-fblbb5Su2SjbZTQgLkCNw3oqu8dxpE9jKCu9+6KMsx5cQMy/GFgr0GITysBId4WwkplyjwDDVOnEIVggxQINqg==}
@@ -3017,14 +3031,20 @@ packages:
     cpu: [arm64]
     os: [win32]
 
-  '@rolldown/binding-win32-x64-msvc@1.3.4':
-    resolution: {integrity: sha512-rIMjtESdXJCIoOiUTroQ1Y1rjVDZkuUVRUxs3APX2vNv175D7TDWvzdELiIhzGq9cUNUFat+co+PTmPHPqSREg==}
+  '@rolldown/binding-win32-arm64-msvc@1.5.1':
+    resolution: {integrity: sha512-69FF2FOqQQRH/HOyqBmhYrjc9bm4nJC78xT4dd+CBtulJR7Srzo1wDAzonfR3aPR9F1BMINQPI4ktAZ9genu7A==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
+    cpu: [arm64]
     os: [win32]
 
   '@rolldown/binding-win32-x64-msvc@1.5.0':
     resolution: {integrity: sha512-K4ETC5HlCFoQDsjSMSvOivUhOMT77y6AAj97kdFDfvNwZGhmtR2AUwib6ZaNtARMOTegEMfqLk7tjolf71F/Uw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [win32]
+
+  '@rolldown/binding-win32-x64-msvc@1.5.1':
+    resolution: {integrity: sha512-I2xXFSIQL7tWyHfSSlDvzPH/wi9dF4vUNtMjKwQHQxCenDcRKeOjPNquunqPk6hbHDMkMp5nsz3laQ6WXU0Kig==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
@@ -3250,86 +3270,86 @@ packages:
       oxlint:
         optional: true
 
-  '@swc/core-darwin-arm64@1.16.31':
-    resolution: {integrity: sha512-F9jcVCyk1qUmmDI0WRGvof4AE29XmDQo+fL+u6EceMWNMJZV68g1FZfnnSWBFLBTmPfiJD+iJI+nS2S1z97oHA==}
+  '@swc/core-darwin-arm64@1.16.32':
+    resolution: {integrity: sha512-9KXC4ynhUASF2ZNGiALlGm52bcpSc/Fi9AVBdCDE75gHkxnE2n7pJkzLJ9MQb7AX3tNhobUtirfw93/lQOQtYA==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [darwin]
 
-  '@swc/core-darwin-x64@1.16.31':
-    resolution: {integrity: sha512-mBTOiapeW0E1OekY+xogzzf8FY5yvSrRERxoFzig5Ojw1PjBZhdghFmW8JwxszBXUvlDTKtUp6s6CrmDwc8CQg==}
+  '@swc/core-darwin-x64@1.16.32':
+    resolution: {integrity: sha512-6VfUZ73LZpih0ZhmOXeJ2tK4DPqkbzOI/beOY7s2r3btbwuWF21+186jrsg5X/CPKCWpzH0DGKUOLQwZX4Ec3w==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [darwin]
 
-  '@swc/core-linux-arm-gnueabihf@1.16.31':
-    resolution: {integrity: sha512-sGH6ncuD/i+DT5o+oNMZOQivczFl37Cv/eKsyK3W26Y/zXNQ8bIyUNnPqCewGhXsaVfuyEwHja4Kly7tct11xg==}
+  '@swc/core-linux-arm-gnueabihf@1.16.32':
+    resolution: {integrity: sha512-jbq0yBTS0LI34VHdJgjl71/AvR8H5ge5AnDBZnR1Bs4U9MH+e8wwdnJK7oGiURaTa5yw75q6NUuNBJfNN8bWlQ==}
     engines: {node: '>=10'}
     cpu: [arm]
     os: [linux]
 
-  '@swc/core-linux-arm64-gnu@1.16.31':
-    resolution: {integrity: sha512-TpHFuaV2VH1YNtucHE3X+BMr9CW0ZY4DgH3EKhqxGwu0nOD6IC/g3U14toqnaYJMF8oE1ShaGigeJNZ8YgdPIQ==}
+  '@swc/core-linux-arm64-gnu@1.16.32':
+    resolution: {integrity: sha512-cNOxIINqjw1alRGiWOXZr9RKXOGJWuqI3z+lsDXGujyb+rA7uyN3/y1rQnymTXiJg0Vnn7nHlmqLWaaBG8psFA==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@swc/core-linux-arm64-musl@1.16.31':
-    resolution: {integrity: sha512-OmL1/npbQLg6T0SLMArdGoTsc+5sSj8nWA6xTO+qqYGnTVclkKVjt66eQWgbgECGRZOfugxMOq3ODQ0pHFWsWw==}
+  '@swc/core-linux-arm64-musl@1.16.32':
+    resolution: {integrity: sha512-R6rKySbblW1WO7LLlTFrMloCoS6A0OULhWMYBJO828vxN8wNp8cO5zp/fWLhfmqXp3dWN6WNn59XIo4vDW2ZiQ==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@swc/core-linux-ppc64-gnu@1.16.31':
-    resolution: {integrity: sha512-CGM2g6sFGvKG9cOYbW9zb/p2qU9BLcBiLMoTiNzn5HHObvgZ2XB/3ooYvH+dE2wc790Kf9aH2XGbOHFYSOhZ7g==}
+  '@swc/core-linux-ppc64-gnu@1.16.32':
+    resolution: {integrity: sha512-jb4lVb550nc2UJNF8m9IY5I7jXEywcz29gkd8Q9Y6njOCBM2YuHmO0iT8L6Y6tgJU9IDDOrJVLZI7r/40VZJAA==}
     engines: {node: '>=10'}
     cpu: [ppc64]
     os: [linux]
     libc: [glibc]
 
-  '@swc/core-linux-s390x-gnu@1.16.31':
-    resolution: {integrity: sha512-8N33/3IPZP9mkIwbqW7fET2zsw7dRS7kYpchO98XUFvRrmXIFO1puCfM2hzw8/qVGcPNbz9w1XkuiL7+/op/cw==}
+  '@swc/core-linux-s390x-gnu@1.16.32':
+    resolution: {integrity: sha512-2QRP2x6pvj5vsuPKbUJSAr3q5dK5KyZRijktqPsRBvyeQ0Cs+1hpZV5HKujE8v/4arjusUaSv3IKJkGjj0SS1A==}
     engines: {node: '>=10'}
     cpu: [s390x]
     os: [linux]
     libc: [glibc]
 
-  '@swc/core-linux-x64-gnu@1.16.31':
-    resolution: {integrity: sha512-+q5W0T0jUIS0GX6h73PVfN2Nj1BpUoMuCouend7K48+BEIxj2fM4IxKD49ymHRmUeYWbSNVk2SovCPOC0iAF/w==}
+  '@swc/core-linux-x64-gnu@1.16.32':
+    resolution: {integrity: sha512-phAKjJ/nII379zPLQA1fDSga/X6XmzdmRGijDquVyQSxA8l59Q28T8gT16TSWrubv1MycybN66tJ8llNBQQyMg==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@swc/core-linux-x64-musl@1.16.31':
-    resolution: {integrity: sha512-yoKdJeDV4h8XtSA4rqFembhjYA3LS0aG17yjgkhl8xYV8PFMvV+BZNqC8SlbHfXgz20ooWppT/BqVXkQhLvMZQ==}
+  '@swc/core-linux-x64-musl@1.16.32':
+    resolution: {integrity: sha512-VOJRYrH5oJ6wJb+KPaHUvrAfhCxVTMnylcgZJdANiHmrsh7aEHYA8vp0mFrzkrwV2MB1qmsgl/pofTjyc6AqUA==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@swc/core-win32-arm64-msvc@1.16.31':
-    resolution: {integrity: sha512-jKNRSl4km/vY04DyZMWpt57Pyn8i8DPR0Y5+3j0lMs6qv6cxpYWVAKOuAhH/NUQUJEx85QmfFCpf2Bkp9k7LSQ==}
+  '@swc/core-win32-arm64-msvc@1.16.32':
+    resolution: {integrity: sha512-2Y2Y5Id0GrJTch/BywfrHMwDkXFaXEav4+EqyYRjHdO92xrCGGTO7kE8oRFIgshvMFtGNidUKJ7OTGDRHL1LTg==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [win32]
 
-  '@swc/core-win32-ia32-msvc@1.16.31':
-    resolution: {integrity: sha512-lLJmewmSpeehj7jz5E6KHEcFohb/9Uf3l1F5ryg9RPMy0laPCP5HqhhSQujrjwiCURQba2SWapaiUaKC8ISEUw==}
+  '@swc/core-win32-ia32-msvc@1.16.32':
+    resolution: {integrity: sha512-2IN98hhLetfvZ89RPH4d00s3tLaHX0K4JNuHbNTqUkq+CSfcEp9jAv3mdta9NEc8LLGWvvrPICqw3u2D2/1gRA==}
     engines: {node: '>=10'}
     cpu: [ia32]
     os: [win32]
 
-  '@swc/core-win32-x64-msvc@1.16.31':
-    resolution: {integrity: sha512-txCwGIhtQtYk9RbP+2Cs1yLCgsgavyhg2mLiqbE7yD0vCq12jN+WqaWg/J+AJtK//PG+Exd6wElgLxZiaHJeSw==}
+  '@swc/core-win32-x64-msvc@1.16.32':
+    resolution: {integrity: sha512-H0oILS87w3DRoLkY4GoqnFtzH8HccorohYQWIl3+fhX1KD6cnzlPxetrmvev5aQuMrNjDo/SjybZ1NJTqIRIjQ==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [win32]
 
-  '@swc/core@1.16.31':
-    resolution: {integrity: sha512-TKiYGmFJSgG6/iqXLk0GQz60TobfZ0afWzibSdmYlS9Djl6d/v/r26QssWtM0iZj+dzj8IJriAGvsqtMc/xiyA==}
+  '@swc/core@1.16.32':
+    resolution: {integrity: sha512-9Uv5eN+g/uyEm6wTfjUoXy4a52eXzrNmPPIxxYtw4/HykOj1muMrL9J786NTbIsoJtwrgUklC0HyI1hGF/OOyQ==}
     engines: {node: '>=10'}
     peerDependencies:
       '@swc/helpers': '>=0.5.17'
@@ -3567,6 +3587,13 @@ packages:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
       typescript: '>=4.8.4 <6.1.0'
 
+  '@typescript-eslint/parser@8.77.0':
+    resolution: {integrity: sha512-9M/kEOFLgqgTYZTymcJHmv/lt7+sF5dcvgr31AJkuM3aEPVpEzm7QFa+FnzbdhEAk6ZFWbMCClMwWKVUKTuKjQ==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    peerDependencies:
+      eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
+      typescript: '>=4.8.4 <6.1.0'
+
   '@typescript-eslint/project-service@8.72.2':
     resolution: {integrity: sha512-6y5dLTZdHhI8Eh3yIQ/bfQhRKwn5e+TpJj64o18Cngc0iW/BCrVvrr6zGYqXPnYH31u6YXAYiFh0+qxX5mybJw==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
@@ -3581,6 +3608,12 @@ packages:
 
   '@typescript-eslint/project-service@8.75.0':
     resolution: {integrity: sha512-3D9zcinMobQCS9X/hdSJORXEgdzG57172peZak1I3bJiHQaZqBFyhDWdf+oUUcnOtytrL/vCZGUqGF40QsfEIQ==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    peerDependencies:
+      typescript: '>=4.8.4 <6.1.0'
+
+  '@typescript-eslint/project-service@8.77.0':
+    resolution: {integrity: sha512-l12aAWXIt75NneURk/9B/QhN95eV+5Vq8uRxFIAZeaJwMZEDyMrdZCWb5ahXLigU5h4LBX6r9F2mcee45rXKnQ==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
     peerDependencies:
       typescript: '>=4.8.4 <6.1.0'
@@ -3604,6 +3637,10 @@ packages:
     resolution: {integrity: sha512-c3F79eSLeoPUA1fHaazW9yaGGWms685tI776J97YYaQhcf+k5FggeOeQdc8TAkXixsSOMSbwFkCzCG21Dc/xeg==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
+  '@typescript-eslint/scope-manager@8.77.0':
+    resolution: {integrity: sha512-XwAZH/uDu+mmfxj+8RQQPVJhAKi+sXVMB2Q2GmfhlpdBgi1EgyZikbT2UpqhUBsWryOxY36euvrTygKb/hiPpg==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
   '@typescript-eslint/tsconfig-utils@8.72.2':
     resolution: {integrity: sha512-+h3iCgZXuTNtoLXcnnjP12ZUHLMqoUcIHPfQrFEXTUqvb9dF8QK9b5nv5VtSo5fLkdHuks8ehbTzZj3rImAm9w==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
@@ -3618,6 +3655,12 @@ packages:
 
   '@typescript-eslint/tsconfig-utils@8.75.0':
     resolution: {integrity: sha512-e5qNxB9FM2WS11K68FG6wG8IOqu7chP+UF8a9iRE3qqUCn3xyJfTYtwV9UGkkjeYnIfRRhEKgAKLUuEJw/Wb5A==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    peerDependencies:
+      typescript: '>=4.8.4 <6.1.0'
+
+  '@typescript-eslint/tsconfig-utils@8.77.0':
+    resolution: {integrity: sha512-0L+RQvK6DSK4OMfYilcVVbUEbNQfbNv5CNYROO/iTOZ3P2+KFP+D7aPQQIwhUovrNFQGxp4i7ZAEk7A5mmtONg==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
     peerDependencies:
       typescript: '>=4.8.4 <6.1.0'
@@ -3639,6 +3682,10 @@ packages:
 
   '@typescript-eslint/types@8.75.0':
     resolution: {integrity: sha512-bDZr54iF5Mv8+sgb4bMmR/mnEDW2MC8Ge0ZtCTWyHNOtNgYWrV4QzJsw6/pTXmpduX6TSKKExuX/ylh4rFIePg==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@typescript-eslint/types@8.77.0':
+    resolution: {integrity: sha512-NHEz9nEsuZ/r0TdZsix3DesI3E6RYtkg/AjvomHxMQxh0/UCmLf9Ie2SJ08gxosqbygj/GHlMl//cnaIjxb8aA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
   '@typescript-eslint/typescript-estree@8.72.2':
@@ -3665,6 +3712,19 @@ packages:
       typescript: '>=4.8.4 <6.1.0'
     peerDependenciesMeta:
       '@typescript/native':
+        optional: true
+
+  '@typescript-eslint/typescript-estree@8.77.0':
+    resolution: {integrity: sha512-vzGgZBLFLQjFSP57Zb+HD1KG+xvS6XnJWJDl7EwYFuD2onhBNOLg5cXGls/MJUedEIy/+iO8OhCijFzA1TDSFw==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    peerDependencies:
+      '@typescript/native': npm:typescript@>=7.1.0-dev.20261009.1 || >=7.1.0-beta <7.1.0-dev
+      tsrs: '>=7.1.0-beta.tsrs2'
+      typescript: '>=4.8.4 <6.1.0'
+    peerDependenciesMeta:
+      '@typescript/native':
+        optional: true
+      tsrs:
         optional: true
 
   '@typescript-eslint/utils@8.72.2':
@@ -3700,6 +3760,10 @@ packages:
     resolution: {integrity: sha512-uuz/zMKujKQzgU4k5ehS/H85l1tWgRq6W4Lk2YsQqPeNwM4YuiP1ri/jlhow3UZvGOdbVuphzKLojMml5YTEJQ==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
+  '@typescript-eslint/visitor-keys@8.77.0':
+    resolution: {integrity: sha512-e9PamQeZQ8a69fJwJ4jX18GIGFUgnax2uKBVWJlXznN7wJI8crevWDo3hKIDE5Yw9MAwlb7ICG/uV3DAq4EfsQ==}
+    engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
   '@typescript/typescript6@6.0.2':
     resolution: {integrity: sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w==}
     hasBin: true
@@ -3715,9 +3779,9 @@ packages:
     peerDependencies:
       valibot: ^1.5.0
 
-  '@vercel/detect-agent@1.2.8':
-    resolution: {integrity: sha512-UWwp3rThh2jY0vHU+acV/VlgypTiujhyhWB+O2wKJXHT+5JDqYid41wwX7Vm4zyy18UChNGkd3auMHCztXWktg==}
-    engines: {node: '>=14'}
+  '@vercel/detect-agent@2.0.2':
+    resolution: {integrity: sha512-lVEvgx0uSxU/o3MYUR4TXNV2aAlGc3udQ7V8CY6jkAcQ22a2rYa+HEcjWy2ZEMECLEIKiGnG1dLW6SnEIHv1jQ==}
+    engines: {node: '>= 22'}
 
   '@vitest/eslint-plugin@1.6.28':
     resolution: {integrity: sha512-2QorUqhTIR7gaDkANEBTjuG2SE5MJgFaWElINyq9bIaOEJXycZUliu5xYSzG6QRLunWopYshgcRs2vW2CTRqGA==}
@@ -3749,22 +3813,44 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@volar/language-core@2.4.33':
-    resolution: {integrity: sha512-L9ca3VBXO/2kmch+W9DZScEPbtRgHMG1bI+ok9an6bRrV3faaLZMO6pv+H65VHkO2DGWXeRMu+06kl6TYrm7DA==}
+  '@volar/language-core@2.4.35':
+    resolution: {integrity: sha512-mhwxnhBiDawIGKqb6jV2fuE51LdkzqKzfztXKhjpN8KmE1foHa7zi5yRGK/lpFXiXXKgIcUdKC/Jp8ze1g9qZw==}
 
-  '@volar/language-service@2.4.33':
-    resolution: {integrity: sha512-efPlcF4VtcrPtj7XhhnNSF0eXfdowo2Kw/vLMD9Hn71dQzaWi/hNsLQ9vChZyMV7dK74jnL2jU9vtD/vkDslBw==}
+  '@volar/language-core@2.4.36':
+    resolution: {integrity: sha512-px5Bgk9lEeYJpnEsn86A1Rtz/KWzA0j+J/BbHOOdHlEH6N6nIxE9qvCO21STTjJ5neL9GmKYthAMjfeboil1Sw==}
+
+  '@volar/language-service@2.4.35':
+    resolution: {integrity: sha512-1fX84XlyaS0FJIf38/Q8MLnaFk3Xcn2EYjwRJvTHpEtRsfY51zJRbmMLbcZARaY3ggsrkBeOJthuOvdylJspwQ==}
     peerDependencies:
       typescript: <7
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@volar/source-map@2.4.33':
-    resolution: {integrity: sha512-wyixlrG2LrwZ3SdQSMn5MZV4++j5BjD7Q0gxaHW1I3XBjXfMN5Dvs7vQvaJJu5n6+xFi0ruGyZK5sprlcYzCsw==}
+  '@volar/language-service@2.4.36':
+    resolution: {integrity: sha512-h8+7/BzMww3CDcG+fZPTAtQmnzPElYFpjRu0GlAB+Y2ASe7+8VVZ6vvCjQsuwio6KpeD1h4LgZZxUJoVlPf3Yw==}
+    peerDependencies:
+      typescript: <7
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
-  '@volar/typescript@2.4.33':
-    resolution: {integrity: sha512-SIcmP2yg3JHT5E+D1CfXVbC1yZM0l+Hg+KJKPg11Otlh8rjVwZbB3jqCY38l9hA/HacFkdt/6txLGfnewC+dNw==}
+  '@volar/source-map@2.4.35':
+    resolution: {integrity: sha512-nu5HHN/pgQQfYAi7pKanGHva9Tp/k/uKSsHF5iMM1Z2NZLd6jUrZvqbYqoph7EHn4Tp/IENDDB++gGicyPxXiA==}
+
+  '@volar/source-map@2.4.36':
+    resolution: {integrity: sha512-Guja5M9n2UXgzLOpWHKAW9e7396Sl9HEcl8a0YzCA+uLuugTb1eR4MRDMkKxOF87eocotWxk/luxkbeJ6eguZQ==}
+
+  '@volar/typescript@2.4.35':
+    resolution: {integrity: sha512-vwGTiK/ZEh72+VryIUj7MWJKFmktfsscRGJmLAT9OgymS3v5GSmsv8EkKwypRENed1KVY6VblhiQhSixm2sV1Q==}
+    peerDependencies:
+      typescript: <7
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  '@volar/typescript@2.4.36':
+    resolution: {integrity: sha512-MZWPEOwz8KUWr3aNZmTtnQ5GFtyiDLi09I9nbCRC4hH2RnNhskI07iTjSTOxTGdNXE95wKrxLyqijb98EVrfOw==}
     peerDependencies:
       typescript: <7
     peerDependenciesMeta:
@@ -3792,35 +3878,50 @@ packages:
   '@vue/compiler-core@3.5.47':
     resolution: {integrity: sha512-xbUKXtPx9xM48gdpGatozxMydqwwCxwa3N3HRH2bsDwlwgwVPPAY5Of7Zjn9tRuf1bQi9IrNEUvfriA7xYALhA==}
 
+  '@vue/compiler-core@3.5.48':
+    resolution: {integrity: sha512-CmXQCSb3UJMwFzkKU1fHj6q/Ab36BsNwfSmeHF1L1DRNVGwkzOhVoIFtNb3oro0E24OoZWKp2mAe/LYi3wPFjg==}
+
   '@vue/compiler-dom@3.5.47':
     resolution: {integrity: sha512-FSRyMXkIo+qfYNAUFpPipSvXzsbH7uQ2cIcNIk4/kpcSwoy2osIIrVyuPNG1vW6Anvf6kU8Oib+iYs2hBRoikA==}
+
+  '@vue/compiler-dom@3.5.48':
+    resolution: {integrity: sha512-KDOIgoJuUh6kyFpNLG7My2dqSZqlPetdjT7sFXa5WjVgWK07DlBDK17gqhb7uct/OEaxDJ9+CbQKVFbmDZiGEQ==}
 
   '@vue/compiler-sfc@3.5.47':
     resolution: {integrity: sha512-T2DRi7JtfgcHcrs8Anx3nR04DXmNvyQ63H6zAWCgKSybqZJFlH+U1A6tMwapFrxJLZC7fklLDP8C9BxIuLnHLQ==}
 
+  '@vue/compiler-sfc@3.5.48':
+    resolution: {integrity: sha512-rrjRGfB2DJ46s65ZY7dXjsxaG44inSUEemPYp06WibTFQib8+7lm/eRWuvg5eOT/8+xK/24CFKHg3nihJLvxFQ==}
+
   '@vue/compiler-ssr@3.5.47':
     resolution: {integrity: sha512-7Ck+2eIkftCCw/07GaGJhPoH5UB2GLmP4XQz5BjyVyuL0CEKw0WQvLVb0iTdhMsSdcvcWfKTC+/Tf/NJGOa27w==}
 
-  '@vue/language-core@3.4.1':
-    resolution: {integrity: sha512-xY85jN20QD7ixRF0vKxm2LsQrD6zNHkP9uQe056lA1hm8JS92prpABJkeBI7NVm28FqlKv+xtvq6zrTMKsVcqw==}
+  '@vue/compiler-ssr@3.5.48':
+    resolution: {integrity: sha512-rxudMgbXZf8jf0/mUsCtEZd8i/M12aaShdDArimKTMq52saExdGsCR33yt7ylSJHwDFVF3WZp/IGnfRCAMFN1Q==}
 
-  '@vue/reactivity@3.5.47':
-    resolution: {integrity: sha512-6iuspHOyn9yenqhwELQiOeBa+JX3bpLVadwg8cwNkslqcOJZHuSUsbF7EUw92nV4ifKjZzF78EQnLThHwOnfAA==}
+  '@vue/language-core@3.4.4':
+    resolution: {integrity: sha512-FOsM2fR/K2twyC29ZfMvAf2ldW7w5N+GX7pL7n4oyi9bJDvMC7HKLSBUq8CdKUPtcBnqlS4jC9dD1MPa0oGB2Q==}
 
-  '@vue/runtime-core@3.5.47':
-    resolution: {integrity: sha512-hd5oji/0YlB14d4kLvma8nj9q0ltYuWLS9Oi7IBNdqhNTPNxzmMRi4iRfI6X7I6uf6a7GtD7PZYdGZb/9fvixw==}
+  '@vue/reactivity@3.5.48':
+    resolution: {integrity: sha512-WRxdFLPq8nEx7/jMx69G36OE42K5eTqTYu/2j0Bq+CnaCnMWluWRrFTLCKzu5hVC/tTBwVvAElhR2weLnViY/g==}
 
-  '@vue/runtime-dom@3.5.47':
-    resolution: {integrity: sha512-uESQlsglAWF40lkSuO9Ymto+NCagWP1DbLpZpMvXNCV+AADqxuH5aaxJruy//Yuy0Vt2th/25PYcEawPl3YnBw==}
+  '@vue/runtime-core@3.5.48':
+    resolution: {integrity: sha512-aYR0CwrCpmObCzv/zAVmXTHGYmwANgobZohLw7AHP8Ixctcm3pIv62P8FgYgn0SiZfqFQeXURYQckf0sBbIyWg==}
 
-  '@vue/server-renderer@3.5.47':
-    resolution: {integrity: sha512-WoHtOIi0msvWk85150TcCEWdKfeEcPO2wo8yQ0lWi1UWiNjiVWi+5ZKYhO4gHe4D5Nb0uBVBzZJOtJfS+JAstA==}
+  '@vue/runtime-dom@3.5.48':
+    resolution: {integrity: sha512-vypjP3sRZAfzfIjLjeFp2u7qwtQpuQFaML1fuXt6lRuYl5L5ssuJESHLO/nO9i5L5vBr3brf0Cd+7gqImeYu+A==}
+
+  '@vue/server-renderer@3.5.48':
+    resolution: {integrity: sha512-8g8cj+B4v4FpusFq9GUSfK4MVEelMAo+0KW1Qb9T4MghAAfl1HL7QkvdsQWHoxcSwpSQrwXiniqJiuifSb9rKg==}
 
   '@vue/shared@3.5.47':
     resolution: {integrity: sha512-MrIBiAoWPEs9NBg2ZElTghaUMDfpVL+Zbogw31saY9vmHXShBncOAUzuYkAVASRWB3AsDhgCcn8L9LDG7Lez2Q==}
 
-  '@weapp-core/api@0.4.9':
-    resolution: {integrity: sha512-VXP/PYQU5tqSvclQ+t7kCLrZKmDEdS9Z5zWhGNVR62H34BVdcenqatGlq4bOdmlKaM6n0y0XcEytBNXrAOrhJw==}
+  '@vue/shared@3.5.48':
+    resolution: {integrity: sha512-ikUHOOKXU+tw2kbPWqEh++rIOXac/ruO7RCEn+iQV0QrtwZUTdBrfmx+i54QyNXLMx5FKxtXcX8jJolwA1WVgw==}
+
+  '@weapp-core/api@0.4.11':
+    resolution: {integrity: sha512-/mDJKcMMGS6Cd0qR6pPpGU4WZY0vE8hmi9m3/oXoHEoBUBwk8bl+7cavnqYC+7T/ME4qmH6bKIpcQ0tjINxdgQ==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     peerDependencies:
       vitest: '>=4.0.0'
@@ -3828,38 +3929,38 @@ packages:
       vitest:
         optional: true
 
-  '@weapp-core/constants@0.6.5':
-    resolution: {integrity: sha512-9d7nKfz1+NnG4x8s6wzeESaxE5GHBY6mtCJlvrBB06hzqUIjx8GQsqSqksMjdiejC80TosWRa+aqA8ZXgXAB0g==}
+  '@weapp-core/constants@0.6.7':
+    resolution: {integrity: sha512-m6FIAaurVtC9wHuFUuV2RPifF7vsqjSp+Wmt/GgOdcB9HSDfN3cVdlKQq99iH4ZzNtoLM1Gilg7Rl0L8IA9Rqg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-core/init@6.1.9':
-    resolution: {integrity: sha512-AT5SVN8eiOjetSb84OkfHBBNefDHER098BEBh477QvCYz4N76MbSevWOK/CKJTWsjumRL3K7WNKD11GMHsRoaA==}
+  '@weapp-core/init@6.1.11':
+    resolution: {integrity: sha512-9pumWPyWuu/SxElpyVyhVuFZ0dyDsxMJxQlREr3Ma7jAyD/Tm9OJjQ8YVwx+jgut4SFG5agExMlAkxDmxx5q7Q==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-core/logger@3.2.9':
-    resolution: {integrity: sha512-I41gDzVyeF87cPqCkjQz7czkP20tTcoezcTD9ng/r/pHbqUzmndikPpiOJ3pwKANeS0f/MmAm2zQcZS8VsYyWw==}
+  '@weapp-core/logger@3.2.11':
+    resolution: {integrity: sha512-Zm907Qmp1T72x7aIohJqa/KAtkNhQT9flQrz018gF/syyzihVFfcIAVUp5N6DIcZ64ydKjo5YRkjEZEnabA+KA==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-core/schematics@6.3.9':
-    resolution: {integrity: sha512-5tr++5lTB9mun9002X+0aAaogz47y7yh0G0Czhz4TiyOlfVX99yEsSQ6j14VmtBWEUXxz9qKO33+ptyWkC3OHw==}
+  '@weapp-core/schematics@6.3.11':
+    resolution: {integrity: sha512-eDr2q1dG5GGuZ9CazBUZlgnGNpTxaznhGF358MQt7Ggf9PDlRvDmTnn6vmGbPSnMPER1K+K5QL/4qDLrvaSH0Q==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-core/shared@3.6.1':
-    resolution: {integrity: sha512-S/AJbgU54xXHTzwTOyhbxD2lmmRfxurB8lCBny/ChzPu0vtnwG8iH0v2rZ8GeYbU8m0JemS1KNRE6qXyWRFXfg==}
+  '@weapp-core/shared@3.6.3':
+    resolution: {integrity: sha512-aamvW5hb7AZ9s9oLnPRhkbX8u+J9EcQi2rK9XGk9Yr4aFrgeLrUieHk39Tc1ZGj4rnP4c1Tfj22osI0io9Y7Qw==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-core/types@1.2.9':
-    resolution: {integrity: sha512-2ML8n4PemhnQNRoawd0SMGt7cZnr5YFAuRfZk0gq6fe12klWqO15jkOF9B4xOTo5VuPHihOekVlXsvLMJhyz3Q==}
+  '@weapp-core/types@1.2.11':
+    resolution: {integrity: sha512-oxJ3URb0QTD+P9G8LB7iXVIyfKzng2ZxzPN/ea2kmdy6Rw4CLACtVzwJiTDDbqpuDwNTo4ZOKiA/g1TdpEu3Xg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-tailwindcss/css-compat@0.1.5':
-    resolution: {integrity: sha512-sn7pk6SKtZviig5nSITTa+7R087gpAx6+hRIcvxQWDJXvdgJ+MP1Q6fUIj4k9HmsRa4zvaBafGSC3znCqfJfiw==}
+  '@weapp-tailwindcss/css-compat@0.1.6':
+    resolution: {integrity: sha512-U58eNYnbOfFx9UGgKlkD8AkDLOzvaYKvQQpQiupTyJH/Heo6AEClx5J8otY9SM83j3lpsFVmhxtI7o8yGIJ7Nw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       postcss: ^8.5.29
 
-  '@weapp-tailwindcss/engine@0.1.9':
-    resolution: {integrity: sha512-jUYaHFFB5X5MtLofCehiVUSqxhUhFN62TdPe2KqYnaPgYdP/KbyVtwdrHGdot579UCP0CObc3+GEuy1tYmdjPQ==}
+  '@weapp-tailwindcss/engine@0.1.10':
+    resolution: {integrity: sha512-zdpD6TdXax4QNLhUfhImy+h1xfolx5HKGtkIqrswlid3+tZ8nEosfaVoj1e9BcPYGSSqpkXxOI8W9e9T4kANZw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       tailwindcss: ^4.0.0
@@ -3878,66 +3979,66 @@ packages:
     resolution: {integrity: sha512-8EMffiQT8Qxta0YELntxUJp6JzDbxEdyzo12Sg1p44LGYHx9uUUcgQvmsBFOdCZb5g3tW7wzJgOpcMsjmieeSA==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@weapp-tailwindcss/native-darwin-arm64@5.8.0':
-    resolution: {integrity: sha512-OpefG8i2kaWOMzyq9lYEV88eq3QcyTTmNN9Iq+50FJdZA48IcnximkAHDl19vVf/dhLUmeA/uejNSIASy5RyQA==}
+  '@weapp-tailwindcss/native-darwin-arm64@5.8.2':
+    resolution: {integrity: sha512-kc9MvcT+i39zf3rjk3xOlPx33+Cjm2TDjKgYiWE774uiBxUYB+j6lawqqCR3cDqe5ykpObUyvaJ+1Yzy8ZpElQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [darwin]
 
-  '@weapp-tailwindcss/native-darwin-x64@5.8.0':
-    resolution: {integrity: sha512-bBmGU1ir7E1errRDBM1OHs/7SejwZp8OrH2Ixx3sDh5p0z5DeKWIegt//cKCi8XBs/nNTtNEuDewgHmxXbBYLA==}
+  '@weapp-tailwindcss/native-darwin-x64@5.8.2':
+    resolution: {integrity: sha512-srmPgi2J7Iisq6aNTkZmm3FzWoykWvrdrHL9rJi5F0tFnTyz9tysWl6+qPGiHStYJZORHasXu56TKarrYJdfXA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [darwin]
 
-  '@weapp-tailwindcss/native-linux-arm64-gnu@5.8.0':
-    resolution: {integrity: sha512-s3ycG5QnqknUnoZF77N+I3g8OofSzPwTThGay1bSiqLN4bYjs5rFu4fpPycQ+yi9VQQ5ZaORoG28hMLNgtASUw==}
+  '@weapp-tailwindcss/native-linux-arm64-gnu@5.8.2':
+    resolution: {integrity: sha512-wxml4aiERLS1i32LhEmx/u4SY2SIkXhgTSmzWnQ6pV87MB5ZRXo4Y+1TeS7Vcxkhy29qCSvrxo7Z8Eb2UJ3yOA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@weapp-tailwindcss/native-linux-arm64-musl@5.8.0':
-    resolution: {integrity: sha512-nBCqR1rXmLYQyJ4gykQKRfu56et0QP3fIEQstKeH4Cpgeq8TND5axc70chiX+a1ZP37DGqBsXnlAvOtpYMotLg==}
+  '@weapp-tailwindcss/native-linux-arm64-musl@5.8.2':
+    resolution: {integrity: sha512-GUXG00t1IZhFON/jm5sw8oZsZGIAJxwWebfxzQifLfk8s0QxK87bI2JHPFrSZ+Ty/m+wjgbrXFf0ZMfMTN4J7Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@weapp-tailwindcss/native-linux-x64-gnu@5.8.0':
-    resolution: {integrity: sha512-h8lWObPRcybcHhOVtLsHSBvqVtocm47gUzy0S/uavgUYtXy9FDJTJS/SnVzH3AHbOoD3MhUt801C0uO+lC2idg==}
+  '@weapp-tailwindcss/native-linux-x64-gnu@5.8.2':
+    resolution: {integrity: sha512-8xGJGb7LnfxROqrrmvnsnnQbQcixkeyT7K+ZSdCUwdjlOuzAP9AqAhbyeKyO0pYzIhzUjJwk1hBR3W96+XlaFw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@weapp-tailwindcss/native-linux-x64-musl@5.8.0':
-    resolution: {integrity: sha512-Ou+jqWbsb2uSe6ngsqGwvV1sPfVo/Y6HzgyqPYNB5Itl93Gf2nuCHhgCw+XSRjMLpgTKIlY8G4fA6Oq2OFEHKQ==}
+  '@weapp-tailwindcss/native-linux-x64-musl@5.8.2':
+    resolution: {integrity: sha512-KMHQ6g9JPho36JGqsvMVaX7mSShQp3jkXVnp0NFGSJ5lrWRxPWgchRg+ykMiOeA9+76hOlToXCxUINoUu5/Arg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@weapp-tailwindcss/native-win32-arm64-msvc@5.8.0':
-    resolution: {integrity: sha512-QwwWZB5UKmcyO6RaMUqL+yvk8f0Lovan2QmushazcBGWw72m9VCpzUkyaleX82n1choqDhKintKjWG0VuL/CuA==}
+  '@weapp-tailwindcss/native-win32-arm64-msvc@5.8.2':
+    resolution: {integrity: sha512-F9r3oS3eb6HQKm4TsGdsKX6737JaOujoADd8Tdp8Z3d7eyY1jLymB2AFup8lvbD+yQMZpyyrol+doR8O7ywhAg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [win32]
 
-  '@weapp-tailwindcss/native-win32-x64-msvc@5.8.0':
-    resolution: {integrity: sha512-tPU1WiEL7zt4VduBLLrfEpdw13a63jdMfKO86oXnKRutunMP4BG2psUrKDALJt3+dwChCH7wFC5naZ0hVbPCFw==}
+  '@weapp-tailwindcss/native-win32-x64-msvc@5.8.2':
+    resolution: {integrity: sha512-ZfD56jtspkmekAze2xvVS/EKwBv8ecCaEqJr36abGsdTFu1tn8cDN9xMdH1XF6VvSeFKazvb6JnlIpnqcjuH9w==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
 
-  '@weapp-tailwindcss/postcss-calc@1.0.16':
-    resolution: {integrity: sha512-vIxGj/RqWLb19l8Tq38bhMaKzCXzbSjDtGn/5l6fniDytO3JSB41H1CW83SN+anBNVVMmmX36T/Q7hSN3TY6cA==}
+  '@weapp-tailwindcss/postcss-calc@1.0.17':
+    resolution: {integrity: sha512-mRwJticXP71fgrTfHksikPiEetMqe9LSTAbjdIYEC0XivOzSShD+QclNdBTi8CLXlD2PPXdiHAUayxA5oK/j0Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       postcss: ^8.4.38
 
-  '@weapp-tailwindcss/postcss@4.1.0':
-    resolution: {integrity: sha512-qoStWD9lOX4+ArAw/KaOuMhSCt+u06lF3IdaXWtjWZnJbmhQwoMpvNrqFdaETYfn5zLke9nUAwC/BtJ1CgpUyg==}
+  '@weapp-tailwindcss/postcss@4.1.2':
+    resolution: {integrity: sha512-3pzADCjH/nV8qbAymPSqmVf+jXvV0mR1XwfL0GycYCQhhu6fuLWmqXJpaPBfNS+KwFSmoL1HyDJe7YHxW8CH0Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       lightningcss: ^1.33.0
@@ -3959,17 +4060,26 @@ packages:
     resolution: {integrity: sha512-ISeNc1xA+TUqy+d59cjFM2n3VEZS7PT5fNuYLmlpjVjN+qqBJxe7Md31dzHSrh/Jn4K4EEkqpamXuPIgXMiSnw==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
-  '@weapp-vite/acceptance@0.3.1':
-    resolution: {integrity: sha512-gquQDQqget88Tss8yKPeCNA9xuDKfcO8vCMFNaUAEGK9zLmclNdyGcvt9PQ87ORtgW60aUtB0sH5F52ygnG5qg==}
+  '@weapp-vite/acceptance@0.3.3':
+    resolution: {integrity: sha512-BFVxZqvQeu3LIPLMqpKXgQ52q4zpFjqzjYMKhNB6mVhgLSgMcUxm44QQ/QnhUC7th+te1kzNevGwWQ2j8qntqw==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/ast@7.14.0':
-    resolution: {integrity: sha512-SgwguOMFqRc+/pl52iNv1OOBzKWmH0L7U9uHRCB/c+mwf/uq/t9idJd3gkcIHFDN/tJ3aK+AXS4sBBcyUGyZBQ==}
+  '@weapp-vite/ast@7.16.0':
+    resolution: {integrity: sha512-8vC37mkoZGOXh1gW5hBgi8SGBNrZezqGDj+spnmboIBoylmhSt8D+edzhbhOf0nsKHOGdq9IibGxG6fxl+/iKg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/devtools-runtime@0.7.9':
-    resolution: {integrity: sha512-UTymzP3tVXjwhBJe7N8o7KwKGAt8OMQOzHUHWMcp5XTK+8J49MZ9A0AnISnNSl3tYVO8WZc58Y4kHI84OTs3DQ==}
+  '@weapp-vite/devtools-runtime@0.7.11':
+    resolution: {integrity: sha512-zsnA5BDdl7Hdq1oKI4qYh2H0yN7C8TK6+XUo5f8Oef0SEQLnUhqu61nZszurRC15h05UwLEGn13m/gAKN/0fQg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
+
+  '@weapp-vite/eslint@0.3.11':
+    resolution: {integrity: sha512-ayFksdlDasPSvE/lPzso2gu0GyjDyDXwpShFOhDzSgTTdCR1rmN4u6az0uxtzIR0ShoRtJIdZuQx0mb4zYc8ZA==}
+    engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
+    peerDependencies:
+      eslint: '>=9'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
 
   '@weapp-vite/eslint@0.3.9':
     resolution: {integrity: sha512-bmNcPS+qmve43qBxmaaVlbX568A1e3IzDo5tyaGZoXx4sMu8yy+d0kn1ZTLFtcIZrSLhBlOr8mIwPidPlmDyHg==}
@@ -3980,12 +4090,12 @@ packages:
       eslint:
         optional: true
 
-  '@weapp-vite/hmr@0.3.9':
-    resolution: {integrity: sha512-wyCSCllb/mT4vmfS1xMEX7OqBthu3cjf+s1rL741muUEPocZ8TGcXKP6/msVZD8cbYMYe3yVS27iXUsWQB8w4A==}
+  '@weapp-vite/hmr@0.3.11':
+    resolution: {integrity: sha512-1zD3p+Ko3TSh7ijCUTUgpp9pKytM+i1HsqP3Oy3y6KOD+tDqXbhD3g3A5mdESZrzCGPNYcW3CpxfA8ZvKAriNg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/i18n@0.3.10':
-    resolution: {integrity: sha512-d6y4s0/gRoGpk/Qsyl9wzRudyclmENqh+zJV2h11xHqFObfUyrF6eKR8nfq5/zEaXWT2PjaTgGB+cejYppKP4A==}
+  '@weapp-vite/i18n@0.3.12':
+    resolution: {integrity: sha512-lVTk5ytwaM5A09Xq/Umrc8cWI025GnrpPM+PewP7QW1+50QyNBnObTFOhH2GM833WnvPntCfKchI0QtWNxlfWg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     hasBin: true
     peerDependencies:
@@ -3994,8 +4104,8 @@ packages:
       miniprogram-api-typings:
         optional: true
 
-  '@weapp-vite/language-service@0.1.10':
-    resolution: {integrity: sha512-JZSAwkoDdFaMSmjd81zjqZ7RGk6I8eCRzrXwNyRquJM9n1TJZWp+tSjq+rxMDj2WP2c4tgR6FWvGWgnDHz+33A==}
+  '@weapp-vite/language-service@0.1.12':
+    resolution: {integrity: sha512-sCNwTQk8wlHtNcJusyVZx2kzx7EMQiWHtH+VYL+X68cqxmCniU/0NZw7yc/5oKvJIEzJz6SVcs2hrGYIqwFOvw==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     peerDependencies:
       vite-plus: '>=1.2.0 <2'
@@ -4003,40 +4113,44 @@ packages:
       vite-plus:
         optional: true
 
-  '@weapp-vite/mcp@2.2.10':
-    resolution: {integrity: sha512-rjYqa+AvJpqarC+A5sQ3xIS/7zhavc/eRTHirTX49HkdycyuOEsLx9klX/Haqxd+bxek0FA6M3HpBTn1YGcT5w==}
+  '@weapp-vite/mcp@2.2.12':
+    resolution: {integrity: sha512-YqX5jEyoAdRRSk/Qy9YKflRuXqJBXdOml3AO/snzx/sx3E0fxGri8sELx3OskRoKc/mTQp2u3zWFa9QyOyWFAA==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/miniprogram-automator@1.5.9':
-    resolution: {integrity: sha512-WA5zh1WzpdpUNkKz1to8LB4B3IgOixR04XJML+ZIYOn1NsVDe4KMhjUXU2NuN8wBtDhwR7qlyiiN0CfrXB5A5A==}
+  '@weapp-vite/miniprogram-automator@1.6.0':
+    resolution: {integrity: sha512-YBnk8Dwgv8SQExwzxa5TlWEEauWWjGA43xPDahDK6X+LNX/TkMaWEQVgUS86xjyZFZNcl/3f0glW07k+uuHBRQ==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/qr@1.2.9':
-    resolution: {integrity: sha512-f/6VbuhjxPXKBa3fjMa2wdyPl0Q9jHb2Of7tdxM1hugu8fxcWzQy+9sW1toBonhXu0nV7tID8cBUyCj4a0ll5w==}
+  '@weapp-vite/qr@1.2.11':
+    resolution: {integrity: sha512-jRPIuVhUiJiuacyqetqW6eurrcz/yS/QMl7hgAteP4HxW6ATq2SA5JAgvy8OewiIjwFDJfEd49CR8omiRBhn4g==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/tailwindcss@1.1.9':
-    resolution: {integrity: sha512-U1OQjIXMyQ8dIgPUgrMdJOtyyPENJFYDMDlIeTXWQ490xqKlxWcpAecX5AyH4py42MxQAfdrgfAyEJq1D+g8rA==}
+  '@weapp-vite/tailwindcss@1.1.11':
+    resolution: {integrity: sha512-w+vbc3j1K3ElGA/+baVi6NPYDq7PNkuZzbF5+tiRH6l4sTQvalSFzm6jnBiRZQpbdcHFP/PgncSXy6xgl52PfA==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/volar@2.2.9':
-    resolution: {integrity: sha512-RcymtS9fDKvquilgCB0GtLSCOY9K9HHYhbxHs6H8EH0mWJnChCBq4BVpYl+wQg6LjCHj5FOS1biI5o6bDp4Xbg==}
+  '@weapp-vite/upload@0.0.1':
+    resolution: {integrity: sha512-uWw0O2TOsbbB0S768ML1VkFj083Qr6U+sxG4mi/CCMso57E/wR9JGaAFoZ5GgTe+p0aClHIx7O+CkIvd5gQU9w==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/web@2.3.1':
-    resolution: {integrity: sha512-rHsSwWXjQyvQvJ89u5oXjG3jWt5OCZfqRMPKWyQbM41rhwt3FW7172qko/cTMbY2m1kOq9ubHfLX0Q2AwSZvmA==}
+  '@weapp-vite/volar@2.2.11':
+    resolution: {integrity: sha512-vASASl4phGbPXaXTB/iVD9bdXZD6MYTXwvq+KxeMU+dlnGmaeArfb9PATzcMclAZVSt0gR2ZB3hoq7ceLD9Mhg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@weapp-vite/wxml@0.0.7':
-    resolution: {integrity: sha512-Yv0zsNcBd/14/gBPPk7j6wkK8VD8Iwz7awIvFhbUhRHWV6mRCRGqvjGaYbXpQiegmUQgh5oGudVxFKEDuHMq8w==}
+  '@weapp-vite/web@2.4.0':
+    resolution: {integrity: sha512-RRHHCP6Ol+lVTKx3EjgdZM0AcbxMVF8caWHghOoAA5ycV5bmQk+tZTcMk4LaFFzBD2CwMR+PUnLdYrXBV0+eqg==}
+    engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
+
+  '@weapp-vite/wxml@0.0.9':
+    resolution: {integrity: sha512-W3AWAIBGA5dR/Iy3iYu09gIlTnTRUuH8Uu+cTHn1/BdvyXenXz+efaxDS+pjYIpcSPLiuObigrbzvKrEJ69pCg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
   '@weapp-vite/wxml@0.1.0-alpha.1':
     resolution: {integrity: sha512-3SzeEmEmZFrF/VyUxDK7FR/2gRgKjmlZGygp+DjXCUpPkKvt81JkF3xgoIN6XT+/45mDX5XNXGVVEBrKNrwNGg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
-  '@wevu/api@0.4.9':
-    resolution: {integrity: sha512-6JOk3QZqH057tO5Bk/08+Xfk3dGQy8Op/F/ww6tVG4LGDIPxHsZLFdI4RHb5TLazKaxBuM19hjxKDpkrQ+m1/Q==}
+  '@wevu/api@0.4.11':
+    resolution: {integrity: sha512-x9xWvEftgHBBvB/YzHJGpHRH7KsmQgop6ttB1WOiTaI0efBx/ZCOmcuG9PayYFanZ45LAeD9RR9pHdllHHK5+Q==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     peerDependencies:
       vitest: '>=4.0.0'
@@ -4044,8 +4158,8 @@ packages:
       vitest:
         optional: true
 
-  '@wevu/compiler@7.14.0':
-    resolution: {integrity: sha512-pk5Y26OLGRPgkq0mWn25DNOUf+d2BYzyQQa7GRilfZOhcPfh8UBYzFe4T2iVXpe+ek3nl738dwkVfYZ4KNGiLg==}
+  '@wevu/compiler@7.16.0':
+    resolution: {integrity: sha512-/1wdPOLnPaSWHs0XXFqEmVaGQUw5WfcyMYpRPl378om1EtrewE2/IOZsP6VNN8NRXn0WATgoaRE25coGD1o+yA==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
   '@wevu/pixijs@0.1.1-dev.20261219.1':
@@ -4057,8 +4171,8 @@ packages:
       wevu:
         optional: true
 
-  '@wevu/web-apis@1.6.1':
-    resolution: {integrity: sha512-I+Rkev5AciGbQPI5JqLtDud8+9Z+Uwxux8CzbgPGYUUla7EsWrTFLdREzrDSsVeHugMvNvsvO1v3QKOfL76QvQ==}
+  '@wevu/web-apis@1.6.3':
+    resolution: {integrity: sha512-qDZqKoUYQJir48ubiCYwr2aqEajVgqEjpLUB0+ykC9de+CtRniM2/NRZ0IZqlLPXyp3ojOsRge3NQWwQ1T/GUg==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
 
   '@yuku-toolchain/darwin-arm64@0.30.2':
@@ -4451,11 +4565,11 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
-  devframe@1.4.0:
-    resolution: {integrity: sha512-NwXHetQRcBTbAVBSF8duDPFmaB4h673VBLr6oJ6BOGcAxfUc9XLB2FqsRzWkTeRbTIRqPp/dT//PhhqokETz/Q==}
+  devframe@1.5.0:
+    resolution: {integrity: sha512-6Gx8i32e7+PrmxE0yZ6UTsOQLbYoFr0WEScFBG3yf0e0HGbrBjYCpT5D71CWGMnXGwPowbSPYSU2QJjFx1/S+w==}
     hasBin: true
     peerDependencies:
-      '@devframes/agentic': 1.4.0
+      '@devframes/agentic': 1.5.0
       cac: ^7.0.0
     peerDependenciesMeta:
       '@devframes/agentic':
@@ -4518,16 +4632,6 @@ packages:
     resolution: {integrity: sha512-89FAA1xchzK2mxVWdr5F/0rldwiueXs6zJM86rO66EzekR1iBdiXRthyG+m5GvkJaFH3C2LESzamTkgndmLT2A==}
     engines: {node: '>=12'}
     hasBin: true
-
-  dts-resolver@3.0.0:
-    resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
-    engines: {node: ^22.18.0 || >=24.0.0}
-    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
-    peerDependencies:
-      oxc-resolver: '>=11.0.0'
-    peerDependenciesMeta:
-      oxc-resolver:
-        optional: true
 
   electron-to-chromium@1.5.485:
     resolution: {integrity: sha512-m3uadzR0Z+sR19HGWgfxoZcKv9hE/edVM9OZ+FJ4wNRyfuFtkwZJIDoehEty5sisYVwmge8lKV1tenWOyClVgw==}
@@ -5069,6 +5173,9 @@ packages:
   get-tsconfig@4.14.7:
     resolution: {integrity: sha512-uT5DTS9DxGH3MRSl+tqgUAeHHOG9eiJQQS6U3fWoP3W2o3qeo8EZTGXVy97+/0RGZTykasxCr2coaVs/vGsujA==}
 
+  get-tsconfig@4.14.8:
+    resolution: {integrity: sha512-aqQA2jGYL4N1yJe7hVWK/XqClvOfnRf5xfUU/cvML3TSVv57LBHrpJmFjnH/6WjNYY8K94nwD51VdtpSmIAfLg==}
+
   get-tsconfig@5.0.0-beta.6:
     resolution: {integrity: sha512-X6fBC0pmImC70gvX2zm56go9hx0MyoGVdG0tUCkg/D+Xnh5TJsOZ7iDbOdI3PvmtrDxnu1YdDufpK2QJX1Meqw==}
     engines: {node: '>=20.20.0'}
@@ -5544,6 +5651,14 @@ packages:
     resolution: {integrity: sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==}
     engines: {node: 20 || >=22}
 
+  lru-cache@11.6.0:
+    resolution: {integrity: sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ==}
+    engines: {node: 20 || >=22}
+
+  lru-cache@11.6.6:
+    resolution: {integrity: sha512-Heyr7jU6mBSH7OHibrSrq9YqnGbWmIoYpJgGwhht+5bKBRHK1yPNf/OFk+1MnWTewID1IoALBqctcte5zvu/Kw==}
+    engines: {node: 20 || >=22}
+
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
@@ -5556,6 +5671,9 @@ packages:
 
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
+
+  magic-string@1.5.3:
+    resolution: {integrity: sha512-0sEF9Kk18C0lziFk/Dkn8b3q4pCSNp19gNJeWY1FfjMFAjIgq/PgGCq9qzwoTRSVNRkR+lNG0lM7wnsncgmB1w==}
 
   make-fetch-happen@16.0.1:
     resolution: {integrity: sha512-uUv1yxHzaKVVEPfcFeGSNov/Cehjv08ovlY8ImTljgL7Q+SiA0dAYLQ6SYVa2kkKqNj4Y3aZEI7xv2teadie0A==}
@@ -5908,12 +6026,12 @@ packages:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
 
-  oxc-parser@0.160.0:
-    resolution: {integrity: sha512-IIc9PydmdnTcH1hucWCHfTUbAuHWPDEs8+WlmW7td3jJnaYrbzvPQgcc99FEJc0gURrVU8EskpAr2VMyJ8VbzA==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-
   oxc-parser@0.162.0:
     resolution: {integrity: sha512-XPZLahJqf6Jx/smzvY9OWJE8V2ITTmFMhDfE9KGCkl+k5fbZ3Yu9KXxTaxKBGYYc7Qs+LgQPL22rcw9SwI3Drg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+
+  oxc-parser@0.164.0:
+    resolution: {integrity: sha512-aoKDlinD+ILRR/prrr5t7aZ6r8VQ1PD/uG21v3MV2BSyo3teFsJX5QYk9vEBxDB6c5oyZlvMOmZ+uODr6xeCFg==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
   oxc-resolver@11.25.0:
@@ -5973,6 +6091,9 @@ packages:
   p-try@2.2.0:
     resolution: {integrity: sha512-R4nPAVTAU0B9D35/Gk3uJf/7XYbQcyohSKdvAxIRSNghFl4e71hVoGnBNQz9cWaXxO2I10KTC+3jMdvvoKw6dQ==}
     engines: {node: '>=6'}
+
+  package-manager-detector@1.10.0:
+    resolution: {integrity: sha512-FlC7wr4YYRfVyk1E3u3qwi7Vh6qVvPowYkHQSDEoSKCN0o0F7w0TzNfJSBb/1rwEQbU3c96Exx/2vMYiCIx+wQ==}
 
   package-manager-detector@1.9.0:
     resolution: {integrity: sha512-zAMfbta9nPA8AKkA4WdmNAT8R8s6Dk0/xwPsqNnRidMFcLo1YkLuPDTgs2f64XdzS8vbLNnoJ+uUIkgbz7oRHA==}
@@ -6523,28 +6644,6 @@ packages:
     resolution: {integrity: sha512-g6QUff04oZpHs0eG5p83rFLhHeV00ug/Yf9nZM6fLeUrPguBTkTQOdpAWWspMh55TZfVQDPaN3NQJfbVRAxdIw==}
     engines: {iojs: '>=1.0.0', node: '>=0.10.0'}
 
-  rolldown-plugin-dts@0.30.5:
-    resolution: {integrity: sha512-mG66KL/fHhHhzBjRgz7Qu15KIT+7jUpUAd3Mk0bGFNVAmQGjwXFTGgk1VmHXM/MnOiAkL6PdFuOV8cKj3Qy4zw==}
-    engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
-    peerDependencies:
-      '@volar/typescript': ~2.4.0
-      '@vue/language-core': ^3.2.0
-      rolldown: ^1.2.0
-      tsrs: '*'
-      typescript: ^5.0.0 || ^6.0.0 || ~7.0.0 || ~7.1.0-0
-      vue-tsc: ^3.2.0
-    peerDependenciesMeta:
-      '@volar/typescript':
-        optional: true
-      '@vue/language-core':
-        optional: true
-      tsrs:
-        optional: true
-      typescript:
-        optional: true
-      vue-tsc:
-        optional: true
-
   rolldown-plugin-dts@0.31.0:
     resolution: {integrity: sha512-SPVqnLmdRYVGBoKzMR2wr6sKGW5b5Ykt7tzWCzfypucTu2p8iAK0n3xZnIwdU89tF0qyX0UIUBmqz4cVAjHVOw==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
@@ -6567,19 +6666,41 @@ packages:
       vue-tsc:
         optional: true
 
-  rolldown-require@2.1.9:
-    resolution: {integrity: sha512-F2+YmdXCi4kG42VEfWOHsTGfLUi2FGQhJB5iiX4cNx+3YdMjd05KekGI0zvLmlALl2nIZR1rKy1JVBF+RJLajA==}
+  rolldown-plugin-dts@0.31.3:
+    resolution: {integrity: sha512-LpBw1Svo9yx/MTzo5zeFpnmsFCpmMm+3Iq+/lYVoV83XTpEtjElcoSdmcAVuXRYP4UU6MynvISdmPw5Fl6gQSg==}
+    engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
+    peerDependencies:
+      '@volar/typescript': ~2.4.0
+      '@vue/language-core': ^3.2.0
+      rolldown: ^1.5.0
+      tsrs: ~7.1.0
+      typescript: ^5.0.0 || ^6.0.0 || ~7.0.0 || ~7.1.0
+      vue-tsc: ^3.2.0
+    peerDependenciesMeta:
+      '@volar/typescript':
+        optional: true
+      '@vue/language-core':
+        optional: true
+      tsrs:
+        optional: true
+      typescript:
+        optional: true
+      vue-tsc:
+        optional: true
+
+  rolldown-require@2.1.11:
+    resolution: {integrity: sha512-7FbkoRUaFCGI6rF/QgyVjMARjaO7gn0nVVwg9o7iqBSc4yMlcVFidzYWdqo6zTMdhfwabC7FnOckKxIHqJcGjA==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     peerDependencies:
-      rolldown: 1.3.4
-
-  rolldown@1.3.4:
-    resolution: {integrity: sha512-p2rq4bfBmF0M6yaR8+A89fbkBQynZI2fxUW4G07eq9kpctAkpo7q5BZ4X4Mo4XZ7HHROu33cX9PeopUFN6u+2Q==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    hasBin: true
+      rolldown: 1.5.1
 
   rolldown@1.5.0:
     resolution: {integrity: sha512-ez64VGV/ITbPaqBH6naHc571LGSRDXsEneQjnN1UrA/9JUjQloQCw6M4HVgfUsfI7pcTwwrOmfoIna9zdzBAPw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    hasBin: true
+
+  rolldown@1.5.1:
+    resolution: {integrity: sha512-KWyt0TfYKmhdnGQk1+fXT2KWrH6bwdBL3hbUk4or2hA5NO3pVaKSY4905CwzntZi1pXIp9tcKNazviqlm0JAwQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
@@ -6857,6 +6978,10 @@ packages:
     resolution: {integrity: sha512-ncVVchJeBcLMSNzA59tp8kx2Z6KYoQxMexzwWxBAA5NctPBN2iJxAlfRAgIGAnnTCevY3MPO0MA2aPE070LYfw==}
     engines: {node: '>=18'}
 
+  tinyexec@1.6.0:
+    resolution: {integrity: sha512-0NVlXz0MHQ2c6UkCEgasj3w0M8hMj3KBF1Gy35yH0yJtOowfcoRj3pei9jZYJz5a4Z4MMLL/S7/5d2Tg0fX4Cw==}
+    engines: {node: '>=18'}
+
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
@@ -7073,11 +7198,11 @@ packages:
     resolution: {integrity: sha512-u4J1hr6Y+C/hit34GwL3eIcUf3wngT8TlYUjK7tk0jxydKLAq3sYvifjdTDA6U3KCKRcQCQDGf/srjxfZF3l7g==}
     engines: {node: '>=18.12.0'}
 
-  vite-plugin-performance@2.1.9:
-    resolution: {integrity: sha512-Xorzt5ubA07gfFnlddC1C36CkQ95LZufPDsqkxkFn1+vBXLWdbERqgAthH3dMMfJeDG90fF6bLdnb4n6ahxzlg==}
+  vite-plugin-performance@2.1.11:
+    resolution: {integrity: sha512-dCvwuqOSGzI7JQfzmGqOf3/jiIRKp53WGm7FmYx1UHK/kYNOghMk7vMD0+PJbcTDfVMyjg2cfrP9rFqZBpdgaQ==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     peerDependencies:
-      vite: ^8.4.1
+      vite: 8.4.5
 
   vite-tsconfig-paths@7.0.0-rc.3:
     resolution: {integrity: sha512-kbbDi8i4UMbp3Q69Uxuv5FEXmvshj7lqdWYBE+Ywlluj8spPoNDA8d6VK5M4oD7gWZuek+8/6tUkpWgk33duGA==}
@@ -7087,6 +7212,49 @@ packages:
 
   vite@8.4.4:
     resolution: {integrity: sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    hasBin: true
+    peerDependencies:
+      '@types/node': ^20.19.0 || >=22.12.0
+      '@vitejs/devtools': ^0.7.1 || ^0.8.0 || ^0.9.0
+      esbuild: ^0.27.0 || ^0.28.0
+      jiti: '>=1.21.0'
+      less: ^4.0.0
+      sass: ^1.70.0
+      sass-embedded: ^1.70.0
+      stylus: '>=0.54.8'
+      sugarss: ^5.0.0
+      terser: ^5.16.0
+      tsx: ^4.8.1
+      yaml: ^2.4.2
+    peerDependenciesMeta:
+      '@types/node':
+        optional: true
+      '@vitejs/devtools':
+        optional: true
+      esbuild:
+        optional: true
+      jiti:
+        optional: true
+      less:
+        optional: true
+      sass:
+        optional: true
+      sass-embedded:
+        optional: true
+      stylus:
+        optional: true
+      sugarss:
+        optional: true
+      terser:
+        optional: true
+      tsx:
+        optional: true
+      yaml:
+        optional: true
+
+  vite@8.4.5:
+    resolution: {integrity: sha512-D1pBGmAqvuYEVw9z3VK+O6fJfBwr5/C8DFo7oTls79y0gf3lLyXI1zGn8T1mQMenZtdcSPtsB6ag0VsX3sLAhA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -7201,14 +7369,14 @@ packages:
     peerDependencies:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
 
-  vue-tsc@3.4.1:
-    resolution: {integrity: sha512-0ACJCrew8n0/eEMGcLNlBii7rBfQ4DK8l0SnNtA7PC9M91rCkRw9daYBkakAShJwOMhJPxOa6dgKA+m6qtIzsQ==}
+  vue-tsc@3.4.4:
+    resolution: {integrity: sha512-30Igwsx8RSOw2/KgDFWRr4wOtcJUXukRzlB8VTLrdNqObCcsFpI/mFs7/0K08YB4L+qe7FugeRKzUEKJIMKojg==}
     hasBin: true
     peerDependencies:
       typescript: '>=5.0.0'
 
-  vue@3.5.47:
-    resolution: {integrity: sha512-eb2WX28Y895u9wSVVDXr5pvipHb3U8wSvYqoT5UUqG5idmNjT169BDnhigOfkEP+zI6nDVnhHqZgrERpJ90M0w==}
+  vue@3.5.48:
+    resolution: {integrity: sha512-gKZNTRN5XnjUZsCxzP8FmJPh2CjeyQhigwnmCFugna0DrXhPFm6MQJvq2VBaE5sFcargITTOkpExdhUXzn6SOQ==}
     peerDependencies:
       typescript: '*'
     peerDependenciesMeta:
@@ -7219,16 +7387,16 @@ packages:
     resolution: {integrity: sha512-3hu+tD8YzSLGuFYtPRb48vdhKMi0KQV5sn+uWr8+7dMEq/2G/dtLrdDinkLjqq5TIbIBjYJ4Ax/n3YiaW7QM8A==}
     engines: {node: 20 || >=22}
 
-  weapp-ide-cli@6.4.9:
-    resolution: {integrity: sha512-FdgrbcjKt7OJu6Yj9fqWPBAqYJv1WseaK/XtfNRxXI8eqxJglyTQAOHscwE0+DfD/8hPDVmuIun7Js5/dSObsg==}
+  weapp-ide-cli@6.4.11:
+    resolution: {integrity: sha512-RxZ3Qd4pjp60HVVU7VNy2bCwPev51w74Iyxpj4Bf3lUx+UvFqVQC6Qt9zaLvSFRjMiUqxLCEm7Yta23BT30cEw==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     hasBin: true
 
-  weapp-style-injector@1.0.10:
-    resolution: {integrity: sha512-tyMCTGzxFvQHnoC8c3cRVReVspIENQwJAynHujHi14bznZeAv8TUi/G+uuKDHIVefnS1uYgpIlsD8FtLKd4kjA==}
+  weapp-style-injector@1.0.11:
+    resolution: {integrity: sha512-W56HlVsCfmaULPBnm98S4NLEjtbdVgIYGGVut3FbXrWiNUKL++oTMkxVyeP2p84+/aJk585a7n6WJsILBvwIIA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      vite: ^5.2.0 || ^6.0.0 || ^7.0.0 || ^8.0.0
+      vite: ^4.5.0 || ^5.2.0 || ^6.0.0 || ^7.0.0 || ^8.0.0
       webpack: ^5.0.0
     peerDependenciesMeta:
       vite:
@@ -7236,13 +7404,13 @@ packages:
       webpack:
         optional: true
 
-  weapp-tailwindcss@5.8.0:
-    resolution: {integrity: sha512-LHZsNuxC9rKe2hW6hJYdlb9xuZz7ueoIapnExbpUxcEiDI8ES4AZJWOc93iT1FOGnYMAT6S1YmlvL7Cd+xEy0A==}
+  weapp-tailwindcss@5.8.2:
+    resolution: {integrity: sha512-CsuU0TaCqdt0qrdiHXktqwDGyriMExk9NYxBqqg1VyQTECXyUmXpapiLCFe/dvT/nOUTy5bQKokVL3WCRORnJQ==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       '@mpxjs/webpack-plugin': '>=2.0.0 <3.0.0'
       tailwindcss: ^4.0.0
-      vite: ^5.2.0 || ^6.0.0 || ^7.0.0 || ^8.0.0
+      vite: ^4.5.0 || ^5.2.0 || ^6.0.0 || ^7.0.0 || ^8.0.0
     peerDependenciesMeta:
       '@mpxjs/webpack-plugin':
         optional: true
@@ -7251,12 +7419,12 @@ packages:
       vite:
         optional: true
 
-  weapp-vite@7.14.0:
-    resolution: {integrity: sha512-u1VPvGfkat8FW55kkEAw78X6TQabWA3AX0ULowD6TFE45BNZ2PBo9JqM5XeaDAePCmkYKfTgmUpPDZ2FcQukNQ==}
+  weapp-vite@7.16.0:
+    resolution: {integrity: sha512-EZ4hCjmK73ag93druR/PxCAtheO9PY0EZjqMviyL/zeqp3rPSFuLHI3WTTmllxcVBF/wZ/i4V9P42S/GBVJByw==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     hasBin: true
     peerDependencies:
-      '@vitejs/devtools-kit': ^0.8.0
+      '@vitejs/devtools-kit': ^0.8.0 || ^0.9.0
     peerDependenciesMeta:
       '@vitejs/devtools-kit':
         optional: true
@@ -7265,8 +7433,8 @@ packages:
     resolution: {integrity: sha512-pFmV/G8K9uKW3I3xx3vqpKYLBer7K1wZej5uU66zhtjzG1bfE6e+OHNxhmGb9UsXe+geX4/lndxJDgs7wbYO9g==}
     engines: {node: '>= 8'}
 
-  wevu@7.14.0:
-    resolution: {integrity: sha512-22kNWmwaHdrO8HCjTsxegay0hHmTeUW5Ko01VmfpJkNZgZC7PUBQmi3aW73qINCj1ITM1BO/+njVfR4EnrBDbQ==}
+  wevu@7.16.0:
+    resolution: {integrity: sha512-Cng3S91Z8qZsfj/F1JHqscteigehkiKG+HhgNp4xRvvsKglDdY+s14nPznuCY0tXPKdKP+I2N96TgDDVrloB2w==}
     engines: {node: ^22.23.4 || ^24.22.1 || >=26.12.1}
     peerDependencies:
       vitest: '>=4.0.0'
@@ -7320,8 +7488,8 @@ packages:
     resolution: {integrity: sha512-FdNA4RyH1L43TlvGG8qOMIfcEczwA5ij+zLXUy3Z83CjxhLvcV7/Q/8pk22wnCgYw7PJhtK+7lhO+qqyT4NdvQ==}
     engines: {node: '>=16.14'}
 
-  ws@8.23.3:
-    resolution: {integrity: sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -7517,13 +7685,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/core@8.1.8':
+  '@babel/core@8.1.9':
     dependencies:
       '@babel/code-frame': 8.1.8
-      '@babel/generator': 8.1.8
+      '@babel/generator': 8.1.9
       '@babel/helper-compilation-targets': 8.1.5
       '@babel/helpers': 8.1.8
-      '@babel/parser': 8.1.8
+      '@babel/parser': 8.1.9
       '@babel/template': 8.1.5
       '@babel/traverse': 8.1.8
       '@babel/types': 8.1.8
@@ -7563,6 +7731,15 @@ snapshots:
       '@types/jsesc': 3.0.3
       jsesc: 3.1.0
 
+  '@babel/generator@8.1.9':
+    dependencies:
+      '@babel/parser': 8.1.9
+      '@babel/types': 8.1.8
+      '@jridgewell/gen-mapping': 0.4.0-beta.0
+      '@jridgewell/trace-mapping': 0.3.31
+      '@types/jsesc': 3.0.3
+      jsesc: 3.1.0
+
   '@babel/helper-annotate-as-pure@8.1.5':
     dependencies:
       '@babel/types': 8.1.6
@@ -7583,20 +7760,20 @@ snapshots:
       flru: 1.0.2
       verkit: 0.5.0
 
-  '@babel/helper-create-class-features-plugin@8.1.8(@babel/core@8.1.8)':
+  '@babel/helper-create-class-features-plugin@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-annotate-as-pure': 8.1.5
       '@babel/helper-member-expression-to-functions': 8.1.8
       '@babel/helper-optimise-call-expression': 8.1.5
-      '@babel/helper-replace-supers': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-replace-supers': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
       '@babel/traverse': 8.1.8
       verkit: 0.5.0
 
-  '@babel/helper-create-regexp-features-plugin@8.1.5(@babel/core@8.1.8)':
+  '@babel/helper-create-regexp-features-plugin@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-annotate-as-pure': 8.1.5
       regexpu-core: 6.6.0
       verkit: 0.5.0
@@ -7632,9 +7809,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@babel/helper-module-transforms@8.1.8(@babel/core@8.1.8)':
+  '@babel/helper-module-transforms@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-module-imports': 8.1.5
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
       '@babel/helper-validator-identifier': 8.1.8
@@ -7644,20 +7821,20 @@ snapshots:
     dependencies:
       '@babel/types': 8.1.6
 
-  '@babel/helper-plugin-utils@8.1.5(@babel/core@8.1.8)':
+  '@babel/helper-plugin-utils@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
 
-  '@babel/helper-remap-async-to-generator@8.1.5(@babel/core@8.1.8)':
+  '@babel/helper-remap-async-to-generator@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-annotate-as-pure': 8.1.5
       '@babel/helper-wrap-function': 8.1.5
       '@babel/traverse': 8.1.7
 
-  '@babel/helper-replace-supers@8.1.5(@babel/core@8.1.8)':
+  '@babel/helper-replace-supers@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-member-expression-to-functions': 8.1.8
       '@babel/helper-optimise-call-expression': 8.1.5
       '@babel/traverse': 8.1.7
@@ -7711,436 +7888,440 @@ snapshots:
     dependencies:
       '@babel/types': 8.1.8
 
-  '@babel/plugin-bugfix-firefox-class-in-computed-class-key@8.1.5(@babel/core@8.1.8)':
+  '@babel/parser@8.1.9':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/types': 8.1.8
 
-  '@babel/plugin-bugfix-safari-class-field-initializer-scope@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-bugfix-firefox-class-in-computed-class-key@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-bugfix-safari-id-destructuring-collision-in-function-expression@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-bugfix-safari-class-field-initializer-scope@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-bugfix-safari-rest-destructuring-rhs-array@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-bugfix-safari-id-destructuring-collision-in-function-expression@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+
+  '@babel/plugin-bugfix-safari-rest-destructuring-rhs-array@8.1.5(@babel/core@8.1.9)':
+    dependencies:
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
 
-  '@babel/plugin-bugfix-v8-spread-parameters-in-optional-chaining@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-bugfix-v8-spread-parameters-in-optional-chaining@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
-      '@babel/plugin-transform-optional-chaining': 8.1.8(@babel/core@8.1.8)
+      '@babel/plugin-transform-optional-chaining': 8.1.8(@babel/core@8.1.9)
 
-  '@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-syntax-jsx@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-syntax-jsx@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-syntax-typescript@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-syntax-typescript@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-arrow-functions@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-arrow-functions@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-async-generator-functions@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-async-generator-functions@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-remap-async-to-generator': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-remap-async-to-generator': 8.1.5(@babel/core@8.1.9)
       '@babel/traverse': 8.1.7
 
-  '@babel/plugin-transform-async-to-generator@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-async-to-generator@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-module-imports': 8.1.5
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-remap-async-to-generator': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-remap-async-to-generator': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-block-scoped-functions@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-block-scoped-functions@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-block-scoping@8.1.8(@babel/core@8.1.8)':
+  '@babel/plugin-transform-block-scoping@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-class-properties@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-class-properties@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-class-static-block@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-class-static-block@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-classes@8.1.8(@babel/core@8.1.8)':
+  '@babel/plugin-transform-classes@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-annotate-as-pure': 8.1.5
       '@babel/helper-compilation-targets': 8.1.5
       '@babel/helper-globals': 8.1.7
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-replace-supers': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-replace-supers': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
       '@babel/traverse': 8.1.8
 
-  '@babel/plugin-transform-computed-properties@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-computed-properties@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-destructuring@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-destructuring@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-dotall-regex@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-dotall-regex@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-duplicate-keys@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-duplicate-keys@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-duplicate-named-capturing-groups-regex@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-duplicate-named-capturing-groups-regex@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-dynamic-import@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-dynamic-import@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-explicit-resource-management@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-explicit-resource-management@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-destructuring': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-destructuring': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-exponentiation-operator@8.1.8(@babel/core@8.1.8)':
+  '@babel/plugin-transform-exponentiation-operator@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
 
-  '@babel/plugin-transform-export-namespace-from@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-export-namespace-from@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-for-of@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-for-of@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
 
-  '@babel/plugin-transform-function-name@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-function-name@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-compilation-targets': 8.1.5
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-json-strings@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-json-strings@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-literals@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-literals@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-logical-assignment-operators@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-logical-assignment-operators@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
 
-  '@babel/plugin-transform-member-expression-literals@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-member-expression-literals@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-modules-amd@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-modules-amd@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-module-transforms': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-module-transforms': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-modules-commonjs@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-modules-commonjs@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-module-transforms': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-module-transforms': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-modules-systemjs@8.1.6(@babel/core@8.1.8)':
+  '@babel/plugin-transform-modules-systemjs@8.1.6(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-module-transforms': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-module-transforms': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-validator-identifier': 8.1.8
 
-  '@babel/plugin-transform-modules-umd@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-modules-umd@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-module-transforms': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-module-transforms': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-named-capturing-groups-regex@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-named-capturing-groups-regex@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-new-target@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-new-target@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-nullish-coalescing-operator@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-nullish-coalescing-operator@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-numeric-separator@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-numeric-separator@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-object-rest-spread@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-object-rest-spread@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-compilation-targets': 8.1.5
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-destructuring': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-parameters': 8.1.8(@babel/core@8.1.8)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-destructuring': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-parameters': 8.1.8(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-object-super@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-object-super@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-replace-supers': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-replace-supers': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-optional-catch-binding@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-optional-catch-binding@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-optional-chaining@8.1.8(@babel/core@8.1.8)':
+  '@babel/plugin-transform-optional-chaining@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
 
-  '@babel/plugin-transform-parameters@8.1.8(@babel/core@8.1.8)':
+  '@babel/plugin-transform-parameters@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
 
-  '@babel/plugin-transform-private-methods@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-private-methods@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-private-property-in-object@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-private-property-in-object@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-annotate-as-pure': 8.1.5
-      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-property-literals@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-property-literals@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-regenerator@8.1.8(@babel/core@8.1.8)':
+  '@babel/plugin-transform-regenerator@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
 
-  '@babel/plugin-transform-regexp-modifiers@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-regexp-modifiers@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-reserved-words@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-reserved-words@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-shorthand-properties@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-shorthand-properties@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-spread@8.1.6(@babel/core@8.1.8)':
+  '@babel/plugin-transform-spread@8.1.6(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
 
-  '@babel/plugin-transform-sticky-regex@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-sticky-regex@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-template-literals@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-template-literals@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-typeof-symbol@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-typeof-symbol@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-typescript@8.1.8(@babel/core@8.1.8)':
+  '@babel/plugin-transform-typescript@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-annotate-as-pure': 8.1.5
-      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-create-class-features-plugin': 8.1.8(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-skip-transparent-expression-wrappers': 8.1.8
-      '@babel/plugin-syntax-typescript': 8.1.5(@babel/core@8.1.8)
+      '@babel/plugin-syntax-typescript': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-unicode-escapes@8.1.8(@babel/core@8.1.8)':
+  '@babel/plugin-transform-unicode-escapes@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-unicode-property-regex@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-unicode-property-regex@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-unicode-regex@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-unicode-regex@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/plugin-transform-unicode-sets-regex@8.1.5(@babel/core@8.1.8)':
+  '@babel/plugin-transform-unicode-sets-regex@8.1.5(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.8)
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-create-regexp-features-plugin': 8.1.5(@babel/core@8.1.9)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
 
-  '@babel/preset-env@8.1.5(@babel/core@8.1.8)':
+  '@babel/preset-env@8.1.5(@babel/core@8.1.9)':
     dependencies:
       '@babel/compat-data': 8.1.7
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-compilation-targets': 8.1.5
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-validator-option': 8.1.5
-      '@babel/plugin-bugfix-firefox-class-in-computed-class-key': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-bugfix-safari-class-field-initializer-scope': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-bugfix-safari-id-destructuring-collision-in-function-expression': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-bugfix-safari-rest-destructuring-rhs-array': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-bugfix-v8-spread-parameters-in-optional-chaining': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-arrow-functions': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-async-generator-functions': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-async-to-generator': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-block-scoped-functions': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-block-scoping': 8.1.8(@babel/core@8.1.8)
-      '@babel/plugin-transform-class-properties': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-class-static-block': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-classes': 8.1.8(@babel/core@8.1.8)
-      '@babel/plugin-transform-computed-properties': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-destructuring': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-dotall-regex': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-duplicate-keys': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-duplicate-named-capturing-groups-regex': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-dynamic-import': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-explicit-resource-management': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-exponentiation-operator': 8.1.8(@babel/core@8.1.8)
-      '@babel/plugin-transform-export-namespace-from': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-for-of': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-function-name': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-json-strings': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-literals': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-logical-assignment-operators': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-member-expression-literals': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-modules-amd': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-modules-commonjs': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-modules-systemjs': 8.1.6(@babel/core@8.1.8)
-      '@babel/plugin-transform-modules-umd': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-named-capturing-groups-regex': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-new-target': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-nullish-coalescing-operator': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-numeric-separator': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-object-rest-spread': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-object-super': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-optional-catch-binding': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-optional-chaining': 8.1.8(@babel/core@8.1.8)
-      '@babel/plugin-transform-parameters': 8.1.8(@babel/core@8.1.8)
-      '@babel/plugin-transform-private-methods': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-private-property-in-object': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-property-literals': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-regenerator': 8.1.8(@babel/core@8.1.8)
-      '@babel/plugin-transform-regexp-modifiers': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-reserved-words': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-shorthand-properties': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-spread': 8.1.6(@babel/core@8.1.8)
-      '@babel/plugin-transform-sticky-regex': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-template-literals': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-typeof-symbol': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-unicode-escapes': 8.1.8(@babel/core@8.1.8)
-      '@babel/plugin-transform-unicode-property-regex': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-unicode-regex': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-unicode-sets-regex': 8.1.5(@babel/core@8.1.8)
-      '@babel/preset-modules': 0.2.0(@babel/core@8.1.8)
+      '@babel/plugin-bugfix-firefox-class-in-computed-class-key': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-bugfix-safari-class-field-initializer-scope': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-bugfix-safari-id-destructuring-collision-in-function-expression': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-bugfix-safari-rest-destructuring-rhs-array': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-bugfix-v8-spread-parameters-in-optional-chaining': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-arrow-functions': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-async-generator-functions': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-async-to-generator': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-block-scoped-functions': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-block-scoping': 8.1.8(@babel/core@8.1.9)
+      '@babel/plugin-transform-class-properties': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-class-static-block': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-classes': 8.1.8(@babel/core@8.1.9)
+      '@babel/plugin-transform-computed-properties': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-destructuring': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-dotall-regex': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-duplicate-keys': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-duplicate-named-capturing-groups-regex': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-dynamic-import': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-explicit-resource-management': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-exponentiation-operator': 8.1.8(@babel/core@8.1.9)
+      '@babel/plugin-transform-export-namespace-from': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-for-of': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-function-name': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-json-strings': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-literals': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-logical-assignment-operators': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-member-expression-literals': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-modules-amd': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-modules-commonjs': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-modules-systemjs': 8.1.6(@babel/core@8.1.9)
+      '@babel/plugin-transform-modules-umd': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-named-capturing-groups-regex': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-new-target': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-nullish-coalescing-operator': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-numeric-separator': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-object-rest-spread': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-object-super': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-optional-catch-binding': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-optional-chaining': 8.1.8(@babel/core@8.1.9)
+      '@babel/plugin-transform-parameters': 8.1.8(@babel/core@8.1.9)
+      '@babel/plugin-transform-private-methods': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-private-property-in-object': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-property-literals': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-regenerator': 8.1.8(@babel/core@8.1.9)
+      '@babel/plugin-transform-regexp-modifiers': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-reserved-words': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-shorthand-properties': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-spread': 8.1.6(@babel/core@8.1.9)
+      '@babel/plugin-transform-sticky-regex': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-template-literals': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-typeof-symbol': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-unicode-escapes': 8.1.8(@babel/core@8.1.9)
+      '@babel/plugin-transform-unicode-property-regex': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-unicode-regex': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-unicode-sets-regex': 8.1.5(@babel/core@8.1.9)
+      '@babel/preset-modules': 0.2.0(@babel/core@8.1.9)
       verkit: 0.5.0
 
-  '@babel/preset-modules@0.2.0(@babel/core@8.1.8)':
+  '@babel/preset-modules@0.2.0(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-dotall-regex': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-unicode-property-regex': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-dotall-regex': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-unicode-property-regex': 8.1.5(@babel/core@8.1.9)
       '@babel/types': 8.1.6
       esutils: 2.0.3
 
-  '@babel/preset-typescript@8.1.8(@babel/core@8.1.8)':
+  '@babel/preset-typescript@8.1.8(@babel/core@8.1.9)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/core': 8.1.9
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/helper-validator-option': 8.1.5
-      '@babel/plugin-transform-modules-commonjs': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-typescript': 8.1.8(@babel/core@8.1.8)
+      '@babel/plugin-transform-modules-commonjs': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-typescript': 8.1.8(@babel/core@8.1.9)
 
   '@babel/template@7.29.7':
     dependencies:
@@ -9365,10 +9546,14 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.5.0)':
+  '@modelcontextprotocol/core@2.6.0':
+    dependencies:
+      zod: 4.6.7
+
+  '@modelcontextprotocol/node@2.1.3(@modelcontextprotocol/server@2.6.0)':
     dependencies:
       '@hono/node-server': 2.1.13(hono@4.13.27)
-      '@modelcontextprotocol/server': 2.5.0
+      '@modelcontextprotocol/server': 2.6.0
       hono: 4.13.27
 
   '@modelcontextprotocol/server@2.5.0':
@@ -9377,12 +9562,18 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       zod: 4.6.7
 
-  '@mpcore/simulator@1.3.9':
+  '@modelcontextprotocol/server@2.6.0':
     dependencies:
-      '@babel/parser': 8.1.7
-      '@weapp-core/constants': 0.6.5
-      '@weapp-core/shared': 3.6.1
-      '@weapp-vite/wxml': 0.0.7
+      '@modelcontextprotocol/core': 2.6.0
+      '@opentelemetry/api': 1.9.1
+      zod: 4.6.7
+
+  '@mpcore/simulator@1.4.1':
+    dependencies:
+      '@babel/parser': 8.1.9
+      '@weapp-core/constants': 0.6.7
+      '@weapp-core/shared': 3.6.3
+      '@weapp-vite/wxml': 0.0.9
       css-select: 7.0.0
       css-what: 8.1.0
       fontoxpath: 3.34.0
@@ -9390,9 +9581,9 @@ snapshots:
       postcss: 8.5.35
       postcss-value-parser: 4.2.0
 
-  '@mpcore/test@1.3.0':
+  '@mpcore/test@1.4.1':
     dependencies:
-      '@mpcore/simulator': 1.3.9
+      '@mpcore/simulator': 1.4.1
 
   '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)':
     dependencies:
@@ -9494,123 +9685,125 @@ snapshots:
 
   '@ota-meshi/ast-token-store@0.3.0': {}
 
-  '@oxc-parser/binding-android-arm-eabi@0.160.0':
-    optional: true
-
   '@oxc-parser/binding-android-arm-eabi@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-android-arm64@0.160.0':
+  '@oxc-parser/binding-android-arm-eabi@0.164.0':
     optional: true
 
   '@oxc-parser/binding-android-arm64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-darwin-arm64@0.160.0':
+  '@oxc-parser/binding-android-arm64@0.164.0':
     optional: true
 
   '@oxc-parser/binding-darwin-arm64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-darwin-x64@0.160.0':
+  '@oxc-parser/binding-darwin-arm64@0.164.0':
     optional: true
 
   '@oxc-parser/binding-darwin-x64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-freebsd-x64@0.160.0':
+  '@oxc-parser/binding-darwin-x64@0.164.0':
     optional: true
 
   '@oxc-parser/binding-freebsd-x64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-arm-gnueabihf@0.160.0':
+  '@oxc-parser/binding-freebsd-x64@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-arm-gnueabihf@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-arm-musleabihf@0.160.0':
+  '@oxc-parser/binding-linux-arm-gnueabihf@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-arm-musleabihf@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-arm64-gnu@0.160.0':
+  '@oxc-parser/binding-linux-arm-musleabihf@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-arm64-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-arm64-musl@0.160.0':
+  '@oxc-parser/binding-linux-arm64-gnu@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-arm64-musl@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-ppc64-gnu@0.160.0':
+  '@oxc-parser/binding-linux-arm64-musl@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-ppc64-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-riscv64-gnu@0.160.0':
+  '@oxc-parser/binding-linux-ppc64-gnu@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-riscv64-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-riscv64-musl@0.160.0':
+  '@oxc-parser/binding-linux-riscv64-gnu@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-riscv64-musl@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-s390x-gnu@0.160.0':
+  '@oxc-parser/binding-linux-riscv64-musl@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-s390x-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-x64-gnu@0.160.0':
+  '@oxc-parser/binding-linux-s390x-gnu@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-x64-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-x64-musl@0.160.0':
+  '@oxc-parser/binding-linux-x64-gnu@0.164.0':
     optional: true
 
   '@oxc-parser/binding-linux-x64-musl@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-openharmony-arm64@0.160.0':
+  '@oxc-parser/binding-linux-x64-musl@0.164.0':
     optional: true
 
   '@oxc-parser/binding-openharmony-arm64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-win32-arm64-msvc@0.160.0':
+  '@oxc-parser/binding-openharmony-arm64@0.164.0':
     optional: true
 
   '@oxc-parser/binding-win32-arm64-msvc@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-win32-ia32-msvc@0.160.0':
+  '@oxc-parser/binding-win32-arm64-msvc@0.164.0':
     optional: true
 
   '@oxc-parser/binding-win32-ia32-msvc@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-win32-x64-msvc@0.160.0':
+  '@oxc-parser/binding-win32-ia32-msvc@0.164.0':
     optional: true
 
   '@oxc-parser/binding-win32-x64-msvc@0.162.0':
     optional: true
 
-  '@oxc-project/types@0.160.0': {}
+  '@oxc-parser/binding-win32-x64-msvc@0.164.0':
+    optional: true
 
   '@oxc-project/types@0.162.0': {}
+
+  '@oxc-project/types@0.163.0': {}
+
+  '@oxc-project/types@0.164.0': {}
 
   '@oxc-resolver/binding-android-arm-eabi@11.25.0':
     optional: true
@@ -9830,87 +10023,82 @@ snapshots:
     dependencies:
       quansync: 1.0.0
 
-  '@rolldown/binding-android-arm-eabi@1.3.4':
-    optional: true
-
   '@rolldown/binding-android-arm-eabi@1.5.0':
     optional: true
 
-  '@rolldown/binding-android-arm64@1.3.4':
+  '@rolldown/binding-android-arm-eabi@1.5.1':
     optional: true
 
   '@rolldown/binding-android-arm64@1.5.0':
     optional: true
 
-  '@rolldown/binding-darwin-arm64@1.3.4':
+  '@rolldown/binding-android-arm64@1.5.1':
     optional: true
 
   '@rolldown/binding-darwin-arm64@1.5.0':
     optional: true
 
-  '@rolldown/binding-darwin-x64@1.3.4':
+  '@rolldown/binding-darwin-arm64@1.5.1':
     optional: true
 
   '@rolldown/binding-darwin-x64@1.5.0':
     optional: true
 
-  '@rolldown/binding-freebsd-x64@1.3.4':
+  '@rolldown/binding-darwin-x64@1.5.1':
     optional: true
 
   '@rolldown/binding-freebsd-x64@1.5.0':
     optional: true
 
-  '@rolldown/binding-linux-arm-gnueabihf@1.3.4':
+  '@rolldown/binding-freebsd-x64@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-arm-gnueabihf@1.5.0':
     optional: true
 
-  '@rolldown/binding-linux-arm64-gnu@1.3.4':
+  '@rolldown/binding-linux-arm-gnueabihf@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-arm64-gnu@1.5.0':
     optional: true
 
-  '@rolldown/binding-linux-arm64-musl@1.3.4':
+  '@rolldown/binding-linux-arm64-gnu@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-arm64-musl@1.5.0':
     optional: true
 
-  '@rolldown/binding-linux-ppc64-gnu@1.3.4':
+  '@rolldown/binding-linux-arm64-musl@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-ppc64-gnu@1.5.0':
     optional: true
 
-  '@rolldown/binding-linux-s390x-gnu@1.3.4':
+  '@rolldown/binding-linux-ppc64-gnu@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-s390x-gnu@1.5.0':
     optional: true
 
-  '@rolldown/binding-linux-x64-gnu@1.3.4':
+  '@rolldown/binding-linux-s390x-gnu@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-x64-gnu@1.5.0':
     optional: true
 
-  '@rolldown/binding-linux-x64-musl@1.3.4':
+  '@rolldown/binding-linux-x64-gnu@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-x64-musl@1.5.0':
     optional: true
 
-  '@rolldown/binding-openharmony-arm64@1.3.4':
+  '@rolldown/binding-linux-x64-musl@1.5.1':
     optional: true
 
   '@rolldown/binding-openharmony-arm64@1.5.0':
     optional: true
 
-  '@rolldown/binding-wasm32-wasi@1.3.4':
-    dependencies:
-      '@oxc-project/types': 0.160.0
+  '@rolldown/binding-openharmony-arm64@1.5.1':
     optional: true
 
   '@rolldown/binding-wasm32-wasi@1.5.0':
@@ -9918,16 +10106,21 @@ snapshots:
       '@oxc-project/types': 0.162.0
     optional: true
 
-  '@rolldown/binding-win32-arm64-msvc@1.3.4':
+  '@rolldown/binding-wasm32-wasi@1.5.1':
+    dependencies:
+      '@oxc-project/types': 0.163.0
     optional: true
 
   '@rolldown/binding-win32-arm64-msvc@1.5.0':
     optional: true
 
-  '@rolldown/binding-win32-x64-msvc@1.3.4':
+  '@rolldown/binding-win32-arm64-msvc@1.5.1':
     optional: true
 
   '@rolldown/binding-win32-x64-msvc@1.5.0':
+    optional: true
+
+  '@rolldown/binding-win32-x64-msvc@1.5.1':
     optional: true
 
   '@rolldown/pluginutils@1.0.1': {}
@@ -10087,59 +10280,59 @@ snapshots:
     optionalDependencies:
       eslint: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
 
-  '@swc/core-darwin-arm64@1.16.31':
+  '@swc/core-darwin-arm64@1.16.32':
     optional: true
 
-  '@swc/core-darwin-x64@1.16.31':
+  '@swc/core-darwin-x64@1.16.32':
     optional: true
 
-  '@swc/core-linux-arm-gnueabihf@1.16.31':
+  '@swc/core-linux-arm-gnueabihf@1.16.32':
     optional: true
 
-  '@swc/core-linux-arm64-gnu@1.16.31':
+  '@swc/core-linux-arm64-gnu@1.16.32':
     optional: true
 
-  '@swc/core-linux-arm64-musl@1.16.31':
+  '@swc/core-linux-arm64-musl@1.16.32':
     optional: true
 
-  '@swc/core-linux-ppc64-gnu@1.16.31':
+  '@swc/core-linux-ppc64-gnu@1.16.32':
     optional: true
 
-  '@swc/core-linux-s390x-gnu@1.16.31':
+  '@swc/core-linux-s390x-gnu@1.16.32':
     optional: true
 
-  '@swc/core-linux-x64-gnu@1.16.31':
+  '@swc/core-linux-x64-gnu@1.16.32':
     optional: true
 
-  '@swc/core-linux-x64-musl@1.16.31':
+  '@swc/core-linux-x64-musl@1.16.32':
     optional: true
 
-  '@swc/core-win32-arm64-msvc@1.16.31':
+  '@swc/core-win32-arm64-msvc@1.16.32':
     optional: true
 
-  '@swc/core-win32-ia32-msvc@1.16.31':
+  '@swc/core-win32-ia32-msvc@1.16.32':
     optional: true
 
-  '@swc/core-win32-x64-msvc@1.16.31':
+  '@swc/core-win32-x64-msvc@1.16.32':
     optional: true
 
-  '@swc/core@1.16.31':
+  '@swc/core@1.16.32':
     dependencies:
       '@swc/counter': 0.1.3
       '@swc/types': 0.1.28
     optionalDependencies:
-      '@swc/core-darwin-arm64': 1.16.31
-      '@swc/core-darwin-x64': 1.16.31
-      '@swc/core-linux-arm-gnueabihf': 1.16.31
-      '@swc/core-linux-arm64-gnu': 1.16.31
-      '@swc/core-linux-arm64-musl': 1.16.31
-      '@swc/core-linux-ppc64-gnu': 1.16.31
-      '@swc/core-linux-s390x-gnu': 1.16.31
-      '@swc/core-linux-x64-gnu': 1.16.31
-      '@swc/core-linux-x64-musl': 1.16.31
-      '@swc/core-win32-arm64-msvc': 1.16.31
-      '@swc/core-win32-ia32-msvc': 1.16.31
-      '@swc/core-win32-x64-msvc': 1.16.31
+      '@swc/core-darwin-arm64': 1.16.32
+      '@swc/core-darwin-x64': 1.16.32
+      '@swc/core-linux-arm-gnueabihf': 1.16.32
+      '@swc/core-linux-arm64-gnu': 1.16.32
+      '@swc/core-linux-arm64-musl': 1.16.32
+      '@swc/core-linux-ppc64-gnu': 1.16.32
+      '@swc/core-linux-s390x-gnu': 1.16.32
+      '@swc/core-linux-x64-gnu': 1.16.32
+      '@swc/core-linux-x64-musl': 1.16.32
+      '@swc/core-win32-arm64-msvc': 1.16.32
+      '@swc/core-win32-ia32-msvc': 1.16.32
+      '@swc/core-win32-x64-msvc': 1.16.32
     optional: true
 
   '@swc/counter@0.1.3':
@@ -10347,18 +10540,19 @@ snapshots:
       - '@typescript/native'
       - supports-color
 
-  '@typescript-eslint/parser@8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)':
+  '@typescript-eslint/parser@8.77.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
-      '@typescript-eslint/scope-manager': 8.75.0
-      '@typescript-eslint/types': 8.75.0
-      '@typescript-eslint/typescript-estree': 8.75.0(supports-color@7.2.0)(typescript@6.0.3)
-      '@typescript-eslint/visitor-keys': 8.75.0
+      '@typescript-eslint/scope-manager': 8.77.0
+      '@typescript-eslint/types': 8.77.0
+      '@typescript-eslint/typescript-estree': 8.77.0(supports-color@7.2.0)(typescript@6.0.3)
+      '@typescript-eslint/visitor-keys': 8.77.0
       debug: 4.4.3(supports-color@7.2.0)
       eslint: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
       typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
+      - tsrs
 
   '@typescript-eslint/project-service@8.72.2(@typescript/typescript6@6.0.2)(supports-color@7.2.0)':
     dependencies:
@@ -10387,10 +10581,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/project-service@8.75.0(supports-color@7.2.0)(typescript@6.0.3)':
+  '@typescript-eslint/project-service@8.77.0(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
-      '@typescript-eslint/tsconfig-utils': 8.75.0(typescript@6.0.3)
-      '@typescript-eslint/types': 8.75.0
+      '@typescript-eslint/tsconfig-utils': 8.77.0(typescript@6.0.3)
+      '@typescript-eslint/types': 8.77.0
       debug: 4.4.3(supports-color@7.2.0)
       typescript: 6.0.3
     transitivePeerDependencies:
@@ -10426,6 +10620,11 @@ snapshots:
       '@typescript-eslint/types': 8.75.0
       '@typescript-eslint/visitor-keys': 8.75.0
 
+  '@typescript-eslint/scope-manager@8.77.0':
+    dependencies:
+      '@typescript-eslint/types': 8.77.0
+      '@typescript-eslint/visitor-keys': 8.77.0
+
   '@typescript-eslint/tsconfig-utils@8.72.2(@typescript/typescript6@6.0.2)':
     dependencies:
       typescript: '@typescript/typescript6@6.0.2'
@@ -10438,7 +10637,7 @@ snapshots:
     dependencies:
       typescript: '@typescript/typescript6@6.0.2'
 
-  '@typescript-eslint/tsconfig-utils@8.75.0(typescript@6.0.3)':
+  '@typescript-eslint/tsconfig-utils@8.77.0(typescript@6.0.3)':
     dependencies:
       typescript: 6.0.3
 
@@ -10459,6 +10658,8 @@ snapshots:
   '@typescript-eslint/types@8.74.0': {}
 
   '@typescript-eslint/types@8.75.0': {}
+
+  '@typescript-eslint/types@8.77.0': {}
 
   '@typescript-eslint/typescript-estree@8.72.2(@typescript/typescript6@6.0.2)(supports-color@7.2.0)':
     dependencies:
@@ -10505,12 +10706,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/typescript-estree@8.75.0(supports-color@7.2.0)(typescript@6.0.3)':
+  '@typescript-eslint/typescript-estree@8.77.0(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
-      '@typescript-eslint/project-service': 8.75.0(supports-color@7.2.0)(typescript@6.0.3)
-      '@typescript-eslint/tsconfig-utils': 8.75.0(typescript@6.0.3)
-      '@typescript-eslint/types': 8.75.0
-      '@typescript-eslint/visitor-keys': 8.75.0
+      '@typescript-eslint/project-service': 8.77.0(supports-color@7.2.0)(typescript@6.0.3)
+      '@typescript-eslint/tsconfig-utils': 8.77.0(typescript@6.0.3)
+      '@typescript-eslint/types': 8.77.0
+      '@typescript-eslint/visitor-keys': 8.77.0
       debug: 4.4.3(supports-color@7.2.0)
       minimatch: 11.0.18
       semver: 7.8.6
@@ -10570,6 +10771,11 @@ snapshots:
       '@typescript-eslint/types': 8.75.0
       eslint-visitor-keys: 5.0.1
 
+  '@typescript-eslint/visitor-keys@8.77.0':
+    dependencies:
+      '@typescript-eslint/types': 8.77.0
+      eslint-visitor-keys: 5.0.1
+
   '@typescript/typescript6@6.0.2':
     dependencies:
       '@typescript/old': typescript@6.0.3
@@ -10590,7 +10796,7 @@ snapshots:
     dependencies:
       valibot: 1.5.0(@typescript/typescript6@6.0.2)
 
-  '@vercel/detect-agent@1.2.8': {}
+  '@vercel/detect-agent@2.0.2': {}
 
   '@vitest/eslint-plugin@1.6.28(@typescript-eslint/eslint-plugin@8.72.2(@typescript-eslint/parser@8.74.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0))(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0))(@typescript/typescript6@6.0.2)(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
     dependencies:
@@ -10616,25 +10822,49 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@volar/language-core@2.4.33':
+  '@volar/language-core@2.4.35':
     dependencies:
-      '@volar/source-map': 2.4.33
+      '@volar/source-map': 2.4.35
 
-  '@volar/language-service@2.4.33(typescript@6.0.3)':
+  '@volar/language-core@2.4.36':
     dependencies:
-      '@volar/language-core': 2.4.33
+      '@volar/source-map': 2.4.36
+
+  '@volar/language-service@2.4.35(typescript@6.0.3)':
+    dependencies:
+      '@volar/language-core': 2.4.35
       vscode-languageserver-protocol: 3.18.7
       vscode-languageserver-textdocument: 1.0.16
       vscode-uri: 3.2.0
     optionalDependencies:
       typescript: 6.0.3
 
-  '@volar/source-map@2.4.33': {}
-
-  '@volar/typescript@2.4.33(typescript@6.0.3)':
+  '@volar/language-service@2.4.36(typescript@6.0.3)':
     dependencies:
-      '@volar/language-core': 2.4.33
-      '@volar/language-service': 2.4.33(typescript@6.0.3)
+      '@volar/language-core': 2.4.36
+      vscode-languageserver-protocol: 3.18.7
+      vscode-languageserver-textdocument: 1.0.16
+      vscode-uri: 3.2.0
+    optionalDependencies:
+      typescript: 6.0.3
+
+  '@volar/source-map@2.4.35': {}
+
+  '@volar/source-map@2.4.36': {}
+
+  '@volar/typescript@2.4.35(typescript@6.0.3)':
+    dependencies:
+      '@volar/language-core': 2.4.35
+      '@volar/language-service': 2.4.35(typescript@6.0.3)
+      path-browserify: 1.0.1
+      vscode-uri: 3.2.0
+    optionalDependencies:
+      typescript: 6.0.3
+
+  '@volar/typescript@2.4.36(typescript@6.0.3)':
+    dependencies:
+      '@volar/language-core': 2.4.36
+      '@volar/language-service': 2.4.36(typescript@6.0.3)
       path-browserify: 1.0.1
       vscode-uri: 3.2.0
     optionalDependencies:
@@ -10642,25 +10872,25 @@ snapshots:
 
   '@vue/babel-helper-vue-transform-on@3.0.0': {}
 
-  '@vue/babel-plugin-jsx@3.0.0(@babel/core@8.1.8)':
+  '@vue/babel-plugin-jsx@3.0.0(@babel/core@8.1.9)':
     dependencies:
       '@babel/helper-module-imports': 8.1.5
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-syntax-jsx': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-syntax-jsx': 8.1.5(@babel/core@8.1.9)
       '@babel/template': 8.1.5
       '@babel/types': 8.1.6
       '@vue/babel-helper-vue-transform-on': 3.0.0
-      '@vue/babel-plugin-resolve-type': 3.0.0(@babel/core@8.1.8)
+      '@vue/babel-plugin-resolve-type': 3.0.0(@babel/core@8.1.9)
       '@vue/shared': 3.5.47
     optionalDependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
 
-  '@vue/babel-plugin-resolve-type@3.0.0(@babel/core@8.1.8)':
+  '@vue/babel-plugin-resolve-type@3.0.0(@babel/core@8.1.9)':
     dependencies:
       '@babel/code-frame': 8.1.8
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@babel/helper-module-imports': 8.1.5
-      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.8)
+      '@babel/helper-plugin-utils': 8.1.5(@babel/core@8.1.9)
       '@babel/parser': 8.1.7
       '@vue/compiler-sfc': 3.5.47
 
@@ -10672,10 +10902,23 @@ snapshots:
       estree-walker: 2.0.2
       source-map-js: 1.3.0
 
+  '@vue/compiler-core@3.5.48':
+    dependencies:
+      '@babel/parser': 7.29.14
+      '@vue/shared': 3.5.48
+      entities: 7.0.1
+      estree-walker: 2.0.2
+      source-map-js: 1.3.0
+
   '@vue/compiler-dom@3.5.47':
     dependencies:
       '@vue/compiler-core': 3.5.47
       '@vue/shared': 3.5.47
+
+  '@vue/compiler-dom@3.5.48':
+    dependencies:
+      '@vue/compiler-core': 3.5.48
+      '@vue/shared': 3.5.48
 
   '@vue/compiler-sfc@3.5.47':
     dependencies:
@@ -10689,89 +10932,109 @@ snapshots:
       postcss: 8.5.34
       source-map-js: 1.3.0
 
+  '@vue/compiler-sfc@3.5.48':
+    dependencies:
+      '@babel/parser': 7.29.14
+      '@vue/compiler-core': 3.5.48
+      '@vue/compiler-dom': 3.5.48
+      '@vue/compiler-ssr': 3.5.48
+      '@vue/shared': 3.5.48
+      estree-walker: 2.0.2
+      magic-string: 0.30.21
+      postcss: 8.5.35
+      source-map-js: 1.3.0
+
   '@vue/compiler-ssr@3.5.47':
     dependencies:
       '@vue/compiler-dom': 3.5.47
       '@vue/shared': 3.5.47
 
-  '@vue/language-core@3.4.1':
+  '@vue/compiler-ssr@3.5.48':
     dependencies:
-      '@volar/language-core': 2.4.33
+      '@vue/compiler-dom': 3.5.48
+      '@vue/shared': 3.5.48
+
+  '@vue/language-core@3.4.4':
+    dependencies:
+      '@volar/language-core': 2.4.35
       '@vue/compiler-dom': 3.5.47
       '@vue/shared': 3.5.47
       alien-signals: 3.2.1
+      entities: 7.0.1
       muggle-string: 0.4.1
       path-browserify: 1.0.1
       picomatch: 4.0.7
 
-  '@vue/reactivity@3.5.47':
+  '@vue/reactivity@3.5.48':
     dependencies:
-      '@vue/shared': 3.5.47
+      '@vue/shared': 3.5.48
 
-  '@vue/runtime-core@3.5.47':
+  '@vue/runtime-core@3.5.48':
     dependencies:
-      '@vue/reactivity': 3.5.47
-      '@vue/shared': 3.5.47
+      '@vue/reactivity': 3.5.48
+      '@vue/shared': 3.5.48
 
-  '@vue/runtime-dom@3.5.47':
+  '@vue/runtime-dom@3.5.48':
     dependencies:
-      '@vue/reactivity': 3.5.47
-      '@vue/runtime-core': 3.5.47
-      '@vue/shared': 3.5.47
+      '@vue/reactivity': 3.5.48
+      '@vue/runtime-core': 3.5.48
+      '@vue/shared': 3.5.48
       csstype: 3.2.4
 
-  '@vue/server-renderer@3.5.47':
+  '@vue/server-renderer@3.5.48':
     dependencies:
-      '@vue/compiler-ssr': 3.5.47
-      '@vue/runtime-dom': 3.5.47
-      '@vue/shared': 3.5.47
+      '@vue/compiler-ssr': 3.5.48
+      '@vue/runtime-dom': 3.5.48
+      '@vue/shared': 3.5.48
 
   '@vue/shared@3.5.47': {}
 
-  '@weapp-core/api@0.4.9(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
+  '@vue/shared@3.5.48': {}
+
+  '@weapp-core/api@0.4.11(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
     dependencies:
       '@douyin-microapp/typings': 1.3.1
       '@mini-types/alipay': 3.0.14
-      '@weapp-core/types': 1.2.9
+      '@weapp-core/types': 1.2.11
       miniprogram-api-typings: 5.3.2
     optionalDependencies:
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
-  '@weapp-core/constants@0.6.5': {}
+  '@weapp-core/constants@0.6.7': {}
 
-  '@weapp-core/init@6.1.9':
+  '@weapp-core/init@6.1.11':
     dependencies:
-      '@weapp-core/logger': 3.2.9
-      '@weapp-core/shared': 3.6.1
+      '@weapp-core/logger': 3.2.11
+      '@weapp-core/shared': 3.6.3
 
-  '@weapp-core/logger@3.2.9':
+  '@weapp-core/logger@3.2.11':
     dependencies:
       consola: 3.4.2
       picocolors: 1.1.1
 
-  '@weapp-core/schematics@6.3.9':
+  '@weapp-core/schematics@6.3.11':
     dependencies:
       zod: 4.6.7
 
-  '@weapp-core/shared@3.6.1':
+  '@weapp-core/shared@3.6.3':
     dependencies:
       '@types/set-value': 4.0.3
-      '@weapp-vite/wxml': 0.0.7
+      '@weapp-vite/wxml': 0.0.9
       domhandler: 6.0.1
       entities: 9.0.0
       get-value: 4.1.0
       htmlparser2: 12.0.0
 
-  '@weapp-core/types@1.2.9': {}
+  '@weapp-core/types@1.2.11': {}
 
-  '@weapp-tailwindcss/css-compat@0.1.5(postcss@8.5.35)':
+  '@weapp-tailwindcss/css-compat@0.1.6(postcss@8.5.35)':
     dependencies:
       '@csstools/css-tokenizer': 4.0.3
       '@csstools/selector-specificity': 6.0.1(postcss-selector-parser@7.2.1)
       postcss: 8.5.35
       postcss-selector-parser: 7.2.1
 
-  '@weapp-tailwindcss/engine@0.1.9(tailwindcss@4.3.5)':
+  '@weapp-tailwindcss/engine@0.1.10(tailwindcss@4.3.5)':
     dependencies:
       '@tailwindcss/node': 4.3.5
       '@tailwindcss/oxide': 4.3.5
@@ -10789,49 +11052,49 @@ snapshots:
       consola: 3.4.2
       picocolors: 1.1.1
 
-  '@weapp-tailwindcss/native-darwin-arm64@5.8.0':
+  '@weapp-tailwindcss/native-darwin-arm64@5.8.2':
     optional: true
 
-  '@weapp-tailwindcss/native-darwin-x64@5.8.0':
+  '@weapp-tailwindcss/native-darwin-x64@5.8.2':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-arm64-gnu@5.8.0':
+  '@weapp-tailwindcss/native-linux-arm64-gnu@5.8.2':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-arm64-musl@5.8.0':
+  '@weapp-tailwindcss/native-linux-arm64-musl@5.8.2':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-x64-gnu@5.8.0':
+  '@weapp-tailwindcss/native-linux-x64-gnu@5.8.2':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-x64-musl@5.8.0':
+  '@weapp-tailwindcss/native-linux-x64-musl@5.8.2':
     optional: true
 
-  '@weapp-tailwindcss/native-win32-arm64-msvc@5.8.0':
+  '@weapp-tailwindcss/native-win32-arm64-msvc@5.8.2':
     optional: true
 
-  '@weapp-tailwindcss/native-win32-x64-msvc@5.8.0':
+  '@weapp-tailwindcss/native-win32-x64-msvc@5.8.2':
     optional: true
 
-  '@weapp-tailwindcss/postcss-calc@1.0.16(postcss@8.5.35)':
+  '@weapp-tailwindcss/postcss-calc@1.0.17(postcss@8.5.35)':
     dependencies:
       postcss: 8.5.35
       postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
 
-  '@weapp-tailwindcss/postcss@4.1.0(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)':
+  '@weapp-tailwindcss/postcss@4.1.2(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)':
     dependencies:
       '@csstools/css-color-parser': 4.2.8(@csstools/css-parser-algorithms@4.0.3(@csstools/css-tokenizer@4.0.3))(@csstools/css-tokenizer@4.0.3)
       '@csstools/css-parser-algorithms': 4.0.3(@csstools/css-tokenizer@4.0.3)
       '@csstools/css-tokenizer': 4.0.3
-      '@weapp-tailwindcss/css-compat': 0.1.5(postcss@8.5.35)
-      '@weapp-tailwindcss/engine': 0.1.9(tailwindcss@4.3.5)
+      '@weapp-tailwindcss/css-compat': 0.1.6(postcss@8.5.35)
+      '@weapp-tailwindcss/engine': 0.1.10(tailwindcss@4.3.5)
       '@weapp-tailwindcss/escape': 0.0.2
-      '@weapp-tailwindcss/postcss-calc': 1.0.16(postcss@8.5.35)
+      '@weapp-tailwindcss/postcss-calc': 1.0.17(postcss@8.5.35)
       '@weapp-tailwindcss/shared': 2.0.5
       '@weapp-tailwindcss/source-scan': 0.1.2
       autoprefixer: 10.7.1(postcss@8.5.35)
-      lru-cache: 11.5.3
+      lru-cache: 11.6.0
       postcss: 8.5.35
       postcss-load-config: 6.0.1(jiti@2.7.0)(postcss@8.5.35)(yaml@2.9.1)
       postcss-preset-env: 11.6.3(postcss@8.5.35)
@@ -10843,14 +11106,14 @@ snapshots:
       postcss-value-parser: 4.2.0
       tailwindcss-config: 2.0.9(tailwindcss@4.3.5)
     optionalDependencies:
-      '@weapp-tailwindcss/native-darwin-arm64': 5.8.0
-      '@weapp-tailwindcss/native-darwin-x64': 5.8.0
-      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.8.0
-      '@weapp-tailwindcss/native-linux-arm64-musl': 5.8.0
-      '@weapp-tailwindcss/native-linux-x64-gnu': 5.8.0
-      '@weapp-tailwindcss/native-linux-x64-musl': 5.8.0
-      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.8.0
-      '@weapp-tailwindcss/native-win32-x64-msvc': 5.8.0
+      '@weapp-tailwindcss/native-darwin-arm64': 5.8.2
+      '@weapp-tailwindcss/native-darwin-x64': 5.8.2
+      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.8.2
+      '@weapp-tailwindcss/native-linux-arm64-musl': 5.8.2
+      '@weapp-tailwindcss/native-linux-x64-gnu': 5.8.2
+      '@weapp-tailwindcss/native-linux-x64-musl': 5.8.2
+      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.8.2
+      '@weapp-tailwindcss/native-win32-x64-msvc': 5.8.2
       lightningcss: 1.33.0
     transitivePeerDependencies:
       - jiti
@@ -10874,100 +11137,104 @@ snapshots:
     dependencies:
       micromatch: 4.0.8
 
-  '@weapp-vite/acceptance@0.3.1':
+  '@weapp-vite/acceptance@0.3.3':
     dependencies:
       execa: 10.2.1
       zod: 4.6.7
 
-  '@weapp-vite/ast@7.14.0(rolldown@1.3.4)':
+  '@weapp-vite/ast@7.16.0(rolldown@1.5.1)':
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/generator': 8.1.8
-      '@babel/parser': 8.1.7
-      '@babel/traverse': 8.1.7
-      '@babel/types': 8.1.6
-      '@oxc-project/types': 0.162.0
+      '@babel/core': 8.1.9
+      '@babel/generator': 8.1.9
+      '@babel/parser': 8.1.9
+      '@babel/traverse': 8.1.8
+      '@babel/types': 8.1.8
+      '@oxc-project/types': 0.164.0
       '@types/convert-source-map': 2.0.3
-      '@weapp-core/shared': 3.6.1
-      oxc-parser: 0.162.0
-      oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(oxc-parser@0.162.0)(rolldown@1.3.4)
+      '@weapp-core/shared': 3.6.3
+      oxc-parser: 0.164.0
+      oxc-walker: 1.1.1(@oxc-project/types@0.164.0)(oxc-parser@0.164.0)(rolldown@1.5.1)
     transitivePeerDependencies:
       - rolldown
 
-  '@weapp-vite/devtools-runtime@0.7.9(@types/node@26.6.12)':
+  '@weapp-vite/devtools-runtime@0.7.11(@types/node@26.6.12)':
     dependencies:
-      '@weapp-vite/miniprogram-automator': 1.5.9(@types/node@26.6.12)
+      '@weapp-vite/miniprogram-automator': 1.6.0(@types/node@26.6.12)
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
       - utf-8-validate
 
+  '@weapp-vite/eslint@0.3.11(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))':
+    optionalDependencies:
+      eslint: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
+
   '@weapp-vite/eslint@0.3.9(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))':
     optionalDependencies:
       eslint: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
 
-  '@weapp-vite/hmr@0.3.9':
+  '@weapp-vite/hmr@0.3.11':
     dependencies:
       '@jridgewell/remapping': 2.3.5
 
-  '@weapp-vite/i18n@0.3.10(miniprogram-api-typings@5.3.2)':
+  '@weapp-vite/i18n@0.3.12(miniprogram-api-typings@5.3.2)':
     dependencies:
-      '@weapp-core/constants': 0.6.5
-      '@weapp-core/types': 1.2.9
+      '@weapp-core/constants': 0.6.7
+      '@weapp-core/types': 1.2.11
     optionalDependencies:
       miniprogram-api-typings: 5.3.2
 
-  '@weapp-vite/language-service@0.1.10(rolldown@1.3.4)':
+  '@weapp-vite/language-service@0.1.12(rolldown@1.5.1)':
     dependencies:
-      '@weapp-core/shared': 3.6.1
-      '@weapp-vite/ast': 7.14.0(rolldown@1.3.4)
-      '@weapp-vite/wxml': 0.0.7
+      '@weapp-core/shared': 3.6.3
+      '@weapp-vite/ast': 7.16.0(rolldown@1.5.1)
+      '@weapp-vite/wxml': 0.0.9
       fast-glob: 3.3.3
       ignore: 7.0.18
       picomatch: 4.0.7
     transitivePeerDependencies:
       - rolldown
 
-  '@weapp-vite/mcp@2.2.10(@types/node@26.6.12)':
+  '@weapp-vite/mcp@2.2.12(@types/node@26.6.12)':
     dependencies:
-      '@modelcontextprotocol/node': 2.1.2(@modelcontextprotocol/server@2.5.0)
-      '@modelcontextprotocol/server': 2.5.0
-      '@weapp-core/constants': 0.6.5
-      '@weapp-vite/acceptance': 0.3.1
-      '@weapp-vite/devtools-runtime': 0.7.9(@types/node@26.6.12)
-      weapp-ide-cli: 6.4.9(@types/node@26.6.12)
+      '@modelcontextprotocol/node': 2.1.3(@modelcontextprotocol/server@2.6.0)
+      '@modelcontextprotocol/server': 2.6.0
+      '@weapp-core/constants': 0.6.7
+      '@weapp-vite/acceptance': 0.3.3
+      '@weapp-vite/devtools-runtime': 0.7.11(@types/node@26.6.12)
+      weapp-ide-cli: 6.4.11(@types/node@26.6.12)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
       - utf-8-validate
 
-  '@weapp-vite/miniprogram-automator@1.5.9(@types/node@26.6.12)':
+  '@weapp-vite/miniprogram-automator@1.6.0(@types/node@26.6.12)':
     dependencies:
       '@types/ws': 8.18.2
-      '@weapp-vite/qr': 1.2.9(@types/node@26.6.12)
+      '@weapp-vite/qr': 1.2.11(@types/node@26.6.12)
       obug: 3.0.0
-      ws: 8.23.3
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
       - utf-8-validate
 
-  '@weapp-vite/qr@1.2.9(@types/node@26.6.12)':
+  '@weapp-vite/qr@1.2.11(@types/node@26.6.12)':
     dependencies:
       sharp: 0.35.6(@types/node@26.6.12)
     transitivePeerDependencies:
       - '@types/node'
 
-  '@weapp-vite/tailwindcss@1.1.9(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.3.4)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
+  '@weapp-vite/tailwindcss@1.1.11(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
       '@types/set-value': 4.0.3
-      '@weapp-tailwindcss/engine': 0.1.9(tailwindcss@4.3.5)
+      '@weapp-tailwindcss/engine': 0.1.10(tailwindcss@4.3.5)
       '@weapp-tailwindcss/source-scan': 0.1.2
-      '@weapp-vite/hmr': 0.3.9
+      '@weapp-vite/hmr': 0.3.11
       micromatch: 4.0.8
       pathe: 2.0.3
-      weapp-tailwindcss: 5.8.0(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.3.4)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      weapp-tailwindcss: 5.8.2(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@mpxjs/webpack-plugin'
       - '@oxc-project/types'
@@ -10980,34 +11247,65 @@ snapshots:
       - vite
       - webpack
 
-  '@weapp-vite/volar@2.2.9':
+  '@weapp-vite/tailwindcss@1.1.11(@oxc-project/types@0.164.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))':
     dependencies:
-      '@vue/compiler-sfc': 3.5.47
-      '@vue/language-core': 3.4.1
-      '@weapp-core/schematics': 6.3.9
+      '@types/set-value': 4.0.3
+      '@weapp-tailwindcss/engine': 0.1.10(tailwindcss@4.3.5)
+      '@weapp-tailwindcss/source-scan': 0.1.2
+      '@weapp-vite/hmr': 0.3.11
+      micromatch: 4.0.8
+      pathe: 2.0.3
+      weapp-tailwindcss: 5.8.2(@oxc-project/types@0.164.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+    transitivePeerDependencies:
+      - '@mpxjs/webpack-plugin'
+      - '@oxc-project/types'
+      - jiti
+      - lightningcss
+      - rolldown
+      - supports-color
+      - tailwindcss
+      - tsx
+      - vite
+      - webpack
+
+  '@weapp-vite/upload@0.0.1':
+    dependencies:
+      '@weapp-core/logger': 3.2.11
+      '@weapp-core/shared': 3.6.3
+      dotenv: 18.0.10
+      dotenv-expand: 1000.0.0
+      local-pkg: 2.0.0
+      semver: 7.8.6
+      tinyexec: 1.6.0
+
+  '@weapp-vite/volar@2.2.11':
+    dependencies:
+      '@vue/compiler-sfc': 3.5.48
+      '@vue/language-core': 3.4.4
+      '@weapp-core/schematics': 6.3.11
       typescript: 6.0.3
 
-  '@weapp-vite/web@2.3.1(@types/node@26.6.12)(jiti@2.7.0)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)':
+  '@weapp-vite/web@2.4.0(@types/node@26.6.12)(jiti@2.7.0)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)':
     dependencies:
-      '@babel/parser': 8.1.7
-      '@babel/traverse': 8.1.7
-      '@babel/types': 8.1.6
+      '@babel/parser': 8.1.9
+      '@babel/traverse': 8.1.8
+      '@babel/types': 8.1.8
       '@csstools/css-tokenizer': 4.0.3
-      '@vue/shared': 3.5.47
-      '@weapp-core/constants': 0.6.5
-      '@weapp-core/shared': 3.6.1
-      '@weapp-vite/wxml': 0.0.7
+      '@vue/shared': 3.5.48
+      '@weapp-core/constants': 0.6.7
+      '@weapp-core/shared': 3.6.3
+      '@weapp-vite/wxml': 0.0.9
       domhandler: 6.0.1
       esbuild: 0.28.2
       lit: 3.3.3
-      magic-string: 1.4.5
+      magic-string: 1.5.3
       pathe: 2.0.3
       postcss: 8.5.35
       postcss-selector-parser: 7.2.1
-      rolldown: 1.3.4
-      rolldown-require: 2.1.9(rolldown@1.3.4)(rollup@4.71.1)
-      vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
-      wevu: 7.14.0(rolldown@1.3.4)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      rolldown: 1.5.1
+      rolldown-require: 2.1.11(rolldown@1.5.1)(rollup@4.71.1)
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      wevu: 7.16.0(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
     transitivePeerDependencies:
       - '@types/node'
       - '@vitejs/devtools'
@@ -11024,7 +11322,7 @@ snapshots:
       - vitest
       - yaml
 
-  '@weapp-vite/wxml@0.0.7':
+  '@weapp-vite/wxml@0.0.9':
     dependencies:
       entities: 9.0.0
 
@@ -11032,33 +11330,33 @@ snapshots:
     dependencies:
       entities: 8.1.0
 
-  '@wevu/api@0.4.9(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
+  '@wevu/api@0.4.11(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
     dependencies:
-      '@weapp-core/api': 0.4.9(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@weapp-core/api': 0.4.11(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
     optionalDependencies:
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
-  '@wevu/compiler@7.14.0(rolldown@1.3.4)(rollup@4.71.1)(typescript@6.0.3)':
+  '@wevu/compiler@7.16.0(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)':
     dependencies:
-      '@babel/core': 8.1.8
+      '@babel/core': 8.1.9
       '@jridgewell/remapping': 2.3.5
       '@jridgewell/trace-mapping': 0.3.31
-      '@vue/babel-plugin-jsx': 3.0.0(@babel/core@8.1.8)
-      '@vue/compiler-core': 3.5.47
-      '@vue/compiler-dom': 3.5.47
-      '@weapp-core/constants': 0.6.5
-      '@weapp-core/shared': 3.6.1
-      '@weapp-vite/ast': 7.14.0(rolldown@1.3.4)
-      '@weapp-vite/wxml': 0.0.7
+      '@vue/babel-plugin-jsx': 3.0.0(@babel/core@8.1.9)
+      '@vue/compiler-core': 3.5.48
+      '@vue/compiler-dom': 3.5.48
+      '@weapp-core/constants': 0.6.7
+      '@weapp-core/shared': 3.6.3
+      '@weapp-vite/ast': 7.16.0(rolldown@1.5.1)
+      '@weapp-vite/wxml': 0.0.9
       comment-json: 5.0.0
-      lru-cache: 11.5.3
-      magic-string: 1.4.5
+      lru-cache: 11.6.6
+      magic-string: 1.5.3
       merge: 2.1.1
       pathe: 2.0.3
       postcss: 8.5.35
       postcss-selector-parser: 7.2.1
-      rolldown-require: 2.1.9(rolldown@1.3.4)(rollup@4.71.1)
-      vue: 3.5.47(typescript@6.0.3)
+      rolldown-require: 2.1.11(rolldown@1.5.1)(rollup@4.71.1)
+      vue: 3.5.48(typescript@6.0.3)
     transitivePeerDependencies:
       - rolldown
       - rollup
@@ -11066,12 +11364,12 @@ snapshots:
 
   '@wevu/pixijs@0.1.1-dev.20261219.1': {}
 
-  '@wevu/web-apis@1.6.1(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
+  '@wevu/web-apis@1.6.3(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))':
     dependencies:
-      '@weapp-core/api': 0.4.9(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@weapp-core/constants': 0.6.5
-      '@weapp-core/shared': 3.6.1
-      '@wevu/api': 0.4.9(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@weapp-core/api': 0.4.11(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@weapp-core/constants': 0.6.7
+      '@weapp-core/shared': 3.6.3
+      '@wevu/api': 0.4.11(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       web-streams-polyfill: 4.5.1
     transitivePeerDependencies:
       - vitest
@@ -11406,11 +11704,12 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
-  devframe@1.4.0(cac@7.1.1)(srvx@1.0.10):
+  devframe@1.5.0(cac@7.1.1)(srvx@1.0.10):
     dependencies:
       crossws: 0.4.17(srvx@1.0.10)
       h3: 2.1.1(crossws@0.4.17(srvx@1.0.10))
       nostics: 1.4.0
+      package-manager-detector: 1.9.0
       pathe: 2.0.3
     optionalDependencies:
       cac: 7.1.1
@@ -11471,10 +11770,6 @@ snapshots:
   dotenv@17.4.2: {}
 
   dotenv@18.0.10: {}
-
-  dts-resolver@3.0.0(oxc-resolver@11.25.0):
-    optionalDependencies:
-      oxc-resolver: 11.25.0
 
   electron-to-chromium@1.5.485: {}
 
@@ -12169,6 +12464,10 @@ snapshots:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
+  get-tsconfig@4.14.8:
+    dependencies:
+      resolve-pkg-maps: 1.0.0
+
   get-tsconfig@5.0.0-beta.6:
     dependencies:
       resolve-pkg-maps: 1.0.0
@@ -12559,6 +12858,10 @@ snapshots:
 
   lru-cache@11.5.3: {}
 
+  lru-cache@11.6.0: {}
+
+  lru-cache@11.6.6: {}
+
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
@@ -12572,6 +12875,10 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   magic-string@1.4.5:
+    dependencies:
+      '@jridgewell/sourcemap-codec': 1.6.0
+
+  magic-string@1.5.3:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
@@ -13183,30 +13490,6 @@ snapshots:
       type-check: 0.4.0
       word-wrap: 1.2.5
 
-  oxc-parser@0.160.0:
-    dependencies:
-      '@oxc-project/types': 0.160.0
-    optionalDependencies:
-      '@oxc-parser/binding-android-arm-eabi': 0.160.0
-      '@oxc-parser/binding-android-arm64': 0.160.0
-      '@oxc-parser/binding-darwin-arm64': 0.160.0
-      '@oxc-parser/binding-darwin-x64': 0.160.0
-      '@oxc-parser/binding-freebsd-x64': 0.160.0
-      '@oxc-parser/binding-linux-arm-gnueabihf': 0.160.0
-      '@oxc-parser/binding-linux-arm-musleabihf': 0.160.0
-      '@oxc-parser/binding-linux-arm64-gnu': 0.160.0
-      '@oxc-parser/binding-linux-arm64-musl': 0.160.0
-      '@oxc-parser/binding-linux-ppc64-gnu': 0.160.0
-      '@oxc-parser/binding-linux-riscv64-gnu': 0.160.0
-      '@oxc-parser/binding-linux-riscv64-musl': 0.160.0
-      '@oxc-parser/binding-linux-s390x-gnu': 0.160.0
-      '@oxc-parser/binding-linux-x64-gnu': 0.160.0
-      '@oxc-parser/binding-linux-x64-musl': 0.160.0
-      '@oxc-parser/binding-openharmony-arm64': 0.160.0
-      '@oxc-parser/binding-win32-arm64-msvc': 0.160.0
-      '@oxc-parser/binding-win32-ia32-msvc': 0.160.0
-      '@oxc-parser/binding-win32-x64-msvc': 0.160.0
-
   oxc-parser@0.162.0:
     dependencies:
       '@oxc-project/types': 0.162.0
@@ -13231,6 +13514,30 @@ snapshots:
       '@oxc-parser/binding-win32-ia32-msvc': 0.162.0
       '@oxc-parser/binding-win32-x64-msvc': 0.162.0
 
+  oxc-parser@0.164.0:
+    dependencies:
+      '@oxc-project/types': 0.164.0
+    optionalDependencies:
+      '@oxc-parser/binding-android-arm-eabi': 0.164.0
+      '@oxc-parser/binding-android-arm64': 0.164.0
+      '@oxc-parser/binding-darwin-arm64': 0.164.0
+      '@oxc-parser/binding-darwin-x64': 0.164.0
+      '@oxc-parser/binding-freebsd-x64': 0.164.0
+      '@oxc-parser/binding-linux-arm-gnueabihf': 0.164.0
+      '@oxc-parser/binding-linux-arm-musleabihf': 0.164.0
+      '@oxc-parser/binding-linux-arm64-gnu': 0.164.0
+      '@oxc-parser/binding-linux-arm64-musl': 0.164.0
+      '@oxc-parser/binding-linux-ppc64-gnu': 0.164.0
+      '@oxc-parser/binding-linux-riscv64-gnu': 0.164.0
+      '@oxc-parser/binding-linux-riscv64-musl': 0.164.0
+      '@oxc-parser/binding-linux-s390x-gnu': 0.164.0
+      '@oxc-parser/binding-linux-x64-gnu': 0.164.0
+      '@oxc-parser/binding-linux-x64-musl': 0.164.0
+      '@oxc-parser/binding-openharmony-arm64': 0.164.0
+      '@oxc-parser/binding-win32-arm64-msvc': 0.164.0
+      '@oxc-parser/binding-win32-ia32-msvc': 0.164.0
+      '@oxc-parser/binding-win32-x64-msvc': 0.164.0
+
   oxc-resolver@11.25.0:
     optionalDependencies:
       '@oxc-resolver/binding-android-arm-eabi': 11.25.0
@@ -13253,17 +13560,23 @@ snapshots:
       '@oxc-resolver/binding-win32-arm64-msvc': 11.25.0
       '@oxc-resolver/binding-win32-x64-msvc': 11.25.0
 
-  oxc-walker@1.1.1(@oxc-project/types@0.162.0)(oxc-parser@0.160.0)(rolldown@1.3.4):
-    optionalDependencies:
-      '@oxc-project/types': 0.162.0
-      oxc-parser: 0.160.0
-      rolldown: 1.3.4
-
-  oxc-walker@1.1.1(@oxc-project/types@0.162.0)(oxc-parser@0.162.0)(rolldown@1.3.4):
+  oxc-walker@1.1.1(@oxc-project/types@0.162.0)(oxc-parser@0.162.0)(rolldown@1.5.1):
     optionalDependencies:
       '@oxc-project/types': 0.162.0
       oxc-parser: 0.162.0
-      rolldown: 1.3.4
+      rolldown: 1.5.1
+
+  oxc-walker@1.1.1(@oxc-project/types@0.164.0)(oxc-parser@0.162.0)(rolldown@1.5.1):
+    optionalDependencies:
+      '@oxc-project/types': 0.164.0
+      oxc-parser: 0.162.0
+      rolldown: 1.5.1
+
+  oxc-walker@1.1.1(@oxc-project/types@0.164.0)(oxc-parser@0.164.0)(rolldown@1.5.1):
+    optionalDependencies:
+      '@oxc-project/types': 0.164.0
+      oxc-parser: 0.164.0
+      rolldown: 1.5.1
 
   oxfmt@0.35.0:
     dependencies:
@@ -13316,6 +13629,8 @@ snapshots:
   p-queue@10.0.0: {}
 
   p-try@2.2.0: {}
+
+  package-manager-detector@1.10.0: {}
 
   package-manager-detector@1.9.0: {}
 
@@ -13929,65 +14244,41 @@ snapshots:
 
   reusify@1.1.0: {}
 
-  rolldown-plugin-dts@0.30.5(@volar/typescript@2.4.33(typescript@6.0.3))(@vue/language-core@3.4.1)(oxc-resolver@11.25.0)(rolldown@1.3.4)(typescript@6.0.3)(vue-tsc@3.4.1(typescript@6.0.3)):
-    dependencies:
-      dts-resolver: 3.0.0(oxc-resolver@11.25.0)
-      get-tsconfig: 5.0.0-beta.7
-      obug: 3.0.0
-      rolldown: 1.3.4
-      yuku: 0.30.2
-    optionalDependencies:
-      '@volar/typescript': 2.4.33(typescript@6.0.3)
-      '@vue/language-core': 3.4.1
-      typescript: 6.0.3
-      vue-tsc: 3.4.1(typescript@6.0.3)
-    transitivePeerDependencies:
-      - '@yuku-toolchain/wasm'
-      - oxc-resolver
-
-  rolldown-plugin-dts@0.31.0(@volar/typescript@2.4.33(typescript@6.0.3))(@vue/language-core@3.4.1)(rolldown@1.5.0)(typescript@6.0.3)(vue-tsc@3.4.1(typescript@6.0.3)):
+  rolldown-plugin-dts@0.31.0(@volar/typescript@2.4.36(typescript@6.0.3))(@vue/language-core@3.4.4)(rolldown@1.5.0)(typescript@6.0.3)(vue-tsc@3.4.4(typescript@6.0.3)):
     dependencies:
       get-tsconfig: 5.0.0-beta.7
       obug: 3.0.0
       rolldown: 1.5.0
       yuku: 0.30.2
     optionalDependencies:
-      '@volar/typescript': 2.4.33(typescript@6.0.3)
-      '@vue/language-core': 3.4.1
+      '@volar/typescript': 2.4.36(typescript@6.0.3)
+      '@vue/language-core': 3.4.4
       typescript: 6.0.3
-      vue-tsc: 3.4.1(typescript@6.0.3)
+      vue-tsc: 3.4.4(typescript@6.0.3)
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
 
-  rolldown-require@2.1.9(rolldown@1.3.4)(rollup@4.71.1):
+  rolldown-plugin-dts@0.31.3(@volar/typescript@2.4.36(typescript@6.0.3))(@vue/language-core@3.4.4)(rolldown@1.5.1)(typescript@6.0.3)(vue-tsc@3.4.4(typescript@6.0.3)):
+    dependencies:
+      get-tsconfig: 5.0.0-beta.7
+      obug: 3.0.0
+      rolldown: 1.5.1
+      yuku: 0.30.2
+    optionalDependencies:
+      '@volar/typescript': 2.4.36(typescript@6.0.3)
+      '@vue/language-core': 3.4.4
+      typescript: 6.0.3
+      vue-tsc: 3.4.4(typescript@6.0.3)
+    transitivePeerDependencies:
+      - '@yuku-toolchain/wasm'
+
+  rolldown-require@2.1.11(rolldown@1.5.1)(rollup@4.71.1):
     dependencies:
       '@rollup/pluginutils': 5.6.1(rollup@4.71.1)
-      get-tsconfig: 4.14.7
-      rolldown: 1.3.4
+      get-tsconfig: 4.14.8
+      rolldown: 1.5.1
     transitivePeerDependencies:
       - rollup
-
-  rolldown@1.3.4:
-    dependencies:
-      '@oxc-project/types': 0.160.0
-      '@rolldown/pluginutils': 1.0.1
-    optionalDependencies:
-      '@rolldown/binding-android-arm-eabi': 1.3.4
-      '@rolldown/binding-android-arm64': 1.3.4
-      '@rolldown/binding-darwin-arm64': 1.3.4
-      '@rolldown/binding-darwin-x64': 1.3.4
-      '@rolldown/binding-freebsd-x64': 1.3.4
-      '@rolldown/binding-linux-arm-gnueabihf': 1.3.4
-      '@rolldown/binding-linux-arm64-gnu': 1.3.4
-      '@rolldown/binding-linux-arm64-musl': 1.3.4
-      '@rolldown/binding-linux-ppc64-gnu': 1.3.4
-      '@rolldown/binding-linux-s390x-gnu': 1.3.4
-      '@rolldown/binding-linux-x64-gnu': 1.3.4
-      '@rolldown/binding-linux-x64-musl': 1.3.4
-      '@rolldown/binding-openharmony-arm64': 1.3.4
-      '@rolldown/binding-wasm32-wasi': 1.3.4
-      '@rolldown/binding-win32-arm64-msvc': 1.3.4
-      '@rolldown/binding-win32-x64-msvc': 1.3.4
 
   rolldown@1.5.0:
     dependencies:
@@ -14010,6 +14301,28 @@ snapshots:
       '@rolldown/binding-wasm32-wasi': 1.5.0
       '@rolldown/binding-win32-arm64-msvc': 1.5.0
       '@rolldown/binding-win32-x64-msvc': 1.5.0
+
+  rolldown@1.5.1:
+    dependencies:
+      '@oxc-project/types': 0.163.0
+      '@rolldown/pluginutils': 1.0.1
+    optionalDependencies:
+      '@rolldown/binding-android-arm-eabi': 1.5.1
+      '@rolldown/binding-android-arm64': 1.5.1
+      '@rolldown/binding-darwin-arm64': 1.5.1
+      '@rolldown/binding-darwin-x64': 1.5.1
+      '@rolldown/binding-freebsd-x64': 1.5.1
+      '@rolldown/binding-linux-arm-gnueabihf': 1.5.1
+      '@rolldown/binding-linux-arm64-gnu': 1.5.1
+      '@rolldown/binding-linux-arm64-musl': 1.5.1
+      '@rolldown/binding-linux-ppc64-gnu': 1.5.1
+      '@rolldown/binding-linux-s390x-gnu': 1.5.1
+      '@rolldown/binding-linux-x64-gnu': 1.5.1
+      '@rolldown/binding-linux-x64-musl': 1.5.1
+      '@rolldown/binding-openharmony-arm64': 1.5.1
+      '@rolldown/binding-wasm32-wasi': 1.5.1
+      '@rolldown/binding-win32-arm64-msvc': 1.5.1
+      '@rolldown/binding-win32-x64-msvc': 1.5.1
 
   rollup@4.71.1:
     dependencies:
@@ -14324,6 +14637,8 @@ snapshots:
 
   tinyexec@1.5.1: {}
 
+  tinyexec@1.6.0: {}
+
   tinyglobby@0.2.17:
     dependencies:
       fdir: 6.5.0(picomatch@4.0.7)
@@ -14368,7 +14683,7 @@ snapshots:
       path-exists: 4.0.0
       read-pkg-up: 7.0.1
 
-  tsdown@0.23.10(@arethetypeswrong/core@0.18.5)(@volar/typescript@2.4.33(typescript@6.0.3))(@vue/language-core@3.4.1)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.1(typescript@6.0.3)):
+  tsdown@0.23.10(@arethetypeswrong/core@0.18.5)(@volar/typescript@2.4.36(typescript@6.0.3))(@vue/language-core@3.4.4)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.4(typescript@6.0.3)):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -14378,7 +14693,7 @@ snapshots:
       obug: 3.0.0
       picomatch: 4.0.7
       rolldown: 1.5.0
-      rolldown-plugin-dts: 0.31.0(@volar/typescript@2.4.33(typescript@6.0.3))(@vue/language-core@3.4.1)(rolldown@1.5.0)(typescript@6.0.3)(vue-tsc@3.4.1(typescript@6.0.3))
+      rolldown-plugin-dts: 0.31.0(@volar/typescript@2.4.36(typescript@6.0.3))(@vue/language-core@3.4.4)(rolldown@1.5.0)(typescript@6.0.3)(vue-tsc@3.4.4(typescript@6.0.3))
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyps: 0.5.2
@@ -14524,16 +14839,16 @@ snapshots:
 
   verkit@0.5.0: {}
 
-  vite-plugin-performance@2.1.9(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  vite-plugin-performance@2.1.11(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
-      vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
-  vite-tsconfig-paths@7.0.0-rc.3(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  vite-tsconfig-paths@7.0.0-rc.3(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       get-tsconfig: 5.0.0-beta.6
       obug: 3.0.0
       oxc-resolver: 11.25.0
-      vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
   vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1):
     dependencies:
@@ -14541,6 +14856,21 @@ snapshots:
       picomatch: 4.0.7
       postcss: 8.5.35
       rolldown: 1.5.0
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 26.6.12
+      esbuild: 0.28.2
+      fsevents: 2.3.3
+      jiti: 2.7.0
+      napi-windows-process-start-time: 0.1.0
+      yaml: 2.9.1
+
+  vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1):
+    dependencies:
+      lightningcss: 1.33.0
+      picomatch: 4.0.7
+      postcss: 8.5.35
+      rolldown: 1.5.1
       tinyglobby: 0.2.17
     optionalDependencies:
       '@types/node': 26.6.12
@@ -14613,31 +14943,31 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vue-tsc@3.4.1(typescript@6.0.3):
+  vue-tsc@3.4.4(typescript@6.0.3):
     dependencies:
-      '@volar/typescript': 2.4.33(typescript@6.0.3)
-      '@vue/language-core': 3.4.1
+      '@volar/typescript': 2.4.35(typescript@6.0.3)
+      '@vue/language-core': 3.4.4
       typescript: 6.0.3
 
-  vue@3.5.47(typescript@6.0.3):
+  vue@3.5.48(typescript@6.0.3):
     dependencies:
-      '@vue/compiler-dom': 3.5.47
-      '@vue/compiler-sfc': 3.5.47
-      '@vue/runtime-dom': 3.5.47
-      '@vue/server-renderer': 3.5.47
-      '@vue/shared': 3.5.47
+      '@vue/compiler-dom': 3.5.48
+      '@vue/compiler-sfc': 3.5.48
+      '@vue/runtime-dom': 3.5.48
+      '@vue/server-renderer': 3.5.48
+      '@vue/shared': 3.5.48
     optionalDependencies:
       typescript: 6.0.3
 
   walk-up-path@4.0.0: {}
 
-  weapp-ide-cli@6.4.9(@types/node@26.6.12):
+  weapp-ide-cli@6.4.11(@types/node@26.6.12):
     dependencies:
-      '@modelcontextprotocol/server': 2.5.0
-      '@weapp-core/logger': 3.2.9
-      '@weapp-core/shared': 3.6.1
-      '@weapp-vite/devtools-runtime': 0.7.9(@types/node@26.6.12)
-      '@weapp-vite/miniprogram-automator': 1.5.9(@types/node@26.6.12)
+      '@modelcontextprotocol/server': 2.6.0
+      '@weapp-core/logger': 3.2.11
+      '@weapp-core/shared': 3.6.3
+      '@weapp-vite/devtools-runtime': 0.7.11(@types/node@26.6.12)
+      '@weapp-vite/miniprogram-automator': 1.6.0(@types/node@26.6.12)
       cac: 7.1.1
       execa: 10.2.1
       pathe: 2.0.3
@@ -14649,24 +14979,24 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  weapp-style-injector@1.0.10(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  weapp-style-injector@1.0.11(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       '@weapp-tailwindcss/shared': 2.0.5
       micromatch: 4.0.8
     optionalDependencies:
-      vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
-  weapp-tailwindcss@5.8.0(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.3.4)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  weapp-tailwindcss@5.8.2(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       '@babel/parser': 8.1.7
       '@babel/traverse': 8.1.7
       '@babel/types': 8.1.6
       '@vue/compiler-dom': 3.5.47
-      '@weapp-tailwindcss/engine': 0.1.9(tailwindcss@4.3.5)
+      '@weapp-tailwindcss/engine': 0.1.10(tailwindcss@4.3.5)
       '@weapp-tailwindcss/env': 0.2.1
       '@weapp-tailwindcss/escape': 0.0.2
       '@weapp-tailwindcss/logger': 2.0.5
-      '@weapp-tailwindcss/postcss': 4.1.0(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)
+      '@weapp-tailwindcss/postcss': 4.1.2(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)
       '@weapp-tailwindcss/reset': 0.1.7(tailwindcss@4.3.5)
       '@weapp-tailwindcss/shared': 2.0.5
       '@weapp-tailwindcss/source-scan': 0.1.2
@@ -14676,27 +15006,27 @@ snapshots:
       fast-glob: 3.3.3
       htmlparser2: 12.0.0
       local-pkg: 1.2.1
-      lru-cache: 11.5.3
-      magic-string: 1.4.5
+      lru-cache: 11.6.0
+      magic-string: 1.5.3
       micromatch: 4.0.8
-      oxc-parser: 0.160.0
-      oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(oxc-parser@0.160.0)(rolldown@1.3.4)
+      oxc-parser: 0.162.0
+      oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(oxc-parser@0.162.0)(rolldown@1.5.1)
       rollup: 4.71.1
       semver: 7.8.6
       tailwindcss-config: 2.0.9(tailwindcss@4.3.5)
-      weapp-style-injector: 1.0.10(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      weapp-style-injector: 1.0.11(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       yaml: 2.9.1
     optionalDependencies:
-      '@weapp-tailwindcss/native-darwin-arm64': 5.8.0
-      '@weapp-tailwindcss/native-darwin-x64': 5.8.0
-      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.8.0
-      '@weapp-tailwindcss/native-linux-arm64-musl': 5.8.0
-      '@weapp-tailwindcss/native-linux-x64-gnu': 5.8.0
-      '@weapp-tailwindcss/native-linux-x64-musl': 5.8.0
-      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.8.0
-      '@weapp-tailwindcss/native-win32-x64-msvc': 5.8.0
+      '@weapp-tailwindcss/native-darwin-arm64': 5.8.2
+      '@weapp-tailwindcss/native-darwin-x64': 5.8.2
+      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.8.2
+      '@weapp-tailwindcss/native-linux-arm64-musl': 5.8.2
+      '@weapp-tailwindcss/native-linux-x64-gnu': 5.8.2
+      '@weapp-tailwindcss/native-linux-x64-musl': 5.8.2
+      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.8.2
+      '@weapp-tailwindcss/native-win32-x64-msvc': 5.8.2
       tailwindcss: 4.3.5
-      vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@oxc-project/types'
       - jiti
@@ -14706,60 +15036,108 @@ snapshots:
       - tsx
       - webpack
 
-  weapp-vite@7.14.0(@oxc-project/types@0.162.0)(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(lightningcss@1.33.0)(miniprogram-api-typings@5.3.2)(oxc-resolver@11.25.0)(rollup@4.71.1)(srvx@1.0.10)(supports-color@7.2.0)(tailwindcss@4.3.5)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1):
+  weapp-tailwindcss@5.8.2(@oxc-project/types@0.164.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
-      '@babel/core': 8.1.8
-      '@babel/plugin-transform-dynamic-import': 8.1.5(@babel/core@8.1.8)
-      '@babel/plugin-transform-modules-commonjs': 8.1.5(@babel/core@8.1.8)
-      '@babel/preset-env': 8.1.5(@babel/core@8.1.8)
-      '@babel/preset-typescript': 8.1.8(@babel/core@8.1.8)
+      '@babel/parser': 8.1.7
+      '@babel/traverse': 8.1.7
+      '@babel/types': 8.1.6
+      '@vue/compiler-dom': 3.5.47
+      '@weapp-tailwindcss/engine': 0.1.10(tailwindcss@4.3.5)
+      '@weapp-tailwindcss/env': 0.2.1
+      '@weapp-tailwindcss/escape': 0.0.2
+      '@weapp-tailwindcss/logger': 2.0.5
+      '@weapp-tailwindcss/postcss': 4.1.2(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)
+      '@weapp-tailwindcss/reset': 0.1.7(tailwindcss@4.3.5)
+      '@weapp-tailwindcss/shared': 2.0.5
+      '@weapp-tailwindcss/source-scan': 0.1.2
+      browserslist: 4.29.6
+      comment-json: 5.0.0
+      debug: 4.4.3(supports-color@7.2.0)
+      fast-glob: 3.3.3
+      htmlparser2: 12.0.0
+      local-pkg: 1.2.1
+      lru-cache: 11.6.0
+      magic-string: 1.5.3
+      micromatch: 4.0.8
+      oxc-parser: 0.162.0
+      oxc-walker: 1.1.1(@oxc-project/types@0.164.0)(oxc-parser@0.162.0)(rolldown@1.5.1)
+      rollup: 4.71.1
+      semver: 7.8.6
+      tailwindcss-config: 2.0.9(tailwindcss@4.3.5)
+      weapp-style-injector: 1.0.11(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      yaml: 2.9.1
+    optionalDependencies:
+      '@weapp-tailwindcss/native-darwin-arm64': 5.8.2
+      '@weapp-tailwindcss/native-darwin-x64': 5.8.2
+      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.8.2
+      '@weapp-tailwindcss/native-linux-arm64-musl': 5.8.2
+      '@weapp-tailwindcss/native-linux-x64-gnu': 5.8.2
+      '@weapp-tailwindcss/native-linux-x64-musl': 5.8.2
+      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.8.2
+      '@weapp-tailwindcss/native-win32-x64-msvc': 5.8.2
+      tailwindcss: 4.3.5
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+    transitivePeerDependencies:
+      - '@oxc-project/types'
+      - jiti
+      - lightningcss
+      - rolldown
+      - supports-color
+      - tsx
+      - webpack
+
+  weapp-vite@7.16.0(@oxc-project/types@0.162.0)(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(lightningcss@1.33.0)(miniprogram-api-typings@5.3.2)(rollup@4.71.1)(srvx@1.0.10)(supports-color@7.2.0)(tailwindcss@4.3.5)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1):
+    dependencies:
+      '@babel/core': 8.1.9
+      '@babel/plugin-transform-dynamic-import': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-modules-commonjs': 8.1.5(@babel/core@8.1.9)
+      '@babel/preset-env': 8.1.5(@babel/core@8.1.9)
+      '@babel/preset-typescript': 8.1.8(@babel/core@8.1.9)
       '@jridgewell/remapping': 2.3.5
-      '@modelcontextprotocol/node': 2.1.2(@modelcontextprotocol/server@2.5.0)
-      '@modelcontextprotocol/server': 2.5.0
-      '@mpcore/test': 1.3.0
+      '@modelcontextprotocol/node': 2.1.3(@modelcontextprotocol/server@2.6.0)
+      '@modelcontextprotocol/server': 2.6.0
+      '@mpcore/test': 1.4.1
       '@types/picomatch': 4.0.3
       '@types/set-value': 4.0.3
-      '@typescript-eslint/parser': 8.75.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
-      '@vercel/detect-agent': 1.2.8
-      '@volar/language-service': 2.4.33(typescript@6.0.3)
-      '@volar/typescript': 2.4.33(typescript@6.0.3)
-      '@vue/compiler-core': 3.5.47
-      '@vue/language-core': 3.4.1
-      '@weapp-core/constants': 0.6.5
-      '@weapp-core/init': 6.1.9
-      '@weapp-core/logger': 3.2.9
-      '@weapp-core/schematics': 6.3.9
-      '@weapp-core/shared': 3.6.1
-      '@weapp-tailwindcss/engine': 0.1.9(tailwindcss@4.3.5)
-      '@weapp-vite/acceptance': 0.3.1
-      '@weapp-vite/ast': 7.14.0(rolldown@1.3.4)
-      '@weapp-vite/eslint': 0.3.9(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))
-      '@weapp-vite/hmr': 0.3.9
-      '@weapp-vite/i18n': 0.3.10(miniprogram-api-typings@5.3.2)
-      '@weapp-vite/language-service': 0.1.10(rolldown@1.3.4)
-      '@weapp-vite/mcp': 2.2.10(@types/node@26.6.12)
-      '@weapp-vite/miniprogram-automator': 1.5.9(@types/node@26.6.12)
-      '@weapp-vite/tailwindcss': 1.1.9(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.3.4)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-      '@weapp-vite/volar': 2.2.9
-      '@weapp-vite/web': 2.3.1(@types/node@26.6.12)(jiti@2.7.0)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)
-      '@weapp-vite/wxml': 0.0.7
-      '@wevu/api': 0.4.9(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@wevu/web-apis': 1.6.1(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@typescript-eslint/parser': 8.77.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
+      '@vercel/detect-agent': 2.0.2
+      '@volar/typescript': 2.4.36(typescript@6.0.3)
+      '@vue/compiler-core': 3.5.48
+      '@vue/language-core': 3.4.4
+      '@weapp-core/constants': 0.6.7
+      '@weapp-core/init': 6.1.11
+      '@weapp-core/logger': 3.2.11
+      '@weapp-core/schematics': 6.3.11
+      '@weapp-core/shared': 3.6.3
+      '@weapp-tailwindcss/engine': 0.1.10(tailwindcss@4.3.5)
+      '@weapp-vite/acceptance': 0.3.3
+      '@weapp-vite/ast': 7.16.0(rolldown@1.5.1)
+      '@weapp-vite/eslint': 0.3.11(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))
+      '@weapp-vite/hmr': 0.3.11
+      '@weapp-vite/i18n': 0.3.12(miniprogram-api-typings@5.3.2)
+      '@weapp-vite/language-service': 0.1.12(rolldown@1.5.1)
+      '@weapp-vite/mcp': 2.2.12(@types/node@26.6.12)
+      '@weapp-vite/miniprogram-automator': 1.6.0(@types/node@26.6.12)
+      '@weapp-vite/tailwindcss': 1.1.11(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      '@weapp-vite/upload': 0.0.1
+      '@weapp-vite/volar': 2.2.11
+      '@weapp-vite/web': 2.4.0(@types/node@26.6.12)(jiti@2.7.0)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)
+      '@weapp-vite/wxml': 0.0.9
+      '@wevu/api': 0.4.11(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@wevu/web-apis': 1.6.3(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       cac: 7.1.1
       comment-json: 5.0.0
-      devframe: 1.4.0(cac@7.1.1)(srvx@1.0.10)
-      dotenv: 18.0.10
-      dotenv-expand: 1000.0.0
+      devframe: 1.5.0(cac@7.1.1)(srvx@1.0.10)
       eslint: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
       fdir: 6.5.0(picomatch@4.0.7)
-      get-tsconfig: 4.14.7
+      get-tsconfig: 4.14.8
       local-pkg: 2.0.0
-      lru-cache: 11.5.3
-      magic-string: 1.4.5
+      lru-cache: 11.6.6
+      magic-string: 1.5.3
       merge: 2.1.1
       obug: 3.0.0
       p-queue: 10.0.0
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
       pathe: 2.0.3
       picocolors: 1.1.1
       picomatch: 4.0.7
@@ -14767,24 +15145,24 @@ snapshots:
       postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
       resolve.exports: 2.0.4
-      rolldown: 1.3.4
-      rolldown-plugin-dts: 0.30.5(@volar/typescript@2.4.33(typescript@6.0.3))(@vue/language-core@3.4.1)(oxc-resolver@11.25.0)(rolldown@1.3.4)(typescript@6.0.3)(vue-tsc@3.4.1(typescript@6.0.3))
-      rolldown-require: 2.1.9(rolldown@1.3.4)(rollup@4.71.1)
+      rolldown: 1.5.1
+      rolldown-plugin-dts: 0.31.3(@volar/typescript@2.4.36(typescript@6.0.3))(@vue/language-core@3.4.4)(rolldown@1.5.1)(typescript@6.0.3)(vue-tsc@3.4.4(typescript@6.0.3))
+      rolldown-require: 2.1.11(rolldown@1.5.1)(rollup@4.71.1)
       semver: 7.8.6
-      tinyexec: 1.5.1
+      tinyexec: 1.6.0
       typescript: 6.0.3
-      vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
-      vite-plugin-performance: 2.1.9(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-      vite-tsconfig-paths: 7.0.0-rc.3(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-      vue: 3.5.47(typescript@6.0.3)
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vite-plugin-performance: 2.1.11(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      vite-tsconfig-paths: 7.0.0-rc.3(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      vue: 3.5.48(typescript@6.0.3)
       vue-eslint-parser: 10.5.1(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
-      vue-tsc: 3.4.1(typescript@6.0.3)
-      weapp-ide-cli: 6.4.9(@types/node@26.6.12)
-      weapp-tailwindcss: 5.8.0(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.3.4)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-      wevu: 7.14.0(rolldown@1.3.4)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      vue-tsc: 3.4.4(typescript@6.0.3)
+      weapp-ide-cli: 6.4.11(@types/node@26.6.12)
+      weapp-tailwindcss: 5.8.2(@oxc-project/types@0.162.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      wevu: 7.16.0(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       zod: 4.6.7
     optionalDependencies:
-      '@swc/core': 1.16.31
+      '@swc/core': 1.16.32
     transitivePeerDependencies:
       - '@devframes/agentic'
       - '@mpxjs/webpack-plugin'
@@ -14801,7 +15179,116 @@ snapshots:
       - lightningcss
       - miniprogram-api-typings
       - ocache
-      - oxc-resolver
+      - rollup
+      - sass
+      - sass-embedded
+      - srvx
+      - stylus
+      - sugarss
+      - supports-color
+      - tailwindcss
+      - terser
+      - tsrs
+      - tsx
+      - utf-8-validate
+      - vite-plus
+      - vitest
+      - webpack
+      - yaml
+
+  weapp-vite@7.16.0(@oxc-project/types@0.164.0)(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(lightningcss@1.33.0)(miniprogram-api-typings@5.3.2)(rollup@4.71.1)(srvx@1.0.10)(supports-color@7.2.0)(tailwindcss@4.3.5)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1):
+    dependencies:
+      '@babel/core': 8.1.9
+      '@babel/plugin-transform-dynamic-import': 8.1.5(@babel/core@8.1.9)
+      '@babel/plugin-transform-modules-commonjs': 8.1.5(@babel/core@8.1.9)
+      '@babel/preset-env': 8.1.5(@babel/core@8.1.9)
+      '@babel/preset-typescript': 8.1.8(@babel/core@8.1.9)
+      '@jridgewell/remapping': 2.3.5
+      '@modelcontextprotocol/node': 2.1.3(@modelcontextprotocol/server@2.6.0)
+      '@modelcontextprotocol/server': 2.6.0
+      '@mpcore/test': 1.4.1
+      '@types/picomatch': 4.0.3
+      '@types/set-value': 4.0.3
+      '@typescript-eslint/parser': 8.77.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)
+      '@vercel/detect-agent': 2.0.2
+      '@volar/typescript': 2.4.36(typescript@6.0.3)
+      '@vue/compiler-core': 3.5.48
+      '@vue/language-core': 3.4.4
+      '@weapp-core/constants': 0.6.7
+      '@weapp-core/init': 6.1.11
+      '@weapp-core/logger': 3.2.11
+      '@weapp-core/schematics': 6.3.11
+      '@weapp-core/shared': 3.6.3
+      '@weapp-tailwindcss/engine': 0.1.10(tailwindcss@4.3.5)
+      '@weapp-vite/acceptance': 0.3.3
+      '@weapp-vite/ast': 7.16.0(rolldown@1.5.1)
+      '@weapp-vite/eslint': 0.3.11(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))
+      '@weapp-vite/hmr': 0.3.11
+      '@weapp-vite/i18n': 0.3.12(miniprogram-api-typings@5.3.2)
+      '@weapp-vite/language-service': 0.1.12(rolldown@1.5.1)
+      '@weapp-vite/mcp': 2.2.12(@types/node@26.6.12)
+      '@weapp-vite/miniprogram-automator': 1.6.0(@types/node@26.6.12)
+      '@weapp-vite/tailwindcss': 1.1.11(@oxc-project/types@0.164.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      '@weapp-vite/upload': 0.0.1
+      '@weapp-vite/volar': 2.2.11
+      '@weapp-vite/web': 2.4.0(@types/node@26.6.12)(jiti@2.7.0)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))(yaml@2.9.1)
+      '@weapp-vite/wxml': 0.0.9
+      '@wevu/api': 0.4.11(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@wevu/web-apis': 1.6.3(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      cac: 7.1.1
+      comment-json: 5.0.0
+      devframe: 1.5.0(cac@7.1.1)(srvx@1.0.10)
+      eslint: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
+      fdir: 6.5.0(picomatch@4.0.7)
+      get-tsconfig: 4.14.8
+      local-pkg: 2.0.0
+      lru-cache: 11.6.6
+      magic-string: 1.5.3
+      merge: 2.1.1
+      obug: 3.0.0
+      p-queue: 10.0.0
+      package-manager-detector: 1.10.0
+      pathe: 2.0.3
+      picocolors: 1.1.1
+      picomatch: 4.0.7
+      postcss: 8.5.35
+      postcss-selector-parser: 7.2.1
+      postcss-value-parser: 4.2.0
+      resolve.exports: 2.0.4
+      rolldown: 1.5.1
+      rolldown-plugin-dts: 0.31.3(@volar/typescript@2.4.36(typescript@6.0.3))(@vue/language-core@3.4.4)(rolldown@1.5.1)(typescript@6.0.3)(vue-tsc@3.4.4(typescript@6.0.3))
+      rolldown-require: 2.1.11(rolldown@1.5.1)(rollup@4.71.1)
+      semver: 7.8.6
+      tinyexec: 1.6.0
+      typescript: 6.0.3
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vite-plugin-performance: 2.1.11(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      vite-tsconfig-paths: 7.0.0-rc.3(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      vue: 3.5.48(typescript@6.0.3)
+      vue-eslint-parser: 10.5.1(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
+      vue-tsc: 3.4.4(typescript@6.0.3)
+      weapp-ide-cli: 6.4.11(@types/node@26.6.12)
+      weapp-tailwindcss: 5.8.2(@oxc-project/types@0.164.0)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)(supports-color@7.2.0)(tailwindcss@4.3.5)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      wevu: 7.16.0(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      zod: 4.6.7
+    optionalDependencies:
+      '@swc/core': 1.16.32
+    transitivePeerDependencies:
+      - '@devframes/agentic'
+      - '@mpxjs/webpack-plugin'
+      - '@oxc-project/types'
+      - '@swc/helpers'
+      - '@types/node'
+      - '@typescript/native'
+      - '@vitejs/devtools'
+      - '@yuku-toolchain/wasm'
+      - bufferutil
+      - esbuild
+      - jiti
+      - less
+      - lightningcss
+      - miniprogram-api-typings
+      - ocache
       - rollup
       - sass
       - sass-embedded
@@ -14821,18 +15308,18 @@ snapshots:
 
   web-streams-polyfill@4.5.1: {}
 
-  wevu@7.14.0(rolldown@1.3.4)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))):
+  wevu@7.16.0(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))):
     dependencies:
-      '@vue/reactivity': 3.5.47
-      '@vue/runtime-core': 3.5.47
-      '@weapp-core/constants': 0.6.5
-      '@weapp-core/shared': 3.6.1
-      '@weapp-core/types': 1.2.9
-      '@wevu/api': 0.4.9(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@wevu/compiler': 7.14.0(rolldown@1.3.4)(rollup@4.71.1)(typescript@6.0.3)
-      '@wevu/web-apis': 1.6.1(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@vue/reactivity': 3.5.48
+      '@vue/runtime-core': 3.5.48
+      '@weapp-core/constants': 0.6.7
+      '@weapp-core/shared': 3.6.3
+      '@weapp-core/types': 1.2.11
+      '@wevu/api': 0.4.11(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@wevu/compiler': 7.16.0(rolldown@1.5.1)(rollup@4.71.1)(typescript@6.0.3)
+      '@wevu/web-apis': 1.6.3(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       miniprogram-api-typings: 5.3.2
-      vue: 3.5.47(typescript@6.0.3)
+      vue: 3.5.48(typescript@6.0.3)
     optionalDependencies:
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     transitivePeerDependencies:
@@ -14878,7 +15365,7 @@ snapshots:
       js-yaml: 4.3.2
       write-file-atomic: 5.0.1
 
-  ws@8.23.3: {}
+  ws@8.23.4: {}
 
   xml-name-validator@5.0.0: {}
 

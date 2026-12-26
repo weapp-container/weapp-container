@@ -417,11 +417,15 @@ impl Session {
                 )
             })
             .collect();
-        for name in SYSTEM_TAB_BAR_APIS.into_iter().chain([
-            "wx.showTabBar",
-            "wx.hideTabBar",
-            "wx.setTabBarItem",
-        ]) {
+        if let Some(preview) = &self.preview_wx {
+            for name in preview.names() {
+                capabilities.insert(
+                    name.to_owned(),
+                    self.effective_capability_with_provider(name, &provider),
+                );
+            }
+        }
+        for name in SYSTEM_TAB_BAR_APIS.into_iter().chain(tab_bar::ITEM_APIS) {
             capabilities.insert(
                 name.to_owned(),
                 self.effective_capability_with_provider(name, &provider),
@@ -636,6 +640,17 @@ impl Session {
         if !distribution::showcase_capability_allowed(name) {
             return CapabilitySupport::Unsupported;
         }
+        if PluginDescriptor::is_reserved_name(name) {
+            if self.host_calls.is_closed() {
+                return CapabilitySupport::Unsupported;
+            }
+            return self
+                .registered_host_capability(name, provider_capabilities)
+                .unwrap_or(CapabilitySupport::Unsupported);
+        }
+        if let Some(support) = self.preview_support(name, provider_capabilities) {
+            return support;
+        }
         if let Some(support) = self.finite_notification_capability(name, provider_capabilities) {
             return support;
         }
@@ -681,9 +696,7 @@ impl Session {
         if let Some(support) = self.error_notification_capability(name, provider_capabilities) {
             return support;
         }
-        // Visibility animation and temporary/network icon replacement have no
-        // complete presentation transaction yet. Manifest claims cannot enable them.
-        if matches!(name, "wx.showTabBar" | "wx.hideTabBar" | "wx.setTabBarItem") {
+        if preview_chrome::APIS.contains(&name) && !self.config.capabilities.contains_key(name) {
             return CapabilitySupport::Unsupported;
         }
         // Emitting chrome metadata does not attach a presenter. Hosts opt in

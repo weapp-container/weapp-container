@@ -31,6 +31,8 @@ pub struct PageChrome {
 #[serde(rename_all = "camelCase")]
 pub struct TabBarChrome {
     pub visible: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub animation: bool,
     pub custom: bool,
     pub color: String,
     pub selected_color: String,
@@ -48,6 +50,9 @@ pub struct TabBarItem {
     pub icon_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_icon_path: Option<String>,
+    /// Present only when the host requests inline, verified tab icons.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub icon_data_url: Option<std::sync::Arc<str>>,
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub badge_text: Option<String>,
     #[serde(default, skip_deserializing, skip_serializing_if = "is_false")]
@@ -237,6 +242,7 @@ impl ResolvedChromeCatalog {
             front_color,
             tab_bar: TabBarChrome {
                 visible: selected_index.is_some() && !custom_tab,
+                animation: false,
                 custom: custom_tab,
                 color: color(tab.and_then(|tab| tab.get("color")), "#000000"),
                 selected_color: color(tab.and_then(|tab| tab.get("selectedColor")), "#000000"),

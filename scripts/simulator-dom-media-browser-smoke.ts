@@ -46,7 +46,7 @@ export async function createMediaFixture(project) {
     'pages/home/index.json': '{}\n',
     'pages/home/index.js': `Page({
   data: { matches: 'pending', count: 0, unbound: false, disconnected: false,
-    mediaSupported: false, selectorSupported: true, intersectionSupported: true },
+    mediaSupported: false, selectorSupported: false, intersectionSupported: false },
   onLoad() {
     const page = this
     this.setData({ mediaSupported: wx.canIUse('createMediaQueryObserver'),
@@ -213,8 +213,8 @@ export async function runDomMediaSmoke(options, { chromium, signal, startSimulat
     assert.equal(initial.ui.dpr, 2)
     assert.equal(await dom().locator('#media-supported').textContent(), 'media=true')
     report.checks.firstCallback = { initial, media: initialMedia, stable: await assertStable(initialMedia) }
-    assert.equal(await dom().locator('#geometry-gates').textContent(), 'selector=false;intersection=false')
-    report.checks.geometryGates = { selector: false, intersection: false }
+    assert.equal(await dom().locator('#geometry-gates').textContent(), 'selector=true;intersection=true')
+    report.checks.geometryGates = { selector: true, intersection: true }
     await page.screenshot({ path: join(options.out, 'initial.png'), fullPage: true })
     const resized = await apply({ logicalWidth: 667, logicalHeight: 375 })
     assert.equal(resized.state.viewPresented.viewport.width, 667)
@@ -233,7 +233,7 @@ export async function runDomMediaSmoke(options, { chromium, signal, startSimulat
     report.checks.disconnect = { media: disconnected, stable: await assertStable(disconnected) }
     const afterDisconnect = await apply({ logicalWidth: 375, logicalHeight: 667 })
     report.checks.disconnectedResize = { state: afterDisconnect, stable: await assertStable(disconnected) }
-    assert.equal(await dom().locator('#geometry-gates').textContent(), 'selector=false;intersection=false')
+    assert.equal(await dom().locator('#geometry-gates').textContent(), 'selector=true;intersection=true')
     assert.deepEqual(report.pageErrors, [])
     assert.ok(requiredChecks.every(name => report.checks[name]), 'Every declared case must complete')
     assert.equal(report.console.some(value => /cleanup failed/i.test(value.text)), false)

@@ -39,9 +39,9 @@ impl BrowserQueryState {
 }
 
 enum QueryLease {
-    /// Only a real Worker recipient negotiates this before application code.
+    /// A Worker or dev Web surface negotiates this before application code.
     Session,
-    /// Remote previews negotiate after ACK; ownership cannot cross a new key.
+    /// Presentation-only recipients negotiate after ACK for one exact key.
     Presentation(PresentationKey),
 }
 

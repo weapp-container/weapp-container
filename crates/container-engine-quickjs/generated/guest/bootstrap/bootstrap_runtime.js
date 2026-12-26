@@ -83,6 +83,8 @@
 		"wx.setStorageSync": "partial",
 		"wx.batchSetStorage": "partial",
 		"wx.batchSetStorageSync": "partial",
+		"wx.batchGetStorage": "partial",
+		"wx.batchGetStorageSync": "partial",
 		"wx.getStorage": "partial",
 		"wx.getStorageSync": "full",
 		"wx.getStorageInfo": "full",

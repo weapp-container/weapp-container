@@ -49,6 +49,7 @@ function desiredAttributes(node) {
   // Native value/defaultValue writes can mutate editing even without a .value
   // setter. Controls are projected through explicit property operations only.
   if (!node.textControl) Object.assign(output, node.domAttributes)
+  if (node.clickable) output['data-wc-clickable'] = 'true'
   if (truth(attr(node, 'hidden'))) output.hidden = ''
   if (node.tag === 'image') { output.alt = scalar(attr(node, 'alt')); if (node.imageUrl) output.src = node.imageUrl }
   if (node.textControl) output['aria-disabled'] = String(node.textControl.disabled)
@@ -63,9 +64,6 @@ function desiredAttributes(node) {
 function desiredStyle(node) {
   let css = node.inlineStyle
   const append = (name, value) => { css += `${css && !css.endsWith(';') ? ';' : ''}${name}:${value};` }
-  if (node.tag === 'text') append('user-select', truth(attr(node, 'selectable')) ? 'text' : 'none')
-  if (node.tag === 'image') append('object-fit', { scaleToFill: 'fill', aspectFit: 'contain', aspectFill: 'cover' }[node.imageMode])
-  if (node.tag === 'scroll-view') { append('overflow-x', truth(attr(node, 'scroll-x')) ? 'auto' : 'hidden'); append('overflow-y', truth(attr(node, 'scroll-y')) ? 'auto' : 'hidden') }
   if (node.icon) { append('width', `${node.icon.size}px`); append('height', `${node.icon.size}px`); if (node.icon.color) append('color', node.icon.color) }
   return css
 }

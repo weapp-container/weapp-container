@@ -46,7 +46,7 @@
     "@weapp-container/container-manifest": "workspace:*",
     "@weapp-container/node": "workspace:*",
     "playwright": "1.66.0",
-    "weapp-vite": "7.14.0"
+    "weapp-vite": "7.16.0"
   },
   "devDependencies": {
     "tsd": "0.33.0",

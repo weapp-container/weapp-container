@@ -242,7 +242,10 @@ impl DevSupervisor {
             ))));
         }
         if modern_inputs.is_some() {
-            let source_snapshot = self.preparation_root.path.join(format!(
+            // The compiler can watch siblings of its output outside the project.
+            // Keep pack-only source copies under the adapter's excluded root,
+            // separate from both receipts/ and the raw snapshots/ it publishes.
+            let source_snapshot = self.receipt_root.join(format!(
                 ".source-{}-{}",
                 self.revision,
                 NEXT_SNAPSHOT_ID.fetch_add(1, Ordering::Relaxed)
@@ -541,7 +544,7 @@ impl DevSupervisor {
                     Simulator::from_pack_dir(&pending.generation, self.config.simulator.clone())
                         .and_then(|mut simulator| {
                             simulator.set_trace_retention(self.config.trace_retention);
-                            let report = simulator.run()?;
+                            let report = simulator.run_dev()?;
                             Ok((simulator, report))
                         });
                 match result {

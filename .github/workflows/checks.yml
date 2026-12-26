@@ -323,10 +323,12 @@ jobs:
         uses: ./.github/actions/setup-linux-native
 
       - name: Install pinned compiler dependencies
-        run: corepack pnpm@12.11.2 --dir vendor/weapp-vite install --frozen-lockfile --ignore-scripts
+        working-directory: vendor/weapp-vite
+        run: corepack pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Build pinned compiler packages
-        run: corepack pnpm@12.11.2 --dir vendor/weapp-vite run build:pkgs
+        working-directory: vendor/weapp-vite
+        run: corepack pnpm run build:pkgs
 
       - name: Cache Rust dependencies
         uses: ./.github/actions/cache-rust-build

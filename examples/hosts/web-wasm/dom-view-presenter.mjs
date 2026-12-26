@@ -1,5 +1,5 @@
 import { copyAnimationRequest, copyAnimationStyles, computedAnimationBaseline, stageAnimationStyles, sameAnimationKey } from './dom-animation-sample.mjs'
-import { DomViewError, fail, unsupported, cancelled, record, nonempty, integer, decimal, freeze, textControls, supportedEvents, touchEvents, buttonInteractions, maxEventBatch, attr, truth, scalar, clone, exact, validateDomViewDocument, validateDomPresentationKey, prepareDomDocument, sameKey, geometryNodes, legacyGeometry, validateDomInputFacts, planDomEvent, declaresCheckboxToggle, DomPointerContacts, candidateReleaseContract, inputGuardContract, releaseOwners, cleanupMessage, cleanupFailure, ownDrain, asyncResourceDrain, disposeOwned, acquisition, settleEntry, releaseDeadline, boundedRelease, aborted } from './dom-presenter-support.mjs'
+import { DomViewError, fail, unsupported, cancelled, record, nonempty, integer, decimal, freeze, textControls, supportedEvents, touchEvents, buttonInteractions, buttonOnPath, maxEventBatch, attr, truth, scalar, clone, exact, validateDomViewDocument, validateDomPresentationKey, prepareDomDocument, warnUnsupportedCss, sameKey, geometryNodes, legacyGeometry, validateDomInputFacts, planDomEvent, declaresCheckboxToggle, DomPointerContacts, candidateReleaseContract, inputGuardContract, releaseOwners, cleanupMessage, cleanupFailure, ownDrain, asyncResourceDrain, disposeOwned, acquisition, settleEntry, releaseDeadline, boundedRelease, aborted } from './dom-presenter-support.mjs'
 import { createBrowserCandidate } from './dom-browser-candidate.mjs'
 
 export class DomViewPresenter {
@@ -91,7 +91,10 @@ export class DomViewPresenter {
     return entry.releasePromise;
   }
   surface(entry, visible, interactive = false) { if (entry) { entry.inputEnabled = interactive; entry.candidate?.setInteractive?.(interactive); entry.candidate?.setVisible?.(visible); } }
-  async prepare(document, { viewport, presentationKey, signal, isCurrent = () => true, resumePreviousOnAbort = true, releaseMode = 'legacy', animation, bindAnimation } = {}) {
+  prepare(document, options) {
+    return this.#prepare(document, options, false);
+  }
+  async #prepare(document, { viewport, presentationKey, signal, isCurrent = () => true, resumePreviousOnAbort = true, releaseMode = 'legacy', animation, bindAnimation } = {}, localConfig) {
     if (this.disposed) throw cancelled();
     if (this.sample) throw cancelled();
     animation = copyAnimationRequest(animation);
@@ -120,14 +123,26 @@ export class DomViewPresenter {
       entry.externalAbort = () => { try { this.abort(handle); } catch (failure) { cleanupFailure(entry, failure); } }; signal?.addEventListener('abort', entry.externalAbort, { once: true });
       entry.timeout = setTimeout(entry.externalAbort, this.timeoutMs);
       if (signal?.aborted) { this.abort(handle); throw cancelled(); }
-      const previousState = accepted?.sessionId === key.sessionId && accepted.pageId === key.pageId ? acceptedEntry.candidate.snapshot() : undefined;
+      let previousState;
+      if (accepted?.sessionId === key.sessionId && accepted.pageId === key.pageId) {
+        if (accepted.surfaceGeneration === key.surfaceGeneration) previousState = acceptedEntry.candidate.snapshot();
+        else if (localConfig && acceptedEntry.inputEnabled && acceptedEntry.releaseMode === 'legacy'
+            && acceptedEntry.plan.document.routePath === document.routePath) {
+          // Standalone submit uses configGeneration for resize correlation.
+          // An explicit runtime surface key still denotes a new owner.
+          const old = acceptedEntry.preparation.viewport;
+          if (old.width !== viewport?.width || old.height !== viewport?.height) {
+            previousState = acceptedEntry.candidate.snapshot({ editorsOnly: true });
+          }
+        }
+      }
       this.surface(this.currentEntry, true, false);
       const creating = acquisition(entry, this.createCandidate(viewport, controller.signal), candidate => {
         if (entry.candidate !== candidate) disposeOwned(entry, candidate);
       });
       entry.candidate = await aborted(creating, controller.signal);
       if (!this.available(entry)) throw cancelled();
-      const preparing = acquisition(entry, prepareDomDocument(document, viewport, { resolveResource: this.resolveResource, supports: entry.candidate.supports, validateSelector: entry.candidate.validateSelector, signal: controller.signal, presentationKey: key, releaseAfter, animation }), plan => {
+      const preparing = acquisition(entry, prepareDomDocument(document, viewport, { resolveResource: this.resolveResource, supports: entry.candidate.supports, validateSelector: entry.candidate.validateSelector, onUnsupportedCss: warnUnsupportedCss, signal: controller.signal, presentationKey: key, releaseAfter, animation }), plan => {
         if (entry.plan !== plan) disposeOwned(entry, plan);
       });
       entry.plan = await aborted(preparing, controller.signal);
@@ -287,7 +302,10 @@ export class DomViewPresenter {
       entry.confirmFailure = new DomViewError('ERR_RENDER', `previous surface cleanup failed: ${errors.join('; ')}`);
       this.report(entry.confirmFailure); throw entry.confirmFailure;
     }
-    try { this.surface(entry, true, inputEnabled); }
+    try {
+      entry.candidate.startTransitions?.();
+      this.surface(entry, true, inputEnabled);
+    }
     catch (error) { this.surface(entry, true, false); entry.confirmFailure = new DomViewError('ERR_RENDER', `surface activation failed: ${error}`); throw entry.confirmFailure; }
     this.notifyGeometry(entry, entry.geometry);
     // Restored focus can affect :focus styles and geometry synchronously.
@@ -380,7 +398,7 @@ export class DomViewPresenter {
   async submit(document, { viewport, frameId = document?.revision, configGeneration = 0, presentationKey, ...options } = {}) {
     if (!integer(frameId) || !integer(configGeneration)) fail('invalid presentation correlation');
     const key = presentationKey ?? { sessionId: document?.sessionId, pageId: String(document?.pageId), documentRevision: String(document?.revision), presentationRevision: String(frameId), surfaceGeneration: String(configGeneration), profile: document?.profile };
-    const candidate = await this.prepare(document, { ...options, viewport, presentationKey: key });
+    const candidate = await this.#prepare(document, { ...options, viewport, presentationKey: key }, presentationKey == null);
     try {
       const receipt = this.commit(candidate, { version: '1.0', key, epoch: candidate.preparation.epoch, permitId: `standalone-${this.serial}` });
       this.confirm(receipt);
@@ -477,8 +495,10 @@ export class DomViewPresenter {
     if (event.caught) { native.stopPropagation?.(); if (type === 'touchmove' && native.cancelable) native.preventDefault?.(); }
     // Down and terminal touch facts establish and retire runtime gesture
     // ownership even if this target only binds a later touch lifecycle event.
-    const formToggle = type === 'tap' && declaresCheckboxToggle(entry.plan.tables, id);
-    if (!event.listeners.length && !touchEvents.has(type) && !formToggle) return;
+    if (!event.listeners.length && !touchEvents.has(type)) {
+      if (type !== 'tap' || (!buttonOnPath(entry.plan.tables, id, node => attr(node, 'open-type') === 'share')
+        && !declaresCheckboxToggle(entry.plan.tables, id))) return;
+    }
     // The browser's handler/path/ownership plan is useful only for immediate
     // native catch policy. The runtime derives dispatch authority independently.
     if (this.eventQueue.length >= maxEventBatch) {

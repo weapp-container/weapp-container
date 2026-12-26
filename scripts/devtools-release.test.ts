@@ -954,7 +954,7 @@ test('the fixed compatibility matrix accepts all four published source projects'
     const result = await inspectProject(resolve(process.cwd(), project))
     assert.equal(result.compatibility.projectType, 'weapp-vite-miniprogram', project)
     assert.equal(basename(result.appPath), 'app.json', project)
-    assert.equal(result.compatibility.compiler.expected, '0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e')
+    assert.equal(result.compatibility.compiler.expected, '5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076')
     assert.ok(result.pages.length > 0, project)
     assert.equal(result.compileType, 'miniprogram', project)
     assert.ok(Array.isArray(result.tabBarPages), project)
@@ -1028,7 +1028,7 @@ test('compiler packaging preserves the runnable CLI entry in both package locati
   await mkdir(join(compilerSource, 'dist'), { recursive: true })
   await writeFile(join(compilerSource, 'package.json'), JSON.stringify({
     name: 'weapp-vite',
-    version: '7.5.0',
+    version: '7.16.0',
     type: 'module',
     main: './dist/index.mjs',
     exports: { './*': './*' },

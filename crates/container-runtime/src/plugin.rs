@@ -6,8 +6,10 @@
 
 use crate::host_services::{host_api_descriptor, HostApiDescriptor};
 use crate::provider::{
-    HostApiProvider, NetworkType, ProviderContext, ProviderError, ProviderStart,
+    HostApiProvider, NetworkType, ProviderContext, ProviderError, ProviderErrorCode, ProviderStart,
 };
+use crate::{async_host, deadline_expired, min_support, provider_bridge_error, Session};
+use container_bridge::{BridgeError, BridgeErrorCode};
 use container_ir::CapabilitySupport;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -32,6 +34,31 @@ pub struct PluginDescriptor {
     pub apis: Vec<PluginApiDescriptor>,
     #[serde(default)]
     pub component_namespaces: BTreeSet<String>,
+}
+
+impl PluginDescriptor {
+    /// This entire namespace is reserved even when no plugin is installed.
+    pub fn is_reserved_name(name: &str) -> bool {
+        name == "weappContainer.plugin" || name.starts_with("weappContainer.plugin.")
+    }
+
+    pub fn valid_id(value: &str) -> bool {
+        !value.is_empty()
+            && value.len() <= 48
+            && value.as_bytes()[0].is_ascii_lowercase()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    }
+
+    /// Parse an exact guest-invokable name, not a wildcard or a namespace.
+    pub fn api_id(name: &str) -> Option<&str> {
+        let (id, method) = name
+            .strip_prefix("weappContainer.plugin.")?
+            .split_once('.')?;
+        (name.len() <= 128 && Self::valid_id(id) && method.split('.').all(valid_identifier))
+            .then_some(id)
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -62,7 +89,7 @@ struct RegisteredPlugin {
 pub struct PluginHostProvider {
     fallback: Box<dyn HostApiProvider>,
     plugins: BTreeMap<String, RegisteredPlugin>,
-    api_owner: BTreeMap<String, String>,
+    api_owner: BTreeMap<String, (String, usize)>,
 }
 
 impl PluginHostProvider {
@@ -78,6 +105,17 @@ impl PluginHostProvider {
         self.fallback = fallback;
     }
 
+    pub(super) fn wrap_fallback(
+        &mut self,
+        wrap: impl FnOnce(Box<dyn HostApiProvider>) -> Box<dyn HostApiProvider>,
+    ) {
+        // The trait object has no default. Keep the slot fail-closed if the
+        // host unwinds while taking ownership of the existing provider.
+        let unconfigured: Box<dyn HostApiProvider> = Box::<crate::StrictHostProvider>::default();
+        let provider = std::mem::replace(&mut self.fallback, unconfigured);
+        self.fallback = wrap(provider);
+    }
+
     pub fn register_plugin(&mut self, plugin: Box<dyn RuntimePlugin>) -> Result<(), PluginError> {
         let descriptor = plugin.descriptor().clone();
         validate_descriptor(&descriptor)?;
@@ -91,9 +129,9 @@ impl PluginHostProvider {
             }
         }
         let id = descriptor.id.clone();
-        for api in &descriptor.apis {
+        for (index, api) in descriptor.apis.iter().enumerate() {
             self.api_owner
-                .insert(api.descriptor.name.clone(), id.clone());
+                .insert(api.descriptor.name.clone(), (id.clone(), index));
         }
         self.plugins.insert(
             id,
@@ -122,13 +160,26 @@ impl PluginHostProvider {
         self.plugins.values().map(|plugin| &plugin.descriptor)
     }
 
-    fn plugin_for(&self, name: &str) -> Option<&str> {
-        self.api_owner.get(name).map(String::as_str)
+    pub(super) fn api_descriptor(&self, name: &str) -> Option<&HostApiDescriptor> {
+        let (owner, index) = self.api_owner.get(name)?;
+        let api = self.plugins.get(owner)?.descriptor.apis.get(*index)?;
+        Some(&api.descriptor)
     }
 
-    fn plugin_for_mut(&mut self, name: &str) -> Option<&mut RegisteredPlugin> {
-        let owner = self.api_owner.get(name)?.clone();
-        self.plugins.get_mut(&owner)
+    fn route(&mut self, name: &str) -> Result<&mut dyn HostApiProvider, ProviderError> {
+        if !PluginDescriptor::is_reserved_name(name) {
+            return Ok(self.fallback.as_mut());
+        }
+        let plugin = self
+            .api_owner
+            .get(name)
+            .and_then(|(owner, _)| self.plugins.get_mut(owner))
+            .ok_or_else(|| ProviderError {
+                code: ProviderErrorCode::Unsupported,
+                message: "plugin API is not registered".into(),
+                retryable: false,
+            })?;
+        Ok(plugin.provider.as_mut())
     }
 }
 
@@ -162,7 +213,7 @@ impl HostApiProvider for PluginHostProvider {
                 let support = provider_capabilities
                     .get(&api.descriptor.name)
                     .copied()
-                    .unwrap_or(api.support);
+                    .map_or(api.support, |level| min_support(api.support, level));
                 capabilities.insert(api.descriptor.name.clone(), support);
             }
         }
@@ -243,14 +294,10 @@ impl HostApiProvider for PluginHostProvider {
         payload: &Map<String, Value>,
         context: &ProviderContext,
     ) -> ProviderStart {
-        if self.plugin_for(name).is_some() {
-            return self
-                .plugin_for_mut(name)
-                .expect("plugin owner remains registered")
-                .provider
-                .start_call(name, payload, context);
+        match self.route(name) {
+            Ok(provider) => provider.start_call(name, payload, context),
+            Err(error) => ProviderStart::Ready(Err(error)),
         }
-        self.fallback.start_call(name, payload, context)
     }
 
     fn call(
@@ -259,14 +306,7 @@ impl HostApiProvider for PluginHostProvider {
         payload: &Map<String, Value>,
         context: &ProviderContext,
     ) -> Result<Value, ProviderError> {
-        if self.plugin_for(name).is_some() {
-            return self
-                .plugin_for_mut(name)
-                .expect("plugin owner remains registered")
-                .provider
-                .call(name, payload, context);
-        }
-        self.fallback.call(name, payload, context)
+        self.route(name)?.call(name, payload, context)
     }
 }
 
@@ -277,7 +317,7 @@ fn validate_descriptor(descriptor: &PluginDescriptor) -> Result<(), PluginError>
             descriptor.protocol_version
         )));
     }
-    if !valid_plugin_id(&descriptor.id) {
+    if !PluginDescriptor::valid_id(&descriptor.id) {
         return Err(PluginError::InvalidDescriptor(
             "id must be 1-48 lowercase ASCII letters, digits or underscores and start with a letter"
                 .into(),
@@ -288,13 +328,10 @@ fn validate_descriptor(descriptor: &PluginDescriptor) -> Result<(), PluginError>
             "version must be nonempty and at most 128 bytes".into(),
         ));
     }
-    let prefix = format!("weappContainer.plugin.{}.", descriptor.id);
     let mut names = BTreeSet::new();
     for api in &descriptor.apis {
         let name = &api.descriptor.name;
-        if !name.starts_with(&prefix)
-            || name[prefix.len()..].is_empty()
-            || !name[prefix.len()..].split('.').all(valid_identifier)
+        if PluginDescriptor::api_id(name) != Some(descriptor.id.as_str())
             || api.descriptor.owner != "plugin"
         {
             return Err(PluginError::InvalidDescriptor(format!(
@@ -318,21 +355,134 @@ fn validate_descriptor(descriptor: &PluginDescriptor) -> Result<(), PluginError>
     Ok(())
 }
 
-fn valid_plugin_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 48
-        && value.as_bytes()[0].is_ascii_lowercase()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-}
-
 fn valid_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.as_bytes()[0].is_ascii_alphabetic()
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+// Plugin errors can contain transport diagnostics. Preserve the public status
+// and retry policy, never a provider's private message or native detail fields.
+pub(super) fn guest_error(mut error: BridgeError) -> BridgeError {
+    error.message = "plugin call failed".into();
+    error
+}
+
+impl Session {
+    /// A business method can never serve or shadow a plugin endpoint.
+    pub fn valid_host_method_name(name: &str) -> bool {
+        !name.trim().is_empty()
+            && name.len() <= 128
+            && !name.starts_with("wx.")
+            && !PluginDescriptor::is_reserved_name(name)
+    }
+
+    /// Both bridge and engine calls enter this gate, including direct effects
+    /// synthesized by guest code. Pending means delegation to the host outbox.
+    pub(super) fn start_plugin_call(
+        &mut self,
+        name: &str,
+        payload: &Map<String, Value>,
+        context: &ProviderContext,
+    ) -> Result<ProviderStart, BridgeError> {
+        if self.host_calls.is_closed() || context.cancelled {
+            return Err(BridgeError::new(
+                BridgeErrorCode::Cancelled,
+                "host call cancelled",
+            ));
+        }
+        if self.effective_capability(name) == CapabilitySupport::Unsupported {
+            return Err(BridgeError::new(
+                BridgeErrorCode::UnsupportedCapability,
+                "plugin API is unavailable",
+            ));
+        }
+        async_host::validate_payload(payload, async_host::MAX_MESSAGE_BYTES)?;
+        self.validate_host_service_call(name, payload)?;
+        let check_deadline = || {
+            if context.deadline_ns.is_some_and(deadline_expired) {
+                Err(BridgeError::new(
+                    BridgeErrorCode::Timeout,
+                    "plugin call deadline exceeded",
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        check_deadline()?;
+        let started = self.provider.start_call(name, payload, context);
+        check_deadline()?;
+        match started {
+            ProviderStart::Ready(Err(error)) => Err(guest_error(provider_bridge_error(error))),
+            ProviderStart::Ready(Ok(value)) => {
+                async_host::validate_payload(&value, async_host::MAX_RESULT_BYTES)?;
+                Ok(ProviderStart::Ready(Ok(value)))
+            }
+            ProviderStart::Pending => Ok(started),
+        }
+    }
+
+    #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
+    pub(super) fn apply_host_invocation(
+        &mut self,
+        id: u64,
+        name: &str,
+        wire: &Value,
+    ) -> Result<(), BridgeError> {
+        let empty = Map::new();
+        let options = wire.as_object().unwrap_or(&empty);
+        let (method, payload) = if name == "weappContainer.invoke" {
+            (
+                options.get("method").and_then(Value::as_str).unwrap_or(""),
+                options.get("payload").unwrap_or(&Value::Null),
+            )
+        } else {
+            (name, wire)
+        };
+        let plugin = PluginDescriptor::is_reserved_name(method);
+        let api = if plugin { method } else { name };
+        let mut dispatch = || {
+            if !plugin && !self.has_host_method(method) {
+                return Err(BridgeError::new(
+                    BridgeErrorCode::UnsupportedCapability,
+                    format!("host method {method} is not registered"),
+                ));
+            }
+            let context = self.provider_context(options, 30_000)?;
+            let payload = if plugin {
+                let args = match payload {
+                    Value::Null => &empty,
+                    Value::Object(args) => args,
+                    _ => return Err(BridgeError::invalid("plugin payload must be an object")),
+                };
+                match self.start_plugin_call(method, args, &context)? {
+                    ProviderStart::Ready(result) => {
+                        return result.map(Some).map_err(provider_bridge_error)
+                    }
+                    ProviderStart::Pending => Value::Object(args.clone()),
+                }
+            } else {
+                payload.clone()
+            };
+            self.queue_host_call(
+                method,
+                payload,
+                context,
+                async_host::CallTargetKind::Engine {
+                    id,
+                    name: api.into(),
+                },
+            )?;
+            Ok(None)
+        };
+        match dispatch() {
+            Ok(None) => Ok(()),
+            Ok(Some(value)) => self.resolve_engine_api(id, api, Ok(value)),
+            Err(error) => self.resolve_engine_api(id, api, Err(error)),
+        }
+    }
 }
 
 #[cfg(test)]

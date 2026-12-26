@@ -4,7 +4,12 @@ impl Simulator {
         if self.manifest().is_game() {
             return None;
         }
-        let chrome = self.host.session()?.page_chrome().ok().flatten()?;
+        let chrome = self
+            .host
+            .session()?
+            .page_chrome_with_tab_icons()
+            .ok()
+            .flatten()?;
         serde_json::to_value(chrome).ok()
     }
 }

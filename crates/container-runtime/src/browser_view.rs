@@ -116,6 +116,22 @@ impl BrowserEvent {
         Ok(())
     }
 
+    fn disabled(target: &ViewTopologyNode) -> Result<bool, BridgeError> {
+        Ok(match target.typed_attrs.get("disabled") {
+            Some(Value::Null | Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => true,
+            Some(Value::Number(value)) => value.as_f64() != Some(0.0),
+            Some(Value::String(value)) => value != "false",
+            Some(Value::Array(_) | Value::Object(_)) => {
+                return Err(invalid("control disabled attribute must be a scalar"));
+            }
+            None => target
+                .attrs
+                .get("disabled")
+                .is_some_and(|value| value != "false"),
+        })
+    }
+
     /// Editing facts are host observations, never permission to bypass the
     /// evaluated native control state. Other element/event combinations retain
     /// their ordinary application detail contract.
@@ -123,20 +139,7 @@ impl BrowserEvent {
         if !matches!(target.tag.as_deref(), Some("input" | "textarea")) {
             return Ok(());
         }
-        let disabled = match target.typed_attrs.get("disabled") {
-            Some(Value::Null | Value::Bool(false)) => false,
-            Some(Value::Bool(true)) => true,
-            Some(Value::Number(value)) => value.as_f64() != Some(0.0),
-            Some(Value::String(value)) => value != "false",
-            Some(Value::Array(_) | Value::Object(_)) => {
-                return Err(invalid("text control disabled attribute must be a scalar"));
-            }
-            None => target
-                .attrs
-                .get("disabled")
-                .is_some_and(|value| value != "false"),
-        };
-        if disabled {
+        if Self::disabled(target)? {
             return Err(invalid("disabled text control cannot emit browser events"));
         }
         if !matches!(
@@ -227,6 +230,7 @@ struct Candidate {
     geometry: Option<BrowserGeometryBatch>,
     permit: Option<BrowserCommitPermit>,
     live: Option<LiveCandidate>,
+    observer_receivers: Option<Box<Value>>,
     animations: Option<PreparedAnimations>,
     animation_baseline: Option<Value>,
     development: Option<DevBrowserPresentation>,
@@ -243,6 +247,9 @@ struct Presented {
     // prepare or an application-writable scope table. V1 retains its existing
     // dispatch boundary; negotiated live documents always carry this proof.
     receiver_snapshot: Option<Arc<Value>>,
+    // Opt-in v1 observations bind at evaluation without changing v1 input.
+    // Live documents already carry the full receiver proof above.
+    observer_receivers: Option<Box<Value>>,
 }
 
 /// Captured only when a down event is consumed. Cancellation retains the
@@ -331,6 +338,30 @@ fn resolve_browser_event(
     let mut value = json!({"type":event.event_type,"target":route.target.occurrence_id,
         "dataset":route.target.dataset,"mark":mark,"detail":event.detail,"dispatches":dispatches,
         "pageId":key.page_id,"bubbles":true,"capture":true,"declaredCatch":route.propagation_stopped});
+    // Only the acknowledged WXML ancestry can authorize a share. Never use
+    // open-type, target id or dataset supplied in the browser's event detail.
+    if event.event_type == "tap" {
+        if let Some(button) = route
+            .path
+            .iter()
+            .rev()
+            .find(|node| node.tag.as_deref() == Some("button"))
+        {
+            if BrowserEvent::disabled(button)? {
+                return Err(invalid("disabled button cannot emit a tap"));
+            }
+            let open_type = match button.typed_attrs.get("open-type") {
+                Some(value) => value.as_str(),
+                None => button.attrs.get("open-type").map(String::as_str),
+            };
+            if open_type == Some("share") {
+                value["shareTarget"] = json!({
+                    "id": button.public_id.as_deref().unwrap_or(""),
+                    "dataset": button.dataset,
+                });
+            }
+        }
+    }
     if let Some(time_stamp) = event.time_stamp {
         value["timeStamp"] = json!(time_stamp);
     }
@@ -416,7 +447,6 @@ impl Session {
     }
 }
 
-#[cfg(test)]
 #[cfg(test)]
 #[path = "browser_view_input_lifetime_tests.rs"]
 mod input_lifetime_tests;

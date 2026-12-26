@@ -95,6 +95,24 @@ function harness(options = {}) {
   return h
 }
 
+test('live patches keep authored overflow, image fit and text selection and retire pointer styling', async () => {
+  const h = harness()
+  const make = active => [element('img', 'image', { attrs: { mode: 'aspectFit', style: 'object-fit:cover' } }),
+    element('title', 'text', { attrs: { style: 'user-select:all' } }),
+    element('row', 'scroll-view', { attrs: { 'scroll-x': 'true', style: 'overflow-x:scroll' } }),
+    element('hit', 'view', { attrs: { 'hover-class': active ? 'held' : 'none' } })]
+  await h.accept(await planFor(make(true)))
+  assert.equal(h.surface.node('img').style.cssText, 'object-fit:cover;')
+  assert.equal(h.surface.node('title').style.cssText, 'user-select:all;')
+  assert.equal(h.surface.node('row').style.cssText, 'overflow-x:scroll;')
+  const hit = h.surface.node('hit')
+  assert.equal(hit.getAttribute('data-wc-clickable'), 'true')
+  await h.accept(await planFor(make(false), 2))
+  assert.equal(h.surface.node('hit'), hit)
+  assert.equal(hit.getAttribute('data-wc-clickable'), null)
+  await h.surface.disposeAsync()
+})
+
 test('explicit v2 negotiation and synchronous exact authority precede any live mutation', async () => {
   const document = ownedDocument()
   assert.throws(() => new DomLiveSurface({ document }), /explicit complete v2/)

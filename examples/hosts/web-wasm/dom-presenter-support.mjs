@@ -20,8 +20,8 @@ const freeze = value => { if (value && typeof value === 'object') { for (const c
 const canonical = value => nonempty(value) && !/[\\#?:\x00-\x1f\x7f-\x9f]/.test(value)
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 const textControls = new Set(['input', 'textarea']);
-const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon']);
-const domTag = tag => tag === 'image' ? 'img' : ['input', 'textarea', 'button'].includes(tag) ? tag : builtins.has(tag) || tag === 'page' ? `wx-${tag}` : 'wx-component';
+const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon', 'canvas']);
+const domTag = tag => tag === 'image' ? 'img' : ['input', 'textarea', 'button', 'canvas'].includes(tag) ? tag : builtins.has(tag) || tag === 'page' ? `wx-${tag}` : 'wx-component';
 const supportedEvents = new Set(['tap', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'scroll', 'input', 'change', 'focus', 'blur', 'confirm', 'getphonenumber', 'initdone', 'error', 'stop', 'scancode', 'play', 'pause', 'ended', 'timeupdate', 'fullscreenchange', 'waiting', 'loadedmetadata', 'progress']);
 const touchEvents = new Set(['touchstart', 'touchmove', 'touchend', 'touchcancel']);
 const buttonInteractions = new Set(['tap', ...touchEvents, 'confirm']);
@@ -33,11 +33,15 @@ const editAttributes = ['value', 'placeholder', 'disabled', 'maxlength', 'focus'
 const evaluatedStructuralAttributes = new Set(['wx:if', 'wx:elif', 'wx:else', 'wx:for', 'wx:for-item', 'wx:for-index', 'wx:key']);
 const nativeAttributes = new Map([['text', ['selectable']], ['image', ['mode']], ['scroll-view', ['scroll-x', 'scroll-y']], ['input', ['value', 'placeholder', 'disabled', 'maxlength']], ['textarea', ['value', 'placeholder', 'disabled', 'maxlength']], ['button', ['size', 'plain', 'loading']]]);
 const tagAttributes = new Map([['text', ['selectable']], ['image', ['src', 'mode', 'alt']], ['scroll-view', ['scroll-x', 'scroll-y', 'scroll-top', 'scroll-left']], ['input', [...editAttributes, 'type', 'password']], ['textarea', editAttributes], ['button', ['type', 'size', 'plain', 'disabled', 'loading']]]);
-tagAttributes.get('button').push('open-type', 'phone-number-no-quota-toast', 'lang');
+const hoverAttributes = ['hover-class', 'hover-start-time', 'hover-stay-time', 'hover-stop-propagation'];
+tagAttributes.set('view', hoverAttributes);
+tagAttributes.get('scroll-view').push('enable-flex');
+tagAttributes.get('button').push('open-type', 'phone-number-no-quota-toast', 'lang', ...hoverAttributes);
 tagAttributes.set('checkbox', ['value', 'disabled', 'checked', 'color']);
 tagAttributes.set('checkbox-group', []);
 tagAttributes.set('label', ['for']);
 tagAttributes.set('icon', ['type', 'size', 'color']);
+tagAttributes.set('canvas', ['canvas-id', 'type', 'width', 'height', 'disable-scroll']);
 tagAttributes.set('camera', ['mode','device-position','flash','frame-size','resolution']);
 tagAttributes.set('video', ['src','duration','controls','danmu-list','danmu-btn','enable-danmu','autoplay','loop','muted','initial-time','direction','show-progress','show-fullscreen-btn','show-play-btn','show-center-play-btn','enable-progress-gesture','object-fit','poster','show-mute-btn','title','play-btn-position','enable-play-gesture','enable-auto-rotation','vslide-gesture','vslide-gesture-in-fullscreen','show-screen-lock-button','picture-in-picture-mode','enable-background-playback']);
 const imageMimes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -55,6 +59,22 @@ const clone = value => {
 
 function exact(value, allowed, name) {
   if (!record(value) || Object.keys(value).some(key => !allowed.includes(key))) fail(`invalid ${name} fields`);
+}
+function canvasIdentity(node, attributes) {
+  const type = scalar(attr(node, 'type'), 'type'), id = scalar(attr(node, 'canvas-id'), 'canvas-id');
+  if (type && type !== '2d') unsupported(`canvas type ${type}`);
+  if (id.length > 256) fail('invalid canvas-id');
+  if (id) attributes['canvas-id'] = id;
+  for (const name of ['width', 'height']) {
+    const value = attr(node, name);
+    if (value == null) continue;
+    if (!/^\d+$/.test(scalar(value, name)) || Number(value) < 1 || Number(value) > 4096) fail(`invalid canvas ${name}`);
+    attributes[name] = String(Number(value));
+  }
+  const owner = node.ownership;
+  if (owner.eventOwner != null) attributes['data-wc-canvas-scope'] = owner.eventOwner;
+  if (truth(attr(node, 'disable-scroll'))) attributes['data-wc-disable-scroll'] = '';
+  return JSON.stringify([id, type, node.key ?? null, owner.documentId, owner.eventOwner ?? null, owner.componentScope ?? null, owner.slotOwner ?? null]);
 }
 function iconState(node) {
   const type = scalar(attr(node, 'type') ?? 'success', 'icon type');
@@ -90,8 +110,24 @@ export function declaresCheckboxToggle(tables, occurrenceId) {
   }
   return false;
 }
+function hoverState(node) {
+  const button = node.tag === 'button';
+  const name = scalar(attr(node, 'hover-class') ?? (button ? 'button-hover' : ''), 'hover-class').trim();
+  const stop = attr(node, 'hover-stop-propagation');
+  scalar(stop, 'hover-stop-propagation');
+  const delay = (key, fallback) => {
+    const value = attr(node, key);
+    if (value == null) return fallback;
+    const ms = Number(scalar(value, key));
+    if (!Number.isFinite(ms) || ms < 0 || ms > 2147483647) fail(`invalid ${key}`);
+    return ms;
+  };
+  return { classes: name && name !== 'none' ? name.split(/\s+/) : [], stop: truth(stop),
+    start: delay('hover-start-time', button ? 20 : 50), stay: delay('hover-stay-time', button ? 70 : 400) };
+}
 function buttonState(node) {
-  if (attr(node, 'open-type') != null && attr(node, 'open-type') !== 'getPhoneNumber') unsupported(`button open-type ${attr(node, 'open-type')}`);
+  const openType = attr(node, 'open-type');
+  if (openType != null && openType !== 'getPhoneNumber' && openType !== 'share') unsupported(`button open-type ${openType}`);
   const type = scalar(attr(node, 'type') ?? 'default', 'button type');
   const size = scalar(attr(node, 'size') ?? 'default', 'button size');
   if (!['default', 'primary', 'warn'].includes(type)) unsupported(`button type ${type}`);
@@ -144,6 +180,7 @@ export function validateDomViewDocument(document) {
   if (!nonempty(document.sessionId) || !integer(document.pageId) || !integer(document.revision)
     || !canonical(document.routePath) || ![document.nodes, document.styleRoots, document.styles, document.resources].every(Array.isArray)) fail('invalid ViewDocument identity or tables');
   const nodes = new Map(), pending = document.nodes.map(node => ({ node, parent: null, depth: 0, buttonAncestor: null }));
+  let canvases = 0;
   while (pending.length) {
     const { node, parent, depth, buttonAncestor } = pending.pop();
     if (depth > 256 || nodes.size >= 100000 || !record(node) || !nonempty(node.occurrenceId) || nodes.has(node.occurrenceId)) fail('invalid or over-budget occurrence graph');
@@ -159,7 +196,8 @@ export function validateDomViewDocument(document) {
       || !Array.isArray(node.children) || !Array.isArray(node.events)) fail('invalid element occurrence');
     if (Object.values(node.attrs).some(value => typeof value !== 'string')) fail('invalid legacy attribute projection');
     if (!builtins.has(node.tag) && !nonempty(node.ownership.componentScope)) unsupported(`component ${node.tag} has no DOM adapter`);
-    if (['image', 'input', 'textarea'].includes(node.tag) && node.children.length) unsupported(`${node.tag} children`);
+    if (['image', 'input', 'textarea', 'canvas'].includes(node.tag) && node.children.length) unsupported(`${node.tag} children`);
+    if (node.tag === 'canvas' && ++canvases > 64) fail('canvas count budget exceeded');
     // Native buttons cannot contain independent controls. Preflight the whole
     // evaluated graph before acquiring resources or creating a DOM candidate.
     if (buttonAncestor && (['button', 'input', 'textarea'].includes(node.tag) || attr(node, 'tabindex') != null)) unsupported(`interactive descendant of button ${buttonAncestor}`);
@@ -209,14 +247,29 @@ function resolvePath(owner, reference) {
   const path = parts.join('/'); if (!canonical(path)) fail('invalid resolved resource path'); return path;
 }
 
-// Split only outside strings, brackets and parentheses. Escaped CSS requires a
-// proper tokenizer adapter; rejecting it is safer than changing its meaning.
+// As in the native image resolver, only the decoded path identifies an asset.
+// Resolve after decoding so encoded schemes and parent segments cannot bypass it.
+function imagePath(owner, reference) {
+  let path = reference.split(/[?#]/, 1)[0];
+  if (path.includes('%')) {
+    try { path = decodeURIComponent(path); } catch { fail('invalid image path encoding'); }
+  }
+  return resolvePath(owner, path);
+}
+
+// Preserve string escapes (e.g. icon glyphs), but never accept escaped
+// identifiers/functions: those could disguise selectors or resource tokens.
 function splitCss(value, delimiter) {
-  if (typeof value !== 'string' || /[\\{}\x00]/.test(value) || value.includes('/*')) unsupported('escaped, commented or block-valued CSS');
+  if (typeof value !== 'string' || /[{}\x00]/.test(value) || value.includes('/*')) unsupported('commented or block-valued CSS');
   const parts = []; let start = 0, quote = '', bracket = 0, paren = 0;
   for (let index = 0; index < value.length; index++) {
     const c = value[index];
-    if (quote) { if (c === quote) quote = ''; continue; }
+    if (quote) {
+      if (c === '\\') index++;
+      else if (c === quote) quote = '';
+      continue;
+    }
+    if (c === '\\') unsupported('escaped CSS outside a string');
     if (c === '"' || c === "'") { quote = c; continue; }
     if (c === '[') bracket++; if (c === ']') bracket--;
     if (c === '(') paren++; if (c === ')') paren--;
@@ -228,6 +281,11 @@ function splitCss(value, delimiter) {
 }
 export function scopeDomSelector(selector, scopeToken) {
   if (!/^[a-z0-9]+$/.test(scopeToken)) fail('invalid internal scope token');
+  return scopedSelector(selector, scopeToken, 0);
+}
+function scopedSelector(selector, scopeToken, depth) {
+  if (depth > 8) fail('selector nesting limit exceeded');
+  if (selector.includes('\\')) unsupported('escaped selector');
   const parts = splitCss(selector, c => /[\s>+~,]/.test(c));
   return parts.map(part => {
     if (!part || /^[\s>+~,]$/.test(part)) return part;
@@ -236,7 +294,21 @@ export function scopeDomSelector(selector, scopeToken) {
     let output = tag === '*' ? '*' : tag ? `${domTag(tag)}${builtins.has(tag) || tag === 'page' ? '' : `:where([data-wc-tag=${cssQuote(tag)}])`}` : '';
     let pseudoElement = '';
     while (rest) {
-      const token = rest.match(/^(?:[.#][a-zA-Z_][\w-]*|\[(?:[a-zA-Z_][\w-]*)(?:[~|^$*]?=(?:[\w-]+|"[^"\n]*"|'[^'\n]*'))?(?:\s+[is])?\]|:(?:hover|active|focus-visible|focus-within|focus|disabled|checked|empty|first-child|last-child|only-child|first-of-type|last-of-type|only-of-type)(?![\w-])|:nth-(?:last-)?(?:child|of-type)\((?:odd|even|[-+0-9n\s]+)\))/);
+      if (/^:root(?![\w-])/.test(rest)) {
+        // The mini-program root is not the host's documentElement. Component
+        // variables belong only to the outermost nodes in that owner scope.
+        output += scopeToken === 'p' ? '[data-wc-tag="page"]' : `[data-wc-owner="${scopeToken}"]:not(:where([data-wc-owner="${scopeToken}"] > *))`;
+        rest = rest.slice(5); continue;
+      }
+      const logical = rest.match(/^:(not|is|where)\(/);
+      if (logical) {
+        const end = splitCss(rest, c => c === ')')[0].length;
+        const argument = rest.slice(logical[0].length, end);
+        if (!argument.trim() || end === rest.length) fail('empty or invalid selector function');
+        output += `${logical[0]}${scopedSelector(argument, scopeToken, depth + 1)})`;
+        rest = rest.slice(end + 1); continue;
+      }
+      const token = rest.match(/^(?:[.#][a-zA-Z_][\w-]*|\[(?:[a-zA-Z_][\w-]*)(?:[~|^$*]?=(?:[\w-]+|"[^"\n]*"|'[^'\n]*'))?(?:\s+[is])?\]|:(?:hover|active|focus-visible|focus-within|focus|enabled|disabled|read-only|read-write|placeholder-shown|checked|empty|first-child|last-child|only-child|first-of-type|last-of-type|only-of-type)(?![\w-])|:nth-(?:last-)?(?:child|of-type)\((?:odd|even|[-+0-9n\s]+)\))/);
       if (token) {
         const sourceType = token[0].match(/^\[type(?=\]|[~|^$*]?=)(.*)\]$/i);
         if (sourceType && tag === 'button') output += `[data-wc-button-source-type${sourceType[1]}]`;
@@ -247,7 +319,10 @@ export function scopeDomSelector(selector, scopeToken) {
         } else output += token[0];
         rest = rest.slice(token[0].length); continue;
       }
-      if (/^::(?:before|after)$/.test(rest)) { pseudoElement = rest; rest = ''; continue; }
+      if (/^::?(?:before|after|first-letter|first-line)$/.test(rest)
+          || /^::(?:placeholder|selection|-webkit-scrollbar(?:-thumb|-track|-corner)?)$/.test(rest)) {
+        pseudoElement = rest; rest = ''; continue;
+      }
       unsupported(`selector fragment ${rest}`);
     }
     if (!output) fail('empty CSS selector');
@@ -256,11 +331,21 @@ export function scopeDomSelector(selector, scopeToken) {
 }
 
 async function cssValue(value, viewport, resourceUrl, owner) {
-  splitCss(value, () => false);
+  // Some generators minify away the required whitespace on both sides
+  // of the binary +/- in calc(). Do not touch strings, URLs or identifiers.
+  if (/^(?:calc|min|max|clamp)\(/i.test(value) && !/["'\\]|url\s*\(/i.test(value)) {
+    value = value.replace(/(^|[\s(,*/+-])(\d*\.?\d+(?:r?px|em|rem|[dls]?v[hw]|%))\s*([+-])\s*(?=\d|\.|var\(|env\(|constant\()/gi, '$1$2 $3 ');
+  }
+  if (splitCss(value, c => c === ';').length !== 1) fail('unexpected CSS declaration separator');
   let result = '', quote = '';
   for (let index = 0; index < value.length;) {
     const c = value[index];
-    if (quote) { result += c; if (c === quote) quote = ''; index++; continue; }
+    if (quote) {
+      result += c;
+      if (c === '\\') result += value[++index];
+      else if (c === quote) quote = '';
+      index++; continue;
+    }
     if (c === '"' || c === "'") { quote = c; result += c; index++; continue; }
     const before = value[index - 1] ?? '';
     if (!/[\w-]/.test(before)) {
@@ -269,7 +354,9 @@ async function cssValue(value, viewport, resourceUrl, owner) {
         const reference = url[1] ?? url[2] ?? url[3];
         result += `url(${cssQuote(await resourceUrl(owner, reference))})`; index += url[0].length; continue;
       }
-      const size = value.slice(index).match(/^(-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)rpx\b/);
+      const inset = value.slice(index).match(/^constant\(\s*(safe-area-inset-(?:top|right|bottom|left))\s*\)/i);
+      if (inset) { result += `env(${inset[1].toLowerCase()})`; index += inset[0].length; continue; }
+      const size = value.slice(index).match(/^(-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)rpx\b/i);
       if (size) { const pixels = Number(size[1]) * viewport.width / 750; if (!Number.isFinite(pixels)) fail('rpx overflow'); result += `${pixels}px`; index += size[0].length; continue; }
     }
     result += c; index++;
@@ -277,15 +364,65 @@ async function cssValue(value, viewport, resourceUrl, owner) {
   if (/\b(?:url|image-set|expression)\s*\(/i.test(result.replace(/url\("[^"\n]*"\)/g, ''))) unsupported('unresolved CSS resource or executable value');
   return result;
 }
+// Keyframes are document-global, unlike our scoped selectors. Rewrite names
+// on both sides, without treating timing functions or shorthand keywords as names.
+const animationIdentifier = /^-?[a-z_][\w-]*$/i;
+const animationKeyword = /^(?:infinite|normal|reverse|alternate|alternate-reverse|forwards|backwards|both|paused|running|ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)$/i;
+function scopeAnimation(value, scope, shorthand) {
+  return splitCss(value, c => /[\s,]/.test(c)).map(part => {
+    if (!animationIdentifier.test(part) || /^(?:none|initial|inherit|unset|revert|revert-layer)$/i.test(part)
+      || (shorthand && animationKeyword.test(part))) return part;
+    return `wc-${scope}-${part}`;
+  }).join('');
+}
+function keyframeSelector(value) {
+  return typeof value === 'string' && (/^(?:from|to)$/i.test(value)
+    || (/^(?:\d+(?:\.\d+)?|\.\d+)%$/.test(value) && parseFloat(value) <= 100));
+}
 function importPrelude(value) {
   const match = value.trim().match(/^(?:"([^"]+)"|'([^']+)'|url\(\s*(?:"([^"]+)"|'([^']+)'|([^\s()'";]+))\s*\))\s*(.*)$/i);
   if (!match) unsupported('WXSS import syntax');
   return [match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5], match[6]];
 }
 
+const canonicalProperty = name => name.startsWith('--') ? name : name.toLowerCase().replace(/^-(?:webkit|moz|ms|o)-/, '');
+
+// Try the author's spelling first. Only substitute a declaration the actual
+// CSS engine accepts. Do not strip prefixes from custom properties or URLs.
+function compatibleDeclaration(property, canonical, value, supports) {
+  if (property.startsWith('--')) return;
+  if (canonical !== property.toLowerCase() && supports(canonical, value)) return [canonical, value];
+  if (canonical === 'position' && value === '-webkit-sticky' && supports('position', 'sticky')) return ['position', 'sticky'];
+  if (canonical === 'font-weight') {
+    const weight = { __proto__: null, regular: '400', medium: '500', semibold: '600' }[value.toLowerCase()];
+    if (weight && supports(canonical, weight)) return [canonical, weight];
+  }
+  // Some emitted WXSS leaves a preprocessor division unevaluated. A valid
+  // elliptical radius (two lengths) was accepted above and never reaches here.
+  if (/^border(?:-(?:top|bottom)-(?:left|right))?-radius$/.test(canonical)) {
+    const ratio = /^(\d*\.?\d+(?:px|rem|em|%))\s*\/\s*(\d*\.?\d+)$/.exec(value);
+    if (ratio && Number(ratio[2]) > 0 && supports(canonical, `calc(${value})`)) return [canonical, `calc(${value})`];
+  }
+  if (/^(?:appearance|user-select|line-clamp|box-orient|font-smoothing|text-size-adjust|background-clip|backdrop-filter|box-decoration-break|mask(?:-[a-z-]+)?)$/.test(canonical)) {
+    const alias = `-webkit-${canonical}`;
+    if (property !== alias && supports(alias, value)) return [alias, value];
+  }
+}
+
+const reportedCss = new Set();
+export function warnUnsupportedCss(property, owner) {
+  // One unavailable browser hint must not discard every other declaration.
+  // Diagnostics omit values (possibly user data) and are bounded across HMR.
+  const key = property.slice(0, 128);
+  if (reportedCss.size < 64 && !reportedCss.has(key)) {
+    reportedCss.add(key);
+    console.warn(`[WXSS] ${owner.slice(0, 256)}: browser ignored unsupported declaration ${key}`);
+  }
+}
+
 /** Pure semantic preparation plus an explicitly provided content-addressed
  * resource resolver. It never obtains URLs from source attributes directly. */
-export async function prepareDomDocument(document, viewport, { resolveResource, supports = () => true, validateSelector = () => {}, signal, presentationKey, releaseAfter, animation } = {}) {
+export async function prepareDomDocument(document, viewport, { resolveResource, supports = () => true, validateSelector = () => {}, onUnsupportedCss, signal, presentationKey, releaseAfter, animation } = {}) {
   const tables = validateDomViewDocument(document);
   animation = copyAnimationRequest(animation);
   // Every consumed runtime binding has a baseline descriptor, including
@@ -328,7 +465,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
     releasePromise.catch(() => {}); return releasePromise;
   };
   async function resourceUrl(owner, reference, media = false) {
-    check(); const path = resolvePath(owner, reference), resource = tables.resources.get(path);
+    check(); const path = media ? resolvePath(owner, reference) : imagePath(owner, reference), resource = tables.resources.get(path);
     if (!resource || !(media ? mediaMimes : imageMimes).has(resource.mime)) unsupported(`undeclared or unsupported ${media ? 'media' : 'image'} resource ${path}`);
     if (urls.has(path)) return urls.get(path);
     if (resource.size > 16 * 1024 * 1024 || urls.size >= 1024) fail('DOM resource budget exceeded');
@@ -339,19 +476,51 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
     if (!nonempty(url) || /[\x00-\x20"<>]/.test(url) || !/^(?:blob:|https?:\/\/|\/(?!\/)|data:image\/(?:png|jpeg|webp|gif);base64,)/.test(url)) fail('resolver returned an invalid image URL');
     urls.set(path, url); return url;
   }
-  async function declarations(entries, owner) {
+  // An iframe replacement has no native before-change style. Retain just
+  // the authored property names for `transition: all`, never entire rules.
+  const properties = new Set();
+  let transitions = false;
+  async function declarations(entries, owner, scope, conditional = false) {
     if (!Array.isArray(entries)) fail('invalid WXSS declarations');
     const output = [];
+    let rejected;
     for (const declaration of entries) {
       if (!record(declaration) || !/^(?:--[\w-]+|-?[a-z][a-z0-9-]*)$/i.test(declaration.property) || typeof declaration.value !== 'string' || typeof declaration.important !== 'boolean') fail('invalid WXSS declaration');
-      if (/^(?:animation|transition)(?:-|$)|^(?:behavior|-moz-binding)$/i.test(declaration.property)) unsupported(`CSS ${declaration.property}`);
-      const value = await cssValue(declaration.value, viewport, resourceUrl, owner);
-      if (!supports(declaration.property, value)) unsupported(`CSS ${declaration.property}: ${value}`);
-      output.push(`${declaration.property}:${value}${declaration.important ? '!important' : ''};`);
+      let property = declaration.property;
+      const canonical = canonicalProperty(property);
+      if (canonical === 'behavior' || canonical === 'binding') unsupported(`CSS ${property}`);
+      let value = await cssValue(declaration.value, viewport, resourceUrl, owner);
+      if (!supports(property, value)) {
+        // Vendor aliases, feature queries and fallback stacks are deliberate
+        // alternatives. Validate resources first, even in inactive branches.
+        const alternative = compatibleDeclaration(property, canonical, value, supports);
+        if (!alternative) {
+          if (!conditional) (rejected ??= []).push({ property, canonical, value });
+          continue;
+        }
+        [property, value] = alternative;
+        if (canonical === 'line-clamp' && /^\d+$/.test(value)) {
+          output.push('display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;');
+        }
+      }
+      if (/^animation(?:-name)?$/.test(canonical)) {
+        value = scopeAnimation(value, scope, canonical === 'animation');
+      }
+      if (/^transition(?:-|$)/.test(canonical)) transitions = true;
+      else if (!canonical.startsWith('--')) properties.add(canonical);
+      output.push(`${property}:${value}${declaration.important ? '!important' : ''};`);
+    }
+    if (rejected) {
+      const accepted = new Set(output.map(css => canonicalProperty(css.slice(0, css.indexOf(':')))));
+      for (const { property, canonical, value } of rejected) {
+        if (accepted.has(canonical)) continue;
+        if (!onUnsupportedCss) unsupported(`CSS ${property}: ${value}`);
+        onUnsupportedCss(property, owner);
+      }
     }
     return output.join('');
   }
-  async function inline(value, owner) {
+  async function inline(value, owner, scope) {
     if (!value) return '';
     const entries = splitCss(scalar(value, 'style'), c => c === ';').filter(part => part !== ';' && part.trim());
     return declarations(entries.map(entry => {
@@ -359,7 +528,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (at < 0) fail('invalid inline style');
       const raw = parts.slice(at + 1).join('').trim(), important = /!important\s*$/i.test(raw);
       return { property: parts.slice(0, at).join('').trim(), value: raw.replace(/!important\s*$/i, '').trim(), important };
-    }), owner);
+    }), owner, scope);
   }
   const allElements = new Map();
   async function nodes(input) {
@@ -372,6 +541,8 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       const consumedAttributes = new Set();
       for (const name of Object.keys({ ...node.attrs, ...node.typedAttrs })) {
         if (evaluatedStructuralAttributes.has(name)) { consumedAttributes.add(name); continue; }
+        // WebP is a decoding hint, not an HTML attribute or resource authority.
+        if (node.tag === 'image' && name === 'webp') { scalar(attr(node, name), name); consumedAttributes.add(name); continue; }
         if (/^wx:/i.test(name)) unsupported(`${node.tag} attribute ${name}`);
         if (name === 'animation') {
           if (!animationOccurrences.has(node.occurrenceId)) unsupported(`${node.tag} attribute ${name} has no matching consumed animation metadata`);
@@ -390,7 +561,20 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       for (const name of nativeAttributes.get(node.tag) ?? []) {
         const value = attr(node, name); if (value != null) domAttributes[name] = scalar(value, name);
       }
-      const planned = { ...node, domAttributes, domTag: domTag(node.tag), scopeToken: token(node.ownership.eventOwner), inlineStyle: await inline(attr(node, 'style'), node.ownership.documentId) };
+      if (node.tag === 'scroll-view') {
+        const enabled = attr(node, 'enable-flex');
+        scalar(enabled, 'enable-flex');
+        if (truth(enabled)) domAttributes['enable-flex'] = '';
+      }
+      const scopeToken = token(node.ownership.eventOwner);
+      const planned = { ...node, domAttributes, domTag: domTag(node.tag), scopeToken, inlineStyle: await inline(attr(node, 'style'), node.ownership.documentId, scopeToken) };
+      if (node.tag === 'button' || (node.tag === 'view' && hoverAttributes.some(name => attr(node, name) != null))) planned.hover = hoverState(node);
+      planned.clickable = (node.tag === 'view' || node.tag === 'text') && !truth(attr(node, 'disabled'))
+        && (node.events.some(binding => binding.event === 'tap') || Boolean(planned.hover?.classes.length));
+      // Runtime samples must measure a stable baseline, not a moving CSS frame.
+      if (animationOccurrences.has(node.occurrenceId)) {
+        planned.inlineStyle += 'transition-property:none!important;animation-name:none!important;';
+      }
       // Keep consumed runtime data out of the browser projection altogether.
       // The source document remains intact for runtime identity/event facts.
       if (consumedAttributes.size) {
@@ -400,7 +584,6 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (node.tag === 'image') {
         const mode = scalar(attr(node, 'mode') ?? 'scaleToFill', 'mode');
         if (!['scaleToFill', 'aspectFit', 'aspectFill'].includes(mode)) unsupported(`image mode ${mode}`);
-        planned.imageMode = mode;
         const src = attr(node, 'src'); if (src != null && src !== '') planned.imageUrl = await resourceUrl(node.ownership.documentId, scalar(src, 'src'));
       }
       if (node.tag === 'camera' || node.tag === 'video') {
@@ -416,6 +599,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (textControls.has(node.tag)) { planned.textControl = domTextControlState(node); if (node.tag === 'input') planned.inputType = planned.textControl.type; }
       if (node.tag === 'button') planned.button = buttonState(node);
       if (node.tag === 'icon') planned.icon = iconState(node);
+      if (node.tag === 'canvas') planned.canvasIdentity = canvasIdentity(node, domAttributes);
       allElements.set(node.occurrenceId, planned);
       planned.children = await nodes(node.children); output.push(planned);
     }
@@ -433,26 +617,46 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       const css = await sheetCss(target, scope, chain);
       return condition ? `@media ${await cssValue(condition, viewport, resourceUrl, owner)}{${css}}` : css;
     }
-    async function rules(values, depth = 0) {
+    async function rules(values, depth = 0, conditional = false) {
       if (!Array.isArray(values) || depth > 128) fail('invalid WXSS rule graph');
       let output = '', importsOpen = depth === 0;
       for (const rule of values) {
         if (!record(rule) || !Array.isArray(rule.selectors) || !Array.isArray(rule.declarations) || !Array.isArray(rule.nested)) fail('invalid WXSS rule');
         if (rule.atRule != null) {
-          const match = rule.atRule.match(/^@(\w[\w-]*)\s*(.*)$/s); if (!match) fail('invalid at-rule');
+          const match = rule.atRule.match(/^@(-?\w[\w-]*)\s*(.*)$/s); if (!match) fail('invalid at-rule');
           const kind = match[1].toLowerCase(), argument = match[2];
           if (kind === 'import') { if (!importsOpen || rule.nested.length || rule.declarations.length || rule.selectors.length) unsupported('late or nested WXSS import'); output += await imported(argument); }
           else if (kind === 'charset' && importsOpen && /^['"]utf-8['"]$/i.test(argument)) { /* already decoded UTF-8 */ }
-          else if (['media', 'supports'].includes(kind)) {
+          else if (kind === 'keyframes' || kind === '-webkit-keyframes') {
+            importsOpen = false;
+            if (rule.selectors.length || rule.declarations.length || !animationIdentifier.test(argument)) fail('invalid WXSS keyframes');
+            output += `@keyframes wc-${token(scope)}-${argument}{`;
+            for (const frame of rule.nested) {
+              if (!record(frame) || frame.atRule != null || !Array.isArray(frame.nested) || frame.nested.length
+                || !Array.isArray(frame.selectors) || !frame.selectors.length || !frame.selectors.every(keyframeSelector)) fail('invalid WXSS keyframe step');
+              output += `${frame.selectors.join(',')}{${await declarations(frame.declarations, owner, token(scope), conditional)}}`;
+            }
+            output += '}';
+          }
+          else if (kind === 'layer') {
+            importsOpen = false;
+            if (rule.declarations.length || rule.selectors.length) fail('invalid WXSS layer');
+            const names = argument.trim() ? argument.split(',').map(name => name.trim()) : [];
+            if (!names.every(name => /^-?[a-z_][\w-]*(?:\.-?[a-z_][\w-]*)*$/i.test(name))
+                || (rule.nested.length && names.length > 1)) fail('invalid WXSS layer name');
+            const layers = names.map(name => `wc-${token(scope)}-${name}`).join(',');
+            output += rule.nested.length ? `@layer ${layers}{${await rules(rule.nested, depth + 1, conditional)}}` : `@layer ${layers};`;
+          }
+          else if (['media', 'supports', 'container'].includes(kind)) {
             importsOpen = false;
             if (rule.declarations.length || rule.selectors.length) fail('invalid conditional WXSS group');
-            output += `@${kind} ${await cssValue(argument, viewport, resourceUrl, owner)}{${await rules(rule.nested, depth + 1)}}`;
+            output += `@${kind} ${await cssValue(argument, viewport, resourceUrl, owner)}{${await rules(rule.nested, depth + 1, conditional || kind === 'supports')}}`;
           } else unsupported(`WXSS @${kind}`);
         } else {
           importsOpen = false;
           if (rule.nested.length || !rule.selectors.length) unsupported('CSS nesting or empty selector');
           const selector = rule.selectors.map(value => scopeDomSelector(value, token(scope))).join(','); validateSelector(selector);
-          output += `${selector}{${await declarations(rule.declarations, owner)}}`;
+          output += `${selector}{${await declarations(rule.declarations, owner, token(scope), conditional)}}`;
         }
       }
       return output;
@@ -468,7 +672,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       for (const sheet of document.styles.filter(sheet => sheet.id === root)) css += await sheetCss(root, sheet.scopeId);
     }
     check();
-    return { document, viewport: { ...viewport }, nodes: plannedNodes, tables, allElements, css, urls: [...urls.values()], dispose, disposeAsync };
+    return { document, viewport: { ...viewport }, nodes: plannedNodes, tables, allElements, css, properties, transitions, urls: [...urls.values()], dispose, disposeAsync };
   } catch (error) {
     const errors = dispose(); if (errors.length) error.cleanupErrors = errors;
     error.cleanupDrain = disposeAsync();
@@ -519,7 +723,15 @@ export function planDomEvent(document, targetOccurrenceId, type, detail = {}, ta
 
 // Zero-specificity button defaults let authored WXSS and inline declarations
 // override every visual choice. Native type/disabled semantics stay separate.
-const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}wx-view,wx-scroll-view,wx-component{display:block;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
+const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}wx-view,:where(wx-scroll-view),wx-component{display:block;}:where(wx-scroll-view[enable-flex]){display:flex;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
+:where([data-wc-clickable]){cursor:pointer;}
+:where(wx-text){-webkit-user-select:none;user-select:none;}
+:where(wx-text[selectable]:not([selectable="false"],[selectable="0"])){-webkit-user-select:text;user-select:text;}
+:where(img[mode="aspectFit"]){object-fit:contain;}:where(img[mode="aspectFill"]){object-fit:cover;}
+:where(wx-scroll-view){overflow:hidden;}
+:where(wx-scroll-view[scroll-x]:not([scroll-x="false"],[scroll-x="0"])){overflow-x:auto;}
+:where(wx-scroll-view[scroll-y]:not([scroll-y="false"],[scroll-y="0"])){overflow-y:auto;}
+:where(canvas){display:block;}:where(canvas[data-wc-disable-scroll]){touch-action:none;}
 :where(button[data-wc-tag="button"]){appearance:none;box-sizing:border-box;display:block;width:100%;min-height:46px;margin:0 auto;padding:0 14px;border:1px solid #ddd;border-radius:5px;background:#f8f8f8;color:#000;font:inherit;font-size:18px;line-height:2.5;text-align:center;cursor:pointer;}
 :where(button[data-wc-button-type="primary"]){background:#07c160;border-color:#07c160;color:#fff;}
 :where(button[data-wc-button-type="warn"]){background:#fa5151;border-color:#fa5151;color:#fff;}
@@ -527,6 +739,7 @@ const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:1
 :where(button[data-wc-button-plain="true"]){background:transparent;border-color:currentColor;color:#000;}
 :where(button[data-wc-button-plain="true"][data-wc-button-type="primary"]){color:#07c160;}
 :where(button[data-wc-button-plain="true"][data-wc-button-type="warn"]){color:#fa5151;}
+:where(button[data-wc-tag="button"].button-hover:not(:disabled)){filter:brightness(.9);}
 :where(button[data-wc-tag="button"]:disabled){opacity:.5;cursor:default;}
 :where(button[data-wc-tag="button"]:focus-visible){outline:2px solid currentColor;outline-offset:2px;}
 :where(button[data-wc-button-loading="true"])::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.4em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.1em;animation:wc-dom-button-spin .8s linear infinite;}

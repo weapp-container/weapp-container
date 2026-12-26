@@ -1,5 +1,7 @@
 import type { BuildResult, PackOptions, Diagnostic, CapabilityOverrides, CapabilityStatus, JsonObject, Route, WxmlDocument, WxmlNode, ViewDocument, ViewScript } from './types.ts';
 import { errorInfo } from './types.ts';
+import { DEFAULT_CAPABILITIES, GAME_CAPABILITIES, PRESENTER_REQUIRED_CAPABILITIES, SHARED_CAPABILITIES } from './default-capabilities.ts';
+export { DEFAULT_CAPABILITIES } from './default-capabilities.ts';
 export type { BuildResult, PackOptions, Diagnostic, Manifest, WxmlDocument, WxmlNode, CssRule, CapabilityOverrides } from './types.ts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -23,212 +25,11 @@ export { canonicalize, sha256 } from './json-integrity.ts';
 export const MANIFEST_SCHEMA_VERSION = 1;
 export const GAME_MANIFEST_SCHEMA_VERSION = 4;
 export const MANIFEST_PROTOCOL_VERSION = '1.0';
-const GAME_CAPABILITIES = Object.freeze([
-  'wx.createCanvas',
-  'wx.createImage',
-  'wx.createCanvasContext',
-  'wx.canvas.draw',
-  'wx.getWindowInfo',
-  'wx.createInnerAudioContext',
-  'wx.vibrateShort',
-  'wx.onTouchStart', 'wx.offTouchStart',
-  'wx.onTouchMove', 'wx.offTouchMove',
-  'wx.onTouchEnd', 'wx.offTouchEnd',
-  'wx.onTouchCancel', 'wx.offTouchCancel',
-  // Game input and lifecycle events are delivered through the portable
-  // `game.event` bridge operation. Hosts normalize native events to this
-  // contract instead of selecting a platform-specific JavaScript facade.
-  'wx.onShow', 'wx.offShow',
-  'wx.onHide', 'wx.offHide',
-  'wx.onAudioInterruptionBegin', 'wx.offAudioInterruptionBegin',
-  'wx.onAudioInterruptionEnd', 'wx.offAudioInterruptionEnd',
-  'wx.onMemoryWarning', 'wx.offMemoryWarning',
-  'wx.onDeviceMotionChange', 'wx.offDeviceMotionChange',
-  'wx.onAccelerometerChange', 'wx.offAccelerometerChange',
-  'wx.onKeyboardHeightChange', 'wx.offKeyboardHeightChange',
-  'wx.onKeyDown', 'wx.offKeyDown',
-  'wx.onKeyUp', 'wx.offKeyUp',
-  'wx.onWindowResize', 'wx.offWindowResize',
-  'requestAnimationFrame', 'cancelAnimationFrame',
-]);
-
 const STATUS = new Set(['full', 'partial', 'unsupported']);
 // Release matrix uses explicit desktop targets; `desktop` remains a CLI/surface
 // alias elsewhere but is not a conformance host.
 const HOSTS = ['web', 'desktop'];
 const ENGINES = ['quickjs', 'v8'];
-const PRESENTER_REQUIRED_CAPABILITIES = new Set([
-  'wx.setTabBarBadge', 'wx.removeTabBarBadge', 'wx.showTabBarRedDot',
-  'wx.hideTabBarRedDot', 'wx.setTabBarStyle',
-]);
-
-/**
- * Core API inventory. The manifest stores the compact status map while this
- * richer matrix is emitted as a separately versioned file for tooling and
- * wx.canIUse. Values are intentionally conservative until a host conformance
- * test promotes an API from partial to full.
- */
-export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = Object.freeze({
-  'wx.canIUse': 'full',
-  'wx.getSystemInfoSync': 'partial',
-  'wx.getSystemInfo': 'partial',
-  'wx.getAppBaseInfo': 'partial',
-  'wx.getDeviceInfo': 'partial',
-  'wx.getWindowInfo': 'partial',
-  'wx.getSystemSetting': 'partial',
-  'wx.getMenuButtonBoundingClientRect': 'partial',
-  // Account metadata is a complete portable provider snapshot. Native host
-  // identity injection remains tracked in the host coverage matrix below.
-  'wx.getAccountInfoSync': 'full',
-  'wx.getExtConfigSync': 'partial',
-  'wx.getExtConfig': 'partial',
-  'wx.getRandomValues': 'full',
-  'wx.getLaunchOptionsSync': 'partial',
-  'wx.getEnterOptionsSync': 'partial',
-  'wx.getBatteryInfo': 'partial',
-  // The synchronous battery snapshot is exposed by the same typed provider
-  // boundary. Hosts may lower it when a battery service is unavailable.
-  'wx.getBatteryInfoSync': 'partial',
-  'wx.getScreenBrightness': 'partial',
-  'wx.setScreenBrightness': 'partial',
-  'wx.authorize': 'partial',
-  'wx.openSetting': 'partial',
-  'wx.getSetting': 'partial',
-  'wx.getAppAuthorizeSetting': 'partial',
-  'wx.onAppShow': 'partial',
-  'wx.onAppHide': 'partial',
-  'wx.onError': 'partial',
-  'wx.offError': 'partial',
-  'wx.onPageNotFound': 'partial',
-  'wx.onNetworkStatusChange': 'partial',
-  'getCurrentPages': 'partial',
-  // Session-owned component references; selector/export/host parity stays partial.
-  'Page.selectComponent': 'partial',
-  'Page.selectAllComponents': 'partial',
-  'Component.selectComponent': 'partial',
-  'Component.selectAllComponents': 'partial',
-  'Component.selectOwnerComponent': 'partial',
-  'Component.triggerEvent': 'partial',
-  // Composed-tree relations and behavior identity have limited oracle coverage.
-  'Component.relations': 'partial',
-  'Component.getRelationNodes': 'partial',
-  'Component.hasBehavior': 'partial',
-  // The portable runtime provides a session-scoped memory store. Hosts may
-  // lower this negotiated level when they do not expose persistence.
-  'wx.setStorage': 'partial',
-  'wx.setStorageSync': 'partial',
-  'wx.getStorage': 'partial',
-  'wx.getStorageSync': 'partial',
-  'wx.getStorageInfo': 'partial',
-  'wx.getStorageInfoSync': 'partial',
-  'wx.removeStorage': 'partial',
-  'wx.removeStorageSync': 'partial',
-  'wx.clearStorage': 'partial',
-  'wx.clearStorageSync': 'partial',
-  // Timers are driven by the host event loop through Session::poll_timers.
-  'wx.timer': 'partial',
-  'wx.request': 'partial',
-  'wx.uploadFile': 'partial',
-  'wx.downloadFile': 'partial',
-  // SocketTask uses a deterministic provider-backed state machine in the
-  // portable runtime. Native hosts replace transport and inbound events;
-  // keep the negotiated baseline partial until host conformance evidence.
-  'wx.connectSocket': 'partial',
-  'wx.getFileSystemManager': 'partial',
-  // Legacy global file APIs remain available through the same provider
-  // boundary as getFileSystemManager. Keep them explicit in new manifests;
-  // the runtime also aliases them for older manifests.
-  'wx.saveFile': 'partial',
-  'wx.removeSavedFile': 'partial',
-  'wx.getFileInfo': 'partial',
-  'wx.getSavedFileInfo': 'partial',
-  'wx.getSavedFileList': 'partial',
-  // Selector geometry is available against the committed portable render
-  // tree.  Hosts still need hit-test/layout conformance before promotion to
-  // full, so the portable baseline remains partial.
-  'wx.createSelectorQuery': 'partial',
-  // Observer registration is implemented through the provider boundary. The
-  // portable baseline reports partial until every host supplies real viewport
-  // and layout conformance evidence.
-  'wx.createIntersectionObserver': 'partial',
-  'wx.onBeforeAppRoute': 'partial',
-  'wx.offBeforeAppRoute': 'partial',
-  'wx.onAppRoute': 'partial',
-  'wx.offAppRoute': 'partial',
-  'wx.rewriteRoute': 'partial',
-  'wx.createMediaQueryObserver': 'partial',
-  'wx.nextTick': 'partial',
-  'wx.setNavigationBarTitle': 'partial',
-  // Admit the runtime contract in default packs. This does not attach a host
-  // presenter: every default SDK host still negotiates these to unsupported
-  // until a real system tab-bar consumer explicitly opts in.
-  'wx.setTabBarBadge': 'partial',
-  'wx.removeTabBarBadge': 'partial',
-  'wx.showTabBarRedDot': 'partial',
-  'wx.hideTabBarRedDot': 'partial',
-  'wx.setTabBarStyle': 'partial',
-  'wx.navigateTo': 'partial',
-  'wx.redirectTo': 'partial',
-  'wx.reLaunch': 'partial',
-  'wx.switchTab': 'partial',
-  'wx.navigateBack': 'partial',
-  'wx.preloadPage': 'partial',
-  // Cross-mini-program navigation is provider-backed. The sandbox validates
-  // the target and records an accepted handoff; native hosts may replace that
-  // branch with their platform navigation surface.
-  'wx.redirectToMiniProgram': 'partial',
-  'wx.createCanvasContext': 'partial',
-  'wx.canvas.draw': 'partial',
-  'wx.createAnimation': 'partial',
-  // Sandbox and native hosts share an isolated CanvasFrame surface contract.
-  // Keep the status partial until GPU resource lifetime evidence is complete.
-  'wx.createOffscreenCanvas': 'partial',
-  'wx.createCameraContext': 'partial',
-  'wx.cameraContext': 'partial',
-  'wx.createVideoContext': 'partial',
-  'wx.createAudioContext': 'partial',
-  'wx.chooseImage': 'partial',
-  'wx.chooseMedia': 'partial',
-  'wx.getLocation': 'partial',
-  'wx.chooseLocation': 'partial',
-  'wx.openLocation': 'partial',
-  'wx.startLocationUpdate': 'partial',
-  'wx.stopLocationUpdate': 'partial',
-  'wx.onLocationChange': 'partial',
-  'wx.offLocationChange': 'partial',
-  'wx.scanCode': 'partial',
-  'wx.login': 'partial',
-  'wx.checkSession': 'partial',
-  'wx.getUserProfile': 'partial',
-  // Public nick and avatar only. The sandbox default is an empty profile,
-  // not a WeChat session, and never returns signature or encryptedData.
-  'wx.getUserInfo': 'partial',
-  // Compatibility surface only. Private business integrations remain host-owned
-  // from the portable runtime and this API always returns unsupported.
-  'wx.shareAppMessage': 'partial',
-  'wx.shareTimeline': 'partial',
-  'wx.vibrateShort': 'partial',
-  'wx.vibrateLong': 'partial',
-  'wx.setClipboardData': 'partial',
-  'wx.getClipboardData': 'partial',
-  'wx.setKeepScreenOn': 'partial',
-  'wx.getNetworkType': 'partial',
-  // Host-owned transient UI APIs. The sandbox records state and returns the
-  // documented result shapes; native hosts replace the provider branch with
-  // their overlay/dialog implementation.
-  'wx.showToast': 'partial',
-  'wx.hideToast': 'partial',
-  'wx.showLoading': 'partial',
-  'wx.hideLoading': 'partial',
-  'wx.showModal': 'partial',
-  'wx.showActionSheet': 'partial',
-  // Local flags only. No share sheet and no home icon.
-  'wx.showShareMenu': 'partial',
-  'wx.hideShareMenu': 'partial',
-  'wx.hideHomeButton': 'partial',
-  'wx.pageScrollTo': 'partial',
-  'wx.setNavigationBarColor': 'partial',
-});
 
 const DEFAULT_PERMISSIONS: Readonly<Record<string, string>> = Object.freeze({
   'wx.getLocation': 'location',
@@ -787,8 +588,9 @@ function classifyFiles(files: string[], gameMode = false) {
   return { modules, viewScripts, templates, styles, assets };
 }
 
-function applyCapabilities(overrides?: CapabilityOverrides): Record<string, CapabilityStatus> {
-  const values: Record<string, CapabilityStatus> = { ...DEFAULT_CAPABILITIES };
+function applyCapabilities(overrides?: CapabilityOverrides, gameMode = false): Record<string, CapabilityStatus> {
+  const values: Record<string, CapabilityStatus> = { ...(gameMode ? SHARED_CAPABILITIES : DEFAULT_CAPABILITIES) };
+  if (gameMode) for (const name of GAME_CAPABILITIES) values[name] = 'partial';
   if (!overrides) return values;
   const records = overrides.capabilities && typeof overrides.capabilities === 'object' && !Array.isArray(overrides.capabilities)
     ? overrides.capabilities : overrides;
@@ -803,8 +605,11 @@ function applyCapabilities(overrides?: CapabilityOverrides): Record<string, Capa
   return values;
 }
 
-export function capabilityMatrix(capabilities: CapabilityOverrides = DEFAULT_CAPABILITIES) {
-  const map = applyCapabilities(capabilities);
+export function capabilityMatrix(capabilities?: CapabilityOverrides) {
+  return matrixFor(applyCapabilities(capabilities));
+}
+
+function matrixFor(map: Record<string, CapabilityStatus>) {
   // Coverage overrides describe the evidence behind an aggregate `full`
   // status. If a caller explicitly lowers a capability, its host/engine
   // records must lower with it rather than retaining the default evidence.
@@ -1098,16 +903,7 @@ export async function buildManifest(inputRoot: string, options: PackOptions = {}
   }
   let capabilities;
   try {
-    capabilities = applyCapabilities(options.capabilities);
-    if (gameMode) {
-      const source = options.capabilities as Record<string, unknown> | undefined;
-      const overrides = source?.capabilities && typeof source.capabilities === 'object'
-        && !Array.isArray(source.capabilities)
-        ? source.capabilities : source;
-      for (const name of GAME_CAPABILITIES) {
-        if (!overrides || !Object.hasOwn(overrides, name)) capabilities[name] = 'partial';
-      }
-    }
+    capabilities = applyCapabilities(options.capabilities, gameMode);
   } catch (caught) { const error = errorInfo(caught);
     diagnostics.push(diagnostic('error', 'ERR_INVALID_CAPABILITY', error.message));
     return { manifest: null, blobs, diagnostics, appJsonSource };
@@ -1167,7 +963,7 @@ export async function writePack(result: BuildResult, outputRoot: string, _option
     writes.push(fs.writeFile(target, bytes));
   }
   writes.push(fs.writeFile(path.join(output, 'manifest.json'), `${canonicalize(result.manifest)}\n`, 'utf8'));
-  const matrix = capabilityMatrix(result.manifest.capabilities);
+  const matrix = matrixFor(applyCapabilities(result.manifest.capabilities, result.manifest.schemaVersion === GAME_MANIFEST_SCHEMA_VERSION));
   writes.push(fs.writeFile(path.join(output, 'capability-matrix.json'), `${canonicalize(matrix)}\n`, 'utf8'));
   const report = { schemaVersion: 1, diagnostics: result.diagnostics };
   writes.push(fs.writeFile(path.join(output, 'diagnostics.json'), `${canonicalize(report)}\n`, 'utf8'));

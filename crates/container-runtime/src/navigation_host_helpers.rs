@@ -231,7 +231,63 @@ pub(super) fn is_storage_api(name: &str) -> bool {
             | "wx.clearStorageSync"
             | "wx.batchSetStorage"
             | "wx.batchSetStorageSync"
+            | "wx.batchGetStorage"
+            | "wx.batchGetStorageSync"
     )
+}
+
+pub(super) fn batch_get_storage_response(
+    storage: &container_core::MemoryStorage,
+    name: &str,
+    support: CapabilitySupport,
+    payload: &Map<String, Value>,
+) -> Result<Value, BridgeError> {
+    use container_core::StorageValueRef;
+
+    let keys = payload
+        .get("keyList")
+        .and_then(Value::as_array)
+        .filter(|keys| keys.len() <= 100_000)
+        .ok_or_else(|| BridgeError::invalid("storage batch requires a bounded keyList array"))?;
+    // Match the guest's aggregate read budget before cloning any repeated values.
+    let mut remaining = 64 * 1024 * 1024u64;
+    for key in keys {
+        let key = key
+            .as_str()
+            .filter(|key| !key.trim().is_empty())
+            .ok_or_else(|| BridgeError::invalid("key must be a non-empty string"))?;
+        let size = storage.entry_usage(key).map_or(2, |usage| usage.value_bytes);
+        remaining = remaining.checked_sub(size).ok_or_else(|| {
+            BridgeError::invalid("storage batch read exceeds result byte limit")
+        })?;
+    }
+
+    // JSON arrays encode undefined as null. Keep the scalar getStorage flags
+    // positional too, so missing, empty string, null and undefined stay distinct.
+    let mut values = Vec::with_capacity(keys.len());
+    let mut found = Vec::with_capacity(keys.len());
+    let mut undefined = Vec::with_capacity(keys.len());
+    for key in keys {
+        let entry = storage.value(key.as_str().expect("validated storage key"));
+        found.push(Value::Bool(entry.is_some()));
+        undefined.push(Value::Bool(matches!(entry, Some(StorageValueRef::Undefined))));
+        values.push(match entry {
+            Some(StorageValueRef::Json(value)) => value.clone(),
+            Some(StorageValueRef::Undefined) => Value::Null,
+            None => Value::String(String::new()),
+        });
+    }
+    let err_msg = format!("{name}:ok");
+    let mut response = json!({"ok":true,"name":name,"support":support,"errMsg":err_msg});
+    response["found"] = Value::Array(found);
+    response["undefined"] = Value::Array(undefined);
+    if name.ends_with("Sync") {
+        response["result"] = Value::Array(values);
+    } else {
+        response["result"] = json!({"errMsg":err_msg});
+        response["result"]["dataList"] = Value::Array(values);
+    }
+    Ok(response)
 }
 
 pub(super) fn is_observer_api(name: &str) -> bool {

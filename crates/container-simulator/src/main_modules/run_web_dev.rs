@@ -268,7 +268,9 @@ fn apply_web_preview_requests(
     for request in handle.take_preview_requests() {
         let result = (|| -> Result<(), String> {
             let transfer = handle.preview_transfer_required(&request)?;
-            if transfer {
+            // An initial bind needs a fresh epoch but has no outgoing owner.
+            // Retiring the runtime here would cancel queries queued by onLoad.
+            if transfer && handle.has_preview_owner()? {
                 if let Some(simulator) = supervisor.simulator_mut() {
                     let batch = simulator
                         .retire_browser_preview("preview-owner-changed")
@@ -501,6 +503,9 @@ fn dispatch_web_requests(
             let simulator = supervisor
                 .simulator_mut()
                 .ok_or_else(|| "simulator is not ready".to_owned())?;
+            if envelope.op.starts_with("view.wx.") {
+                return Ok(simulator.dispatch_preview_wx(envelope));
+            }
             let abort_key = (envelope.op == op::VIEW_ABORT)
                 .then(|| serde_json::from_value::<PresentationKey>(envelope.payload.clone()).ok())
                 .flatten();

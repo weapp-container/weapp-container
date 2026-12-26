@@ -62,8 +62,35 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     const home = join(project, 'pages/home/index'), wxml = `${home}.wxml`, wxss = `${home}.wxss`, script = `${home}.js`, appJson = join(project, 'app.json')
     await mkdir(join(project, 'assets'), { recursive: true })
     await cp(join(root, 'examples/apps/image-contract-app/assets/grid.png'), join(project, 'assets/grid.png'))
-    await writeFile(wxml, `${await readFile(wxml, 'utf8')}\n<image id="dom-resource" src="/assets/grid.png" style="width:16px;height:16px"/>\n<text id="dom-hot">DOM before update</text>\n`)
+    await writeFile(join(project, 'assets/pixel.webp'), Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAQAAAA8Q87//8x8OMqL/AQA=', 'base64'))
+    // Changing count replaces an entire candidate iframe. The old visual
+    // value must survive the handoff without animating the hidden geometry.
+    await writeFile(wxml, `${await readFile(wxml, 'utf8')}
+<image id="dom-resource" src="/assets/grid.png" style="width:16px;height:16px"/>
+<image id="dom-webp" webp="{{true}}" src="/assets/pixel.webp" style="width:16px;height:8px"/>
+<text id="dom-hot">DOM before update</text>
+<view id="transition-probe" class="phase-{{count}}" />
+<view id="mobile-theme" bindtap="increment" style="width:calc(120rpx - 40rpx);cursor:crosshair"><text style="user-select:all">WXSS</text></view>
+`)
+    await writeFile(wxss, `${await readFile(wxss, 'utf8')}
+#transition-probe{width:20rpx;height:20rpx;opacity:.2;transition:opacity 1s linear,transform 1s linear}
+#transition-probe.phase-${modern ? 2 : 1}{opacity:.8;transform:translateX(40rpx)}
+:root{--probe-brand:rgb(46,98,121)}
+#mobile-theme:not(:empty){color:var(--probe-brand);font-weight:medium;border-radius:4rpx / 2}
+#mobile-theme::before{content:'\\e606'}
+`)
     const original = { wxml: await readFile(wxml, 'utf8'), wxss: await readFile(wxss, 'utf8'), script: await readFile(script, 'utf8'), appJson: await readFile(appJson, 'utf8') }
+    if (!modern) {
+      // A renderer-only config also freezes the source tree for the packer.
+      // Its WXML copies must not feed back into the compiler's external watch.
+      await writeFile(join(project, 'container.config.json'), '{"renderer":{"default":"webview"}}\n')
+      original.script = original.script.replace('onLoad(query) {', `onLoad(query) {
+    const supported = wx.canIUse('createSelectorQuery')
+    wx.createSelectorQuery().select('#dom-webp').boundingClientRect().exec(([rect]) => {
+      wx.setStorageSync('dom:startupQuery', { supported, width: rect?.width, height: rect?.height })
+    }).catch(error => wx.setStorageSync('dom:startupQuery', { supported, error: error.code }))`)
+      await writeFile(script, original.script)
+    }
     await cp(project, join(options.out, 'fixture'), { recursive: true })
     simulator = await startSimulator({ root, project, port: 0, engine: options.engine, renderer: 'webview', wvBin: options.wvBin,
       timeoutMs: options.timeoutMs, signal, launcher: { mode: 'simulator', command: options.binary } })
@@ -106,8 +133,10 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
       owner: globalThis.__weappDomSurface?.isOwner, accepted: globalThis.__weappDomSurface?.client.accepted,
       authority: globalThis.__weappDomSurface?.authority, status: document.querySelector('#status')?.textContent,
       overlay: document.querySelector('#overlay')?.textContent, overlayVisible: document.querySelector('#overlay')?.style.display !== 'none' }))
-    const waitPresented = (target = page, owner = true) => waitFor(async () => {
+    const waitPresented = (target = page, owner = true, after) => waitFor(async () => {
       const state = await simulator.json('/api/state'), ui = await observed(target)
+      // A build reserves its revision before replacing the last good frame.
+      if (after && (state.revision <= after.revision || sameKey(state.viewPresented?.key, after.viewPresented.key))) return null
       return state.webRenderer === 'webview' && ui.owner === owner && ui.receipt?.phase === 'presented'
         && sameKey(ui.receipt.key, state.viewPresented?.key)
         && (owner ? state.viewInputEnabled === true && ui.accepted?.inputEnabled === true
@@ -131,11 +160,47 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     assert.equal(image.complete, true); assert.ok(image.width > 0); assert.ok(image.src.startsWith('blob:'))
     assert.ok(report.requests.some(value => value.path.startsWith('/api/view-resources/')))
     report.checks.encodedResource = image
+    const webp = await dom(page).locator('#dom-webp').evaluate(element => [element.naturalWidth, element.naturalHeight])
+    assert.deepEqual(webp, [2, 1])
+    report.checks.webp = webp
+    const mobileTheme = await dom(page).locator('#mobile-theme').evaluate(node => {
+      const css = getComputedStyle(node)
+      return [css.color, css.fontWeight, css.borderTopLeftRadius, css.width, css.cursor,
+        getComputedStyle(node, '::before').content, getComputedStyle(node.firstElementChild).userSelect]
+    })
+    assert.deepEqual(mobileTheme, ['rgb(46, 98, 121)', '500', '1px', '40px', 'crosshair', '"\ue606"', 'all'])
+    assert.equal(await dom(page).locator('#increment').evaluate(node => getComputedStyle(node).cursor), 'pointer')
+    report.checks.mobileTheme = mobileTheme
+    if (!modern) {
+      const startupQuery = await waitFor(() => api('wx.getStorageSync', { key: 'dom:startupQuery' }), 'onLoad selector query on the first presented DOM')
+      report.checks.startupQuery = startupQuery
+      assert.deepEqual(startupQuery, { supported: true, width: 16, height: 8 })
+    }
     const expected = modern ? 'Update: 2' : '点击次数：1', countSelector = modern ? '#increment' : '#count'
+    const transition = () => dom(page).locator('#transition-probe').evaluate(element => {
+      const view = element.ownerDocument.defaultView, style = view.getComputedStyle(element)
+      return { opacity: Number(style.opacity), x: style.transform === 'none' ? 0 : new view.DOMMatrix(style.transform).m41 }
+    })
+    assert.deepEqual(await transition(), { opacity: 0.2, x: 0 })
     await dom(page).locator('#increment').click()
     await waitFor(async () => (await dom(page).locator(countSelector).textContent()) === expected, 'click setData')
     const clicked = await waitPresented()
     report.checks.click = clicked.ui.receipt
+    const endX = clicked.state.presentation.logicalWidth * 40 / 750
+    const intermediate = await waitFor(async () => {
+      const sample = await transition()
+      if (sample.opacity === 0.8) throw new Error('CSS transition skipped its intermediate frames')
+      return sample.opacity > 0.2 && sample.opacity < 0.8 && sample.x > 0 && sample.x < endX && sample
+    }, 'setData CSS transition')
+    const final = await waitFor(async () => {
+      const sample = await transition()
+      return sample.opacity === 0.8 && Math.abs(sample.x - endX) < 0.01 && sample
+    }, 'CSS transition settles')
+    report.checks.cssTransition = { intermediate, final }
+    const idle = await simulator.json('/api/state')
+    assert.equal(idle.revision, initial.state.revision, 'a clean project must not repack its own source snapshots')
+    assert.equal(idle.sessionId, initial.state.sessionId)
+    report.checks.stableConfiguredPreview = { revision: idle.revision }
     const densityBefore = clicked.state
     assert.equal(await page.locator('#renderScale').isDisabled(), true, 'DOM physical density is owned by the browser')
     const changePresentation = async patch => {
@@ -158,15 +223,13 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     assert.equal(windowInfo.windowWidth, 414); assert.equal(windowInfo.windowHeight, 736)
     report.checks.resize = { authority: resized.state.viewAuthority, windowInfo }
     await writeFile(wxss, `${original.wxss}\n#increment{background:#9c2468}\n`)
-    await waitFor(async () => (await simulator.json('/api/state')).revision > resized.state.revision, 'WXSS watcher reload')
-    const styled = await waitPresented()
+    const styled = await waitPresented(page, true, resized.state)
     assert.equal(styled.state.sessionId, initial.state.sessionId)
     assert.equal(await dom(page).locator(countSelector).textContent(), expected)
     assert.equal(await dom(page).locator('#increment').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(156, 36, 104)')
     report.checks.wxssInPlace = { revision: styled.state.revision, sessionId: styled.state.sessionId }
     await writeFile(wxml, original.wxml.replace('DOM before update', 'DOM hot update'))
-    await waitFor(async () => (await simulator.json('/api/state')).revision > styled.state.revision, 'WXML watcher reload')
-    const templated = await waitPresented()
+    const templated = await waitPresented(page, true, styled.state)
     // A document containing stateful modern/WXS code is an execution input:
     // its safe reload restarts the realm. Plain display-text changes preserve
     // the managed component heap and page data in the reference application.
@@ -190,9 +253,15 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     const recovered = await waitPresented()
     await writeFile(script, `${original.script}\nglobalThis.__domDevRestart = 1;\n`)
     await waitFor(async () => (await simulator.json('/api/state')).sessionId !== recovered.state.sessionId, 'script restart')
-    const restarted = await waitPresented()
+    const pageRestart = await waitPresented()
     assert.equal(await dom(page).locator(countSelector).textContent(), modern ? 'Update: 1' : '点击次数：0')
-    report.checks.jsRestart = { previous: recovered.state.sessionId, next: restarted.state.sessionId }
+    report.checks.jsRestart = { previous: recovered.state.sessionId, next: pageRestart.state.sessionId }
+    const appScript = join(project, 'app.js')
+    await writeFile(appScript, `${await readFile(appScript, 'utf8')}\nwx.setStorageSync('dom:entryEdit', 'executed');\n`)
+    await waitFor(async () => (await simulator.json('/api/state')).sessionId !== pageRestart.state.sessionId, 'app entry restart')
+    const restarted = await waitPresented()
+    assert.equal(await api('wx.getStorageSync', { key: 'dom:entryEdit' }), 'executed')
+    report.checks.appEntryRestart = { previous: pageRestart.state.sessionId, next: restarted.state.sessionId }
     mirror = await attach('mirror')
     await mirror.goto(simulator.url, { waitUntil: 'domcontentloaded', timeout: options.timeoutMs })
     const mirrored = await waitPresented(mirror, false)

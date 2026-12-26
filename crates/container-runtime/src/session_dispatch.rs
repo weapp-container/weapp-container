@@ -52,7 +52,7 @@ impl Session {
     /// initialization. Plugin APIs remain unavailable until host configuration
     /// explicitly requests them.
     pub fn register_plugin(&mut self, plugin: Box<dyn RuntimePlugin>) -> Result<(), BridgeError> {
-        if self.initialized || self.host_services.config.is_some() {
+        if self.initialized || self.host_services.config.is_some() || self.host_calls.is_closed() {
             return Err(BridgeError::invalid(
                 "plugins must be registered before host services and app.init",
             ));

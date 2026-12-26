@@ -628,9 +628,7 @@ impl HostApiProvider for DelegatingProvider {
         if let Some(value) = self.snapshot(name) {
             return self.observed_result(name, value, context);
         }
-        // Plugin APIs are already routed by PluginHostProvider. Only catalog
-        // host APIs stay pending until the host completes them asynchronously.
-        if self.registered.contains(name) && host_api_descriptor(name).is_some() {
+        if self.registered.contains(name) {
             return Err(ProviderError {
                 code: ProviderErrorCode::Unsupported,
                 message: format!("{name} requires asynchronous native completion"),
@@ -660,10 +658,7 @@ impl HostApiProvider for DelegatingProvider {
         context: &ProviderContext,
     ) -> ProviderStart {
         let snapshot = self.snapshot(name).is_some();
-        // Plugin providers own their completion semantics. The delegating
-        // wrapper must let those calls reach PluginHostProvider instead of
-        // converting them into an unserviceable host pending request.
-        if self.registered.contains(name) && !snapshot && host_api_descriptor(name).is_some() {
+        if self.registered.contains(name) && !snapshot {
             return ProviderStart::Pending;
         }
         if snapshot {
@@ -688,12 +683,12 @@ struct NormalizedHostServices {
 }
 
 pub fn validate_host_services_config(config: &HostServicesConfig) -> Result<(), BridgeError> {
-    normalize_host_services_config(config.clone(), &BTreeMap::new()).map(|_| ())
+    normalize_host_services_config(config.clone(), |_| false).map(|_| ())
 }
 
 fn normalize_host_services_config(
     mut config: HostServicesConfig,
-    plugin_apis: &BTreeMap<String, HostApiDescriptor>,
+    plugin_available: impl Fn(&str) -> bool,
 ) -> Result<NormalizedHostServices, BridgeError> {
     for value in [
         &config.application.host_app_id,
@@ -734,9 +729,15 @@ fn normalize_host_services_config(
     let mut registered = BTreeSet::new();
     let mut compatibility_cleanup_apis = BTreeSet::new();
     for name in &config.apis {
-        let descriptor = plugin_apis
-            .get(name)
-            .or_else(|| host_api_descriptor(name))
+        if PluginDescriptor::is_reserved_name(name) {
+            if !plugin_available(name) || !registered.insert(name.clone()) {
+                return Err(BridgeError::invalid(format!(
+                    "unavailable or duplicate plugin API {name}"
+                )));
+            }
+            continue;
+        }
+        let descriptor = host_api_descriptor(name)
             .ok_or_else(|| BridgeError::invalid(format!("unknown native API {name}")))?;
         if descriptor.metadata.get("baseline").and_then(Value::as_str)
             == Some("newer-than-baseline")
@@ -778,9 +779,7 @@ fn normalize_host_services_config(
         );
     }
     for (name, value) in &config.sync_values {
-        let descriptor = plugin_apis
-            .get(name)
-            .or_else(|| host_api_descriptor(name))
+        let descriptor = host_api_descriptor(name)
             .ok_or_else(|| BridgeError::invalid(format!("unknown snapshot API {name}")))?;
         if (descriptor.kind != "syncSnapshot" && name != "wx.getAccountInfoSync")
             || runtime_owned(name)
@@ -911,36 +910,7 @@ fn validate_native_api_payload(
             ));
         }
         match value {
-            Value::Object(object) => {
-                if let Some(marker) = object.get("__weappBinary") {
-                    let marker = marker
-                        .as_object()
-                        .ok_or_else(|| ProviderError::invalid("invalid native binary marker"))?;
-                    let data = marker
-                        .get("bytes")
-                        .and_then(Value::as_array)
-                        .ok_or_else(|| {
-                            ProviderError::invalid("guest binary data must use inline bytes")
-                        })?;
-                    if object.len() != 1
-                        || marker.len() != 2
-                        || marker.get("type").and_then(Value::as_str) != Some("ArrayBuffer")
-                        || data.len() > 1024 * 1024 - *bytes
-                        || data
-                            .iter()
-                            .any(|byte| byte.as_u64().is_none_or(|byte| byte > 255))
-                    {
-                        return Err(ProviderError::invalid(
-                            "invalid or oversized guest binary data",
-                        ));
-                    }
-                    *bytes += data.len();
-                } else {
-                    for value in object.values() {
-                        validate_binary(value, depth + 1, bytes)?;
-                    }
-                }
-            }
+            Value::Object(object) => validate_object(object, depth, bytes)?,
             Value::Array(array) => {
                 for value in array {
                     validate_binary(value, depth + 1, bytes)?;
@@ -950,7 +920,38 @@ fn validate_native_api_payload(
         }
         Ok(())
     }
-    validate_binary(&Value::Object(payload.clone()), 0, &mut 0)?;
+    fn validate_object(
+        object: &Map<String, Value>,
+        depth: usize,
+        bytes: &mut usize,
+    ) -> Result<(), ProviderError> {
+        if let Some(marker) = object.get("__weappBinary") {
+            let marker = marker
+                .as_object()
+                .ok_or_else(|| ProviderError::invalid("invalid native binary marker"))?;
+            let data = marker
+                .get("bytes")
+                .and_then(Value::as_array)
+                .ok_or_else(|| ProviderError::invalid("guest binary data must use inline bytes"))?;
+            if object.len() != 1
+                || marker.len() != 2
+                || marker.get("type").and_then(Value::as_str) != Some("ArrayBuffer")
+                || data.len() > 1024 * 1024 - *bytes
+                || data
+                    .iter()
+                    .any(|byte| byte.as_u64().is_none_or(|byte| byte > 255))
+            {
+                return Err(ProviderError::invalid("invalid or oversized guest binary data"));
+            }
+            *bytes += data.len();
+        } else {
+            for value in object.values() {
+                validate_binary(value, depth + 1, bytes)?;
+            }
+        }
+        Ok(())
+    }
+    validate_object(payload, 0, &mut 0)?;
     match name {
         "wx.getUserProfile" => {
             if payload

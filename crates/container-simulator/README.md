@@ -106,6 +106,32 @@ cargo run --release -p container-simulator -- \
 
 默认地址是 `127.0.0.1:5179`。使用 `--host` 和 `--port` 可以更改 Web 监听地址，使用 `--out-dir` 选择生成目录，使用 `--wv-bin`/`--node-bin` 时工具不在 `PATH` 中。`--open` 会要求默认浏览器打开 `web` 或 `both` 的 Web URL。其启动器会在后台运行并被回收；失败时会打印手动 URL 而不会阻塞模拟器。页面暴露了 `/api/state`、`/api/frame`、兼容性接口 `/api/snapshot`、`GET/POST /api/presentation`、`POST /api/bridge` 以及 SSE 流 `/api/events`。
 
+### 本地预览中的 wx 接口
+
+`dev --surface web --renderer webview` 使用实际页面测量、滚动、音频和媒体文件。页面背景、下拉刷新、导航栏和系统 tabBar 由当前预览显示。自定义 tabBar 仍由小程序自己管理。
+
+- 无需配置：Canvas 绘制、像素读写与导出，图片裁剪和旋转、用户选取本地文件、文本和图片预览、页面加载与路由事件。`createCacheManager` 的匹配规则和 JSON 响应、后台拉取令牌只在本次会话有效。日志和上报写入本地开发控制台，不发往微信。
+- `app.json` 声明 `workers` 且打包结果包含脚本时，QuickJS 可运行一个独立 Worker，使用 JSON 消息。`preDownloadSubpackage({ packageType: 'workers' })` 返回已在本地核验的字节数，不下载远程代码。
+- 在首帧确认后按 `wx.canIUse` 判断当前浏览器是否提供录音、运动传感器、联系人、系统分享、画中画状态和文件保存。设备操作需要前台确认和系统授权；录音仅支持 WAV。文件通过沙箱中转，单会话写入上限 16 MiB。
+- `openAppAuthorizeSetting` 定位到模拟器权限面板，不会修改系统设置。模糊定位使用获准的模拟器位置，精度降低到小数点后两位。撤销定位权限会停止持续定位，触发 `onLocationChangeError`，重新授权不会自动恢复采样。
+- 支付、广告、商业音视频通话和人脸核身等需要服务方开通的能力不接受预览结果。用 [宿主 SDK](../container-sdk/README.md) 在加载前注册和授权对应插件；商户凭据不要放进小程序、预览配置或公共运行时。
+
+需要在没有真机或微信服务时测试分支，可在回环地址启动时指定 `--host-fixtures preview/host-fixtures.json`。在已有宿主方法旁增加 `$wx`，只写要模拟的接口；配置变化后重启预览。
+
+```json
+{
+  "$wx": {
+    "wx.getWeRunData": { "reject": "用户拒绝授权" },
+    "wx.getBluetoothAdapterState": { "resolve": { "available": true, "discovering": false } },
+    "wx.onCompassChange": { "events": [{ "value": { "direction": 90 }, "delayMs": 50 }] },
+    "wx.getUpdateManager": { "resolve": {} },
+    "object:UpdateManager.onCheckForUpdate": { "events": [{ "value": { "hasUpdate": false } }] }
+  }
+}
+```
+
+每个接口只选一种结果。`resolve` 返回配置的数据，`reject` 触发失败，`events` 按监听注册后的延迟（毫秒）投递；支持的 `off` 取消监听。文件最多 256 KiB，不要放真实身份凭据。未配置且无本地实现的接口保持不可用。`wx.canIUse` 只表示当前预览可以调用，不代表设备或微信已授权。模拟不会调用真实设备或服务，不可覆盖本地实现、显式禁用或 SDK 专属接口。支付、钱包、卡券和订单能力必须由可信宿主 SDK 接入，不能用预览 JSON 启用。
+
 <a id="local-gpu-scene-presentation"></a>
 ### 本地 GPU 场景呈现
 
@@ -135,6 +161,8 @@ pnpm simulator:dev -- --project examples/apps/reference-app \
 ```
 
 显式 `webview` 不需要 CanvasKit 资产。`auto` 仍会准备 CanvasKit 资产，以便路由可以切换配置。浏览器布局在隔离的 iframe 中运行；AppService 和视图执行仍在本地 QuickJS/V8 运行时线程上进行。DOM 路径使用编码的基于内容的图像，从不使用页面的 RGBA。只有运行时确认的呈现才能启用输入和就绪钩子。
+
+WebView 预览按浏览器实际支持的写法处理 WXSS 和行内样式，包括安全区 `constant()`、`rpx` 计算、前缀别名和多行截断。`:root` 仅指向当前页面或组件作用域。某条普通声明没有可用的浏览器实现时，预览会在浏览器控制台提示并保留其余样式；非法资源、可执行值和越界选择器仍会中止呈现。该兼容策略不改变 Skia 的布局能力。
 
 一个选项卡是活动预览。其他选项卡显示已验收的文档，没有运行时输入或几何权威。 “设置为活动预览”会退租旧的租约并在新呈现之前进行触达；重新连接也需要新的事务。`POST /api/preview` 队列租约操作，最终结果通过 SSE 返回。`/api/view-resources/<sha256>?key=...` 使用完整待处理/已验收呈现密钥对编码资源进行授权。在运行时分发之前，会拒绝过期的租约和过期的准备请求修订。
 

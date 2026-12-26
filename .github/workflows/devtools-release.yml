@@ -69,10 +69,12 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install the pinned compiler dependency graph
-        run: corepack pnpm@12.11.2 --dir vendor/weapp-vite install --frozen-lockfile --ignore-scripts
+        working-directory: vendor/weapp-vite
+        run: corepack pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Build the pinned compiler packages
-        run: corepack pnpm@12.11.2 --dir vendor/weapp-vite run build:pkgs
+        working-directory: vendor/weapp-vite
+        run: corepack pnpm run build:pkgs
 
       - name: Prepare stable macOS signing keychain
         if: ${{ startsWith(matrix.target, 'macos-') && !contains(github.ref_name, '-preview.') }}

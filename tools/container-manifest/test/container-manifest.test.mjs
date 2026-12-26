@@ -47,12 +47,56 @@ test('canonicalize is stable and sha256 hashes UTF-8 bytes', () => {
   assert.equal(sha256(Buffer.from('hello')), '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824');
 });
 
+const appOnlyCapabilities = [
+  'wx.getSystemInfoAsync', 'wx.arrayBufferToBase64', 'wx.base64ToArrayBuffer',
+  'wx.batchSetStorage', 'wx.batchSetStorageSync', 'wx.createBufferURL', 'wx.revokeBufferURL',
+  'wx.requestIdleCallback', 'wx.cancelIdleCallback',
+  'wx.offAppShow', 'wx.offAppHide', 'wx.offPageNotFound',
+  'wx.onBeforePageUnload', 'wx.offBeforePageUnload', 'wx.onAfterPageUnload', 'wx.offAfterPageUnload',
+  'wx.onUnhandledRejection', 'wx.offUnhandledRejection',
+  'wx.getPerformance',
+  ...['Performance', 'EntryList'].flatMap(type =>
+    ['getEntries', 'getEntriesByName', 'getEntriesByType'].map(method => `object:${type}.${method}`)),
+  'wx.getLogManager',
+  ...['debug', 'info', 'log', 'warn'].map(method => `object:LogManager.${method}`),
+];
+
+test('app packs admit portable APIs and preserve independent method and listener denials', async (context) => {
+  const root = fileURLToPath(new URL('../../../fixtures/reference-app', import.meta.url));
+  const defaults = await buildManifest(root);
+  const matrix = capabilityMatrix();
+  const output = await mkdtemp(path.join(os.tmpdir(), 'weapp-container-app-policy-'));
+  context.after(() => rm(output, { recursive: true, force: true }));
+  const overrides = {
+    'wx.offWindowResize': { status: 'unsupported' },
+    'wx.batchSetStorageSync': 'unsupported',
+    'object:Performance.getEntries': 'unsupported',
+    'object:LogManager.warn': 'unsupported',
+  };
+  await packContainer(root, output, { capabilities: { capabilities: overrides } });
+  const packed = JSON.parse(await readFile(path.join(output, 'manifest.json'), 'utf8'));
+  const lowered = JSON.parse(await readFile(path.join(output, 'capability-matrix.json'), 'utf8'));
+  for (const name of [...appOnlyCapabilities, 'wx.onWindowResize', 'wx.offWindowResize']) {
+    assert.equal(defaults.manifest.capabilities[name], 'partial', name);
+    assert.equal(matrix.capabilities[name].status, 'partial', name);
+    const expected = Object.hasOwn(overrides, name) ? 'unsupported' : 'partial';
+    assert.equal(packed.capabilities[name], expected, name);
+    assert.equal(lowered.capabilities[name].status, expected, name);
+    assert.deepEqual(lowered.capabilities[name].engines, { quickjs: expected, v8: 'unsupported' }, name);
+    for (const host of lowered.hosts) assert.equal(lowered.capabilities[name].hosts[host], expected, name);
+  }
+});
+
 test('game packs use schema 4 and reject page View resources', async (context) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'weapp-container-game-'));
   context.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(path.join(root, 'game.json'), '{"deviceOrientation":"portrait"}\n');
   await writeFile(path.join(root, 'game.js'), 'GameGlobal.gameLoaded = true;\n');
-  const result = await buildManifest(root, { mode: 'game', compilerCommit: 'game-pack' });
+  const output = path.join(root, 'packed');
+  const result = await packContainer(root, output, { mode: 'game', compilerCommit: 'game-pack' });
+  const matrix = JSON.parse(await readFile(path.join(output, 'capability-matrix.json'), 'utf8'));
+  assert.deepEqual(Object.keys(matrix.capabilities), Object.keys(result.manifest.capabilities));
+  for (const name of appOnlyCapabilities) assert.equal(result.manifest.capabilities[name], undefined, name);
   assert.deepEqual(result.diagnostics.filter(item => item.severity === 'error'), []);
   assert.equal(result.manifest.schemaVersion, 4);
   assert.deepEqual(result.manifest.app, { appJson: 'game.json', entryModule: 'game.js' });
@@ -81,9 +125,11 @@ test('game packs use schema 4 and reject page View resources', async (context) =
   const overrides = await buildManifest(root, {
     mode: 'game',
     compilerCommit: 'game-pack',
-    capabilities: { capabilities: { 'wx.createCanvas': 'unsupported' } },
+    capabilities: { capabilities: { 'wx.createCanvas': 'unsupported', 'wx.onWindowResize': 'unsupported' } },
   });
   assert.equal(overrides.manifest.capabilities['wx.createCanvas'], 'unsupported');
+  assert.equal(overrides.manifest.capabilities['wx.onWindowResize'], 'unsupported');
+  assert.equal(overrides.manifest.capabilities['wx.offWindowResize'], 'partial');
   assert.equal(overrides.manifest.capabilities['wx.onTouchStart'], 'partial');
   await writeFile(path.join(root, 'index.wxml'), '<view/>');
   const invalid = await buildManifest(root, { mode: 'game', compilerCommit: 'game-pack' });
@@ -494,15 +540,12 @@ test('default packs admit system tab-bar transactions without claiming a default
   const names = [
     'wx.setTabBarBadge', 'wx.removeTabBarBadge', 'wx.showTabBarRedDot',
     'wx.hideTabBarRedDot', 'wx.setTabBarStyle',
+    'wx.showTabBar', 'wx.hideTabBar', 'wx.setTabBarItem',
   ];
   for (const name of names) {
     assert.equal(manifest.capabilities[name], 'partial');
     assert.equal(matrix.capabilities[name].status, 'partial');
     assert.ok(Object.values(matrix.capabilities[name].hosts).every(value => value === 'unsupported'));
-  }
-  for (const name of ['wx.showTabBar', 'wx.hideTabBar', 'wx.setTabBarItem']) {
-    assert.equal(manifest.capabilities[name], undefined);
-    assert.equal(matrix.capabilities[name], undefined);
   }
   const lowered = await buildManifest(root, {
     capabilities: Object.fromEntries(names.map(name => [name, 'unsupported'])),

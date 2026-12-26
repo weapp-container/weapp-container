@@ -19,10 +19,15 @@ impl Simulator {
     pub fn apply_permission_request(&mut self, body: &[u8]) -> Result<(), SimulatorError> {
         let (permission, granted) = crate::dev_permission::parse_permission_update(body)
             .map_err(|error| SimulatorError::Config(error.message))?;
+        let revoked = permission == "location" && !granted && self.location_updates_active();
         let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
-        session
-            .set_permission(&permission, granted)
-            .map_err(HostSessionError::from)
-            .map_err(SimulatorError::from)
+        session.set_permission(&permission, granted).map_err(HostSessionError::from)?;
+        if revoked {
+            self.last_location_update = None;
+            self.dev_wx.location_denied = self.config.browser_view_enabled
+                && self.config.dev_network && !self.manifest.is_game()
+                && self.current_renderer_profile() == RendererProfile::WebView;
+        }
+        Ok(())
     }
 }

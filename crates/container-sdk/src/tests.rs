@@ -8,6 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(not(feature = "restricted-showcase"))]
+#[path = "plugin_factory_tests.rs"]
+mod plugin_factory_tests;
+
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/hosts/ios/Sources/WeappContainerSmoke/Resources/portable-pack")

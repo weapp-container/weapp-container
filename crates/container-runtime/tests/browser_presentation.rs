@@ -92,6 +92,25 @@ fn fixture_with_browser_sources(
     app: &str,
     page: &str,
 ) -> (Session, Value) {
+    fixture_with_browser_capabilities(
+        engine,
+        route_profile,
+        session_query,
+        wxml_source,
+        app,
+        page,
+        BTreeMap::new(),
+    )
+}
+fn fixture_with_browser_capabilities(
+    engine: EngineKind,
+    route_profile: bool,
+    session_query: bool,
+    wxml_source: &str,
+    app: &str,
+    page: &str,
+    capabilities: BTreeMap<String, CapabilitySupport>,
+) -> (Session, Value) {
     let wxml = parse_wxml(wxml_source).unwrap().canonical_json().unwrap();
     // This valid browser CSS must not be reduced by the Rust layout engine.
     let wxss = parse_wxss(FIXTURE_WXSS).unwrap().canonical_json().unwrap();
@@ -119,6 +138,7 @@ fn fixture_with_browser_sources(
                 CapabilitySupport::Full,
             ),
             ("wx.pageScrollTo".into(), CapabilitySupport::Full),
+            ("wx.shareAppMessage".into(), CapabilitySupport::Partial),
             ("wx.canvas.draw".into(), CapabilitySupport::Partial),
             ("getCurrentPages".into(), CapabilitySupport::Partial),
             ("setTimeout".into(), CapabilitySupport::Partial),
@@ -165,6 +185,7 @@ fn fixture_with_browser_sources(
             engine,
             renderer_override: (!route_profile).then_some(RendererProfile::WebView),
             browser_view_enabled: true,
+            capabilities,
             // This fixture checks protocol authority, not rendering latency.
             // Explicit bridge deadlines still shorten this finite allowance.
             view_execution: ViewExecutionPolicy {
@@ -256,6 +277,75 @@ fn target(submission: &BrowserViewSubmission) -> String {
 }
 fn input(submission: &BrowserViewSubmission) -> Value {
     json!({"version":"1.0","key":submission.key,"epoch":"0","events":[{"type":"tap","targetOccurrenceId":target(submission),"detail":{}}]})
+}
+
+#[test]
+fn share_button_uses_presented_ancestor_and_current_page_without_a_tap_listener() {
+    use container_runtime::{HostApiProvider, ProviderContext, ProviderError, SandboxProvider};
+    use std::sync::{Arc, Mutex};
+
+    struct ShareProvider(Arc<Mutex<SandboxProvider>>);
+    impl HostApiProvider for ShareProvider {
+        fn name(&self) -> &'static str {
+            "share-preview"
+        }
+        fn capabilities(&self) -> BTreeMap<String, CapabilitySupport> {
+            self.0.lock().unwrap().capabilities()
+        }
+        fn call(
+            &mut self,
+            name: &str,
+            payload: &serde_json::Map<String, Value>,
+            context: &ProviderContext,
+        ) -> Result<Value, ProviderError> {
+            self.0.lock().unwrap().call(name, payload, context)
+        }
+    }
+
+    for engine in engines() {
+        for disabled in [false, true] {
+            let (mut session, payload) = fixture_with_browser_sources(
+                engine,
+                false,
+                false,
+                r#"<button id="send" open-type="{{action}}" data-item="{{42}}" disabled="{{blocked}}"><text id="tap">Share</text></button>"#,
+                "App({shares:[]});",
+                &format!(
+                    r#"Page({{data:{{action:"share",blocked:{disabled}}},
+                    onShareAppMessage(event) {{
+                        getApp().shares.push([this.data.action, event.from, event.target.id, event.target.dataset.item]);
+                        return {{title:"Share item",path:"/pages/index/index?item=42"}};
+                    }}
+                }}); exports.inspect=()=>({{shares:getApp().shares}});"#
+                ),
+            );
+            let provider = Arc::new(Mutex::new(SandboxProvider::new()));
+            session.set_provider(Box::new(ShareProvider(provider.clone())));
+            let submission = present_for_query(&mut session, &payload);
+            let mut tap = input(&submission);
+            tap["events"][0]["detail"] = json!({"id":"forged","dataset":{"item":0}});
+            let result = session.dispatch_browser_events(tap);
+            if disabled {
+                assert!(result.unwrap_err().message.contains("disabled button"));
+                assert_eq!(inspect(&mut session)["shares"], json!([]));
+                assert!(provider.lock().unwrap().last_share().is_none());
+            } else {
+                let batch = result.unwrap();
+                assert!(
+                    !batch.messages.iter().any(|message| message.op == op::ERROR),
+                    "{batch:?}"
+                );
+                assert_eq!(
+                    inspect(&mut session)["shares"],
+                    json!([["share", "button", "send", 42]])
+                );
+                let provider = provider.lock().unwrap();
+                let request = provider.last_share().unwrap();
+                assert_eq!(request.title.as_deref(), Some("Share item"));
+                assert_eq!(request.path.as_deref(), Some("/pages/index/index?item=42"));
+            }
+        }
+    }
 }
 
 mod text_control_input {
@@ -591,6 +681,235 @@ fn dom_selector_requires_explicit_recipient_and_does_not_enable_intersection() {
             json!({"version":"1.0","scope":"disabled"}),
         );
         assert_eq!(query_state(&mut session)["capability"], false);
+    }
+}
+
+fn intersection_fixture(engine: EngineKind, wxml: &str, page: &str) -> (Session, Value) {
+    fixture_with_browser_capabilities(
+        engine,
+        false,
+        true,
+        wxml,
+        "App({events:[]});",
+        page,
+        BTreeMap::from([(
+            "wx.createIntersectionObserver".into(),
+            CapabilitySupport::Partial,
+        )]),
+    )
+}
+
+fn intersection_events(session: &mut Session) -> Value {
+    inspect(session)["events"].take()
+}
+
+#[test]
+fn dom_intersection_tracks_accepted_scroll_boxes_by_occurrence_and_drains_callbacks() {
+    let wxml = r#"<scroll-view id="root" scroll-y="{{true}}"><view id="tap" class="item" data-row="{{1}}"/><view id="tap" class="item" data-row="{{2}}"/></scroll-view>"#;
+    let page = r#"Page({data:{seen:0},onLoad(){
+        const observer=wx.createIntersectionObserver(this,{observeAll:true,thresholds:[0.5]});
+        getApp().observer=observer;
+        observer.relativeTo('#root',{bottom:8}).relativeToViewport({top:-32})
+          .observe('.item',value=>{getApp().events.push(value);this.setData({seen:value.dataset.row})});
+        wx.createIntersectionObserver(this).relativeTo('#absent',{bottom:500,right:500})
+          .observe('.item',()=>getApp().events.push('missing root'));
+    }});
+    exports.disconnect=()=>{getApp().observer.disconnect();return true};
+    exports.inspect=()=>({events:getApp().events});"#;
+    for engine in engines() {
+        let (mut session, render) = intersection_fixture(engine, wxml, page);
+        let submission = session.prepare_browser_view(&render, 1).unwrap();
+        let ViewNode::Element { children, .. } = &submission.document.nodes[0] else {
+            panic!("expected scroll container");
+        };
+        let sample = |epoch: u64, offset: f64| {
+            let mut batch = geometry(&submission);
+            batch.epoch = epoch;
+            for node in &mut batch.nodes {
+                if node.occurrence_id == children[0].occurrence_id() {
+                    node.border_box.y = 40.0 - offset;
+                } else if node.occurrence_id == children[1].occurrence_id() {
+                    node.border_box.y = 56.0 - offset;
+                } else {
+                    node.scroll_extent.height = 128.0;
+                    node.scroll_offset.y = offset;
+                }
+            }
+            batch
+        };
+        let permit = session.prepare_browser_commit(sample(0, 0.0)).unwrap();
+        session.poll_timers(now_ns());
+        assert_eq!(intersection_events(&mut session), json!([]), "{engine:?}: hidden candidate");
+        session.acknowledge_browser_presentation(&permit).unwrap();
+        session.acknowledge_browser_presentation(&permit).unwrap();
+        let events = intersection_events(&mut session);
+        assert_eq!(events.as_array().unwrap().len(), 1, "{engine:?}: {events}");
+        assert_eq!(events[0]["id"], "tap");
+        assert_eq!(events[0]["dataset"]["row"], 1);
+        assert_eq!(events[0]["intersectionRatio"], 0.75);
+        assert_eq!(events[0]["relativeRect"]["top"], 32.0);
+        assert_eq!(events[0]["relativeRect"]["bottom"], 64.0);
+        assert_eq!(events[0]["intersectionRect"]["height"], 24.0);
+        assert_eq!(session.app_service().pages().current().unwrap().data["seen"], 1);
+
+        let mut incomplete = sample(1, 16.0);
+        incomplete.nodes.pop();
+        assert!(session.update_browser_geometry(incomplete).is_err());
+        assert!(session.update_browser_geometry(sample(0, 16.0)).is_err());
+        session.poll_timers(now_ns());
+        assert_eq!(intersection_events(&mut session), events, "rejected measurement advanced state");
+        for (epoch, offset) in [(1, 16.0), (1, 16.0), (2, 32.0)] {
+            dispatch(&mut session, op::VIEW_GEOMETRY, json!(sample(epoch, offset)));
+        }
+        let events = intersection_events(&mut session);
+        assert_eq!(events.as_array().unwrap().len(), 3, "{engine:?}: {events}");
+        assert_eq!(events[1]["dataset"]["row"], 2);
+        assert_eq!(events[1]["intersectionRatio"], 0.75);
+        assert_eq!(events[2]["dataset"]["row"], 1);
+        assert_eq!(events[2]["intersectionRatio"], 0.25);
+        assert_eq!(events[2]["boundingClientRect"]["top"], 8.0);
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"disconnect","args":[]}),
+        );
+        dispatch(&mut session, op::VIEW_GEOMETRY, json!(sample(3, 0.0)));
+        assert_eq!(intersection_events(&mut session), events);
+        assert!(session.renderer_if_initialized().is_none());
+    }
+}
+
+#[test]
+fn dom_intersection_late_registration_requires_both_host_opt_in_and_a_current_lease() {
+    let page = r#"Page({data:{count:1}});
+    exports.start=()=>{
+        wx.createIntersectionObserver().relativeToViewport().observe('#tap',
+            value=>getApp().events.push(value.intersectionRatio));
+        return true;
+    };
+    exports.inspect=()=>({enabled:wx.canIUse('createIntersectionObserver'),events:getApp().events});"#;
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_capabilities(
+            engine,
+            false,
+            false,
+            FIXTURE_WXML,
+            "App({events:[]});",
+            page,
+            BTreeMap::from([(
+                "wx.createIntersectionObserver".into(),
+                CapabilitySupport::Partial,
+            )]),
+        );
+        let submission = present_for_query(&mut session, &render);
+        assert_eq!(inspect(&mut session)["enabled"], false);
+        dispatch(
+            &mut session,
+            op::VIEW_QUERY_ENABLE,
+            json!({"version":"1.0","scope":"presentation","key":submission.key}),
+        );
+        assert_eq!(inspect(&mut session)["enabled"], true);
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"start","args":[]}),
+        );
+        session.poll_timers(now_ns());
+        assert_eq!(intersection_events(&mut session), json!([1]));
+        dispatch(
+            &mut session,
+            op::VIEW_QUERY_ENABLE,
+            json!({"version":"1.0","scope":"disabled"}),
+        );
+        let mut scrolled = geometry(&submission);
+        scrolled.epoch = 1;
+        for node in &mut scrolled.nodes {
+            node.border_box.y = -100.0;
+        }
+        dispatch(&mut session, op::VIEW_GEOMETRY, json!(scrolled));
+        assert_eq!(inspect(&mut session), json!({"enabled":false,"events":[1]}));
+    }
+}
+
+#[test]
+fn dom_intersection_resize_waits_for_new_viewport_ack_then_observes_owner_poll() {
+    let page = r#"Page({data:{count:1},onReady(){
+        this.createIntersectionObserver({initialRatio:1,thresholds:[0.5]})
+          .relativeToViewport({bottom:4}).observe('#tap',value=>{
+              getApp().events.push([value.relativeRect.bottom,value.intersectionRatio]);
+          });
+    }});
+    exports.inspect=()=>({events:getApp().events});"#;
+    for engine in engines() {
+        let (mut session, mut render) = intersection_fixture(engine, FIXTURE_WXML, page);
+        let old = present_for_query(&mut session, &render);
+        session.notify_viewport_resize(375, 32).unwrap();
+        assert!(session.update_browser_geometry(geometry(&old)).is_err());
+        assert_eq!(intersection_events(&mut session), json!([]));
+        render["viewport"]["height"] = json!(32);
+        let resized = present_for_query(&mut session, &render);
+        assert_eq!(intersection_events(&mut session), json!([[36, 0.375]]));
+        let mut changed = geometry(&resized);
+        changed.epoch = 1;
+        for node in &mut changed.nodes {
+            node.border_box.y = 4.0;
+        }
+        session.update_browser_geometry(changed).unwrap();
+        session.poll_timers(now_ns());
+        assert_eq!(intersection_events(&mut session), json!([[36, 0.375], [36, 1]]));
+        assert!(session.renderer_if_initialized().is_none());
+    }
+}
+
+#[test]
+fn dom_intersection_recreated_receiver_cannot_observe_an_older_document() {
+    let page = r#"function watch(label){
+        wx.createIntersectionObserver(getCurrentPages()[0]).relativeToViewport()
+          .observe('#tap',()=>getApp().events.push(label));
+    }
+    Page({data:{count:1},onReady(){watch('original')}});
+    exports.recreate=()=>{
+        __container_invoke_page_instance(1,0,'onUnload',[]);
+        delete __container_page_instances['1'];
+        __container_set_current_pages([0],[{index:0,instanceId:1}]);
+        watch('replacement');
+        return true;
+    };
+    exports.inspect=()=>({events:getApp().events});"#;
+    for engine in engines() {
+        for live in [false, true] {
+            let (mut session, render) = intersection_fixture(engine, FIXTURE_WXML, page);
+            let old = if live {
+                present_live_for_input(&mut session, render.clone())
+            } else {
+                present_for_query(&mut session, &render)
+            };
+            assert_eq!(intersection_events(&mut session), json!(["original"]));
+            dispatch(
+                &mut session,
+                op::MODULE_CALL,
+                json!({"moduleId":"module:pages/index/index.js","export":"recreate","args":[]}),
+            );
+            let mut changed = geometry(&old);
+            changed.epoch = 1;
+            dispatch(&mut session, op::VIEW_GEOMETRY, json!(changed));
+            session.poll_timers(now_ns());
+            assert_eq!(intersection_events(&mut session), json!(["original"]), "{engine:?} {live}");
+            if live {
+                let submission = live_prepare(&mut session, "fresh", render);
+                let permit = live_permit(&mut session, "fresh-permit", &submission);
+                live_ok(
+                    &mut session,
+                    "fresh-ack",
+                    op::VIEW_LIVE_PRESENTED,
+                    json!({"version":"2.0","inputLifetimeRevision":submission.input_lifetime_revision,
+                           "permit":permit,"geometry":live_geometry(&submission)}),
+                );
+            } else {
+                present_for_query(&mut session, &render);
+            }
+            assert_eq!(intersection_events(&mut session), json!(["original", "replacement"]));
+        }
     }
 }
 
@@ -1999,6 +2318,39 @@ fn live_input_rejects_an_old_page_incarnation_before_the_first_callback() {
         );
         assert_eq!(inspect(&mut session)["events"], json!([]), "{engine:?}");
         assert!(!session.is_browser_view_presented(), "{engine:?}");
+    }
+}
+
+#[test]
+fn live_share_button_cannot_target_a_replacement_page_without_a_tap_listener() {
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_sources(
+            engine,
+            false,
+            false,
+            r#"<button id="tap" open-type="share"/>"#,
+            "App({shares:0});",
+            r#"Page({onShareAppMessage(){getApp().shares++}});
+            exports.recreate=()=>{
+                __container_invoke_page_instance(1,0,'onUnload',[]);
+                delete __container_page_instances['1'];
+                __container_set_current_pages([0],[{index:0,instanceId:1}]);
+            };
+            exports.inspect=()=>({shares:getApp().shares});"#,
+        );
+        let submission = present_live_for_input(&mut session, render);
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"recreate","args":[]}),
+        );
+        let batch = session.dispatch_browser_events(input(&submission)).unwrap();
+        assert!(batch
+            .messages
+            .iter()
+            .any(|message| message.payload["error"]["code"] == "ERR_CANCELLED"));
+        assert_eq!(inspect(&mut session)["shares"], 0);
+        assert!(!session.is_browser_view_presented());
     }
 }
 
