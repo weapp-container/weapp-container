@@ -215,6 +215,15 @@ export async function previewCommand(ctx) {
       if (!ua) unsupported('renderer user agent is unavailable')
       return ua
     }
+    case 'wx.openAppAuthorizeSetting': {
+      const card = document.getElementById('permissionCard')
+      const control = card?.querySelector('input:not(:disabled)')
+      if (!control || !card.getClientRects().length) unsupported('preview permission controls unavailable')
+      card.scrollIntoView({ block: 'center' })
+      control.focus({ preventScroll: true })
+      if (document.activeElement !== control) unsupported('unable to open preview permissions')
+      break
+    }
     case 'wx.setEnableDebug':
       setDebug(document, options.enableDebug)
       break

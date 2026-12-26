@@ -118,7 +118,11 @@ impl HostApiProvider for DevNetworkProvider {
     }
 
     fn set_permission(&mut self, permission: &str, granted: bool) -> Result<(), ProviderError> {
-        self.sandbox.set_permission(permission, granted)
+        self.sandbox.set_permission(permission, granted)?;
+        if permission == "location" && !granted {
+            self.sandbox.set_location_updates(false);
+        }
+        Ok(())
     }
 
     fn location_updates_active(&self) -> bool {
@@ -168,9 +172,15 @@ impl HostApiProvider for DevNetworkProvider {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
-        } else if name == "wx.getLocation" {
+        } else if matches!(name, "wx.getLocation" | "wx.getFuzzyLocation") {
             if let Err(error) = self.require_permission("location") {
                 return ProviderStart::Ready(Err(error));
+            }
+            if name == "wx.getFuzzyLocation" {
+                return ProviderStart::Ready(crate::dev_location::fuzzy_location_result(
+                    payload,
+                    &self.location,
+                ));
             }
             ProviderStart::Ready(crate::dev_location::location_result(
                 payload,

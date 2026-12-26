@@ -474,7 +474,7 @@ export async function runCompilerWatch({ createCompilerContext, project, outputR
         inlineConfig: {
           // weapp-vite's default copy/watch extensions omit WebP. Keep these
           // assets in the same compiler-owned snapshot as PNG and JPEG.
-          weapp: { hmr: { runtime: 'classic' }, copy: { include: ['**/*.[wW][eE][bB][pP]'] } },
+          weapp: { hmr: { runtime: 'classic' }, copy: { include: ['**/*.[wW][eE][bB][pP]'] }, ...nativeWorkerOptions(project) },
           server: { watch: { ...watchOptions } },
           build: { outDir: outputRoot, watch: { chokidar: { ...backendOptions }, exclude: buildExcluded } },
           plugins: [...(diagnostics ? [diagnostics.pre, diagnostics.post] : []), controller.plugin],
@@ -565,6 +565,41 @@ function gameSourceRoot(project) {
   const root = resolve(project, typeof configured === 'string' && configured.trim() ? configured.trim() : '.')
   if (!inside(project, root)) throw new Error('小游戏源目录不能越过项目目录')
   return { config, root }
+}
+
+// Plain WeChat projects only declare a directory. The compiler also needs
+// relative entries, but projects with their own Vite configuration own them.
+function nativeWorkerOptions(project) {
+  if (readdirSync(project).some(name => /^(?:weapp-vite|vite)\.config\.[cm]?[jt]s$/.test(name))) return {}
+  const { root } = gameSourceRoot(project)
+  if (!existsSync(root)) return {}
+  const appFile = resolve(root, 'app.json')
+  if (!existsSync(appFile)) return {}
+  if (!inside(realpathSync(project), realpathSync(appFile))) throw new Error('app.json must be inside the project')
+  const workers = readJsonFile(appFile)?.workers
+  if (!workers) return {}
+  const path = typeof workers === 'string' ? workers : workers.path
+  if (typeof path !== 'string' || !path.trim() || isAbsolute(path)) throw new Error('invalid workers directory')
+  const directory = resolve(root, path)
+  if (directory === root || !inside(root, directory) || !inside(realpathSync(root), realpathSync(directory))) {
+    throw new Error('workers directory must be inside the application')
+  }
+  const entry = []
+  function visit(base) {
+    for (const item of readdirSync(base, { withFileTypes: true })) {
+      if (item.name.startsWith('.') || item.name === 'node_modules') continue
+      if (item.isSymbolicLink()) throw new Error('worker sources cannot be symbolic links')
+      const file = resolve(base, item.name)
+      if (item.isDirectory()) visit(file)
+      else if (item.isFile() && /\.[cm]?[jt]s$/.test(item.name) && !/\.d\.[cm]?ts$/.test(item.name)) {
+        entry.push(relative(directory, file).split(sep).join('/'))
+        if (entry.length > 256) throw new Error('too many worker entries')
+      }
+    }
+  }
+  visit(directory)
+  if (!entry.length) throw new Error('no scripts in declared workers directory')
+  return { worker: { entry: entry.sort() } }
 }
 
 export function isMiniGameProject(project) {

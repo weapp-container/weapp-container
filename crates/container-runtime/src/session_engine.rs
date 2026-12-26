@@ -640,6 +640,14 @@ impl Session {
         if !distribution::showcase_capability_allowed(name) {
             return CapabilitySupport::Unsupported;
         }
+        if PluginDescriptor::is_reserved_name(name) {
+            if self.host_calls.is_closed() {
+                return CapabilitySupport::Unsupported;
+            }
+            return self
+                .registered_host_capability(name, provider_capabilities)
+                .unwrap_or(CapabilitySupport::Unsupported);
+        }
         if let Some(support) = self.preview_support(name, provider_capabilities) {
             return support;
         }

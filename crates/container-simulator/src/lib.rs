@@ -287,6 +287,8 @@ mod dev_network_status;
 mod dev_network_transfer;
 mod dev_permission;
 mod dev_scan;
+#[cfg(feature = "quickjs-native")]
+mod dev_worker;
 mod dev_wx;
 use dev_network::{DevNetworkProvider, DevNetworkRuntime};
 
@@ -636,6 +638,8 @@ pub struct Simulator {
     /// Live HTTP owner and request history for interactive development.
     dev_network: Option<DevNetworkRuntime>,
     dev_wx: dev_wx::BrowserCalls,
+    #[cfg(feature = "quickjs-native")]
+    dev_workers: dev_worker::DevWorkers,
     /// Development media picker waiting for a local file selection.
     pending_media: Option<dev_media::PendingMediaPick>,
     /// Development scan waiting for a submitted result.

@@ -318,16 +318,6 @@ function __preview_install_fixtures(records) {
         }
         return object;
       }
-      if (api.name === 'wx.getExptInfoSync' && first !== undefined) {
-        if (!isArray(first)) throw new Invalid('getExptInfoSync keys must be an array');
-        const result = {};
-        for (let index = 0; index < first.length; index++) {
-          const key = first[index];
-          if (typeof key !== 'string') throw new Invalid('getExptInfoSync keys must be strings');
-          if (own(value, key)) put(result, key, value[key]);
-        }
-        return result;
-      }
       if (api.mode !== 'void') return value;
     };
   }

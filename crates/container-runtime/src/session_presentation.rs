@@ -547,6 +547,9 @@ impl Session {
             .or_else(|| payload.get("method"))
             .and_then(Value::as_str)
             .ok_or_else(|| BridgeError::invalid("api.call requires name"))?;
+        if PluginDescriptor::is_reserved_name(name) {
+            return self.handle_provider_api(request, name, payload);
+        }
         if name == "wx.canIUse" {
             if !distribution::showcase_capability_allowed(name) {
                 return Err(BridgeError::new(
@@ -681,7 +684,10 @@ impl Session {
         name: &str,
         payload: &Map<String, Value>,
     ) -> Result<Vec<BridgeEnvelope>, BridgeError> {
-        self.validate_host_service_call(name, payload)?;
+        let plugin = PluginDescriptor::is_reserved_name(name);
+        if !plugin {
+            self.validate_host_service_call(name, payload)?;
+        }
         let mut context = self.provider_context(payload, 60_000)?;
         context.deadline_ns = match (context.deadline_ns, request.deadline_ns) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -697,7 +703,9 @@ impl Session {
         let result = if matches!(name, "wx.getLaunchOptionsSync" | "wx.getEnterOptionsSync") {
             Ok(self.launch_options.clone())
         } else {
-            let started = if name.ends_with("Sync") || name == "wx.canvas.draw" {
+            let started = if plugin {
+                self.start_plugin_call(name, payload, &context)?
+            } else if name.ends_with("Sync") || name == "wx.canvas.draw" {
                 let result = if name == "wx.canvas.draw" {
                     provider::validate_canvas_draw_payload(payload, &context)
                 } else {

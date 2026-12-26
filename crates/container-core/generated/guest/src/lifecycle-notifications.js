@@ -160,6 +160,7 @@
 					generations[name] += 1;
 				}
 				__preview_dispose_fixtures();
+				__preview_events_dispose();
 				__container_turn_scheduler.retire();
 				__container_buffer_urls.retire();
 				__container_routes.retire();

@@ -6,7 +6,8 @@ import { createContext, runInContext } from 'node:vm';
 const source = readFileSync(new URL('../crates/container-core/src/dev-console.ts', import.meta.url), 'utf8');
 const realm = () => {
   const context = createContext({});
-  runInContext(`${source}\nglobalThis.drain = __dev_console;`, context);
+  // Match the normal, non-conformance AppService journal binding.
+  runInContext(`const __container_conformance_runtime_logs = null;\n${source}\nglobalThis.drain = __dev_console;`, context);
   return (script) => runInContext(script, context);
 };
 
@@ -15,7 +16,11 @@ test('opt-in console snapshots never invoke accessors or user JSON hooks', () =>
   run(`console.log('hidden'); __container_set_dev_console_enabled(true);
     let reads = 0; const value = {get x(){reads++;throw 1}, toJSON(){throw 2}};
     value.self = value; console.log('visible',value);`);
+  const queued = JSON.parse(run('JSON.stringify(drain.state())'));
   const result = JSON.parse(run('JSON.stringify(drain())'));
+  assert.equal(queued.logCount, 1);
+  assert.equal(queued.size, result.entries[0].message.length * 2);
+  assert.equal(run('drain.state().logCount'), 0);
   assert.equal(result.entries.length, 1);
   assert.match(result.entries[0].message, /visible/);
   assert.match(result.entries[0].message, /\[Accessor\]/);

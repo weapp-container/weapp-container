@@ -29,18 +29,19 @@ pub use account::{
     storage_namespace, AccountSwitchPhase, AccountSwitchReceipt, HostAccountManager,
 };
 pub use container_runtime::{
-    HostAccount, HostApiCallContext, HostApiEvent, HostApiFailure, HostComponentEvent,
-    HostServicesConfig, TrustedApplication,
+    HostAccount, HostApiCallContext, HostApiDescriptor, HostApiEvent, HostApiFailure, HostApiProvider,
+    HostComponentEvent, HostServicesConfig, PluginApiDescriptor, PluginDescriptor, ProviderContext,
+    ProviderError, ProviderErrorCode, ProviderStart, RuntimePlugin, TrustedApplication,
+    PLUGIN_PROTOCOL_VERSION,
 };
 
 use container_bridge::{op, BridgeBatch, BridgeEnvelope, EnvelopeKind};
 pub use container_core::EngineKind;
-use container_ir::CapabilitySupport;
+pub use container_ir::CapabilitySupport;
 use container_render_skia::{Rect, RenderFrame, RenderSnapshot, Renderer, SkiaRenderer};
 pub use container_runtime::dev_reload::DevReloadKind;
 use container_runtime::{
-    engine_provider_compiled, HostApiProvider, HostRequest, HostWindowMetrics, ProviderContext,
-    ProviderError, ProviderErrorCode, ProviderStart, Session, SessionConfig,
+    engine_provider_compiled, HostRequest, HostWindowMetrics, Session, SessionConfig,
 };
 pub use container_runtime::{HostKind, HostMetadata};
 pub use pack::PackSource;
@@ -441,6 +442,8 @@ impl Active {
     }
 }
 
+type PluginFactory = dyn Fn(&TrustedApplication, &HostAccount) -> Box<dyn RuntimePlugin>;
+
 /// A thread-affine application session, independent from a particular UI
 /// toolkit. It is deliberately !Send/!Sync. All callbacks are queued events.
 pub struct ContainerSession {
@@ -455,6 +458,7 @@ pub struct ContainerSession {
     generation: u64,
     active: Option<Active>,
     methods: BTreeSet<String>,
+    plugin_factories: BTreeMap<String, Box<PluginFactory>>,
     storage: Option<storage::PersistentStorage>,
     managed_file_scope: Option<managed_files::ManagedFileScope>,
     http: Option<http::HttpService>,

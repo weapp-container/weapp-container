@@ -89,22 +89,27 @@ fn audio_member(name: &str) -> bool {
 
 #[derive(Default)]
 pub(super) struct PreviewWx {
-    browser: bool,
-    fixtures: BTreeMap<String, Value>,
+    pub(super) browser: bool,
+    pub(super) fixtures: BTreeMap<String, Value>,
+    pub(super) builtins: preview_builtin::Builtins,
     audio_members: Vec<&'static str>,
     pub(super) installation: Option<Value>,
 }
 
 impl PreviewWx {
     pub(super) fn names(&self) -> impl Iterator<Item = &str> {
-        self.fixtures.keys().map(String::as_str).chain(
-            DOM.iter()
-                .chain(AUDIO)
-                .chain(&self.audio_members)
-                .copied()
-                .chain(["wx.chooseVideo"])
-                .filter(|_| self.browser),
-        )
+        self.fixtures
+            .keys()
+            .map(String::as_str)
+            .chain(self.builtins.names())
+            .chain(
+                DOM.iter()
+                    .chain(AUDIO)
+                    .chain(&self.audio_members)
+                    .copied()
+                    .chain(["wx.chooseVideo"])
+                    .filter(|_| self.browser),
+            )
     }
 }
 
@@ -117,6 +122,23 @@ fn sdk_only(name: &str) -> bool {
         || method.contains("TransitCard")
         || method.starts_with("object:GlobalPayment.")
         || method.starts_with("weappContainer.payment.")
+        || method.starts_with("weappContainer.plugin.")
+        || method.contains("VoIP")
+        || method.starts_with("object:RewardedVideoAd.")
+        || method.starts_with("object:InterstitialAd.")
+        || method.starts_with("object:LivePusherContext.")
+        || matches!(
+            method,
+            "createRewardedVideoAd"
+                | "createInterstitialAd"
+                | "getShowSplashAdStatus"
+                | "createLivePusherContext"
+                | "join1v1Chat"
+                | "setEnable1v1Chat"
+                | "requestFacialVerify"
+                | "checkIsSupportFacialRecognition"
+                | "requestSubscribeEmployeeMessage"
+        )
         || matches!(
             method,
             "addCard"
@@ -215,12 +237,18 @@ impl Session {
             && self.config.renderer_override != Some(container_ir::RendererProfile::Skia);
         let mut preview = PreviewWx {
             browser,
+            builtins: if browser {
+                preview_builtin::Builtins::browser()
+            } else {
+                Default::default()
+            },
             ..Default::default()
         };
         for (name, fixture) in fixtures {
             if DOM.contains(&name.as_str())
                 || AUDIO.contains(&name.as_str())
                 || audio_member(name)
+                || preview.builtins.supports(name)
                 || self.manifest.capabilities.contains_key(name)
                 || name == "wx.chooseVideo"
             {
@@ -266,9 +294,13 @@ impl Session {
             self.config.capabilities.get(name) != Some(&CapabilitySupport::Unsupported)
                 && distribution::showcase_capability_allowed(name)
         });
-        preview.installation = Some(
-            json!({"fixtures":preview.fixtures, "commands":if browser { DOM } else { &[] }, "audio":browser}),
-        );
+        let commands = DOM
+            .iter()
+            .chain(preview_builtin::BROWSER_COMMANDS)
+            .filter(|name| browser && !preview.fixtures.contains_key(**name))
+            .collect::<Vec<_>>();
+        preview.installation = Some(json!({"fixtures":preview.fixtures, "commands":commands,
+            "browser":browser,"audio":browser,"apiCategory":"default"}));
         self.preview_wx = Some(preview);
         self.invalidate_engine_host_environment();
         Ok(())
@@ -284,7 +316,9 @@ impl Session {
             return Some(CapabilitySupport::Unsupported);
         }
         let dom = preview.browser
-            && (name == "wx.chooseVideo"
+            && (preview.builtins.supports(name)
+                || preview.builtins.is_rpc(name)
+                || name == "wx.chooseVideo"
                 || DOM.contains(&name)
                 || AUDIO.contains(&name)
                 || audio_member(name));
@@ -298,6 +332,14 @@ impl Session {
         }
         if name == "wx.pageScrollTo" {
             return None;
+        }
+        if dom
+            && self.builtin_dependency(name).is_some_and(|dependency| {
+                self.effective_capability_with_provider(dependency, provider)
+                    == CapabilitySupport::Unsupported
+            })
+        {
+            return Some(CapabilitySupport::Unsupported);
         }
         if name == "wx.chooseVideo"
             && ["wx.chooseMedia", "wx.getVideoInfo"].iter().any(|api| {
@@ -321,13 +363,17 @@ impl Session {
     }
 
     pub fn preview_browser_api(&self, name: &str) -> bool {
-        self.preview_wx.as_ref().is_some_and(|p| p.browser)
-            && self.browser_route_active()
-            && (DOM.contains(&name) || name == "wx.innerAudioContext")
+        self.preview_wx.as_ref().is_some_and(|p| {
+            p.browser
+                && (DOM.contains(&name)
+                    || name == "wx.innerAudioContext"
+                    || p.builtins.is_rpc(name))
+        }) && self.browser_route_active()
     }
 
     pub(super) fn preview_handles(&self, name: &str) -> bool {
         self.preview_browser_api(name)
+            || self.preview_host_operation(name)
             || self
                 .preview_wx
                 .as_ref()
@@ -374,7 +420,7 @@ impl Session {
                 )),
             );
         }
-        if self.preview_browser_api(name) {
+        if self.preview_browser_api(name) || self.preview_host_operation(name) {
             let result = self.provider_context(&options, 30000).and_then(|context| {
                 self.queue_host_call(
                     name,
@@ -402,7 +448,7 @@ impl Session {
         options: &Map<String, Value>,
         support: CapabilitySupport,
     ) -> Result<Vec<BridgeEnvelope>, BridgeError> {
-        if self.preview_browser_api(name) {
+        if self.preview_browser_api(name) || self.preview_host_operation(name) {
             let mut context = self.provider_context(options, 30000)?;
             if let Some(deadline) = request.deadline_ns {
                 context.deadline_ns = Some(deadline.min(context.deadline_ns.unwrap_or(deadline)));
@@ -451,6 +497,12 @@ mod tests {
             "wx.showRedPackage",
             "object:GlobalPayment.methodKey",
             "weappContainer.payment.request",
+            "wx.createRewardedVideoAd",
+            "object:RewardedVideoAd.show",
+            "wx.createLivePusherContext",
+            "wx.joinVoIPChat",
+            "wx.requestFacialVerify",
+            "weappContainer.plugin.billing.confirm",
         ] {
             let error = descriptor(name, &json!({"resolve":{"ok":true}})).unwrap_err();
             assert!(error.message.contains("trusted host SDK"), "{name}");

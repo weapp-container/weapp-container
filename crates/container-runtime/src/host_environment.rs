@@ -263,16 +263,16 @@ impl Session {
         self.ensure_engine_environment_current()
     }
 
-    /// Record a navigation timing interval through the retained performance
-    /// transport. This path never resolves a guest global and becomes a
-    /// no-op when the session does not advertise wx.getPerformance.
+    /// Navigation and preview lifecycle observers share the retained route
+    /// transaction; neither resolves an application-replaceable global.
     pub(super) fn performance_navigation(
         &mut self,
         phase: &str,
         entry: &Value,
     ) -> Result<(), BridgeError> {
         if !matches!(phase, "begin" | "finish" | "cancel")
-            || self.effective_capability("wx.getPerformance") == CapabilitySupport::Unsupported
+            || (self.preview_wx.is_none()
+                && self.effective_capability("wx.getPerformance") == CapabilitySupport::Unsupported)
             || !self.selected_environment_provider_compiled()
         {
             return Ok(());

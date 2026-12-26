@@ -19,7 +19,7 @@ required-features = ["native-launcher"]
 
 [features]
 default = ["quickjs-native", "skia-raster"]
-quickjs-native = ["container-runtime/quickjs-native"]
+quickjs-native = ["container-runtime/quickjs-native", "dep:rquickjs"]
 v8-native = ["container-runtime/v8-native"]
 skia-raster = ["container-render-skia/skia-backend", "container-runtime/skia-backend"]
 desktop-window = ["dep:container-host-desktop", "dep:winit", "container-host-desktop/window"]
@@ -36,6 +36,7 @@ wry = { version = "0.58.2", optional = true, default-features = false, features 
 container-ir = { path = "../container-ir", package = "weapp-container-ir" }
 container-render-skia = { path = "../container-render-skia", package = "weapp-container-render-skia" }
 container-runtime = { path = "../container-runtime", package = "weapp-container-runtime" }
+rquickjs = { version = "0.15.0", default-features = false, features = ["std", "loader"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

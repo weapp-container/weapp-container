@@ -107,6 +107,8 @@ impl Simulator {
             dev_console: Vec::new(),
             dev_network: None,
             dev_wx: Default::default(),
+            #[cfg(feature = "quickjs-native")]
+            dev_workers: Default::default(),
             pending_media: None,
             pending_scan: None,
             dev_location,
@@ -453,6 +455,10 @@ impl Simulator {
             self.pending_scan = None;
             self.pending_choose_location = None;
             self.dev_wx = next.dev_wx;
+            #[cfg(feature = "quickjs-native")]
+            {
+                self.dev_workers = next.dev_workers;
+            }
             self.dev_location = next.dev_location;
             self.dev_opened_location = next.dev_opened_location;
             self.last_location_update = None;
@@ -717,10 +723,18 @@ impl Simulator {
     /// Queue startup queries until the first ACK instead of measuring stale pixels.
     pub(crate) fn run_dev(&mut self) -> Result<SimulatorReport, SimulatorError> {
         if !self.manifest.is_game() && self.config.browser_view_enabled {
-            self.host
-                .session_mut()
-                .ok_or(HostSessionError::NotLoaded)?
-                .enable_preview_wx(&self.config.host_fixtures.wx)?;
+            let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+            session.enable_preview_wx(&self.config.host_fixtures.wx)?;
+            #[cfg(feature = "quickjs-native")]
+            if self.config.engine == EngineKind::Quickjs && self.config.dev_network
+                && self.config.renderer_override != Some(RendererProfile::Skia)
+            {
+                self.dev_workers = dev_worker::DevWorkers::from_pack(&self.manifest, &self.blobs)
+                    .map_err(SimulatorError::Config)?;
+                if self.dev_workers.available() {
+                    session.enable_preview_worker(self.dev_workers.total_source_bytes())?;
+                }
+            }
         }
         if self.config.browser_view_enabled
             && self.config.renderer_override != Some(RendererProfile::Skia)

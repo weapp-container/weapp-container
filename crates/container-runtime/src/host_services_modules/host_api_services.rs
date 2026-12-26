@@ -1,3 +1,17 @@
+impl HostServicesConfig {
+    /// Preflight without constructing executable plugins. A session still
+    /// checks the exact API against the fresh descriptor before app.init.
+    pub fn validate_for_plugin_factories(
+        &self,
+        registered: impl Fn(&str) -> bool,
+    ) -> Result<(), BridgeError> {
+        normalize_host_services_config(self.clone(), |name| {
+            PluginDescriptor::api_id(name).is_some_and(&registered)
+        })
+        .map(|_| ())
+    }
+}
+
 impl Session {
     /// Let a testing session serve unmocked host APIs from the development sandbox.
     /// Production embeddings keep native-only host APIs.
@@ -26,12 +40,23 @@ impl Session {
                 "trusted application packRoot does not match loaded manifest",
             ));
         }
-        let plugin_apis = self.provider.api_descriptors();
         let NormalizedHostServices {
             config,
             registered,
             compatibility_cleanup_apis,
-        } = normalize_host_services_config(config, &plugin_apis)?;
+        } = normalize_host_services_config(config, |name| {
+            self.provider.api_descriptor(name).is_some_and(|api| {
+                api.kind == "async"
+                    && api.factory.is_none()
+                    && api.object_type.is_none()
+                    && api.event.is_none()
+                    && api.counterpart.is_none()
+                    && !api.metadata.contains_key("receiver")
+                    && api.metadata.get("property") != Some(&Value::Bool(true))
+                    && api.metadata.get("baseline").and_then(Value::as_str)
+                        != Some("newer-than-baseline")
+            })
+        })?;
         let synchronous = registered
             .iter()
             .filter(|name| sync_files::is_sync_filesystem(name))
@@ -53,22 +78,20 @@ impl Session {
             }
             binding.allow(synchronous);
         }
-        let fallback = std::mem::replace(
-            &mut self.provider,
-            crate::PluginHostProvider::new(Box::new(SandboxProvider::new())),
-        );
         *self
             .host_services
             .snapshots
             .lock()
             .expect("host snapshot lock") = config.sync_values.clone();
-        self.provider.set_fallback(Box::new(DelegatingProvider {
-            fallback: Box::new(fallback),
-            registered: registered.clone(),
-            sync_values: self.host_services.snapshots.clone(),
-            host_app_id: config.application.host_app_id.clone(),
-            sandbox_fallback: self.host_services.sandbox_fallback,
-        }));
+        self.provider.wrap_fallback(|fallback| {
+            Box::new(DelegatingProvider {
+                fallback,
+                registered: registered.clone(),
+                sync_values: self.host_services.snapshots.clone(),
+                host_app_id: config.application.host_app_id.clone(),
+                sandbox_fallback: self.host_services.sandbox_fallback,
+            })
+        });
         self.host_services.registered = registered;
         self.host_services.compatibility_cleanup_apis = compatibility_cleanup_apis;
         self.host_services.config = Some(config);
@@ -204,7 +227,9 @@ impl Session {
             .unwrap_or(CapabilitySupport::Partial);
         let support = min_support(manifest, host);
         Some(
-            if host_api_descriptor(name).is_some_and(|api| api.kind == "syncSnapshot") {
+            if PluginDescriptor::is_reserved_name(name)
+                || host_api_descriptor(name).is_some_and(|api| api.kind == "syncSnapshot")
+            {
                 min_support(
                     support,
                     provider
@@ -231,7 +256,9 @@ impl Session {
         if !self.host_service_registered(api) {
             return Ok(None);
         }
-        let component_target = if matches!(
+        let component_target = if PluginDescriptor::is_reserved_name(api) {
+            None
+        } else if matches!(
             api,
             "wx.createCameraContext"
                 | "wx.createVideoContext"
@@ -369,7 +396,11 @@ impl Session {
             return Ok(());
         }
         validate_native_api_payload(name, payload).map_err(provider_bridge_error)?;
-        let descriptor = host_api_descriptor(name).expect("registered catalog API");
+        if PluginDescriptor::is_reserved_name(name) {
+            return Ok(());
+        }
+        let descriptor = host_api_descriptor(name)
+            .ok_or_else(|| BridgeError::invalid("unrecognized native API"))?;
         if let Some(receiver) = descriptor.metadata.get("receiver").and_then(Value::as_str) {
             let key = if matches!(descriptor.kind.as_str(), "object" | "task") {
                 "receiverId"
@@ -470,7 +501,10 @@ impl Session {
         if !self.host_service_registered(name) {
             return;
         }
-        let descriptor = host_api_descriptor(name).expect("registered catalog API");
+        // Plugin RPCs have no catalog object, subscription or component authority.
+        let Some(descriptor) = host_api_descriptor(name) else {
+            return;
+        };
         let component_target = context.and_then(|context| context.component_target.clone());
         if let Some(target) = &component_target {
             self.host_services

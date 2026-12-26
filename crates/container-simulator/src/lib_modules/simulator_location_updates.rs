@@ -8,6 +8,14 @@ impl Simulator {
 
     /// Deliver the current location when updates are active and the sample changed.
     pub(crate) fn deliver_location_update(&mut self) -> Result<BridgeBatch, SimulatorError> {
+        if std::mem::take(&mut self.dev_wx.location_denied) {
+            let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+            // GeolocationPositionError.PERMISSION_DENIED. Only the native
+            // permission owner can generate this terminal observation.
+            return Ok(session.preview_event("location", json!({
+                "api":"wx.onLocationChangeError", "value":{"errCode":1}
+            }))?);
+        }
         let active = self.location_updates_active();
         if !active {
             self.last_location_update = None;

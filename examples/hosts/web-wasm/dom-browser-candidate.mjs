@@ -243,15 +243,37 @@ export async function createBrowserCandidate(container, viewport, signal) {
       for (const [id, node] of elements) if (node.nodeType === 1) {
         const input = ['INPUT', 'TEXTAREA'].includes(node.tagName) ? node : null;
         const focusable = input ?? (node.tagName === 'BUTTON' ? node : null);
-        const control = plan.allElements.get(id)?.textControl;
+        const planned = plan.allElements.get(id), control = planned?.textControl;
         state.set(id, { scrollTop: node.scrollTop, scrollLeft: node.scrollLeft, value: input?.value, sourceValue: control?.value, controlIdentity: control?.identity,
+          ...(planned?.canvasIdentity ? { canvas: node, canvasIdentity: planned.canvasIdentity } : {}),
           focus: focusable !== null && document.activeElement === focusable, selectionStart: input?.selectionStart, selectionEnd: input?.selectionEnd, selectionDirection: input?.selectionDirection });
       }
       return state;
     },
     restore(state) {
+      let canvasPixels = 0;
       for (const [id, element] of elements) if (element.nodeType === 1) {
         const node = plan.allElements.get(id), old = state?.get(id);
+        if (node.canvasIdentity) {
+          // A legacy WXML canvas with no intrinsic size paints in layout pixels.
+          // clientWidth/Height ignore CSS transforms, unlike its bounding box.
+          const css = window.getComputedStyle(element);
+          const width = element.hasAttribute('width') || !element.clientWidth ? element.width
+            : Math.round(element.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
+          const height = element.hasAttribute('height') || !element.clientHeight ? element.height
+            : Math.round(element.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom));
+          if (!(width > 0 && height > 0 && width <= 4096 && height <= 4096 && width * height <= 4194304)
+            || (canvasPixels += width * height) > 8388608) fail('canvas bitmap budget exceeded');
+          if (element.width !== width) element.width = width;
+          if (element.height !== height) element.height = height;
+          // The presenter snapshots only the same session/page/generation. Copy
+          // before it retires the predecessor, never merely by public canvas-id.
+          if (old?.canvasIdentity === node.canvasIdentity && old.canvas.width === width && old.canvas.height === height) {
+            const context = element.getContext('2d');
+            if (!context) fail('canvas bitmap restoration unavailable');
+            context.drawImage(old.canvas, 0, 0);
+          }
+        }
         if (node.textControl) {
           const restored = restoreDomTextControlState(node.textControl, old);
           element.value = restored.value;

@@ -35,9 +35,7 @@ impl HostFixtures {
         let fixtures: Self = serde_json::from_slice(&bytes)?;
         if fixtures.methods.len() > 256
             || fixtures.methods.iter().any(|(name, fixture)| {
-                name.trim().is_empty()
-                    || name.len() > 128
-                    || name.starts_with("wx.")
+                !container_runtime::Session::valid_host_method_name(name)
                     || name.starts_with("weappContainer.payment.")
                     || name.starts_with("object:")
                     || matches!(fixture, HostFixture::Reject { reject } if reject.trim().is_empty())

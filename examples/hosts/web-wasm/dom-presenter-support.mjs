@@ -20,8 +20,8 @@ const freeze = value => { if (value && typeof value === 'object') { for (const c
 const canonical = value => nonempty(value) && !/[\\#?:\x00-\x1f\x7f-\x9f]/.test(value)
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 const textControls = new Set(['input', 'textarea']);
-const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon']);
-const domTag = tag => tag === 'image' ? 'img' : ['input', 'textarea', 'button'].includes(tag) ? tag : builtins.has(tag) || tag === 'page' ? `wx-${tag}` : 'wx-component';
+const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon', 'canvas']);
+const domTag = tag => tag === 'image' ? 'img' : ['input', 'textarea', 'button', 'canvas'].includes(tag) ? tag : builtins.has(tag) || tag === 'page' ? `wx-${tag}` : 'wx-component';
 const supportedEvents = new Set(['tap', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'scroll', 'input', 'change', 'focus', 'blur', 'confirm', 'getphonenumber', 'initdone', 'error', 'stop', 'scancode', 'play', 'pause', 'ended', 'timeupdate', 'fullscreenchange', 'waiting', 'loadedmetadata', 'progress']);
 const touchEvents = new Set(['touchstart', 'touchmove', 'touchend', 'touchcancel']);
 const buttonInteractions = new Set(['tap', ...touchEvents, 'confirm']);
@@ -41,6 +41,7 @@ tagAttributes.set('checkbox', ['value', 'disabled', 'checked', 'color']);
 tagAttributes.set('checkbox-group', []);
 tagAttributes.set('label', ['for']);
 tagAttributes.set('icon', ['type', 'size', 'color']);
+tagAttributes.set('canvas', ['canvas-id', 'type', 'width', 'height', 'disable-scroll']);
 tagAttributes.set('camera', ['mode','device-position','flash','frame-size','resolution']);
 tagAttributes.set('video', ['src','duration','controls','danmu-list','danmu-btn','enable-danmu','autoplay','loop','muted','initial-time','direction','show-progress','show-fullscreen-btn','show-play-btn','show-center-play-btn','enable-progress-gesture','object-fit','poster','show-mute-btn','title','play-btn-position','enable-play-gesture','enable-auto-rotation','vslide-gesture','vslide-gesture-in-fullscreen','show-screen-lock-button','picture-in-picture-mode','enable-background-playback']);
 const imageMimes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -58,6 +59,22 @@ const clone = value => {
 
 function exact(value, allowed, name) {
   if (!record(value) || Object.keys(value).some(key => !allowed.includes(key))) fail(`invalid ${name} fields`);
+}
+function canvasIdentity(node, attributes) {
+  const type = scalar(attr(node, 'type'), 'type'), id = scalar(attr(node, 'canvas-id'), 'canvas-id');
+  if (type && type !== '2d') unsupported(`canvas type ${type}`);
+  if (id.length > 256) fail('invalid canvas-id');
+  if (id) attributes['canvas-id'] = id;
+  for (const name of ['width', 'height']) {
+    const value = attr(node, name);
+    if (value == null) continue;
+    if (!/^\d+$/.test(scalar(value, name)) || Number(value) < 1 || Number(value) > 4096) fail(`invalid canvas ${name}`);
+    attributes[name] = String(Number(value));
+  }
+  const owner = node.ownership;
+  if (owner.eventOwner != null) attributes['data-wc-canvas-scope'] = owner.eventOwner;
+  if (truth(attr(node, 'disable-scroll'))) attributes['data-wc-disable-scroll'] = '';
+  return JSON.stringify([id, type, node.key ?? null, owner.documentId, owner.eventOwner ?? null, owner.componentScope ?? null, owner.slotOwner ?? null]);
 }
 function iconState(node) {
   const type = scalar(attr(node, 'type') ?? 'success', 'icon type');
@@ -163,6 +180,7 @@ export function validateDomViewDocument(document) {
   if (!nonempty(document.sessionId) || !integer(document.pageId) || !integer(document.revision)
     || !canonical(document.routePath) || ![document.nodes, document.styleRoots, document.styles, document.resources].every(Array.isArray)) fail('invalid ViewDocument identity or tables');
   const nodes = new Map(), pending = document.nodes.map(node => ({ node, parent: null, depth: 0, buttonAncestor: null }));
+  let canvases = 0;
   while (pending.length) {
     const { node, parent, depth, buttonAncestor } = pending.pop();
     if (depth > 256 || nodes.size >= 100000 || !record(node) || !nonempty(node.occurrenceId) || nodes.has(node.occurrenceId)) fail('invalid or over-budget occurrence graph');
@@ -178,7 +196,8 @@ export function validateDomViewDocument(document) {
       || !Array.isArray(node.children) || !Array.isArray(node.events)) fail('invalid element occurrence');
     if (Object.values(node.attrs).some(value => typeof value !== 'string')) fail('invalid legacy attribute projection');
     if (!builtins.has(node.tag) && !nonempty(node.ownership.componentScope)) unsupported(`component ${node.tag} has no DOM adapter`);
-    if (['image', 'input', 'textarea'].includes(node.tag) && node.children.length) unsupported(`${node.tag} children`);
+    if (['image', 'input', 'textarea', 'canvas'].includes(node.tag) && node.children.length) unsupported(`${node.tag} children`);
+    if (node.tag === 'canvas' && ++canvases > 64) fail('canvas count budget exceeded');
     // Native buttons cannot contain independent controls. Preflight the whole
     // evaluated graph before acquiring resources or creating a DOM candidate.
     if (buttonAncestor && (['button', 'input', 'textarea'].includes(node.tag) || attr(node, 'tabindex') != null)) unsupported(`interactive descendant of button ${buttonAncestor}`);
@@ -474,6 +493,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (textControls.has(node.tag)) { planned.textControl = domTextControlState(node); if (node.tag === 'input') planned.inputType = planned.textControl.type; }
       if (node.tag === 'button') planned.button = buttonState(node);
       if (node.tag === 'icon') planned.icon = iconState(node);
+      if (node.tag === 'canvas') planned.canvasIdentity = canvasIdentity(node, domAttributes);
       allElements.set(node.occurrenceId, planned);
       planned.children = await nodes(node.children); output.push(planned);
     }
@@ -589,6 +609,7 @@ export function planDomEvent(document, targetOccurrenceId, type, detail = {}, ta
 // Zero-specificity button defaults let authored WXSS and inline declarations
 // override every visual choice. Native type/disabled semantics stay separate.
 const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}wx-view,:where(wx-scroll-view),wx-component{display:block;}:where(wx-scroll-view[enable-flex]){display:flex;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
+:where(canvas){display:block;}:where(canvas[data-wc-disable-scroll]){touch-action:none;}
 :where(button[data-wc-tag="button"]){appearance:none;box-sizing:border-box;display:block;width:100%;min-height:46px;margin:0 auto;padding:0 14px;border:1px solid #ddd;border-radius:5px;background:#f8f8f8;color:#000;font:inherit;font-size:18px;line-height:2.5;text-align:center;cursor:pointer;}
 :where(button[data-wc-button-type="primary"]){background:#07c160;border-color:#07c160;color:#fff;}
 :where(button[data-wc-button-type="warn"]){background:#fa5151;border-color:#fa5151;color:#fff;}

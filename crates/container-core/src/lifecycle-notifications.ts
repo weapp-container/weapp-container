@@ -132,6 +132,7 @@ const __container_lifecycle_notifications = (function() {
         const name = entries[index][1]; lists[name].length = 0; generations[name] += 1;
       }
       __preview_dispose_fixtures();
+      __preview_events_dispose();
       __container_turn_scheduler.retire();
       __container_buffer_urls.retire();
       __container_routes.retire();

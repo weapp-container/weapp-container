@@ -82,6 +82,7 @@ mod route_transaction;
 mod selector_geometry;
 pub use async_host::{HostRequest, HOST_API_RESOURCE_MAX_BYTES};
 mod chrome;
+mod preview_builtin;
 mod preview_chrome;
 mod preview_wx;
 mod tab_bar;

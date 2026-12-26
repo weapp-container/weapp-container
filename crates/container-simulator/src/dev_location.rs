@@ -90,6 +90,23 @@ pub(super) fn location_result(
     Ok(result)
 }
 
+/// Coarsen at the provider boundary: precise coordinates and metadata
+/// must never enter a page callback or its bridge trace.
+pub(super) fn fuzzy_location_result(
+    payload: &Map<String, Value>,
+    location: &SharedLocation,
+) -> Result<Value, ProviderError> {
+    validate_get_location(payload)?;
+    let point = location
+        .lock()
+        .map_err(|_| ProviderError::invalid("development location is unavailable"))?;
+    let coarse = |value: f64| (value * 100.0).round() / 100.0;
+    Ok(
+        json!({"errMsg":"getFuzzyLocation:ok","latitude":coarse(point.latitude),
+        "longitude":coarse(point.longitude)}),
+    )
+}
+
 pub(super) fn location_update_result(
     name: &str,
     payload: &Map<String, Value>,

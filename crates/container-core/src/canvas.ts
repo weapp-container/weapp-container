@@ -18,7 +18,7 @@ function __container_canvas_context(canvasId, component) {
   const id = String(canvasId || "");
   return __container_canvas_context_impl(id, null, __container_owned_canvases.context(id, component));
 }
-function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNode) {
+function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNode, previewDraw) {
   if (__container_capability("wx.createCanvasContext") === "unsupported") {
     throw __container_error("wx.createCanvasContext", "unsupported");
   }
@@ -221,6 +221,10 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     return null;
   }
   api.drawImage = function(source) {
+    if (previewDraw) {
+      if (typeof source !== "string" || !source || ![3, 5, 9].includes(arguments.length)) invalid("drawImage requires an image path and 2, 4, or 8 coordinates");
+      return command("drawImage", arguments);
+    }
     const numeric = [];
     for (let index = 1; index < arguments.length; index += 1) numeric.push(Number(arguments[index]));
     const bitmap = bitmapSource(source);
@@ -495,9 +499,10 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
       }
       if (bitmaps.length) options.bitmaps = bitmaps;
       if (canvasSize) { options.width = canvasSize.width; options.height = canvasSize.height; }
-      if (typeof callback === "function") options.success = callback;
+      if (!previewDraw && typeof callback === "function") options.success = callback;
       const reset = state.nodeReset;
-      const result = owner ? __container_owned_canvases.draw(owner, options, callback, scheduleNode ? function(accepted) {
+      const result = previewDraw ? previewDraw(options, callback, bytes)
+        : owner ? __container_owned_canvases.draw(owner, options, callback, scheduleNode ? function(accepted) {
         state.nodePending = false;
         if (accepted && state.nodeReset === reset) state.bitmapReset = false;
         if (state.commands.length || state.nodeReset !== reset) schedule();

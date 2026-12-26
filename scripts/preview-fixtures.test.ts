@@ -47,9 +47,8 @@ function realm(fixtures) {
 const resolve = value => ({ resolve: value })
 const events = (...values) => ({ events: values.map((value, index) => ({ value, delayMs: index * 10 })) })
 
-test('only admitted methods, fresh JSON snapshots and key-filtered experiments', () => {
+test('only admitted methods are exposed, with explicit results and rejections', () => {
   const r = realm({
-    'wx.getExptInfoSync': resolve(JSON.parse('{"a":{"n":4},"b":2,"__proto__":{"p":3}}')),
     'wx.getBatteryInfoSync': { reject: 'unavailable' },
     'wx.isVKSupport': resolve(false),
   })
@@ -58,13 +57,6 @@ test('only admitted methods, fresh JSON snapshots and key-filtered experiments',
   assert.equal(r.run('typeof __preview_install_fixtures'), 'undefined')
   assert.equal(r.wx.isVKSupport('v2'), false)
   assert.throws(() => r.wx.getBatteryInfoSync(), /getBatteryInfoSync:fail unavailable/)
-  r.run('Object.prototype.toJSON = JSON.parse = JSON.stringify = () => { throw Error("poison") }')
-  const first = r.wx.getExptInfoSync(['a', '__proto__', 'constructor', 'toString'])
-  assert.deepEqual(Object.keys(first), ['a', '__proto__'])
-  assert.equal(first.p, undefined)
-  first.a.n = 99
-  assert.equal(r.wx.getExptInfoSync().a.n, 4)
-  assert.deepEqual(Object.keys(r.wx.getExptInfoSync([])), [])
 })
 
 test('Promise and callback modes use one result, report callback errors and still complete', async () => {

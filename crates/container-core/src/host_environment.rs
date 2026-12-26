@@ -57,6 +57,12 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_guest_source!("preview-chrome.js"),
         include_guest_source!("preview-fixtures.js"),
         include_guest_source!("preview-audio.js"),
+        include_guest_source!("preview-events.js"),
+        include_guest_source!("preview-local.js"),
+        include_guest_source!("preview-worker.js"),
+        include_guest_source!("preview-canvas.js"),
+        include_guest_source!("preview-cache.js"),
+        include_guest_source!("preview-devices.js"),
         include_guest_source!("preview-wx.js"),
         include_guest_source!("random-values.js"),
         include_guest_source!("buffer-url.js"),
@@ -83,7 +89,7 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_guest_source!("receiver-event-dispatch.js"),
         "\nconst __host_batch_call = ",
         include_guest_source!("engine-batch-call.js"),
-        ";\nreturn { batchCall: __host_batch_call, trackPromiseRejection: __container_unhandled_rejections.track, flushUnhandledRejections: __container_unhandled_rejections.flush, installHostEnvironment: __host_install_environment, captureReceiverIncarnations: __receiver_capture, createReceiverEventDispatcher: __receiver_event_dispatcher, bindEventChannel: __container_event_channels.bind, dispatchLifecycleNotification: __container_lifecycle_notifications.dispatch, dispatchRouteNotification: function(name,payload) { return name === 'before' ? __container_routes.before(payload) : name === 'after' ? __container_routes.after(payload) : false; } };\n})()",
+        ";\nreturn { batchCall: __preview_batch(__preview_events_batch(__host_batch_call)), trackPromiseRejection: __container_unhandled_rejections.track, flushUnhandledRejections: __container_unhandled_rejections.flush, installHostEnvironment: __host_install_environment, captureReceiverIncarnations: __receiver_capture, createReceiverEventDispatcher: __receiver_event_dispatcher, bindEventChannel: __container_event_channels.bind, dispatchLifecycleNotification: __container_lifecycle_notifications.dispatch, dispatchRouteNotification: function(name,payload) { return name === 'before' ? __container_routes.before(payload) : name === 'after' ? __preview_after_route(payload) : false; } };\n})()",
     ]
     .concat()
 }
@@ -124,6 +130,8 @@ function __receiver_retire(receiver) {
   if (entry) {
     entry.retired = true;
     __preview_dispose_fixtures(entry);
+    __preview_events_dispose(entry);
+    __preview_dispose_worker(entry);
     let write = entry.writeHead;
     while (write) { write.ownerAlive = false; if (!write.queued) { __receiver_write_bytes -= write.charge; __receiver_write_count--; } write = write.entryNext; }
     entry.writeHead = entry.writeTail = null;
