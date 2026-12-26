@@ -65,6 +65,14 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     await writeFile(join(project, 'assets/pixel.webp'), Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAQAAAA8Q87//8x8OMqL/AQA=', 'base64'))
     await writeFile(wxml, `${await readFile(wxml, 'utf8')}\n<image id="dom-resource" src="/assets/grid.png" style="width:16px;height:16px"/>\n<image id="dom-webp" webp="{{true}}" src="/assets/pixel.webp" style="width:16px;height:8px"/>\n<text id="dom-hot">DOM before update</text>\n`)
     const original = { wxml: await readFile(wxml, 'utf8'), wxss: await readFile(wxss, 'utf8'), script: await readFile(script, 'utf8'), appJson: await readFile(appJson, 'utf8') }
+    if (!modern) {
+      original.script = original.script.replace('onLoad(query) {', `onLoad(query) {
+    const supported = wx.canIUse('createSelectorQuery')
+    wx.createSelectorQuery().select('#dom-webp').boundingClientRect().exec(([rect]) => {
+      wx.setStorageSync('dom:startupQuery', { supported, width: rect?.width, height: rect?.height })
+    }).catch(error => wx.setStorageSync('dom:startupQuery', { supported, error: error.code }))`)
+      await writeFile(script, original.script)
+    }
     await cp(project, join(options.out, 'fixture'), { recursive: true })
     simulator = await startSimulator({ root, project, port: 0, engine: options.engine, renderer: 'webview', wvBin: options.wvBin,
       timeoutMs: options.timeoutMs, signal, launcher: { mode: 'simulator', command: options.binary } })
@@ -135,6 +143,11 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     const webp = await dom(page).locator('#dom-webp').evaluate(element => [element.naturalWidth, element.naturalHeight])
     assert.deepEqual(webp, [2, 1])
     report.checks.webp = webp
+    if (!modern) {
+      const startupQuery = await waitFor(() => api('wx.getStorageSync', { key: 'dom:startupQuery' }), 'onLoad selector query on the first presented DOM')
+      report.checks.startupQuery = startupQuery
+      assert.deepEqual(startupQuery, { supported: true, width: 16, height: 8 })
+    }
     const expected = modern ? 'Update: 2' : '点击次数：1', countSelector = modern ? '#increment' : '#count'
     await dom(page).locator('#increment').click()
     await waitFor(async () => (await dom(page).locator(countSelector).textContent()) === expected, 'click setData')

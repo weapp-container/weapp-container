@@ -38,7 +38,7 @@ export function createDomResourceResolver({ fetch: fetchResource = globalThis.fe
  * document. One operation is in flight and one latest job may wait behind it.
  */
 export class RemoteDomSurface {
-  constructor(container, { fetch: fetchRemote = globalThis.fetch.bind(globalThis), clientId = globalThis.crypto?.randomUUID?.() ?? `preview-${Date.now()}-${Math.random().toString(36).slice(2)}`, createPresenter = (element, options) => new DomViewPresenter(element, options), onDiagnostic, onState, onMetrics, clock = defaultClock, setInterval: startInterval = globalThis.setInterval.bind(globalThis), clearInterval: stopInterval = globalThis.clearInterval.bind(globalThis), resolveResource, previewTimeoutMs = 10000 } = {}) {
+  constructor(container, { fetch: fetchRemote = globalThis.fetch.bind(globalThis), clientId = globalThis.crypto?.randomUUID?.() ?? `preview-${Date.now()}-${Math.random().toString(36).slice(2)}`, createPresenter = (element, options) => new DomViewPresenter(element, options), onDiagnostic, onState, onMetrics, clock = defaultClock, setInterval: startInterval = globalThis.setInterval.bind(globalThis), clearInterval: stopInterval = globalThis.clearInterval.bind(globalThis), resolveResource, previewTimeoutMs = 10000, sessionQueries = false } = {}) {
     if (!Number.isFinite(previewTimeoutMs) || previewTimeoutMs <= 0 || previewTimeoutMs > 60000) throw failure('ERR_PROTOCOL_VERSION', 'invalid preview control timeout')
     this.previewTimeoutMs = previewTimeoutMs; this.disposePromise = null
     this.container = container; this.fetch = fetchRemote; this.clientId = clientId; this.onDiagnostic = onDiagnostic; this.onState = onState; this.onMetrics = onMetrics; this.clock = clock; this.stopInterval = stopInterval
@@ -53,7 +53,8 @@ export class RemoteDomSurface {
     }, onDiagnostic: value => this.report(value), onBatch: batch => this.receiveQueryBatch(batch) })
     const request = this.transport.request.bind(this.transport)
     this.transport.request = async (...args) => { const start = clock(); try { return await request(...args) } finally { if (this.timings) this.timings.bridgeMs += clock() - start } }
-    this.client = new DomSessionClient({ presenter: this.presenter, transport: this.transport, queryScope: 'presentation',
+    // A second enable would retire the session's outstanding startup queries.
+    this.client = new DomSessionClient({ presenter: this.presenter, transport: this.transport, queryScope: sessionQueries ? undefined : 'presentation',
       inputGate: () => this.isOwner,
       onDiagnostic: value => this.report(value), onState: value => this.emit({ ...value, owner: this.isOwner }) })
     this.presenter.onGeometry = async batch => {

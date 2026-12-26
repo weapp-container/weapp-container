@@ -423,7 +423,7 @@ impl Simulator {
             // app modules or lifecycle hooks while validating a style/template
             // update would duplicate initialization effects in a throwaway
             // instance, even though the live AppService remains unchanged.
-            next.run()?;
+            next.run_dev()?;
             if previously_active {
                 if raster_policy == RasterPresentationPolicy::ExplicitDev {
                     self.retire_dev_preview("session-restarted")?;
@@ -708,6 +708,21 @@ impl Simulator {
 
     pub fn blob(&self, pointer: &str) -> Option<&[u8]> {
         self.blobs.get(pointer).map(Vec::as_slice)
+    }
+
+    /// The development Web surface owns a query recipient for the whole session.
+    /// Queue startup queries until the first ACK instead of measuring stale pixels.
+    pub(crate) fn run_dev(&mut self) -> Result<SimulatorReport, SimulatorError> {
+        if self.config.browser_view_enabled
+            && self.config.renderer_override != Some(RendererProfile::Skia)
+            && !self.manifest.is_game()
+        {
+            self.dispatch_startup(
+                op::VIEW_QUERY_ENABLE,
+                json!({"version":"1.0","scope":"session"}),
+            )?;
+        }
+        self.run()
     }
 
     /// Execute the deterministic startup path used by the app embedding

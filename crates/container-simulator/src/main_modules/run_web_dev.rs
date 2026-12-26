@@ -268,7 +268,9 @@ fn apply_web_preview_requests(
     for request in handle.take_preview_requests() {
         let result = (|| -> Result<(), String> {
             let transfer = handle.preview_transfer_required(&request)?;
-            if transfer {
+            // An initial bind needs a fresh epoch but has no outgoing owner.
+            // Retiring the runtime here would cancel queries queued by onLoad.
+            if transfer && handle.has_preview_owner()? {
                 if let Some(simulator) = supervisor.simulator_mut() {
                     let batch = simulator
                         .retire_browser_preview("preview-owner-changed")

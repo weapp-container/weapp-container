@@ -48,7 +48,6 @@ const GAME_CAPABILITIES = Object.freeze([
   'wx.onKeyboardHeightChange', 'wx.offKeyboardHeightChange',
   'wx.onKeyDown', 'wx.offKeyDown',
   'wx.onKeyUp', 'wx.offKeyUp',
-  'wx.onWindowResize', 'wx.offWindowResize',
   'requestAnimationFrame', 'cancelAnimationFrame',
 ]);
 
@@ -68,13 +67,14 @@ const PRESENTER_REQUIRED_CAPABILITIES = new Set([
  * wx.canIUse. Values are intentionally conservative until a host conformance
  * test promotes an API from partial to full.
  */
-export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = Object.freeze({
+const SHARED_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = Object.freeze({
   'wx.canIUse': 'full',
   'wx.getSystemInfoSync': 'partial',
   'wx.getSystemInfo': 'partial',
   'wx.getAppBaseInfo': 'partial',
   'wx.getDeviceInfo': 'partial',
   'wx.getWindowInfo': 'partial',
+  'wx.onWindowResize': 'partial', 'wx.offWindowResize': 'partial',
   'wx.getSystemSetting': 'partial',
   'wx.getMenuButtonBoundingClientRect': 'partial',
   // Account metadata is a complete portable provider snapshot. Native host
@@ -228,6 +228,28 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
   'wx.hideHomeButton': 'partial',
   'wx.pageScrollTo': 'partial',
   'wx.setNavigationBarColor': 'partial',
+});
+
+// AppService additions are not implicit grants to schema-v4 games.
+export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = Object.freeze({
+  ...SHARED_CAPABILITIES,
+  'wx.getSystemInfoAsync': 'partial',
+  'wx.arrayBufferToBase64': 'partial', 'wx.base64ToArrayBuffer': 'partial',
+  'wx.batchSetStorage': 'partial', 'wx.batchSetStorageSync': 'partial',
+  'wx.createBufferURL': 'partial', 'wx.revokeBufferURL': 'partial',
+  'wx.requestIdleCallback': 'partial', 'wx.cancelIdleCallback': 'partial',
+  'wx.offAppShow': 'partial', 'wx.offAppHide': 'partial',
+  'wx.offPageNotFound': 'partial',
+  'wx.onBeforePageUnload': 'partial', 'wx.offBeforePageUnload': 'partial',
+  'wx.onAfterPageUnload': 'partial', 'wx.offAfterPageUnload': 'partial',
+  'wx.onUnhandledRejection': 'partial', 'wx.offUnhandledRejection': 'partial',
+  'wx.getPerformance': 'partial',
+  'object:Performance.getEntries': 'partial', 'object:EntryList.getEntries': 'partial',
+  'object:Performance.getEntriesByName': 'partial', 'object:EntryList.getEntriesByName': 'partial',
+  'object:Performance.getEntriesByType': 'partial', 'object:EntryList.getEntriesByType': 'partial',
+  'wx.getLogManager': 'partial',
+  'object:LogManager.debug': 'partial', 'object:LogManager.info': 'partial',
+  'object:LogManager.log': 'partial', 'object:LogManager.warn': 'partial',
 });
 
 const DEFAULT_PERMISSIONS: Readonly<Record<string, string>> = Object.freeze({
@@ -787,8 +809,9 @@ function classifyFiles(files: string[], gameMode = false) {
   return { modules, viewScripts, templates, styles, assets };
 }
 
-function applyCapabilities(overrides?: CapabilityOverrides): Record<string, CapabilityStatus> {
-  const values: Record<string, CapabilityStatus> = { ...DEFAULT_CAPABILITIES };
+function applyCapabilities(overrides?: CapabilityOverrides, gameMode = false): Record<string, CapabilityStatus> {
+  const values: Record<string, CapabilityStatus> = { ...(gameMode ? SHARED_CAPABILITIES : DEFAULT_CAPABILITIES) };
+  if (gameMode) for (const name of GAME_CAPABILITIES) values[name] = 'partial';
   if (!overrides) return values;
   const records = overrides.capabilities && typeof overrides.capabilities === 'object' && !Array.isArray(overrides.capabilities)
     ? overrides.capabilities : overrides;
@@ -803,8 +826,11 @@ function applyCapabilities(overrides?: CapabilityOverrides): Record<string, Capa
   return values;
 }
 
-export function capabilityMatrix(capabilities: CapabilityOverrides = DEFAULT_CAPABILITIES) {
-  const map = applyCapabilities(capabilities);
+export function capabilityMatrix(capabilities?: CapabilityOverrides) {
+  return matrixFor(applyCapabilities(capabilities));
+}
+
+function matrixFor(map: Record<string, CapabilityStatus>) {
   // Coverage overrides describe the evidence behind an aggregate `full`
   // status. If a caller explicitly lowers a capability, its host/engine
   // records must lower with it rather than retaining the default evidence.
@@ -1098,16 +1124,7 @@ export async function buildManifest(inputRoot: string, options: PackOptions = {}
   }
   let capabilities;
   try {
-    capabilities = applyCapabilities(options.capabilities);
-    if (gameMode) {
-      const source = options.capabilities as Record<string, unknown> | undefined;
-      const overrides = source?.capabilities && typeof source.capabilities === 'object'
-        && !Array.isArray(source.capabilities)
-        ? source.capabilities : source;
-      for (const name of GAME_CAPABILITIES) {
-        if (!overrides || !Object.hasOwn(overrides, name)) capabilities[name] = 'partial';
-      }
-    }
+    capabilities = applyCapabilities(options.capabilities, gameMode);
   } catch (caught) { const error = errorInfo(caught);
     diagnostics.push(diagnostic('error', 'ERR_INVALID_CAPABILITY', error.message));
     return { manifest: null, blobs, diagnostics, appJsonSource };
@@ -1167,7 +1184,7 @@ export async function writePack(result: BuildResult, outputRoot: string, _option
     writes.push(fs.writeFile(target, bytes));
   }
   writes.push(fs.writeFile(path.join(output, 'manifest.json'), `${canonicalize(result.manifest)}\n`, 'utf8'));
-  const matrix = capabilityMatrix(result.manifest.capabilities);
+  const matrix = matrixFor(applyCapabilities(result.manifest.capabilities, result.manifest.schemaVersion === GAME_MANIFEST_SCHEMA_VERSION));
   writes.push(fs.writeFile(path.join(output, 'capability-matrix.json'), `${canonicalize(matrix)}\n`, 'utf8'));
   const report = { schemaVersion: 1, diagnostics: result.diagnostics };
   writes.push(fs.writeFile(path.join(output, 'diagnostics.json'), `${canonicalize(report)}\n`, 'utf8'));
