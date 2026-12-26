@@ -45,7 +45,10 @@ Each submission builds a hidden candidate and waits for its images, fonts and
 browser layout. It publishes one geometry batch and a correlated receipt only
 after preparation succeeds. Failure, cancellation and stale revisions preserve
 the accepted surface. Compatible input values, focus/selection and scroll state
-are restored across successful replacement. `measure()` returns updated browser
+are restored across successful replacement. A standalone `submit()` resize with
+a new `configGeneration` retains matching editors on the same page, not the
+previous viewport or canvas. An explicit `presentationKey` changing the surface
+generation starts a new owner and never transfers local edits. `measure()` returns updated browser
 geometry after native scrolling. Call `dispose()` to release the owned iframe,
 listeners and resource leases.
 

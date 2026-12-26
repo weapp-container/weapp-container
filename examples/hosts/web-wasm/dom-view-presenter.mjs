@@ -91,7 +91,10 @@ export class DomViewPresenter {
     return entry.releasePromise;
   }
   surface(entry, visible, interactive = false) { if (entry) { entry.inputEnabled = interactive; entry.candidate?.setInteractive?.(interactive); entry.candidate?.setVisible?.(visible); } }
-  async prepare(document, { viewport, presentationKey, signal, isCurrent = () => true, resumePreviousOnAbort = true, releaseMode = 'legacy', animation, bindAnimation } = {}) {
+  prepare(document, options) {
+    return this.#prepare(document, options, false);
+  }
+  async #prepare(document, { viewport, presentationKey, signal, isCurrent = () => true, resumePreviousOnAbort = true, releaseMode = 'legacy', animation, bindAnimation } = {}, localConfig) {
     if (this.disposed) throw cancelled();
     if (this.sample) throw cancelled();
     animation = copyAnimationRequest(animation);
@@ -120,8 +123,19 @@ export class DomViewPresenter {
       entry.externalAbort = () => { try { this.abort(handle); } catch (failure) { cleanupFailure(entry, failure); } }; signal?.addEventListener('abort', entry.externalAbort, { once: true });
       entry.timeout = setTimeout(entry.externalAbort, this.timeoutMs);
       if (signal?.aborted) { this.abort(handle); throw cancelled(); }
-      const previousState = accepted?.sessionId === key.sessionId && accepted.pageId === key.pageId
-        && accepted.surfaceGeneration === key.surfaceGeneration ? acceptedEntry.candidate.snapshot() : undefined;
+      let previousState;
+      if (accepted?.sessionId === key.sessionId && accepted.pageId === key.pageId) {
+        if (accepted.surfaceGeneration === key.surfaceGeneration) previousState = acceptedEntry.candidate.snapshot();
+        else if (localConfig && acceptedEntry.inputEnabled && acceptedEntry.releaseMode === 'legacy'
+            && acceptedEntry.plan.document.routePath === document.routePath) {
+          // Standalone submit uses configGeneration for resize correlation.
+          // An explicit runtime surface key still denotes a new owner.
+          const old = acceptedEntry.preparation.viewport;
+          if (old.width !== viewport?.width || old.height !== viewport?.height) {
+            previousState = acceptedEntry.candidate.snapshot({ editorsOnly: true });
+          }
+        }
+      }
       this.surface(this.currentEntry, true, false);
       const creating = acquisition(entry, this.createCandidate(viewport, controller.signal), candidate => {
         if (entry.candidate !== candidate) disposeOwned(entry, candidate);
@@ -384,7 +398,7 @@ export class DomViewPresenter {
   async submit(document, { viewport, frameId = document?.revision, configGeneration = 0, presentationKey, ...options } = {}) {
     if (!integer(frameId) || !integer(configGeneration)) fail('invalid presentation correlation');
     const key = presentationKey ?? { sessionId: document?.sessionId, pageId: String(document?.pageId), documentRevision: String(document?.revision), presentationRevision: String(frameId), surfaceGeneration: String(configGeneration), profile: document?.profile };
-    const candidate = await this.prepare(document, { ...options, viewport, presentationKey: key });
+    const candidate = await this.#prepare(document, { ...options, viewport, presentationKey: key }, presentationKey == null);
     try {
       const receipt = this.commit(candidate, { version: '1.0', key, epoch: candidate.preparation.epoch, permitId: `standalone-${this.serial}` });
       this.confirm(receipt);

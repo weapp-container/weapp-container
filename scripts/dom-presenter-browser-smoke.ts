@@ -166,22 +166,26 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
     assert.equal(await page.evaluate(() => window.presenter.measure().revision), 2)
     report.cases.push({ id: 'state-retention-and-failed-candidate', status: 'passed', receipt: second })
 
-    const resized = await page.evaluate(fixture => window.presenter.submit(fixture, { viewport: { width: 750, height: 667 }, frameId: 3, configGeneration: 1 }), fixture)
-    assert.equal(resized.geometry.find(entry => entry.occurrenceId === 'inside').width, 80)
-    assert.equal(resized.geometry.find(entry => entry.occurrenceId === 'root').width, 600)
-    report.cases.push({ id: 'logical-resize-native-relayout', status: 'passed', receipt: resized })
-
     const events = () => page.evaluate(() => window.batches.flatMap(batch => batch.events))
     const inputControl = frame.locator('[data-wc-id="input"]')
     await inputControl.focus()
     await inputControl.evaluate(element => element.setSelectionRange(2, 5, 'backward'))
-    // Two RAFs let native focus and its original geometry/event lane settle.
+    // Let native focus and its original geometry/event lane settle before resize.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const focusCount = (await events()).filter(event => event.type === 'focus' && event.targetOccurrenceId === 'input').length
+    const editState = () => inputControl.evaluate(element => ({ value: element.value, start: element.selectionStart, end: element.selectionEnd, direction: element.selectionDirection, focused: element.ownerDocument.activeElement === element }))
+    const expectedEdit = { value: 'edited', start: 2, end: 5, direction: 'backward', focused: true }
+    const resized = await page.evaluate(fixture => window.presenter.submit(fixture, { viewport: { width: 750, height: 667 }, frameId: 3, configGeneration: 1 }), fixture)
+    assert.equal(resized.geometry.find(entry => entry.occurrenceId === 'inside').width, 80)
+    assert.equal(resized.geometry.find(entry => entry.occurrenceId === 'root').width, 600)
+    assert.deepEqual(await editState(), expectedEdit)
+    assert.equal(await frame.locator('[data-wc-id="silent-input"]').inputValue(), 'native-only')
+    report.cases.push({ id: 'logical-resize-native-relayout', status: 'passed', receipt: resized })
+
     fixture.revision = 3
     await page.evaluate(fixture => window.presenter.submit(fixture, { viewport: { width: 750, height: 667 }, frameId: 4, configGeneration: 1 }), fixture)
-    const retainedEdit = await inputControl.evaluate(element => ({ value: element.value, start: element.selectionStart, end: element.selectionEnd, direction: element.selectionDirection, focused: element.ownerDocument.activeElement === element }))
-    assert.deepEqual(retainedEdit, { value: 'edited', start: 2, end: 5, direction: 'backward', focused: true })
+    const retainedEdit = await editState()
+    assert.deepEqual(retainedEdit, expectedEdit)
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     assert.equal((await events()).filter(event => event.type === 'focus' && event.targetOccurrenceId === 'input').length, focusCount)
     report.cases.push({ id: 'native-selection-direction-and-focus-restoration-without-business-feedback', status: 'passed', retainedEdit, focusCount })

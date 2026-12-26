@@ -277,16 +277,19 @@ export async function createBrowserCandidate(container, viewport, signal) {
       await aborted(document.fonts.ready, population.signal);
       await nextFrame();
     },
-    snapshot() {
+    snapshot({ editorsOnly = false } = {}) {
       const state = new Map();
-      state.properties = plan.properties;
-      const scroller = document.scrollingElement;
-      if (scroller) state.set(viewportScroll, { scrollTop: scroller.scrollTop, scrollLeft: scroller.scrollLeft });
+      if (!editorsOnly) {
+        state.properties = plan.properties;
+        const scroller = document.scrollingElement;
+        if (scroller) state.set(viewportScroll, { scrollTop: scroller.scrollTop, scrollLeft: scroller.scrollLeft });
+      }
       for (const [id, node] of elements) if (node.nodeType === 1) {
-        const input = ['INPUT', 'TEXTAREA'].includes(node.tagName) ? node : null;
+        const planned = plan.allElements.get(id), control = planned.textControl;
+        if (editorsOnly && !control) continue;
+        const input = control ? node : null;
         const focusable = input ?? (node.tagName === 'BUTTON' ? node : null);
-        const planned = plan.allElements.get(id), control = planned?.textControl;
-        state.set(id, { source: node, owner: planned.ownership,
+        state.set(id, { source: editorsOnly ? undefined : node, owner: planned.ownership,
           scrollTop: node.scrollTop, scrollLeft: node.scrollLeft, value: input?.value, sourceValue: control?.value, controlIdentity: control?.identity,
           ...(planned?.canvasIdentity ? { canvas: node, canvasIdentity: planned.canvasIdentity } : {}),
           focus: focusable !== null && document.activeElement === focusable, selectionStart: input?.selectionStart, selectionEnd: input?.selectionEnd, selectionDirection: input?.selectionDirection });
@@ -305,7 +308,10 @@ export async function createBrowserCandidate(container, viewport, signal) {
       transitions = transitionStarts(elements, plan, state, window);
       let canvasPixels = 0;
       for (const [id, element] of elements) if (element.nodeType === 1) {
-        const node = plan.allElements.get(id), old = state?.get(id);
+        const node = plan.allElements.get(id), previous = state?.get(id);
+        // A new button or scroller can reuse a former editor's occurrence.
+        // Do not carry focus or scroll offsets across a control identity change.
+        const old = previous?.controlIdentity === node.textControl?.identity ? previous : undefined;
         if (node.canvasIdentity) {
           // A legacy WXML canvas with no intrinsic size paints in layout pixels.
           // clientWidth/Height ignore CSS transforms, unlike its bounding box.
@@ -334,9 +340,8 @@ export async function createBrowserCandidate(container, viewport, signal) {
         } else if (element.tagName === 'BUTTON' && old?.focus && !element.disabled) candidate.focus = { element };
         // Restore content before offsets: the browser clamps scroll against
         // the current value. A reused occurrence is not an editing identity.
-        const scroll = node.textControl && old?.controlIdentity !== node.textControl.identity ? undefined : old;
         for (const [attribute, property] of [['scroll-top', 'scrollTop'], ['scroll-left', 'scrollLeft']]) {
-          const value = node.tag === 'scroll-view' ? attr(node, attribute) : undefined, offset = value == null ? scroll?.[property] ?? 0 : Number(value);
+          const value = node.tag === 'scroll-view' ? attr(node, attribute) : undefined, offset = value == null ? old?.[property] ?? 0 : Number(value);
           if (!Number.isFinite(offset)) fail('invalid scroll offset'); element[property] = offset;
         }
       }

@@ -1330,6 +1330,51 @@ async function submitOwnedButton(owned, presenter, value) {
   return submitting
 }
 
+test('standalone resize preserves only compatible editors, not surface resources or another owner’s text', async t => {
+  const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container)
+  t.after(() => presenter.disposeAsync())
+  const submit = async (value, configGeneration, width, explicit = false) => {
+    const next = presenter.submit(value, { viewport: { ...viewport, width }, configGeneration,
+      presentationKey: explicit ? key(value, String(value.revision), String(configGeneration)) : undefined })
+    await untilOwned(() => owned.requested.size === 1)
+    const [id, callback] = [...owned.requested][0]
+    owned.requested.delete(id); callback()
+    await next
+    return owned.browserDocument.body.children.at(-1).children
+  }
+  const page = (revision, source = 'initial', scope = 'a') => document([
+    element('edit', 'textarea', { typedAttrs: { value: source }, ownership: owner(scope) }),
+    element('list', 'scroll-view'),
+  ], revision)
+  const [editor, list] = await submit(page(1), 0, 375)
+  editor.value = 'local draft'; editor.scrollTop = 21; editor.focus(); list.scrollTop = 42
+  const [resized, newList] = await submit(page(2), 1, 550)
+  assert.equal(resized.value, 'local draft')
+  assert.equal(resized.scrollTop, 21)
+  assert.equal(owned.browserDocument.activeElement, resized)
+  assert.equal(newList.scrollTop, 0)
+  const [controlled] = await submit(page(3, 'replacement'), 2, 375)
+  assert.equal(controlled.value, 'replacement')
+  controlled.value = 'private'
+  const [changed] = await submit(page(4, 'replacement', 'b'), 3, 500)
+  assert.equal(changed.value, 'replacement')
+  assert.notEqual(owned.browserDocument.activeElement, changed)
+  changed.value = 'private'
+  const [retired] = await submit(page(5, 'replacement', 'b'), 4, 375, true)
+  assert.equal(retired.value, 'replacement')
+  retired.value = 'another draft'
+  const [otherPage] = await submit({ ...page(6, 'replacement', 'b'), pageId: 2 }, 5, 600)
+  assert.equal(otherPage.value, 'replacement')
+  otherPage.value = 'suspended draft'
+  presenter.suspendInput()
+  const [resumed] = await submit({ ...page(7, 'replacement', 'b'), pageId: 2 }, 6, 375)
+  assert.equal(resumed.value, 'replacement')
+  resumed.scrollTop = 12; resumed.focus()
+  const [button] = await submit({ ...document([element('edit', 'button')], 8), pageId: 2 }, 7, 500)
+  assert.notEqual(owned.browserDocument.activeElement, button)
+  assert.equal(button.scrollTop, 0)
+})
+
 test('iframe viewport offsets survive a page redraw but not a new surface owner', async t => {
   const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container)
   t.after(() => presenter.disposeAsync())
