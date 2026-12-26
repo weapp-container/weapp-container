@@ -2313,3 +2313,68 @@ fn live_operations_require_negotiation_and_old_lifetime_requests_cannot_be_relab
         assert!(!session.is_browser_view_presented());
     }
 }
+
+#[test]
+fn browser_button_open_type_share_invokes_page_on_share_app_message_and_rejects_disabled() {
+    fn find_by_id(nodes: &[container_ir::ViewNode], id: &str) -> String {
+        let mut pending: Vec<_> = nodes.iter().collect();
+        while let Some(node) = pending.pop() {
+            if let container_ir::ViewNode::Element {
+                attrs, children, ..
+            } = node
+            {
+                if attrs.get("id").map(String::as_str) == Some(id) {
+                    return node.occurrence_id().into();
+                }
+                pending.extend(children);
+            }
+        }
+        panic!("missing element id {id}");
+    }
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_sources(
+            engine,
+            false,
+            false,
+            "<view><button id=\"shareBtn\" open-type=\"share\" data-bouquet=\"rose\">Share</button><button id=\"disabledShare\" open-type=\"share\" disabled=\"true\">Disabled</button></view>",
+            "App({});",
+            "let shared = null; exports.inspect = () => shared; Page({data:{},onShareAppMessage(res){shared = res; return {title:'Flower Gift',path:'/pages/receive/index?b=rose'};}});",
+        );
+        let submission = session
+            .prepare_browser_view(&render, 0)
+            .expect("prepare share page");
+        let geom = geometry(&submission);
+        let permit = session
+            .prepare_browser_commit(geom)
+            .expect("admit geometry");
+        session
+            .acknowledge_browser_presentation(&permit)
+            .expect("ack presentation");
+        let share_id = find_by_id(&submission.document.nodes, "shareBtn");
+        let disabled_id = find_by_id(&submission.document.nodes, "disabledShare");
+
+        let _batch = session
+            .dispatch_browser_events(json!({
+                "version": "1.0",
+                "key": submission.key,
+                "epoch": "0",
+                "events": [{"type":"tap","targetOccurrenceId":share_id,"detail":{"x":10,"y":10},"timeStamp":100}]
+            }))
+            .expect("share tap batch");
+        assert_eq!(
+            inspect(&mut session),
+            json!({"from":"button","target":{"id":"shareBtn","dataset":{"bouquet":"rose"}}})
+        );
+
+        // Disabled share button must be rejected.
+        let err = session
+            .dispatch_browser_events(json!({
+                "version": "1.0",
+                "key": submission.key,
+                "epoch": "0",
+                "events": [{"type":"tap","targetOccurrenceId":disabled_id,"detail":{"x":10,"y":10},"timeStamp":101}]
+            }))
+            .expect_err("disabled button tap must fail");
+        assert!(err.to_string().contains("disabled button"));
+    }
+}

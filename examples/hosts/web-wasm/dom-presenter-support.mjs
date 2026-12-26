@@ -20,8 +20,8 @@ const freeze = value => { if (value && typeof value === 'object') { for (const c
 const canonical = value => nonempty(value) && !/[\\#?:\x00-\x1f\x7f-\x9f]/.test(value)
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 const textControls = new Set(['input', 'textarea']);
-const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon']);
-const domTag = tag => tag === 'image' ? 'img' : ['input', 'textarea', 'button'].includes(tag) ? tag : builtins.has(tag) || tag === 'page' ? `wx-${tag}` : 'wx-component';
+const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'canvas', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon']);
+const domTag = tag => tag === 'image' ? 'img' : ['input', 'textarea', 'button', 'canvas'].includes(tag) ? tag : builtins.has(tag) || tag === 'page' ? `wx-${tag}` : 'wx-component';
 const supportedEvents = new Set(['tap', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'scroll', 'input', 'change', 'focus', 'blur', 'confirm', 'getphonenumber', 'initdone', 'error', 'stop', 'scancode', 'play', 'pause', 'ended', 'timeupdate', 'fullscreenchange', 'waiting', 'loadedmetadata', 'progress']);
 const touchEvents = new Set(['touchstart', 'touchmove', 'touchend', 'touchcancel']);
 const buttonInteractions = new Set(['tap', ...touchEvents, 'confirm']);
@@ -32,8 +32,10 @@ const editAttributes = ['value', 'placeholder', 'disabled', 'maxlength', 'focus'
 // These exact WXML controls remain source metadata, never browser attributes.
 const evaluatedStructuralAttributes = new Set(['wx:if', 'wx:elif', 'wx:else', 'wx:for', 'wx:for-item', 'wx:for-index', 'wx:key']);
 const nativeAttributes = new Map([['text', ['selectable']], ['image', ['mode']], ['scroll-view', ['scroll-x', 'scroll-y']], ['input', ['value', 'placeholder', 'disabled', 'maxlength']], ['textarea', ['value', 'placeholder', 'disabled', 'maxlength']], ['button', ['size', 'plain', 'loading']]]);
-const tagAttributes = new Map([['text', ['selectable']], ['image', ['src', 'mode', 'alt']], ['scroll-view', ['scroll-x', 'scroll-y', 'scroll-top', 'scroll-left']], ['input', [...editAttributes, 'type', 'password']], ['textarea', editAttributes], ['button', ['type', 'size', 'plain', 'disabled', 'loading']]]);
+const hoverAttributes = ['hover-class', 'hover-stop-propagation', 'hover-start-time', 'hover-stay-time'];
+const tagAttributes = new Map([['view', hoverAttributes], ['text', ['selectable']], ['image', ['src', 'mode', 'alt']], ['scroll-view', ['scroll-x', 'scroll-y', 'scroll-top', 'scroll-left', 'enable-flex']], ['input', [...editAttributes, 'type', 'password']], ['textarea', editAttributes], ['button', ['type', 'size', 'plain', 'disabled', 'loading', ...hoverAttributes]]]);
 tagAttributes.get('button').push('open-type', 'phone-number-no-quota-toast', 'lang');
+tagAttributes.set('canvas', ['type', 'canvas-id', 'disable-scroll']);
 tagAttributes.set('checkbox', ['value', 'disabled', 'checked', 'color']);
 tagAttributes.set('checkbox-group', []);
 tagAttributes.set('label', ['for']);
@@ -90,8 +92,28 @@ export function declaresCheckboxToggle(tables, occurrenceId) {
   }
   return false;
 }
+function hoverState(node) {
+  const raw = attr(node, 'hover-class');
+  const stopPropagation = truth(attr(node, 'hover-stop-propagation'));
+  const timing = (name, fallback) => {
+    const value = attr(node, name);
+    if (value == null || value === '') return fallback;
+    const number = Number(scalar(value, `${node.tag} ${name}`));
+    if (!Number.isFinite(number) || number < 0 || number > 60000) fail(`invalid ${node.tag} ${name}`);
+    return number;
+  };
+  const startTime = timing('hover-start-time', node.tag === 'button' ? 20 : 50);
+  const stayTime = timing('hover-stay-time', node.tag === 'button' ? 70 : 400);
+  if (raw == null) return null;
+  const text = scalar(raw, `${node.tag} hover-class`).trim();
+  if (!text || text === 'none') return null;
+  const classes = text.split(/\s+/).filter(Boolean);
+  if (!classes.length || classes.some(name => !/^[a-zA-Z_-][\w-]*$/.test(name))) fail(`invalid ${node.tag} hover-class`);
+  return { classes, stopPropagation, startTime, stayTime };
+}
 function buttonState(node) {
-  if (attr(node, 'open-type') != null && attr(node, 'open-type') !== 'getPhoneNumber') unsupported(`button open-type ${attr(node, 'open-type')}`);
+  const openType = attr(node, 'open-type');
+  if (openType != null && !['getPhoneNumber', 'share'].includes(openType)) unsupported(`button open-type ${openType}`);
   const type = scalar(attr(node, 'type') ?? 'default', 'button type');
   const size = scalar(attr(node, 'size') ?? 'default', 'button size');
   if (!['default', 'primary', 'warn'].includes(type)) unsupported(`button type ${type}`);
@@ -344,7 +366,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
     const output = [];
     for (const declaration of entries) {
       if (!record(declaration) || !/^(?:--[\w-]+|-?[a-z][a-z0-9-]*)$/i.test(declaration.property) || typeof declaration.value !== 'string' || typeof declaration.important !== 'boolean') fail('invalid WXSS declaration');
-      if (/^(?:animation|transition)(?:-|$)|^(?:behavior|-moz-binding)$/i.test(declaration.property)) unsupported(`CSS ${declaration.property}`);
+      if (/^(?:behavior|-moz-binding)$/i.test(declaration.property)) unsupported(`CSS ${declaration.property}`);
       const value = await cssValue(declaration.value, viewport, resourceUrl, owner);
       if (!supports(declaration.property, value)) unsupported(`CSS ${declaration.property}: ${value}`);
       output.push(`${declaration.property}:${value}${declaration.important ? '!important' : ''};`);
@@ -414,6 +436,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
           ...(node.tag === 'video' && src ? { resolvedSrc: await resourceUrl(node.ownership.documentId, scalar(src,'src'), true) } : {}) };
       }
       if (textControls.has(node.tag)) { planned.textControl = domTextControlState(node); if (node.tag === 'input') planned.inputType = planned.textControl.type; }
+      if (node.tag === 'view' || node.tag === 'button') { const hover = hoverState(node); if (hover) planned.hover = hover; }
       if (node.tag === 'button') planned.button = buttonState(node);
       if (node.tag === 'icon') planned.icon = iconState(node);
       allElements.set(node.occurrenceId, planned);
@@ -447,6 +470,22 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
             importsOpen = false;
             if (rule.declarations.length || rule.selectors.length) fail('invalid conditional WXSS group');
             output += `@${kind} ${await cssValue(argument, viewport, resourceUrl, owner)}{${await rules(rule.nested, depth + 1)}}`;
+          } else if (['keyframes', '-webkit-keyframes'].includes(kind)) {
+            importsOpen = false;
+            if (rule.declarations.length || rule.selectors.length) fail('invalid @keyframes rule');
+            const name = argument.trim();
+            if (!/^[a-zA-Z_-][\w-]*$/.test(name)) unsupported(`WXSS @${kind} ${argument}`);
+            let frames = '';
+            for (const frame of rule.nested) {
+              if (!record(frame) || frame.atRule != null || !Array.isArray(frame.selectors) || !frame.selectors.length || !Array.isArray(frame.declarations) || !Array.isArray(frame.nested) || frame.nested.length) fail('invalid @keyframes stop');
+              const stops = frame.selectors.map(stop => {
+                const normalized = typeof stop === 'string' ? stop.trim() : '';
+                if (!/^(?:from|to|\d+(?:\.\d+)?%)$/i.test(normalized)) unsupported(`WXSS @${kind} stop ${stop}`);
+                return normalized;
+              }).join(',');
+              frames += `${stops}{${await declarations(frame.declarations, owner)}}`;
+            }
+            output += `@${kind} ${name}{${frames}}`;
           } else unsupported(`WXSS @${kind}`);
         } else {
           importsOpen = false;
@@ -519,7 +558,7 @@ export function planDomEvent(document, targetOccurrenceId, type, detail = {}, ta
 
 // Zero-specificity button defaults let authored WXSS and inline declarations
 // override every visual choice. Native type/disabled semantics stay separate.
-const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}wx-view,wx-scroll-view,wx-component{display:block;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
+const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}html[data-wc-presenting="pending"] *,html[data-wc-presenting="pending"] *::before,html[data-wc-presenting="pending"] *::after{animation-play-state:paused!important;transition:none!important;}wx-page{display:block;min-height:100%;}:where(wx-view,wx-scroll-view,wx-component,canvas){display:block;}:where(wx-scroll-view[data-wc-enable-flex="true"]){display:flex;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
 :where(button[data-wc-tag="button"]){appearance:none;box-sizing:border-box;display:block;width:100%;min-height:46px;margin:0 auto;padding:0 14px;border:1px solid #ddd;border-radius:5px;background:#f8f8f8;color:#000;font:inherit;font-size:18px;line-height:2.5;text-align:center;cursor:pointer;}
 :where(button[data-wc-button-type="primary"]){background:#07c160;border-color:#07c160;color:#fff;}
 :where(button[data-wc-button-type="warn"]){background:#fa5151;border-color:#fa5151;color:#fff;}

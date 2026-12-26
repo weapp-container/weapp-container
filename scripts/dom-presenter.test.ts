@@ -142,16 +142,40 @@ test('raw, missing, mismatched or styles-only animation authority cannot consume
   await assert.rejects(prepareDomDocument(value, viewport, { animation: { ...metadata, version: '2.0' } }), /invalid animation baseline request/)
 })
 
-test('consumed runtime animation metadata never enables authored CSS animation or transition', async () => {
+test('authored CSS animation, transition, keyframes, filter, pointer-events and font-variant-numeric work while runtime animation metadata stays separate', async () => {
   const payload = { actions: [] }
   const animation = { version: '1.0', requestId: 'animation:1', baselines: [{ occurrenceId: 'root', opacity: false, transform: false }], styles: [] }
-  for (const property of ['animation', 'animation-name', 'transition', 'transition-duration']) {
-    const value = document([element('root', 'view', { attrs: { animation: JSON.stringify(payload), 'wx:if': '{{visible}}', style: `${property}:none` }, typedAttrs: { animation: payload } })])
-    await assert.rejects(prepareDomDocument(value, viewport, { animation }), new RegExp(`CSS ${property}`))
+  for (const [property, propValue] of [
+    ['animation', 'bqBreathe 4.2s ease-in-out infinite'],
+    ['animation-delay', '0.35s'],
+    ['transition', 'transform 0.2s ease'],
+    ['filter', 'drop-shadow(0 8rpx 16rpx rgba(0,0,0,0.1))'],
+    ['pointer-events', 'none'],
+    ['font-variant-numeric', 'tabular-nums'],
+  ]) {
+    const value = document([element('root', 'view', { attrs: { animation: JSON.stringify(payload), 'wx:if': '{{visible}}', style: `${property}:${propValue}` }, typedAttrs: { animation: payload } })])
+    const plan = await prepareDomDocument(value, viewport, { animation })
+    assert.equal(Object.hasOwn(plan.nodes[0].attrs, 'animation'), false)
+    assert.match(plan.nodes[0].inlineStyle, new RegExp(`${property}:`))
     value.nodes[0].attrs.style = ''
-    value.styleRoots = ['style:pages/home.wxss']; value.styles = [sheet('pages/home.wxss', [rule('view', { [property]: 'none' })])]
-    await assert.rejects(prepareDomDocument(value, viewport, { animation }), new RegExp(`CSS ${property}`))
+    value.styleRoots = ['style:pages/home.wxss']
+    value.styles = [sheet('pages/home.wxss', [
+      { atRule: '@keyframes bqBreathe', selectors: [], declarations: [], nested: [
+        { atRule: null, selectors: ['0%', '100%'], declarations: [{ property: 'transform', value: 'translateY(0)', important: false }], nested: [] },
+        { atRule: null, selectors: ['50%'], declarations: [{ property: 'transform', value: 'translateY(-6rpx)', important: false }], nested: [] },
+      ] },
+      rule('view', { [property]: propValue }),
+    ])]
+    const sheetPlan = await prepareDomDocument(value, viewport, { animation })
+    assert.match(sheetPlan.css, /@keyframes bqBreathe\{0%,100%\{transform:translateY\(0\);\}50%\{transform:translateY\(-3px\);\}\}/)
+    assert.match(sheetPlan.css, new RegExp(`${property}:`))
   }
+  const badKeyframes = document([element('root', 'view')])
+  badKeyframes.styleRoots = ['style:pages/home.wxss']
+  badKeyframes.styles = [sheet('pages/home.wxss', [{ atRule: '@keyframes bad', selectors: [], declarations: [], nested: [
+    { atRule: null, selectors: ['view'], declarations: [{ property: 'opacity', value: '1', important: false }], nested: [] },
+  ] }])]
+  await assert.rejects(prepareDomDocument(badKeyframes, viewport), /WXSS @keyframes stop/)
 })
 
 test('scoped browser selectors preserve specificity while preventing descendant scope leaks', () => {
@@ -188,13 +212,40 @@ test('basic buttons retain evaluated children and use typed booleans with bounde
 
 test('button host abilities and unknown appearances reject rather than submit, reset or fake success', async () => {
   for (const attrs of [{ 'open-type': 'getUserInfo' }, { 'open-type': '' }, { 'form-type': 'submit' }, { 'form-type': 'reset' },
-    { 'hover-class': 'active' }, { 'session-from': 'fixture' }, { 'data-wc-button-source-type': 'submit' },
+    { 'session-from': 'fixture' }, { 'data-wc-button-source-type': 'submit' },
     { type: 'submit' }, { type: 'reset' }, { type: 'unknown' }, { size: 'large' }]) {
     await assert.rejects(prepareDomDocument(document([element('button', 'button', { attrs })]), viewport), error => error.code === 'ERR_UNSUPPORTED_CAPABILITY')
   }
   await assert.rejects(prepareDomDocument(document([element('button', 'button', { typedAttrs: { 'data-wc-button-source-type': 'submit' } })]), viewport), /reserved presenter attribute/)
   for (const event of ['input', 'confirm', 'scroll']) await assert.rejects(
     prepareDomDocument(document([element('button', 'button', { events: [binding('unsupported', 'bubble', false, event)] })]), viewport), /button event/)
+})
+
+test('view and button hover-class, scroll-view enable-flex, canvas, webp images and button open-type=share are supported', async () => {
+  const value = document([
+    element('box', 'view', { attrs: { 'hover-class': 'is-pressed', 'hover-stop-propagation': 'true', 'hover-start-time': '10', 'hover-stay-time': '120' } }),
+    element('scroll', 'scroll-view', { attrs: { 'scroll-x': 'true', 'enable-flex': 'true' } }),
+    element('photo', 'image', { attrs: { src: '/assets/bloom.webp', mode: 'aspectFit' } }),
+    element('share', 'button', { attrs: { 'open-type': 'share', 'hover-class': 'btn-pressed' } }),
+    element('tree', 'canvas', { attrs: { id: 'xmasCanvas', type: '2d' } }),
+  ])
+  value.resources = [{ path: 'assets/bloom.webp', sha256: 'b'.repeat(64), size: 128, mime: 'image/webp' }]
+  const plan = await prepareDomDocument(value, viewport, { resolveResource: async d => ({ url: `blob:https://example.invalid/${d.sha256}`, release() {} }) })
+  assert.deepEqual(plan.nodes[0].hover, { classes: ['is-pressed'], stopPropagation: true, startTime: 10, stayTime: 120 })
+  assert.equal(plan.nodes[2].imageUrl, `blob:https://example.invalid/${'b'.repeat(64)}`)
+  assert.deepEqual(plan.nodes[3].hover, { classes: ['btn-pressed'], stopPropagation: false, startTime: 20, stayTime: 70 })
+  assert.equal(plan.nodes[4].domTag, 'canvas')
+
+  // Clicking a button[open-type="share"] without bindtap must still forward tap to runtime.
+  const h = fakePresenter()
+  const shareDoc = document([element('share', 'button', { attrs: { 'open-type': 'share' } })])
+  await h.presenter.submit(shareDoc, { viewport, presentationKey: key(shareDoc) })
+  h.candidates[0].send('share', 'tap', { x: 10, y: 10 })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(h.output.length, 1)
+  assert.equal(h.output[0].events[0].type, 'tap')
+  assert.equal(h.output[0].events[0].targetOccurrenceId, 'share')
+  await h.presenter.disposeAsync()
 })
 
 test('interactive button descendants reject before candidate creation or any resource acquisition', async () => {
@@ -240,7 +291,7 @@ test('failed preparation releases resolved assets and unsupported capabilities n
   const cases = [
     value => value.nodes[0].attrs.src = 'https://external.invalid/file.png',
     value => value.nodes[0].attrs.mode = 'widthFix',
-    value => value.nodes[0].attrs.style = 'animation:spin 1s',
+    value => value.nodes[0].attrs.style = 'behavior:url(a)',
     value => value.nodes[0].attrs['data-wc-owner'] = 'p',
     value => value.nodes[0].attrs.style = 'height:10px; -moz-binding:url(a)',
   ]

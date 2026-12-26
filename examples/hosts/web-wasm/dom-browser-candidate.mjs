@@ -13,7 +13,48 @@ export async function createBrowserCandidate(container, viewport, signal) {
   try { await aborted(loaded, signal); } catch (error) { iframe.remove(); throw error; }
   const document = iframe.contentDocument, window = iframe.contentWindow;
   if (!document?.body || !window?.CSS?.supports) { iframe.remove(); unsupported('same-origin isolated DOM and CSS.supports'); }
+  document.documentElement?.setAttribute('data-wc-presenting', 'pending');
   const elements = new Map(), nativeNodes = new WeakMap(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
+  const hoverRecords = new Map();
+  const clearHover = () => {
+    for (const record of hoverRecords.values()) {
+      for (const item of record) {
+        if (item.startTimer) window.clearTimeout(item.startTimer);
+        if (item.stayTimer) window.clearTimeout(item.stayTimer);
+        if (item.applied) item.element.classList.remove(...item.classes);
+      }
+    }
+    hoverRecords.clear();
+  };
+  const startHover = (pointerId, event) => {
+    const entries = [];
+    for (const element of event.composedPath()) {
+      const id = nativeNodes.get(element);
+      if (!id) continue;
+      const planned = plan.allElements.get(id);
+      if (!planned?.hover) continue;
+      if (planned.tag === 'button' && planned.button?.disabled) continue;
+      const item = { element, classes: planned.hover.classes, stayTime: planned.hover.stayTime, applied: false, startTimer: null, stayTimer: null };
+      const apply = () => { if (!interactive || disposed) return; item.applied = true; element.classList.add(...item.classes); };
+      if (planned.hover.startTime <= 0) apply();
+      else item.startTimer = window.setTimeout(apply, planned.hover.startTime);
+      entries.push(item);
+      if (planned.hover.stopPropagation) break;
+    }
+    if (entries.length) hoverRecords.set(pointerId, entries);
+  };
+  const endHover = pointerId => {
+    const entries = hoverRecords.get(pointerId);
+    if (!entries) return;
+    hoverRecords.delete(pointerId);
+    for (const item of entries) {
+      if (item.startTimer) { window.clearTimeout(item.startTimer); item.startTimer = null; }
+      if (!item.applied) continue;
+      const remove = () => { item.applied = false; item.element.classList.remove(...item.classes); };
+      if (item.stayTime <= 0) remove();
+      else item.stayTimer = window.setTimeout(remove, item.stayTime);
+    }
+  };
   const population = new AbortController();
   let root, plan, disposed = false, activated = false, interactive = false, restoringFocus = false, observer, disposalResult;
   const notifyNativeSurface = () => {
@@ -46,12 +87,14 @@ export async function createBrowserCandidate(container, viewport, signal) {
       isCurrent: () => !disposed && iframe.isConnected && container.isConnected && isCurrent(), supports: (name, value) => window.CSS.supports(name, value) }); },
     isConnected: () => !disposed && iframe.isConnected && container.isConnected,
     setVisible(visible) {
+      if (visible) document.documentElement?.removeAttribute('data-wc-presenting');
+      else document.documentElement?.setAttribute('data-wc-presenting', 'pending');
       iframe.style.position = visible ? 'relative' : 'absolute'; iframe.style.visibility = visible ? 'visible' : 'hidden'; iframe.style.display = 'block';
       iframe.setAttribute('data-weapp-native-accepted', String(visible));
       notifyNativeSurface();
     },
     setInteractive(value) {
-      if (!value) contacts.clear();
+      if (!value) { contacts.clear(); clearHover(); }
       interactive = value; iframe.inert = !value; iframe.style.pointerEvents = value ? 'auto' : 'none';
       notifyNativeSurface();
       if (value && candidate.focus) {
@@ -85,7 +128,14 @@ export async function createBrowserCandidate(container, viewport, signal) {
             element.alt = scalar(attr(node, 'alt'), 'alt'); element.style.objectFit = { scaleToFill: 'fill', aspectFit: 'contain', aspectFill: 'cover' }[node.imageMode];
             if (node.imageUrl) { element.src = node.imageUrl; images.push(element); }
           }
-          if (node.tag === 'scroll-view') { element.style.overflowX = truth(attr(node, 'scroll-x')) ? 'auto' : 'hidden'; element.style.overflowY = truth(attr(node, 'scroll-y')) ? 'auto' : 'hidden'; }
+          if (node.tag === 'scroll-view') {
+            element.style.overflowX = truth(attr(node, 'scroll-x')) ? 'auto' : 'hidden';
+            element.style.overflowY = truth(attr(node, 'scroll-y')) ? 'auto' : 'hidden';
+            if (truth(attr(node, 'enable-flex'))) element.setAttribute('data-wc-enable-flex', 'true');
+          }
+          if (node.tag === 'canvas' && attr(node, 'type') != null) {
+            element.setAttribute('data-wc-canvas-type', scalar(attr(node, 'type'), 'canvas type'));
+          }
           if (node.textControl) {
             const control = node.textControl;
             if (node.tag === 'input') element.type = control.type;
@@ -204,7 +254,12 @@ export async function createBrowserCandidate(container, viewport, signal) {
           // A multiline editor keeps the browser's normal newline behavior.
           if (native === 'keydown' && (event.isComposing || event.keyCode === 229 || !control || control.type === 'textarea')) return;
           const facts = contacts.update(type, event); if (!facts) return;
-          if (native === 'pointerdown') try { target.setPointerCapture(event.pointerId); } catch { /* Detached targets cannot capture; registry is still cleared on freeze. */ }
+          if (native === 'pointerdown') {
+            startHover(event.pointerId, event);
+            try { target.setPointerCapture(event.pointerId); } catch { /* Detached targets cannot capture; registry is still cleared on freeze. */ }
+          } else if (native === 'pointerup' || native === 'pointercancel' || native === 'lostpointercapture') {
+            endHover(event.pointerId);
+          }
           const detail = control && ['input', 'focus', 'blur', 'confirm'].includes(type)
             ? { value: element.value, cursor: element.selectionEnd, selectionStart: element.selectionStart, selectionEnd: element.selectionEnd }
             : { x: event.clientX ?? 0, y: event.clientY ?? 0, pointerId: event.pointerId ?? null, value: event.target.value ?? null, scrollTop: element.scrollTop, scrollLeft: element.scrollLeft };
@@ -219,7 +274,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
     },
     dispose() {
       if (disposed) return disposalResult ?? []; disposed = true;
-      interactive = false; contacts.clear(); observer?.disconnect(); cancelPopulation();
+      interactive = false; contacts.clear(); clearHover(); observer?.disconnect(); cancelPopulation();
       signal?.removeEventListener('abort', cancelPopulation);
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
       for (const element of document.querySelectorAll?.('[data-weapp-native-media]') || []) element.__weappNativeDispose?.();
