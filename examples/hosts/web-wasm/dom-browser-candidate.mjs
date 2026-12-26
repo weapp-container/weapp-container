@@ -231,12 +231,11 @@ export async function createBrowserCandidate(container, viewport, signal) {
           }
           for (const [name, value] of Object.entries(node.domAttributes)) element.setAttribute(name, value);
           element.style.cssText = node.inlineStyle; element.hidden = truth(attr(node, 'hidden'));
-          if (node.tag === 'text') element.style.userSelect = truth(attr(node, 'selectable')) ? 'text' : 'none';
+          if (node.clickable) element.setAttribute('data-wc-clickable', 'true');
           if (node.tag === 'image') {
-            element.alt = scalar(attr(node, 'alt'), 'alt'); element.style.objectFit = { scaleToFill: 'fill', aspectFit: 'contain', aspectFill: 'cover' }[node.imageMode];
+            element.alt = scalar(attr(node, 'alt'), 'alt');
             if (node.imageUrl) { element.src = node.imageUrl; images.push(element); }
           }
-          if (node.tag === 'scroll-view') { element.style.overflowX = truth(attr(node, 'scroll-x')) ? 'auto' : 'hidden'; element.style.overflowY = truth(attr(node, 'scroll-y')) ? 'auto' : 'hidden'; }
           if (node.textControl) {
             const control = node.textControl;
             if (node.tag === 'input') element.type = control.type;

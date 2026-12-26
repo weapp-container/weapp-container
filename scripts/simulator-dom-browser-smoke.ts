@@ -70,8 +70,15 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
 <image id="dom-webp" webp="{{true}}" src="/assets/pixel.webp" style="width:16px;height:8px"/>
 <text id="dom-hot">DOM before update</text>
 <view id="transition-probe" class="phase-{{count}}" />
+<view id="mobile-theme" bindtap="increment" style="width:calc(120rpx - 40rpx);cursor:crosshair"><text style="user-select:all">WXSS</text></view>
 `)
-    await writeFile(wxss, `${await readFile(wxss, 'utf8')}\n#transition-probe{width:20rpx;height:20rpx;opacity:.2;transition:opacity 1s linear,transform 1s linear}\n#transition-probe.phase-${modern ? 2 : 1}{opacity:.8;transform:translateX(40rpx)}\n`)
+    await writeFile(wxss, `${await readFile(wxss, 'utf8')}
+#transition-probe{width:20rpx;height:20rpx;opacity:.2;transition:opacity 1s linear,transform 1s linear}
+#transition-probe.phase-${modern ? 2 : 1}{opacity:.8;transform:translateX(40rpx)}
+:root{--probe-brand:rgb(46,98,121)}
+#mobile-theme:not(:empty){color:var(--probe-brand);font-weight:medium;border-radius:4rpx / 2}
+#mobile-theme::before{content:'\\e606'}
+`)
     const original = { wxml: await readFile(wxml, 'utf8'), wxss: await readFile(wxss, 'utf8'), script: await readFile(script, 'utf8'), appJson: await readFile(appJson, 'utf8') }
     if (!modern) {
       original.script = original.script.replace('onLoad(query) {', `onLoad(query) {
@@ -151,6 +158,14 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     const webp = await dom(page).locator('#dom-webp').evaluate(element => [element.naturalWidth, element.naturalHeight])
     assert.deepEqual(webp, [2, 1])
     report.checks.webp = webp
+    const mobileTheme = await dom(page).locator('#mobile-theme').evaluate(node => {
+      const css = getComputedStyle(node)
+      return [css.color, css.fontWeight, css.borderTopLeftRadius, css.width, css.cursor,
+        getComputedStyle(node, '::before').content, getComputedStyle(node.firstElementChild).userSelect]
+    })
+    assert.deepEqual(mobileTheme, ['rgb(46, 98, 121)', '500', '1px', '40px', 'crosshair', '"\ue606"', 'all'])
+    assert.equal(await dom(page).locator('#increment').evaluate(node => getComputedStyle(node).cursor), 'pointer')
+    report.checks.mobileTheme = mobileTheme
     if (!modern) {
       const startupQuery = await waitFor(() => api('wx.getStorageSync', { key: 'dom:startupQuery' }), 'onLoad selector query on the first presented DOM')
       report.checks.startupQuery = startupQuery

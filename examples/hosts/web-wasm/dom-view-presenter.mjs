@@ -1,5 +1,5 @@
 import { copyAnimationRequest, copyAnimationStyles, computedAnimationBaseline, stageAnimationStyles, sameAnimationKey } from './dom-animation-sample.mjs'
-import { DomViewError, fail, unsupported, cancelled, record, nonempty, integer, decimal, freeze, textControls, supportedEvents, touchEvents, buttonInteractions, buttonOnPath, maxEventBatch, attr, truth, scalar, clone, exact, validateDomViewDocument, validateDomPresentationKey, prepareDomDocument, sameKey, geometryNodes, legacyGeometry, validateDomInputFacts, planDomEvent, declaresCheckboxToggle, DomPointerContacts, candidateReleaseContract, inputGuardContract, releaseOwners, cleanupMessage, cleanupFailure, ownDrain, asyncResourceDrain, disposeOwned, acquisition, settleEntry, releaseDeadline, boundedRelease, aborted } from './dom-presenter-support.mjs'
+import { DomViewError, fail, unsupported, cancelled, record, nonempty, integer, decimal, freeze, textControls, supportedEvents, touchEvents, buttonInteractions, buttonOnPath, maxEventBatch, attr, truth, scalar, clone, exact, validateDomViewDocument, validateDomPresentationKey, prepareDomDocument, warnUnsupportedCss, sameKey, geometryNodes, legacyGeometry, validateDomInputFacts, planDomEvent, declaresCheckboxToggle, DomPointerContacts, candidateReleaseContract, inputGuardContract, releaseOwners, cleanupMessage, cleanupFailure, ownDrain, asyncResourceDrain, disposeOwned, acquisition, settleEntry, releaseDeadline, boundedRelease, aborted } from './dom-presenter-support.mjs'
 import { createBrowserCandidate } from './dom-browser-candidate.mjs'
 
 export class DomViewPresenter {
@@ -128,7 +128,7 @@ export class DomViewPresenter {
       });
       entry.candidate = await aborted(creating, controller.signal);
       if (!this.available(entry)) throw cancelled();
-      const preparing = acquisition(entry, prepareDomDocument(document, viewport, { resolveResource: this.resolveResource, supports: entry.candidate.supports, validateSelector: entry.candidate.validateSelector, signal: controller.signal, presentationKey: key, releaseAfter, animation }), plan => {
+      const preparing = acquisition(entry, prepareDomDocument(document, viewport, { resolveResource: this.resolveResource, supports: entry.candidate.supports, validateSelector: entry.candidate.validateSelector, onUnsupportedCss: warnUnsupportedCss, signal: controller.signal, presentationKey: key, releaseAfter, animation }), plan => {
         if (entry.plan !== plan) disposeOwned(entry, plan);
       });
       entry.plan = await aborted(preparing, controller.signal);

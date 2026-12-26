@@ -209,6 +209,55 @@ test('browser capability checks accept real fallback stacks, not unsafe or unrec
   }
 })
 
+test('mobile WXSS compatibility preserves safe strings, aliases, arithmetic, and unrelated styles', async () => {
+  const warnings = []
+  const value = document([element('box', 'view', { attrs: { style: String.raw`content:'\e606';-webkit-touch-callout:none;padding:calc(4RPX+constant(safe-area-inset-bottom));width:calc(100%-40rpx);font-weight:medium;box-decoration-break:clone;position:-webkit-sticky;color:blue` } })])
+  value.styleRoots = ['style:app.wxss']
+  value.styles = [sheet('app.wxss', [rule(':root', { '--brand': 'red' }),
+    rule('.label:not(:empty)::after', { content: String.raw`'\00a0'`, 'border-radius': '4rpx / 2' }),
+    rule('.unrelated', { 'border-radius': '4rpx / 2rpx', 'line-clamp': '2', '-moz-user-select': 'none' })])]
+  const supports = (property, raw) => !['-webkit-touch-callout', 'touch-callout', 'box-decoration-break', 'line-clamp', '-moz-user-select'].includes(property)
+    && !['-webkit-sticky', 'medium', '2px / 2'].includes(raw)
+  const plan = await prepareDomDocument(value, viewport, { supports, onUnsupportedCss: (...args) => warnings.push(args) })
+  assert.deepEqual(warnings, [['-webkit-touch-callout', 'pages/home.wxml']])
+  assert.equal(plan.nodes[0].inlineStyle, String.raw`content:'\e606';padding:calc(2px + env(safe-area-inset-bottom));width:calc(100% - 20px);font-weight:500;-webkit-box-decoration-break:clone;position:sticky;color:blue;`)
+  assert.ok(plan.css.includes(String.raw`content:'\00a0';border-radius:calc(2px / 2);`))
+  assert.match(plan.css, /border-radius:2px \/ 1px;/)
+  assert.match(plan.css, /display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;user-select:none;/)
+  plan.dispose()
+})
+
+test('logical selectors stay within each owner and conditional rules keep their nested scope', async () => {
+  const value = document([element('a', 'view', { ownership: owner('card') })])
+  const layer = { atRule: '@layer widgets', selectors: [], declarations: [], nested: [
+    { atRule: '@container (min-width: 320rpx)', selectors: [], declarations: [],
+      nested: [rule(':is(view, button):not(.hidden):where(:first-child)', { 'margin-inline': '12rpx' })] },
+  ] }
+  value.styleRoots = ['style:card.wxss']
+  value.styles = [sheet('card.wxss', [rule(':root', { '--brand': '#fff' }), layer], 'card')]
+  const plan = await prepareDomDocument(value, viewport)
+  assert.ok(plan.css.startsWith('[data-wc-owner="o1"]'))
+  assert.ok(plan.css.includes('@layer wc-o1-widgets{@container (min-width: 160px)'))
+  assert.ok(plan.css.includes(':is(wx-view:where([data-wc-owner="o1"]), button:where([data-wc-owner="o1"]))'))
+  assert.ok(plan.css.includes(':not(.hidden:where([data-wc-owner="o1"]))'))
+  assert.ok(plan.css.includes('margin-inline:6px;'))
+  assert.equal(plan.css.includes(':root'), false)
+  plan.dispose()
+  assert.throws(() => scopeDomSelector(':not(:has(.leak))', 'p'), /selector fragment/)
+  assert.throws(() => scopeDomSelector(':not('.repeat(10) + 'view' + ')'.repeat(10), 'p'), /nesting limit/)
+})
+
+test('browser fallback never admits executable values, escaped resource names or declaration injection', async () => {
+  for (const [property, raw] of [['behavior','none'], ['-moz-binding','none'], ['color','expression(alert(1))'],
+    ['background', String.raw`u\72l(https://invalid.example)`], ['content', String.raw`'a\';color:red`],
+    ['unknown-hint','f;behavior:bad'], ['-x','url(https://invalid.example/x)']]) {
+    const value = document()
+    value.styleRoots = ['style:app.wxss']
+    value.styles = [sheet('app.wxss', [rule('view', { [property]: raw })])]
+    await assert.rejects(prepareDomDocument(value, viewport, { supports: () => false, onUnsupportedCss: assert.fail }), /ERR_/)
+  }
+})
+
 test('feature-gated declarations cannot block fallback styles or bypass resource validation', async () => {
   const value = document()
   const gated = { atRule: '@supports (transition-behavior: allow-discrete)', selectors: [], declarations: [],

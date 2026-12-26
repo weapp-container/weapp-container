@@ -2,7 +2,7 @@
  * transaction is pending; this contract does not provide an editing lease or
  * IME continuity. The Document, mount and containing iframe remain borrowed.
  */
-import { DOM_BASE_CSS, DomViewError, prepareDomDocument, validateDomPresentationKey, validateDomViewDocument } from './dom-presenter.mjs'
+import { DOM_BASE_CSS, DomViewError, prepareDomDocument, validateDomPresentationKey, validateDomViewDocument, warnUnsupportedCss } from './dom-presenter.mjs'
 import { DOM_LIVE_PATCH_CONTRACT, DomLiveSurface } from './dom-live-patch.mjs'
 
 const clients = new WeakMap()
@@ -547,6 +547,7 @@ export class DomLiveSessionClient {
           attempt.plan = await state.prepareDocument(attempt.submission.document, attempt.submission.viewport, {
             resolveResource: state.resolveResource, signal: attempt.controller.signal, presentationKey: attempt.submission.key,
             supports: (property, value) => window?.CSS?.supports(property, value) === true,
+            onUnsupportedCss: warnUnsupportedCss,
             validateSelector: selector => { if (typeof state.document.querySelector !== 'function') invalid('native selector validation is required'); state.document.querySelector(selector) } })
           if (!syncFence(state)) throw cancelled('live owner retired during DOM preparation')
           attempt.candidate = state.surface.prepare(attempt.plan, { presentationKey: attempt.submission.key,

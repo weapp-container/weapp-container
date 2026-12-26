@@ -257,14 +257,19 @@ function imagePath(owner, reference) {
   return resolvePath(owner, path);
 }
 
-// Split only outside strings, brackets and parentheses. Escaped CSS requires a
-// proper tokenizer adapter; rejecting it is safer than changing its meaning.
+// Preserve string escapes (e.g. icon glyphs), but never accept escaped
+// identifiers/functions: those could disguise selectors or resource tokens.
 function splitCss(value, delimiter) {
-  if (typeof value !== 'string' || /[\\{}\x00]/.test(value) || value.includes('/*')) unsupported('escaped, commented or block-valued CSS');
+  if (typeof value !== 'string' || /[{}\x00]/.test(value) || value.includes('/*')) unsupported('commented or block-valued CSS');
   const parts = []; let start = 0, quote = '', bracket = 0, paren = 0;
   for (let index = 0; index < value.length; index++) {
     const c = value[index];
-    if (quote) { if (c === quote) quote = ''; continue; }
+    if (quote) {
+      if (c === '\\') index++;
+      else if (c === quote) quote = '';
+      continue;
+    }
+    if (c === '\\') unsupported('escaped CSS outside a string');
     if (c === '"' || c === "'") { quote = c; continue; }
     if (c === '[') bracket++; if (c === ']') bracket--;
     if (c === '(') paren++; if (c === ')') paren--;
@@ -276,6 +281,11 @@ function splitCss(value, delimiter) {
 }
 export function scopeDomSelector(selector, scopeToken) {
   if (!/^[a-z0-9]+$/.test(scopeToken)) fail('invalid internal scope token');
+  return scopedSelector(selector, scopeToken, 0);
+}
+function scopedSelector(selector, scopeToken, depth) {
+  if (depth > 8) fail('selector nesting limit exceeded');
+  if (selector.includes('\\')) unsupported('escaped selector');
   const parts = splitCss(selector, c => /[\s>+~,]/.test(c));
   return parts.map(part => {
     if (!part || /^[\s>+~,]$/.test(part)) return part;
@@ -284,7 +294,21 @@ export function scopeDomSelector(selector, scopeToken) {
     let output = tag === '*' ? '*' : tag ? `${domTag(tag)}${builtins.has(tag) || tag === 'page' ? '' : `:where([data-wc-tag=${cssQuote(tag)}])`}` : '';
     let pseudoElement = '';
     while (rest) {
-      const token = rest.match(/^(?:[.#][a-zA-Z_][\w-]*|\[(?:[a-zA-Z_][\w-]*)(?:[~|^$*]?=(?:[\w-]+|"[^"\n]*"|'[^'\n]*'))?(?:\s+[is])?\]|:(?:hover|active|focus-visible|focus-within|focus|disabled|checked|empty|first-child|last-child|only-child|first-of-type|last-of-type|only-of-type)(?![\w-])|:nth-(?:last-)?(?:child|of-type)\((?:odd|even|[-+0-9n\s]+)\))/);
+      if (/^:root(?![\w-])/.test(rest)) {
+        // The mini-program root is not the host's documentElement. Component
+        // variables belong only to the outermost nodes in that owner scope.
+        output += scopeToken === 'p' ? '[data-wc-tag="page"]' : `[data-wc-owner="${scopeToken}"]:not(:where([data-wc-owner="${scopeToken}"] > *))`;
+        rest = rest.slice(5); continue;
+      }
+      const logical = rest.match(/^:(not|is|where)\(/);
+      if (logical) {
+        const end = splitCss(rest, c => c === ')')[0].length;
+        const argument = rest.slice(logical[0].length, end);
+        if (!argument.trim() || end === rest.length) fail('empty or invalid selector function');
+        output += `${logical[0]}${scopedSelector(argument, scopeToken, depth + 1)})`;
+        rest = rest.slice(end + 1); continue;
+      }
+      const token = rest.match(/^(?:[.#][a-zA-Z_][\w-]*|\[(?:[a-zA-Z_][\w-]*)(?:[~|^$*]?=(?:[\w-]+|"[^"\n]*"|'[^'\n]*'))?(?:\s+[is])?\]|:(?:hover|active|focus-visible|focus-within|focus|enabled|disabled|read-only|read-write|placeholder-shown|checked|empty|first-child|last-child|only-child|first-of-type|last-of-type|only-of-type)(?![\w-])|:nth-(?:last-)?(?:child|of-type)\((?:odd|even|[-+0-9n\s]+)\))/);
       if (token) {
         const sourceType = token[0].match(/^\[type(?=\]|[~|^$*]?=)(.*)\]$/i);
         if (sourceType && tag === 'button') output += `[data-wc-button-source-type${sourceType[1]}]`;
@@ -295,7 +319,10 @@ export function scopeDomSelector(selector, scopeToken) {
         } else output += token[0];
         rest = rest.slice(token[0].length); continue;
       }
-      if (/^::?(?:before|after)$/.test(rest) || rest === '::placeholder') { pseudoElement = rest; rest = ''; continue; }
+      if (/^::?(?:before|after|first-letter|first-line)$/.test(rest)
+          || /^::(?:placeholder|selection|-webkit-scrollbar(?:-thumb|-track|-corner)?)$/.test(rest)) {
+        pseudoElement = rest; rest = ''; continue;
+      }
       unsupported(`selector fragment ${rest}`);
     }
     if (!output) fail('empty CSS selector');
@@ -304,11 +331,21 @@ export function scopeDomSelector(selector, scopeToken) {
 }
 
 async function cssValue(value, viewport, resourceUrl, owner) {
-  splitCss(value, () => false);
+  // Some generators minify away the required whitespace on both sides
+  // of the binary +/- in calc(). Do not touch strings, URLs or identifiers.
+  if (/^(?:calc|min|max|clamp)\(/i.test(value) && !/["'\\]|url\s*\(/i.test(value)) {
+    value = value.replace(/(^|[\s(,*/+-])(\d*\.?\d+(?:r?px|em|rem|[dls]?v[hw]|%))\s*([+-])\s*(?=\d|\.|var\(|env\(|constant\()/gi, '$1$2 $3 ');
+  }
+  if (splitCss(value, c => c === ';').length !== 1) fail('unexpected CSS declaration separator');
   let result = '', quote = '';
   for (let index = 0; index < value.length;) {
     const c = value[index];
-    if (quote) { result += c; if (c === quote) quote = ''; index++; continue; }
+    if (quote) {
+      result += c;
+      if (c === '\\') result += value[++index];
+      else if (c === quote) quote = '';
+      index++; continue;
+    }
     if (c === '"' || c === "'") { quote = c; result += c; index++; continue; }
     const before = value[index - 1] ?? '';
     if (!/[\w-]/.test(before)) {
@@ -317,7 +354,9 @@ async function cssValue(value, viewport, resourceUrl, owner) {
         const reference = url[1] ?? url[2] ?? url[3];
         result += `url(${cssQuote(await resourceUrl(owner, reference))})`; index += url[0].length; continue;
       }
-      const size = value.slice(index).match(/^(-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)rpx\b/);
+      const inset = value.slice(index).match(/^constant\(\s*(safe-area-inset-(?:top|right|bottom|left))\s*\)/i);
+      if (inset) { result += `env(${inset[1].toLowerCase()})`; index += inset[0].length; continue; }
+      const size = value.slice(index).match(/^(-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)rpx\b/i);
       if (size) { const pixels = Number(size[1]) * viewport.width / 750; if (!Number.isFinite(pixels)) fail('rpx overflow'); result += `${pixels}px`; index += size[0].length; continue; }
     }
     result += c; index++;
@@ -346,9 +385,44 @@ function importPrelude(value) {
   return [match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5], match[6]];
 }
 
+const canonicalProperty = name => name.startsWith('--') ? name : name.toLowerCase().replace(/^-(?:webkit|moz|ms|o)-/, '');
+
+// Try the author's spelling first. Only substitute a declaration the actual
+// CSS engine accepts. Do not strip prefixes from custom properties or URLs.
+function compatibleDeclaration(property, canonical, value, supports) {
+  if (property.startsWith('--')) return;
+  if (canonical !== property.toLowerCase() && supports(canonical, value)) return [canonical, value];
+  if (canonical === 'position' && value === '-webkit-sticky' && supports('position', 'sticky')) return ['position', 'sticky'];
+  if (canonical === 'font-weight') {
+    const weight = { __proto__: null, regular: '400', medium: '500', semibold: '600' }[value.toLowerCase()];
+    if (weight && supports(canonical, weight)) return [canonical, weight];
+  }
+  // Some emitted WXSS leaves a preprocessor division unevaluated. A valid
+  // elliptical radius (two lengths) was accepted above and never reaches here.
+  if (/^border(?:-(?:top|bottom)-(?:left|right))?-radius$/.test(canonical)) {
+    const ratio = /^(\d*\.?\d+(?:px|rem|em|%))\s*\/\s*(\d*\.?\d+)$/.exec(value);
+    if (ratio && Number(ratio[2]) > 0 && supports(canonical, `calc(${value})`)) return [canonical, `calc(${value})`];
+  }
+  if (/^(?:appearance|user-select|line-clamp|box-orient|font-smoothing|text-size-adjust|background-clip|backdrop-filter|box-decoration-break|mask(?:-[a-z-]+)?)$/.test(canonical)) {
+    const alias = `-webkit-${canonical}`;
+    if (property !== alias && supports(alias, value)) return [alias, value];
+  }
+}
+
+const reportedCss = new Set();
+export function warnUnsupportedCss(property, owner) {
+  // One unavailable browser hint must not discard every other declaration.
+  // Diagnostics omit values (possibly user data) and are bounded across HMR.
+  const key = property.slice(0, 128);
+  if (reportedCss.size < 64 && !reportedCss.has(key)) {
+    reportedCss.add(key);
+    console.warn(`[WXSS] ${owner.slice(0, 256)}: browser ignored unsupported declaration ${key}`);
+  }
+}
+
 /** Pure semantic preparation plus an explicitly provided content-addressed
  * resource resolver. It never obtains URLs from source attributes directly. */
-export async function prepareDomDocument(document, viewport, { resolveResource, supports = () => true, validateSelector = () => {}, signal, presentationKey, releaseAfter, animation } = {}) {
+export async function prepareDomDocument(document, viewport, { resolveResource, supports = () => true, validateSelector = () => {}, onUnsupportedCss, signal, presentationKey, releaseAfter, animation } = {}) {
   const tables = validateDomViewDocument(document);
   animation = copyAnimationRequest(animation);
   // Every consumed runtime binding has a baseline descriptor, including
@@ -405,7 +479,6 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
   // An iframe replacement has no native before-change style. Retain just
   // the authored property names for `transition: all`, never entire rules.
   const properties = new Set();
-  const canonicalProperty = name => name.startsWith('--') ? name : name.toLowerCase().replace(/^-(?:webkit|moz|ms|o)-/, '');
   let transitions = false;
   async function declarations(entries, owner, scope, conditional = false) {
     if (!Array.isArray(entries)) fail('invalid WXSS declarations');
@@ -420,10 +493,14 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (!supports(property, value)) {
         // Vendor aliases, feature queries and fallback stacks are deliberate
         // alternatives. Validate resources first, even in inactive branches.
-        if (!property.startsWith('--') && canonical !== property.toLowerCase() && supports(canonical, value)) property = canonical;
-        else {
+        const alternative = compatibleDeclaration(property, canonical, value, supports);
+        if (!alternative) {
           if (!conditional) (rejected ??= []).push({ property, canonical, value });
           continue;
+        }
+        [property, value] = alternative;
+        if (canonical === 'line-clamp' && /^\d+$/.test(value)) {
+          output.push('display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;');
         }
       }
       if (/^animation(?:-name)?$/.test(canonical)) {
@@ -436,7 +513,9 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
     if (rejected) {
       const accepted = new Set(output.map(css => canonicalProperty(css.slice(0, css.indexOf(':')))));
       for (const { property, canonical, value } of rejected) {
-        if (!accepted.has(canonical)) unsupported(`CSS ${property}: ${value}`);
+        if (accepted.has(canonical)) continue;
+        if (!onUnsupportedCss) unsupported(`CSS ${property}: ${value}`);
+        onUnsupportedCss(property, owner);
       }
     }
     return output.join('');
@@ -490,6 +569,8 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       const scopeToken = token(node.ownership.eventOwner);
       const planned = { ...node, domAttributes, domTag: domTag(node.tag), scopeToken, inlineStyle: await inline(attr(node, 'style'), node.ownership.documentId, scopeToken) };
       if (node.tag === 'button' || (node.tag === 'view' && hoverAttributes.some(name => attr(node, name) != null))) planned.hover = hoverState(node);
+      planned.clickable = (node.tag === 'view' || node.tag === 'text') && !truth(attr(node, 'disabled'))
+        && (node.events.some(binding => binding.event === 'tap') || Boolean(planned.hover?.classes.length));
       // Runtime samples must measure a stable baseline, not a moving CSS frame.
       if (animationOccurrences.has(node.occurrenceId)) {
         planned.inlineStyle += 'transition-property:none!important;animation-name:none!important;';
@@ -503,7 +584,6 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (node.tag === 'image') {
         const mode = scalar(attr(node, 'mode') ?? 'scaleToFill', 'mode');
         if (!['scaleToFill', 'aspectFit', 'aspectFill'].includes(mode)) unsupported(`image mode ${mode}`);
-        planned.imageMode = mode;
         const src = attr(node, 'src'); if (src != null && src !== '') planned.imageUrl = await resourceUrl(node.ownership.documentId, scalar(src, 'src'));
       }
       if (node.tag === 'camera' || node.tag === 'video') {
@@ -558,7 +638,16 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
             }
             output += '}';
           }
-          else if (['media', 'supports'].includes(kind)) {
+          else if (kind === 'layer') {
+            importsOpen = false;
+            if (rule.declarations.length || rule.selectors.length) fail('invalid WXSS layer');
+            const names = argument.trim() ? argument.split(',').map(name => name.trim()) : [];
+            if (!names.every(name => /^-?[a-z_][\w-]*(?:\.-?[a-z_][\w-]*)*$/i.test(name))
+                || (rule.nested.length && names.length > 1)) fail('invalid WXSS layer name');
+            const layers = names.map(name => `wc-${token(scope)}-${name}`).join(',');
+            output += rule.nested.length ? `@layer ${layers}{${await rules(rule.nested, depth + 1, conditional)}}` : `@layer ${layers};`;
+          }
+          else if (['media', 'supports', 'container'].includes(kind)) {
             importsOpen = false;
             if (rule.declarations.length || rule.selectors.length) fail('invalid conditional WXSS group');
             output += `@${kind} ${await cssValue(argument, viewport, resourceUrl, owner)}{${await rules(rule.nested, depth + 1, conditional || kind === 'supports')}}`;
@@ -635,6 +724,13 @@ export function planDomEvent(document, targetOccurrenceId, type, detail = {}, ta
 // Zero-specificity button defaults let authored WXSS and inline declarations
 // override every visual choice. Native type/disabled semantics stay separate.
 const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}wx-view,:where(wx-scroll-view),wx-component{display:block;}:where(wx-scroll-view[enable-flex]){display:flex;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
+:where([data-wc-clickable]){cursor:pointer;}
+:where(wx-text){-webkit-user-select:none;user-select:none;}
+:where(wx-text[selectable]:not([selectable="false"],[selectable="0"])){-webkit-user-select:text;user-select:text;}
+:where(img[mode="aspectFit"]){object-fit:contain;}:where(img[mode="aspectFill"]){object-fit:cover;}
+:where(wx-scroll-view){overflow:hidden;}
+:where(wx-scroll-view[scroll-x]:not([scroll-x="false"],[scroll-x="0"])){overflow-x:auto;}
+:where(wx-scroll-view[scroll-y]:not([scroll-y="false"],[scroll-y="0"])){overflow-y:auto;}
 :where(canvas){display:block;}:where(canvas[data-wc-disable-scroll]){touch-action:none;}
 :where(button[data-wc-tag="button"]){appearance:none;box-sizing:border-box;display:block;width:100%;min-height:46px;margin:0 auto;padding:0 14px;border:1px solid #ddd;border-radius:5px;background:#f8f8f8;color:#000;font:inherit;font-size:18px;line-height:2.5;text-align:center;cursor:pointer;}
 :where(button[data-wc-button-type="primary"]){background:#07c160;border-color:#07c160;color:#fff;}
