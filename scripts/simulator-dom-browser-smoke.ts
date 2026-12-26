@@ -133,8 +133,10 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
       owner: globalThis.__weappDomSurface?.isOwner, accepted: globalThis.__weappDomSurface?.client.accepted,
       authority: globalThis.__weappDomSurface?.authority, status: document.querySelector('#status')?.textContent,
       overlay: document.querySelector('#overlay')?.textContent, overlayVisible: document.querySelector('#overlay')?.style.display !== 'none' }))
-    const waitPresented = (target = page, owner = true) => waitFor(async () => {
+    const waitPresented = (target = page, owner = true, after) => waitFor(async () => {
       const state = await simulator.json('/api/state'), ui = await observed(target)
+      // A build reserves its revision before replacing the last good frame.
+      if (after && (state.revision <= after.revision || sameKey(state.viewPresented?.key, after.viewPresented.key))) return null
       return state.webRenderer === 'webview' && ui.owner === owner && ui.receipt?.phase === 'presented'
         && sameKey(ui.receipt.key, state.viewPresented?.key)
         && (owner ? state.viewInputEnabled === true && ui.accepted?.inputEnabled === true
@@ -221,15 +223,13 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     assert.equal(windowInfo.windowWidth, 414); assert.equal(windowInfo.windowHeight, 736)
     report.checks.resize = { authority: resized.state.viewAuthority, windowInfo }
     await writeFile(wxss, `${original.wxss}\n#increment{background:#9c2468}\n`)
-    await waitFor(async () => (await simulator.json('/api/state')).revision > resized.state.revision, 'WXSS watcher reload')
-    const styled = await waitPresented()
+    const styled = await waitPresented(page, true, resized.state)
     assert.equal(styled.state.sessionId, initial.state.sessionId)
     assert.equal(await dom(page).locator(countSelector).textContent(), expected)
     assert.equal(await dom(page).locator('#increment').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(156, 36, 104)')
     report.checks.wxssInPlace = { revision: styled.state.revision, sessionId: styled.state.sessionId }
     await writeFile(wxml, original.wxml.replace('DOM before update', 'DOM hot update'))
-    await waitFor(async () => (await simulator.json('/api/state')).revision > styled.state.revision, 'WXML watcher reload')
-    const templated = await waitPresented()
+    const templated = await waitPresented(page, true, styled.state)
     // A document containing stateful modern/WXS code is an execution input:
     // its safe reload restarts the realm. Plain display-text changes preserve
     // the managed component heap and page data in the reference application.
@@ -253,9 +253,15 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     const recovered = await waitPresented()
     await writeFile(script, `${original.script}\nglobalThis.__domDevRestart = 1;\n`)
     await waitFor(async () => (await simulator.json('/api/state')).sessionId !== recovered.state.sessionId, 'script restart')
-    const restarted = await waitPresented()
+    const pageRestart = await waitPresented()
     assert.equal(await dom(page).locator(countSelector).textContent(), modern ? 'Update: 1' : '点击次数：0')
-    report.checks.jsRestart = { previous: recovered.state.sessionId, next: restarted.state.sessionId }
+    report.checks.jsRestart = { previous: recovered.state.sessionId, next: pageRestart.state.sessionId }
+    const appScript = join(project, 'app.js')
+    await writeFile(appScript, `${await readFile(appScript, 'utf8')}\nwx.setStorageSync('dom:entryEdit', 'executed');\n`)
+    await waitFor(async () => (await simulator.json('/api/state')).sessionId !== pageRestart.state.sessionId, 'app entry restart')
+    const restarted = await waitPresented()
+    assert.equal(await api('wx.getStorageSync', { key: 'dom:entryEdit' }), 'executed')
+    report.checks.appEntryRestart = { previous: pageRestart.state.sessionId, next: restarted.state.sessionId }
     mirror = await attach('mirror')
     await mirror.goto(simulator.url, { waitUntil: 'domcontentloaded', timeout: options.timeoutMs })
     const mirrored = await waitPresented(mirror, false)

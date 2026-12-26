@@ -409,6 +409,23 @@ export async function waitForSourceChange(project, ignoredRoots, signal, interva
   }
 }
 
+// Classic HMR appends a whole-output digest to app.js to force a WeChat IDE
+// reload. The simulator compares executable modules instead. Run after the
+// compiler's publication plugin, before either snapshot protocol sees the bytes.
+const simulatorEntry = {
+  name: 'weapp-simulator:classic-entry',
+  generateBundle: {
+    order: 'post',
+    handler(_options, bundle) {
+      const app = bundle['app.js']
+      if (app?.type !== 'chunk' || !app.isEntry) return
+      const code = app.code
+      const trailer = /\n;void "__WEAPP_VITE_CLASSIC_GENERATION__:[a-f0-9]{64}";\n$/u.exec(code)
+      if (trailer) app.code = code.slice(0, trailer.index)
+    },
+  },
+}
+
 /** Public API only; no CompilerSession or source-tree imports. */
 export async function runCompilerWatch({ createCompilerContext, project, outputRoot, publisher, signal, waitForChange = waitForSourceChange, diagnosticsRoot, watchBackend = 'auto' }) {
   // Agent jobs, preview metadata and publications are outputs of this session.
@@ -476,7 +493,11 @@ export async function runCompilerWatch({ createCompilerContext, project, outputR
           // assets in the same compiler-owned snapshot as PNG and JPEG.
           weapp: { hmr: { runtime: 'classic' }, copy: { include: ['**/*.[wW][eE][bB][pP]'] }, ...nativeWorkerOptions(project) },
           server: { watch: { ...watchOptions } },
-          build: { outDir: outputRoot, watch: { chokidar: { ...backendOptions }, exclude: buildExcluded } },
+          build: {
+            outDir: outputRoot,
+            watch: { chokidar: { ...backendOptions }, exclude: buildExcluded },
+            rolldownOptions: { output: { plugins: [simulatorEntry] } },
+          },
           plugins: [...(diagnostics ? [diagnostics.pre, diagnostics.post] : []), controller.plugin],
         },
       })

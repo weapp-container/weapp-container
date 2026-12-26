@@ -62,9 +62,9 @@ State is displayed via the visibility field of the page, without relying on the 
 <a id="当前验证范围"></a>
 ## Current validation scope
 
-2026-10-26 Upstream SHA fixed
-`5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076` actual execution of WeChat target's `wv build`,
-then use existing packer to generate portable pack; two steps passed, schema 3 renderer correctly mapped for three routes, packer diagnostics empty. Build artifacts and logs saved in a separate build directory.
+On 2026-12-27, `wv build` for WeChat and the portable packer both passed
+with `weapp-vite@7.16.0` (commit `5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076`).
+The schema 3 pack mapped all three routes to the expected renderers and emitted no diagnostics.
 
 This round did not run the new application in the browser, nor did it run DevTools, the native host, or performance acceptance.
 Existing hand-written static fixture records from the browser cannot be transferred into interaction records for this application.
