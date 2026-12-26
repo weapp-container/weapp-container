@@ -12,14 +12,23 @@ const FRAGMENT: &str = r#"#version 410 core
 uniform sampler2D page;
 uniform sampler2D canvas;
 uniform vec4 rect;
+uniform vec2 radius;
 uniform bool premultiplied;
 out vec4 color;
 void main() {
     color = texelFetch(page, ivec2(gl_FragCoord.xy), 0);
-    vec2 uv = (gl_FragCoord.xy - rect.xy) / rect.zw;
+    vec2 pos = gl_FragCoord.xy - rect.xy;
+    vec2 uv = pos / rect.zw;
     if (all(greaterThanEqual(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) {
         vec4 src = textureLod(canvas, vec2(uv.x, 1.0 - uv.y), 0.0);
         if (!premultiplied) src.rgb *= src.a;
+        vec2 edge = min(pos, rect.zw - pos);
+        if (all(lessThan(edge, radius))) {
+            // Divide by the ellipse gradient to measure edge distance in pixels.
+            vec2 p = (radius - edge) / radius;
+            float d = (dot(p, p) - 1.0) / (2.0 * length(p / radius));
+            src *= clamp(0.5 - d, 0.0, 1.0);
+        }
         color = src + color * (1.0 - src.a);
     }
 }"#;
@@ -32,6 +41,7 @@ pub(super) struct Composite {
     background: glow::Texture,
     program: glow::Program,
     rect: glow::UniformLocation,
+    radius: glow::UniformLocation,
     premultiplied: glow::UniformLocation,
     size: (i32, i32),
     revision: Option<u64>,
@@ -71,6 +81,7 @@ impl Composite {
                 };
                 let canvas = uniform("canvas")?;
                 let rect = uniform("rect")?;
+                let radius = uniform("radius")?;
                 let premultiplied = uniform("premultiplied")?;
                 gl.use_program(Some(program));
                 // page 使用默认纹理单元 0。
@@ -83,6 +94,7 @@ impl Composite {
                     background: gl.create_texture()?,
                     program,
                     rect,
+                    radius,
                     premultiplied,
                     size: (0, 0),
                     revision: None,
@@ -145,15 +157,21 @@ impl Surface {
         page_height: u32,
         background: &[u8],
         revision: u64,
-        rect: [f32; 4],
+        rect: [f32; 6],
         premultiplied: bool,
     ) -> Result<(), String> {
         self.context.require_current()?;
         if let Some(page) = &mut self.composite {
             page.ready = false;
         }
-        let [x, y, w, h] = rect;
-        if self.size.0 == 0 || !rect.into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 {
+        let [x, y, w, h, rx, ry] = rect;
+        if self.size.0 == 0
+            || !rect.into_iter().all(f32::is_finite)
+            || w <= 0.0
+            || h <= 0.0
+            || rx < 0.0
+            || ry < 0.0
+        {
             return Err("Invalid canvas extent for page composition".into());
         }
         let gl = &self.gl;
@@ -195,6 +213,7 @@ impl Surface {
                 gl.bind_vertex_array(Some(page.vao));
                 gl.use_program(Some(page.program));
                 gl.uniform_4_f32(Some(&page.rect), x, y, w, h);
+                gl.uniform_2_f32(Some(&page.radius), rx, ry);
                 gl.uniform_1_i32(Some(&page.premultiplied), i32::from(premultiplied));
                 for (cap, _) in caps {
                     gl.disable(cap);

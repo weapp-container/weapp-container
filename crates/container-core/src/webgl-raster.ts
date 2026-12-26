@@ -1103,7 +1103,7 @@ function __webgl_clamp01(value) {
 }
 function __webgl_byte(value) { return Math.round(__webgl_clamp01(value) * 255); }
 function __webgl_texture_complete(texture) {
-  if (!texture || !texture.data || texture.width < 1 || texture.height < 1) return false;
+  if (!texture || (!texture.data && !texture.resident) || texture.width < 1 || texture.height < 1) return false;
   const min = texture.minFilter;
   const mip = min === 9984 || min === 9985 || min === 9986 || min === 9987;
   if (mip && !texture.mipmap) return false;

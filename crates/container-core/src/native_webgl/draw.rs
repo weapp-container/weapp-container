@@ -1,5 +1,8 @@
 //! Replay complete, validated packets on the surface's current context, VAO and FBO.
 
+#[path = "targets.rs"]
+mod targets;
+
 use super::{Clear, Draw};
 use glow::{Context, HasContext};
 use std::collections::hash_map::{Entry, HashMap};
@@ -233,6 +236,7 @@ pub(super) struct Pipeline {
     next: u32,
     buffers: HashMap<u32, NativeBuffer>,
     textures: HashMap<u32, NativeTexture>,
+    targets: targets::Targets,
     enabled: Vec<u32>,
     pub(super) stats: PipelineStats,
 }
@@ -267,7 +271,9 @@ impl ResourceLookup for Pipeline {
         count: usize,
     ) -> Option<usize> {
         let buffer = self.buffers.get(&id).filter(|b| b.version == version)?;
-        if offset == 0 && kind == glow::UNSIGNED_SHORT && count.checked_mul(2) == Some(buffer.byte_len)
+        if offset == 0
+            && kind == glow::UNSIGNED_SHORT
+            && count.checked_mul(2) == Some(buffer.byte_len)
         {
             if let Some(max) = buffer.max_u16_full {
                 return Some(max);
@@ -335,6 +341,7 @@ impl Pipeline {
     }
 
     pub(super) fn delete_texture(&mut self, gl: &Context, id: u32) {
+        self.targets.detach(gl, |color, _| color == id);
         if let Some(texture) = self.textures.remove(&id) {
             unsafe { gl.delete_texture(texture.handle) }
         }
@@ -463,11 +470,11 @@ impl Pipeline {
     fn bind_textures(
         &mut self,
         gl: &Context,
-        draw: &Draw,
+        textures: &[Texture],
         buffers: &[&[u8]],
     ) -> Result<(), String> {
         unsafe {
-            for t in &draw.textures {
+            for t in textures {
                 let count = self.textures.len();
                 let tex = match self.textures.entry(t.id) {
                     Entry::Occupied(e) => e.into_mut(),
@@ -580,7 +587,7 @@ impl Pipeline {
             .ok_or("unknown native program")?
             .bind(gl, draw)?;
         self.bind_buffers(gl, draw, buffers)?;
-        self.bind_textures(gl, draw, buffers)?;
+        self.bind_textures(gl, &draw.textures, buffers)?;
         masks(gl, draw.color_mask, draw.depth_mask, draw.scissor);
         unsafe {
             let [x, y, w, h] = draw.viewport;
@@ -618,6 +625,7 @@ impl Pipeline {
     }
 
     pub(super) fn dispose(&mut self, gl: &Context) {
+        self.targets.dispose(gl);
         unsafe {
             gl.use_program(None);
             for (_, p) in self.programs.drain() {

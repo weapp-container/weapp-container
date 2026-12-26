@@ -108,6 +108,216 @@
 					bindings
 				}), []));
 			}
+			function installTargets(gl, fail, bind) {
+				let next = 1, current = null, renderbuffer = null;
+				function record(handle, kind) {
+					const item = get(records, handle);
+					return item && item.__kind === kind && !item.deleted ? item : null;
+				}
+				function invalidate(fbo) {
+					if (fbo.ready) invoke(__receiver_snapshot_json({
+						op: "deletetarget",
+						id: fbo.id
+					}), []);
+					fbo.ready = false;
+				}
+				function status() {
+					if (!current) return gl.FRAMEBUFFER_COMPLETE;
+					const color = current.color, depth = current.depth;
+					if (!color || color.deleted) return depth && !depth.deleted ? gl.FRAMEBUFFER_UNSUPPORTED : gl.FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT;
+					if (!color.width || !color.height || depth && (depth.deleted || !depth.width || !depth.height)) return gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
+					if (color.type !== gl.UNSIGNED_BYTE || color.format !== gl.RGBA) return gl.FRAMEBUFFER_UNSUPPORTED;
+					if (depth && (color.width !== depth.width || color.height !== depth.height)) return gl.FRAMEBUFFER_INCOMPLETE_DIMENSIONS;
+					const depthVersion = depth ? depth.version : 0;
+					if (current.ready && current.allocation === color.allocVersion && current.depthVersion === depthVersion && color.resident) return gl.FRAMEBUFFER_COMPLETE;
+					const cached = mapGet(uploadedTextures, color.id);
+					const upload = !cached || cached.allocVersion !== color.allocVersion || cached.dataVersion !== color.dataVersion;
+					const spec = {
+						op: "target",
+						id: current.id,
+						depth: depth ? depth.id : null,
+						color: {
+							id: color.id,
+							unit: 0,
+							allocVersion: color.allocVersion,
+							dataVersion: color.dataVersion,
+							width: color.width,
+							height: color.height,
+							min: gl.NEAREST,
+							mag: gl.NEAREST,
+							wrapS: gl.CLAMP_TO_EDGE,
+							wrapT: gl.CLAMP_TO_EDGE,
+							upload: upload ? 0 : null
+						}
+					};
+					if (upload && !color.data || !invoke(__receiver_snapshot_json(spec), upload ? [color.data.buffer] : [])) return gl.FRAMEBUFFER_UNSUPPORTED;
+					mapSet(uploadedTextures, color.id, {
+						allocVersion: color.allocVersion,
+						dataVersion: color.dataVersion
+					});
+					color.resident = true;
+					color.data = null;
+					current.ready = true;
+					current.allocation = color.allocVersion;
+					current.depthVersion = depthVersion;
+					return gl.FRAMEBUFFER_COMPLETE;
+				}
+				gl.createFramebuffer = () => expose({
+					__kind: "framebuffer",
+					id: next++,
+					color: null,
+					depth: null,
+					ready: false,
+					deleted: false
+				});
+				gl.createRenderbuffer = () => expose({
+					__kind: "renderbuffer",
+					id: next++,
+					width: 0,
+					height: 0,
+					version: 0,
+					deleted: false
+				});
+				gl.bindFramebuffer = function(target, handle) {
+					if (target !== gl.FRAMEBUFFER) return fail(gl.INVALID_ENUM);
+					const fbo = record(handle, "framebuffer");
+					if (handle != null && !fbo) return fail(gl.INVALID_OPERATION);
+					current = fbo;
+					bind(fbo);
+				};
+				gl.bindRenderbuffer = function(target, handle) {
+					if (target !== gl.RENDERBUFFER) return fail(gl.INVALID_ENUM);
+					const rb = record(handle, "renderbuffer");
+					if (handle != null && !rb) return fail(gl.INVALID_OPERATION);
+					renderbuffer = rb;
+				};
+				gl.renderbufferStorage = function(target, format, width, height) {
+					if (target !== gl.RENDERBUFFER || format !== gl.DEPTH_COMPONENT16) return fail(gl.INVALID_ENUM);
+					if (!renderbuffer) return fail(gl.INVALID_OPERATION);
+					width |= 0;
+					height |= 0;
+					if (width < 0 || height < 0 || width > 2048 || height > 2048) return fail(gl.INVALID_VALUE);
+					if (!invoke(__receiver_snapshot_json({
+						op: "depth",
+						id: renderbuffer.id,
+						width,
+						height
+					}), [])) return fail(gl.OUT_OF_MEMORY);
+					renderbuffer.width = width;
+					renderbuffer.height = height;
+					renderbuffer.version++;
+				};
+				gl.getRenderbufferParameter = function(target, name) {
+					if (target !== gl.RENDERBUFFER) return fail(gl.INVALID_ENUM);
+					if (!renderbuffer) return fail(gl.INVALID_OPERATION);
+					switch (name) {
+						case gl.RENDERBUFFER_WIDTH: return renderbuffer.width;
+						case gl.RENDERBUFFER_HEIGHT: return renderbuffer.height;
+						case gl.RENDERBUFFER_INTERNAL_FORMAT: return gl.DEPTH_COMPONENT16;
+						case gl.RENDERBUFFER_DEPTH_SIZE: return renderbuffer.width && renderbuffer.height ? 16 : 0;
+						default: return fail(gl.INVALID_ENUM);
+					}
+				};
+				gl.framebufferTexture2D = function(target, attachment, textarget, handle, level) {
+					if (target !== gl.FRAMEBUFFER || attachment !== gl.COLOR_ATTACHMENT0 || textarget !== gl.TEXTURE_2D) return fail(gl.INVALID_ENUM);
+					if ((level | 0) !== 0) return fail(gl.INVALID_VALUE);
+					const texture = record(handle, "texture");
+					if (!current || handle != null && !texture) return fail(gl.INVALID_OPERATION);
+					if (current.color !== texture) {
+						invalidate(current);
+						current.color = texture;
+					}
+				};
+				gl.framebufferRenderbuffer = function(target, attachment, rbTarget, handle) {
+					if (target !== gl.FRAMEBUFFER || attachment !== gl.DEPTH_ATTACHMENT || rbTarget !== gl.RENDERBUFFER) return fail(gl.INVALID_ENUM);
+					const rb = record(handle, "renderbuffer");
+					if (!current || handle != null && !rb) return fail(gl.INVALID_OPERATION);
+					if (current.depth !== rb) {
+						invalidate(current);
+						current.depth = rb;
+					}
+				};
+				gl.getFramebufferAttachmentParameter = function(target, attachment, name) {
+					if (target !== gl.FRAMEBUFFER || attachment !== gl.COLOR_ATTACHMENT0 && attachment !== gl.DEPTH_ATTACHMENT) return fail(gl.INVALID_ENUM);
+					if (!current) return fail(gl.INVALID_OPERATION);
+					const texture = attachment === gl.COLOR_ATTACHMENT0;
+					const item = texture ? current.color : current.depth;
+					const linked = item && !item.deleted;
+					switch (name) {
+						case gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE: return linked ? texture ? gl.TEXTURE : gl.RENDERBUFFER : gl.NONE;
+						case gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME: return linked ? expose(item) : null;
+						case gl.FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL:
+						case gl.FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE:
+							if (!linked || !texture) return fail(gl.INVALID_ENUM);
+							return 0;
+						default: return fail(gl.INVALID_ENUM);
+					}
+				};
+				gl.checkFramebufferStatus = function(target) {
+					if (target !== gl.FRAMEBUFFER) {
+						fail(gl.INVALID_ENUM);
+						return 0;
+					}
+					return status();
+				};
+				gl.deleteFramebuffer = function(handle) {
+					if (handle == null) return;
+					const fbo = get(records, handle);
+					if (fbo?.__kind !== "framebuffer") return fail(gl.INVALID_OPERATION);
+					if (fbo.deleted) return;
+					if (fbo === current) {
+						current = null;
+						bind(null);
+					}
+					invalidate(fbo);
+					fbo.color = fbo.depth = null;
+					fbo.deleted = true;
+				};
+				gl.deleteRenderbuffer = function(handle) {
+					if (handle == null) return;
+					const rb = get(records, handle);
+					if (rb?.__kind !== "renderbuffer") return fail(gl.INVALID_OPERATION);
+					if (rb.deleted) return;
+					if (rb === renderbuffer) renderbuffer = null;
+					if (current && current.depth === rb) {
+						current.depth = null;
+						current.ready = false;
+					}
+					rb.deleted = true;
+					invoke(__receiver_snapshot_json({
+						op: "deletedepth",
+						id: rb.id
+					}), []);
+				};
+				gl.isFramebuffer = (handle) => !!record(handle, "framebuffer");
+				gl.isRenderbuffer = (handle) => !!record(handle, "renderbuffer");
+				return {
+					status,
+					depth() {
+						return expose(renderbuffer);
+					},
+					patch(texture, x, y, w, h, data) {
+						const version = texture.dataVersion + 1;
+						if (!invoke(__receiver_snapshot_json({
+							op: "patchtexture",
+							id: texture.id,
+							version,
+							rect: [
+								x,
+								y,
+								w,
+								h
+							]
+						}), [data.buffer])) return false;
+						texture.dataVersion = version;
+						mapSet(uploadedTextures, texture.id, {
+							allocVersion: texture.allocVersion,
+							dataVersion: version
+						});
+						return true;
+					}
+				};
+			}
 			function draw(state, instances) {
 				const buffers = [];
 				const pendingBuffers = [];
@@ -147,6 +357,7 @@
 					if (input.type !== "sampler2D" || units & 1 << entry.unit) continue;
 					units |= 1 << entry.unit;
 					const bound = state.textures[entry.unit];
+					if (bound && state.target?.color === bound) return false;
 					const isFloat = bound?.type === 5126;
 					const complete = __webgl_texture_complete(bound) && (!isFloat || bound.minFilter === 9728 && bound.magFilter === 9728);
 					const texture = complete ? bound : black;
@@ -205,7 +416,11 @@
 				cmdView.setUint8(o++, 87);
 				cmdView.setUint8(o++, 1);
 				cmdView.setUint8(o++, 2);
-				cmdView.setUint8(o++, 0);
+				cmdView.setUint8(o++, state.target ? 1 : 0);
+				if (state.target) {
+					cmdView.setUint32(o, state.target.id, true);
+					o += 4;
+				}
 				cmdView.setUint32(o, state.linked.id, true);
 				o += 4;
 				cmdView.setUint32(o, state.mode, true);
@@ -378,6 +593,7 @@
 				compile,
 				link,
 				draw,
+				installTargets,
 				remove(program) {
 					invoke(__receiver_snapshot_json({
 						op: "delete",
@@ -420,12 +636,16 @@
 						height
 					}), []);
 				},
-				clear(mask, color, depth, depthMask, colorMask, scissor) {
+				clear(mask, color, depth, depthMask, colorMask, scissor, target) {
 					let o = 0;
 					cmdView.setUint8(o++, 87);
 					cmdView.setUint8(o++, 1);
 					cmdView.setUint8(o++, 1);
-					cmdView.setUint8(o++, 0);
+					cmdView.setUint8(o++, target ? 1 : 0);
+					if (target) {
+						cmdView.setUint32(o, target.id, true);
+						o += 4;
+					}
 					cmdView.setUint32(o, mask >>> 0, true);
 					o += 4;
 					cmdView.setFloat32(o, color[0], true);
@@ -458,8 +678,12 @@
 					}
 					return invokeBin(cmdBuf, o, []);
 				},
-				read() {
-					const bytes = invoke("{\"op\":\"read\"}", []);
+				read(target, rect) {
+					const bytes = invoke(rect ? __receiver_snapshot_json({
+						op: "readtarget",
+						id: target ? target.id : 0,
+						rect
+					}) : "{\"op\":\"read\"}", []);
 					return bytes ? new Bytes(bytes) : null;
 				}
 			};

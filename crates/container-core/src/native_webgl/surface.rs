@@ -255,7 +255,41 @@ impl Surface {
         self.read_rgba(width, height)
     }
 
+    // 用户 FBO 的绑定只在单条命令内生效。任何错误均须恢复呈现画布，而非系统的 FBO 0。
+    pub(super) fn with_target<T>(
+        &self,
+        fbo: glow::Framebuffer,
+        op: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        unsafe { self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo)) };
+        let result = check(&self.gl).and_then(|_| op());
+        self.restore_canvas();
+        result
+    }
+
+    pub(super) fn restore_canvas(&self) {
+        unsafe {
+            self.gl
+                .bind_framebuffer(glow::FRAMEBUFFER, Some(self.framebuffer))
+        };
+    }
+
     fn read_rgba(&self, width: i32, height: i32) -> Result<Vec<u8>, String> {
+        self.read_region([width, height], [0, 0, width, height])
+    }
+
+    pub(super) fn read_canvas_region(&self, rect: [i32; 4]) -> Result<Vec<u8>, String> {
+        self.read_region(self.size.into(), rect)
+    }
+
+    pub(super) fn read_region(
+        &self,
+        [w, h]: [i32; 2],
+        [x, y, width, height]: [i32; 4],
+    ) -> Result<Vec<u8>, String> {
+        if x < 0 || y < 0 || width < 1 || height < 1 || width > w - x || height > h - y {
+            return Err("invalid framebuffer read rectangle".into());
+        }
         let mut pixels = vec![0; rgba_len(width, height)?];
         unsafe {
             // glow 直接传递裸指针；读回前固定紧密行布局，防止行距或偏移超出切片。
@@ -266,8 +300,8 @@ impl Surface {
             self.gl.pixel_store_i32(glow::PACK_SKIP_PIXELS, 0);
             check(&self.gl)?;
             self.gl.read_pixels(
-                0,
-                0,
+                x,
+                y,
                 width,
                 height,
                 glow::RGBA,

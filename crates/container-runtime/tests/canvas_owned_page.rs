@@ -1448,6 +1448,309 @@ Page({
 #[cfg(all(target_os = "macos", feature = "native-webgl"))]
 #[test]
 #[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_rounded_canvas_preserves_background() {
+    let page = r#"
+Page({selectCanvasNode(){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const g=node.getContext('webgl');
+    g.clearColor(1,0,0,1);g.clear(g.COLOR_BUFFER_BIT);
+    this.canvasSelection={driver:g.getParameter(g.RENDERER),error:g.getError()};
+  }).exec();
+}});
+"#;
+    let markup = r#"<view style="width:8px;height:4px;background-color:#0000ff"><canvas id="gpu" type="webgl" width="8" height="4" style="width:8px;height:4px;border-radius:2px"/></view>"#;
+    for engine in [
+        EngineKind::Quickjs,
+        #[cfg(feature = "v8-native-webgl")]
+        EngineKind::V8,
+    ] {
+        let mut f = Fixture::with_page(engine, false, PageRenderMode::Raster, page, markup);
+        f.render();
+        f.call("selectCanvasNode", json!([]));
+        let info = f.call("inspectCanvasNode", json!([]));
+        assert_eq!(info["error"], 0, "{info}");
+        assert_ne!(info["driver"], "software-canvas");
+        if std::env::var("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref() == Ok("1") {
+            assert!(f
+                .session
+                .accepted_page_observation()
+                .unwrap()
+                .snapshot
+                .is_none());
+        }
+        let shot = f.snapshot();
+        assert_eq!(pixel(&shot, 4, 2), [255, 0, 0, 255]);
+        let [red, green, blue, alpha] = pixel(&shot, 0, 0);
+        assert!(
+            blue > red && u16::from(red) + u16::from(blue) >= 250,
+            "{red}/{blue}"
+        );
+        assert_eq!([green, alpha], [0, 255]);
+        assert_eq!(pixel(&shot, 0, 0), pixel(&shot, 7, 3));
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+fn for_each_hardware_webgl_page(page: &str, check: impl Fn(EngineKind, &mut Fixture, &Value)) {
+    for engine in [
+        EngineKind::Quickjs,
+        #[cfg(feature = "v8-native-webgl")]
+        EngineKind::V8,
+    ] {
+        let mut f = Fixture::with_page(
+            engine,
+            false,
+            PageRenderMode::Raster,
+            page,
+            r#"<canvas id="gpu" type="webgl" width="4" height="4" style="width:4px;height:4px"/>"#,
+        );
+        f.render();
+        f.call("selectCanvasNode", json!([]));
+        let info = f.call("inspectCanvasNode", json!([]));
+        assert!(
+            matches!(info["driver"].as_str(), Some(name) if !name.is_empty() && name != "software-canvas"),
+            "{engine:?}: {info}"
+        );
+        check(engine, &mut f, &info);
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_framebuffer_passes_patch_and_page_resize() {
+    const FBO_PAGE: &str = r#"
+Page({
+  selectCanvasNode(){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const g=node.getContext('webgl',{depth:false});
+      const px=new Uint8Array(4);
+      function read(x,y){
+        g.readPixels(x,y,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+        return Array.from(px);
+      }
+      function texture(w,h,data){
+        const tex=g.createTexture();
+        g.bindTexture(g.TEXTURE_2D,tex);
+        g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);
+        g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
+        g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);
+        g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);
+        g.texImage2D(g.TEXTURE_2D,0,g.RGBA,w,h,0,g.RGBA,g.UNSIGNED_BYTE,data);
+        return tex;
+      }
+      function target(){
+        const fb=g.createFramebuffer(), color=texture(5,3,null);
+        g.bindFramebuffer(g.FRAMEBUFFER,fb);
+        g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,color,0);
+        return {fb,color};
+      }
+      const p=g.createProgram();
+      for(const [kind,src] of [
+        [g.VERTEX_SHADER,'attribute vec2 a; varying mediump vec2 uv; void main(){gl_Position=vec4(a,0.0,1.0);uv=a*0.5+0.5;}'],
+        [g.FRAGMENT_SHADER,'precision mediump float; varying mediump vec2 uv; uniform sampler2D image; void main(){gl_FragColor=texture2D(image,uv).gbra;}']
+      ]){
+        const s=g.createShader(kind);g.shaderSource(s,src);g.compileShader(s);g.attachShader(p,s);g.deleteShader(s);
+      }
+      g.linkProgram(p);g.useProgram(p);
+      const loc=g.getAttribLocation(p,'a');
+      g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+      g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);
+      g.vertexAttribPointer(loc,2,g.FLOAT,false,0,0);g.enableVertexAttribArray(loc);
+      const draw=()=>g.drawArrays(g.TRIANGLES,0,3);
+
+      g.clearColor(1,1,0,1);g.clear(g.COLOR_BUFFER_BIT);
+      const a=target(), depth=g.createRenderbuffer();
+      g.bindRenderbuffer(g.RENDERBUFFER,depth);
+      g.renderbufferStorage(g.RENDERBUFFER,g.DEPTH_COMPONENT16,5,3);
+      g.framebufferRenderbuffer(g.FRAMEBUFFER,g.DEPTH_ATTACHMENT,g.RENDERBUFFER,depth);
+      g.viewport(0,0,5,3);
+      g.enable(g.DEPTH_TEST);
+      texture(1,1,new Uint8Array([255,0,0,255]));
+      g.clearColor(0,0,0,1);g.clearDepth(0);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
+      draw();
+      const blocked=read(4,2);
+      g.clearDepth(1);g.clear(g.DEPTH_BUFFER_BIT);
+      draw();
+      g.disable(g.DEPTH_TEST);
+
+      // Two channel rotations: red seed -> blue in A -> green in B. Do not
+      // read A back to the CPU before sampling it or patching a single texel.
+      const b=target();
+      g.bindTexture(g.TEXTURE_2D,a.color);
+      draw();
+      const before=read(1,0);
+      g.texSubImage2D(g.TEXTURE_2D,0,1,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array([0,255,0,255]));
+      draw();
+      const patched=read(1,0), neighbor=read(1,1), far=read(4,2);
+      const span=new Uint8Array(17);span[16]=123;
+      g.readPixels(1,0,2,2,g.RGBA,g.UNSIGNED_BYTE,span);
+      g.bindTexture(g.TEXTURE_2D,b.color);
+      const error=g.getError();
+      draw();
+      const feedback=g.getError();
+      g.bindTexture(g.TEXTURE_2D,a.color);
+      g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,null,0);
+      draw();
+      const incomplete=g.getError();
+      g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,b.color,0);
+      this.canvasSelection={driver:g.getParameter(g.RENDERER),blocked,before,patched,neighbor,far,span:Array.from(span),error,feedback,incomplete};
+
+      // Keep B bound across page publication, an offscreen-only turn and resize.
+      this.paintOneBackingCell=()=>{
+        draw();
+        g.enable(g.SCISSOR_TEST);g.scissor(4,2,1,1);
+        g.clearColor(0,0,1,1);g.clear(g.COLOR_BUFFER_BIT);
+        g.disable(g.SCISSOR_TEST);
+        return {corner:read(4,2),error:g.getError()};
+      };
+      this.resizeAndClear=()=>{
+        node.width=6;node.height=2;
+        const size=[g.drawingBufferWidth,g.drawingBufferHeight];
+        const bound=g.getParameter(g.FRAMEBUFFER_BINDING)===b.fb;
+        return {size,bound,patched:read(1,0),corner:read(4,2),error:g.getError()};
+      };
+    }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+  }
+});
+"#;
+    for_each_hardware_webgl_page(FBO_PAGE, |engine, f, info| {
+        assert_eq!(info["error"], 0, "{engine:?}: {info}");
+        assert_eq!(info["blocked"], json!([0, 0, 0, 255]), "{engine:?}");
+        assert_eq!(info["before"], json!([0, 255, 0, 255]), "{engine:?}");
+        assert_eq!(info["patched"], json!([255, 0, 0, 255]), "{engine:?}");
+        assert_eq!(info["neighbor"], info["before"], "{engine:?}");
+        assert_eq!(info["far"], info["before"], "{engine:?}");
+        assert_eq!(
+            info["span"],
+            json!([255, 0, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 123]),
+            "{engine:?}"
+        );
+        assert_eq!(info["feedback"], 1282, "{engine:?}");
+        assert_eq!(info["incomplete"], 1286, "{engine:?}");
+        let page = f.snapshot();
+        assert_eq!(pixel(&page, 1, 1), [255, 255, 0, 255], "{engine:?}");
+        let revision = f.session.render_revision();
+        assert_eq!(
+            f.call("paintOneBackingCell", json!([])),
+            json!({"corner":[0,0,255,255],"error":0}),
+            "{engine:?}"
+        );
+        assert_eq!(f.session.render_revision(), revision, "{engine:?}");
+        assert_eq!(f.snapshot(), page, "{engine:?}");
+        assert_eq!(
+            f.call("resizeAndClear", json!([])),
+            json!({"size":[6,2],"bound":true,"patched":[255,0,0,255],"corner":[0,0,255,255],"error":0}),
+            "{engine:?}"
+        );
+        // 本页只有画布，没有其他用例里的白色父节点。resize 清空的是默认颜色附件。
+        assert_eq!(pixel(&f.snapshot(), 1, 1), [0; 4], "{engine:?}");
+    });
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_framebuffer_attachments_and_deletion() {
+    const FBO_PAGE: &str = r#"
+Page({
+  selectCanvasNode(){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const g=node.getContext('webgl'), px=new Uint8Array(4);
+      const fb=g.createFramebuffer(), color=g.createTexture(), depth=g.createRenderbuffer();
+      const status=()=>g.checkFramebufferStatus(g.FRAMEBUFFER);
+      const attachment=(slot,name)=>g.getFramebufferAttachmentParameter(g.FRAMEBUFFER,slot,name);
+      g.clearColor(0,0,1,1);g.clear(g.COLOR_BUFFER_BIT);
+      g.bindFramebuffer(g.FRAMEBUFFER,fb);
+      const missing=status();
+      g.clear(g.COLOR_BUFFER_BIT);
+      const clearError=g.getError();
+      g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+      const readError=g.getError();
+
+      g.bindTexture(g.TEXTURE_2D,color);
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,3,2,0,g.RGBA,g.UNSIGNED_BYTE,null);
+      g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,color,0);
+      g.bindRenderbuffer(g.RENDERBUFFER,depth);
+      g.renderbufferStorage(g.RENDERBUFFER,g.DEPTH_COMPONENT16,3,3);
+      g.framebufferRenderbuffer(g.FRAMEBUFFER,g.DEPTH_ATTACHMENT,g.RENDERBUFFER,depth);
+      const mismatch=status();
+      g.clear(g.DEPTH_BUFFER_BIT);
+      const depthError=g.getError();
+      g.renderbufferStorage(g.RENDERBUFFER,g.DEPTH_COMPONENT16,3,2);
+      const attached={
+        status:status(),bound:g.getParameter(g.FRAMEBUFFER_BINDING)===fb,
+        color:attachment(g.COLOR_ATTACHMENT0,g.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)===color,
+        texture:attachment(g.COLOR_ATTACHMENT0,g.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)===g.TEXTURE,
+        level:attachment(g.COLOR_ATTACHMENT0,g.FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL),
+        depth:attachment(g.DEPTH_ATTACHMENT,g.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)===depth,
+        renderbuffer:attachment(g.DEPTH_ATTACHMENT,g.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)===g.RENDERBUFFER,
+        bits:g.getParameter(g.DEPTH_BITS)
+      };
+      g.clearColor(1,0,0,1);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
+      g.deleteRenderbuffer(depth);
+      const colorOnly=status(), depthType=attachment(g.DEPTH_ATTACHMENT,g.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
+      // 同一张 GPU 纹理挂到另一帧缓冲时不能重新上传最初的空图。
+      const alias=g.createFramebuffer();g.bindFramebuffer(g.FRAMEBUFFER,alias);
+      g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,color,0);
+      g.readPixels(2,1,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+      const retained=Array.from(px);
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,2,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array([0,0,0,0,0,255,0,255]));
+      g.readPixels(1,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+      const replaced=Array.from(px);
+      g.bindFramebuffer(g.FRAMEBUFFER,fb);
+      g.readPixels(1,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+      const shared=Array.from(px);
+      g.deleteFramebuffer(alias);
+      g.deleteTexture(color);
+      const empty=status();
+      g.deleteFramebuffer(fb);
+      const deleted={
+        alive:g.isFramebuffer(fb)||g.isTexture(color)||g.isRenderbuffer(depth),
+        unbound:g.getParameter(g.FRAMEBUFFER_BINDING)===null,status:status()
+      };
+      g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+      const error=g.getError();
+      g.bindFramebuffer(g.FRAMEBUFFER,fb);
+      this.canvasSelection={driver:g.getParameter(g.RENDERER),missing,clearError,readError,mismatch,depthError,
+        attached,colorOnly,depthType,retained,replaced,shared,empty,deleted,page:Array.from(px),error,rebind:g.getError()};
+    }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+  }
+});
+"#;
+    for_each_hardware_webgl_page(FBO_PAGE, |engine, f, info| {
+        assert_eq!(info["missing"], 0x8cd7, "{engine:?}");
+        assert_eq!(info["clearError"], 1286, "{engine:?}");
+        assert_eq!(info["readError"], 1286, "{engine:?}");
+        assert_eq!(info["mismatch"], 0x8cd9, "{engine:?}");
+        assert_eq!(info["depthError"], 1286, "{engine:?}");
+        assert_eq!(
+            info["attached"],
+            json!({"status":0x8cd5,"bound":true,"color":true,"texture":true,
+                "level":0,"depth":true,"renderbuffer":true,"bits":16}),
+            "{engine:?}"
+        );
+        assert_eq!(info["colorOnly"], 0x8cd5, "{engine:?}");
+        assert_eq!(info["depthType"], 0, "{engine:?}");
+        assert_eq!(info["retained"], json!([255, 0, 0, 255]), "{engine:?}");
+        assert_eq!(info["replaced"], json!([0, 255, 0, 255]), "{engine:?}");
+        assert_eq!(info["shared"], info["replaced"], "{engine:?}");
+        assert_eq!(info["empty"], info["missing"], "{engine:?}");
+        assert_eq!(
+            info["deleted"],
+            json!({"alive":false,"unbound":true,"status":0x8cd5}),
+            "{engine:?}"
+        );
+        assert_eq!(info["error"], 0, "{engine:?}: {info}");
+        assert_eq!(info["rebind"], 1282, "{engine:?}");
+        assert_eq!(info["page"], json!([0, 0, 255, 255]), "{engine:?}");
+        assert_eq!(pixel(&f.snapshot(), 0, 3), [0, 0, 255, 255], "{engine:?}");
+    });
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
 fn native_webgl_hardware_float_vtf_bone_texture_and_vbo_reuse() {
     let mut f = Fixture::with_page(
         EngineKind::Quickjs,

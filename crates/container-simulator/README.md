@@ -22,12 +22,13 @@ cargo build --locked -p container-simulator --no-default-features --features nat
 WEAPP_CONTAINER_WEBGL_GPU=1 WEAPP_CONTAINER_WEBGL_TRACE=1 target/debug/weapp-simulator run --pack <包目录> --route <页面路由> --script <时钟脚本.jsonl>
 ```
 
-`WEAPP_CONTAINER_WEBGL_TRACE=1` 在标准错误输出实际设备、首次提交的顶点数、实例数、上传字节、深度开关，以及画布销毁时的绘制和读回次数。页面 `gl.getParameter(gl.RENDERER)` 返回硬件名称或 `software-canvas`。该开关只改变 QuickJS 页面 WebGL 1 绘制，页面合成仍通过原有 RGBA 读回管线；报告中的页面 `renderer` 不是 WebGL 设备名。普通提交不等待 GPU，像素读回会同步。
+`WEAPP_CONTAINER_WEBGL_TRACE=1` 记录设备、首帧、绘制与读回次数。用 `gl.getParameter(gl.RENDERER)` 区分硬件和 `software-canvas`；页面 `renderer` 不是 WebGL 设备名。QuickJS 使用 `native-webgl`，V8 使用 `v8-native-webgl` 和 `--engine v8`。另设 `WEAPP_CONTAINER_WEBGL_COMPOSITE=1` 可让无遮挡的单画布（含自身统一圆角）直接合成。其他布局保留位图路径。`readbacks` 统计画布读回，`snapshot_reads` 单独统计最终截图。
 
-支持三角图元、实例化、索引、深度、混合、剪裁、级别 0 纹理及受限 GLSL ES 1.00 转换。每个运行域最多四个同时存活的硬件上下文，每个上下文最多 32 个活动程序；绘图缓冲上限 2048×2048。不支持用户帧缓冲、模板测试和任意 GLSL 控制流。未开启、无加速设备、超出上下文数量或请求模板时在创建阶段回退软件。已经创建的硬件上下文不会在绘制失败时切换到另一份软件缓冲。V8、小游戏、WebGL 2 和其他平台仍走原路径。
+页面 WebGL 1 支持三角图元、实例化、索引、深度、混合、剪裁及受限 GLSL ES 1.00 转换。`framebufferTexture2D` 支持 `COLOR_ATTACHMENT0` 的 0 级 `TEXTURE_2D`（RGBA / UNSIGNED_BYTE），可挂同尺寸的 `DEPTH_COMPONENT16` 渲染缓冲。检查 `checkFramebufferStatus` 后按目标尺寸设置 `viewport`；离屏颜色可直接作为下一遍输入，不提交页面或同步读回。同次绘制不能采样输出附件。`readPixels` 读取当前目标，绑定 `null` 后回到画布。
+
+每个运行域最多四个同时存活的硬件上下文，每个上下文最多 32 个活动程序、256 个纹理和 256 个离屏帧缓冲；主画布和深度缓冲上限 2048×2048，单张颜色纹理最多 16 MiB。不支持浮点颜色附件、多个颜色目标、模板测试和任意 GLSL 控制流。未开启、无加速设备、超出上下文数量或请求模板时在创建阶段回退软件。已经创建的硬件上下文不会在绘制失败时切换到另一份软件缓冲。小游戏、WebGL 2 和其他平台仍走原路径。
 
 硬件验收：`WEAPP_CONTAINER_WEBGL_GPU=1 cargo test --locked -p weapp-container-runtime --features native-webgl --test canvas_owned_page native_webgl_hardware -- --ignored --nocapture`。关闭加速时取消设置 `WEAPP_CONTAINER_WEBGL_GPU`。
-
 <a id="browser-runtime-preparation-for-embedding"></a>
 ## 浏览器运行时嵌入准备
 

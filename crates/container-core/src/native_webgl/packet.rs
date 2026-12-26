@@ -11,6 +11,31 @@ pub(super) enum Command {
     Clear(Clear),
     Draw(Box<Draw>),
     Read,
+    Target {
+        id: u32,
+        color: Texture,
+        depth: Option<u32>,
+    },
+    DeleteTarget {
+        id: u32,
+    },
+    ReadTarget {
+        id: u32,
+        rect: [i32; 4],
+    },
+    Depth {
+        id: u32,
+        width: i32,
+        height: i32,
+    },
+    DeleteDepth {
+        id: u32,
+    },
+    PatchTexture {
+        id: u32,
+        version: u64,
+        rect: [i32; 4],
+    },
     Compile {
         vertex: bool,
         source: String,
@@ -36,6 +61,8 @@ pub(super) enum Command {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Clear {
+    #[serde(default)]
+    pub target: u32,
     pub mask: u32,
     pub color: [f32; 4],
     pub depth: f32,
@@ -47,6 +74,8 @@ pub(super) struct Clear {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Draw {
+    #[serde(default)]
+    pub target: u32,
     pub program: u32,
     pub depth_range: [f64; 2],
     pub mode: u32,
@@ -130,7 +159,14 @@ pub(super) struct Indices {
 
 pub(super) trait ResourceLookup {
     fn buffer_len(&self, id: u32, version: u64) -> Option<usize>;
-    fn max_index(&self, id: u32, version: u64, kind: u32, offset: usize, count: usize) -> Option<usize>;
+    fn max_index(
+        &self,
+        id: u32,
+        version: u64,
+        kind: u32,
+        offset: usize,
+        count: usize,
+    ) -> Option<usize>;
     fn texture_ready(&self, t: &Texture) -> bool;
 }
 
@@ -270,6 +306,46 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
     Ok(result)
 }
 
+impl Texture {
+    pub(super) fn validate(
+        &self,
+        buffers: &[&[u8]],
+        lookup: &dyn ResourceLookup,
+    ) -> Result<(), String> {
+        let bpp = if self.float { 16usize } else { 4usize };
+        let expected = (self.width as usize)
+            .checked_mul(self.height as usize)
+            .and_then(|px| px.checked_mul(bpp));
+        if self.unit >= 8
+            || !(1..=4096).contains(&self.width)
+            || !(1..=4096).contains(&self.height)
+            || expected.is_none_or(|n| n > 16 * 1024 * 1024)
+            || !matches!(self.min, glow::NEAREST | glow::LINEAR)
+            || !matches!(self.mag, glow::NEAREST | glow::LINEAR)
+            || (self.float && (self.min != glow::NEAREST || self.mag != glow::NEAREST))
+            || [self.wrap_s, self.wrap_t].iter().any(|v| {
+                !matches!(
+                    *v,
+                    glow::REPEAT | glow::MIRRORED_REPEAT | glow::CLAMP_TO_EDGE
+                )
+            })
+        {
+            return Err("invalid native texture".into());
+        }
+        if let Some(slot) = self.upload {
+            if buffers
+                .get(slot)
+                .is_none_or(|bytes| Some(bytes.len()) != expected)
+            {
+                return Err("invalid native texture".into());
+            }
+        } else if !lookup.texture_ready(self) {
+            return Err("missing cached native texture".into());
+        }
+        Ok(())
+    }
+}
+
 impl Draw {
     fn max_index(&self, buffers: &[&[u8]], lookup: &dyn ResourceLookup) -> Option<usize> {
         let Some(idx) = &self.indices else {
@@ -318,7 +394,9 @@ impl Draw {
         {
             return Err("invalid native draw state".into());
         }
-        let last = self.max_index(buffers, lookup).ok_or("invalid element range")?;
+        let last = self
+            .max_index(buffers, lookup)
+            .ok_or("invalid element range")?;
         let mut slots = 0u32;
         let mut names = HashSet::new();
         for a in &self.attributes {
@@ -362,7 +440,8 @@ impl Draw {
             let start = a.offset as usize;
             if !start.is_multiple_of(component)
                 || !stride.is_multiple_of(component)
-                || start.checked_add(stride.checked_mul(element).ok_or("attribute overflow")?)
+                || start
+                    .checked_add(stride.checked_mul(element).ok_or("attribute overflow")?)
                     .and_then(|end| end.checked_add(width))
                     .is_none_or(|end| end > data_len)
             {
@@ -371,33 +450,9 @@ impl Draw {
         }
         let mut units = 0u32;
         for t in &self.textures {
-            let bpp = if t.float { 16usize } else { 4usize };
-            let expected = (t.width as usize)
-                .checked_mul(t.height as usize)
-                .and_then(|px| px.checked_mul(bpp));
-            if t.unit >= 8
-                || units & (1 << t.unit) != 0
-                || !(1..=4096).contains(&t.width)
-                || !(1..=4096).contains(&t.height)
-                || expected.is_none_or(|n| n > 16 * 1024 * 1024)
-                || !matches!(t.min, glow::NEAREST | glow::LINEAR)
-                || !matches!(t.mag, glow::NEAREST | glow::LINEAR)
-                || (t.float && (t.min != glow::NEAREST || t.mag != glow::NEAREST))
-                || [t.wrap_s, t.wrap_t].iter().any(|v| {
-                    !matches!(
-                        *v,
-                        glow::REPEAT | glow::MIRRORED_REPEAT | glow::CLAMP_TO_EDGE
-                    )
-                })
-            {
-                return Err("invalid native texture".into());
-            }
-            if let Some(slot) = t.upload {
-                if buffers.get(slot).is_none_or(|bytes| Some(bytes.len()) != expected) {
-                    return Err("invalid native texture".into());
-                }
-            } else if !lookup.texture_ready(t) {
-                return Err("missing cached native texture".into());
+            t.validate(buffers, lookup)?;
+            if units & (1 << t.unit) != 0 {
+                return Err("duplicate native texture unit".into());
             }
             units |= 1 << t.unit;
         }
@@ -462,8 +517,12 @@ mod tests {
         let vertices = [0; 24];
         let valid = [0, 0, 1, 0, 2, 0];
         assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_ok());
-        assert!(draw.validate(&[&vertices, &valid[..5]], &EmptyLookup).is_err());
-        assert!(draw.validate(&[&vertices, &[0, 0, 1, 0, 3, 0]], &EmptyLookup).is_err());
+        assert!(draw
+            .validate(&[&vertices, &valid[..5]], &EmptyLookup)
+            .is_err());
+        assert!(draw
+            .validate(&[&vertices, &[0, 0, 1, 0, 3, 0]], &EmptyLookup)
+            .is_err());
         draw.attributes[0].divisor = 2;
         draw.instances = 6;
         assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_ok());
@@ -498,8 +557,12 @@ mod tests {
             wrap_s: 33071,
             wrap_t: 33071,
         });
-        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 3]], &EmptyLookup).is_err());
-        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4]], &EmptyLookup).is_ok());
+        assert!(draw
+            .validate(&[&[0; 24], &[0; 6], &[0; 3]], &EmptyLookup)
+            .is_err());
+        assert!(draw
+            .validate(&[&[0; 24], &[0; 6], &[0; 4]], &EmptyLookup)
+            .is_ok());
         // Float RGBA32F texture requires 16 bytes per texel and NEAREST filtering.
         draw.textures.push(Texture {
             unit: 1,
@@ -515,9 +578,15 @@ mod tests {
             wrap_s: 33071,
             wrap_t: 33071,
         });
-        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 127]], &EmptyLookup).is_err());
-        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &EmptyLookup).is_ok());
+        assert!(draw
+            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 127]], &EmptyLookup)
+            .is_err());
+        assert!(draw
+            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &EmptyLookup)
+            .is_ok());
         draw.textures[1].mag = glow::LINEAR;
-        assert!(draw.validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &EmptyLookup).is_err());
+        assert!(draw
+            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &EmptyLookup)
+            .is_err());
     }
 }
