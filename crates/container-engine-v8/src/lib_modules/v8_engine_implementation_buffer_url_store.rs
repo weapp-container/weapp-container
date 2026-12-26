@@ -7,7 +7,7 @@ impl V8Engine {
         size: [u32; 2],
         background: &[u8],
         revision: u64,
-        rect: [f32; 4],
+        rect: [f32; 6],
         capture: bool,
     ) -> Result<Option<Vec<u8>>, String> {
         let layers = &self.native.as_ref().ok_or("retired WebGL layer")?.webgl.layers;

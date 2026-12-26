@@ -37,7 +37,7 @@ impl Layers {
         size: [u32; 2],
         background: &[u8],
         revision: u64,
-        rect: [f32; 4],
+        rect: [f32; 6],
         capture: bool,
     ) -> Result<Option<Vec<u8>>, String> {
         let layer = self
@@ -207,36 +207,51 @@ impl Canvas {
         let cmd = binary::decode(cmd_bytes, &self.pipeline)?;
         let _guard = self.surface.current()?;
         match cmd {
-            binary::BinaryCommand::Clear(clear) => {
-                if !clear.valid() {
-                    return Err("invalid clear".into());
-                }
-                draw::clear(&self.surface.gl, &clear)?;
-                self.bin_cmds += 1;
-            }
-            binary::BinaryCommand::Draw(command) => {
-                let mut bytes = 0usize;
-                for buffer in buffers {
-                    bytes = bytes.saturating_add(buffer.len());
-                    if bytes > 32 * 1024 * 1024 {
-                        return Err("upload budget exceeded".into());
-                    }
-                }
-                command.validate(buffers, &self.pipeline)?;
-                self.pipeline.draw(&self.surface.gl, &command, buffers)?;
-                self.draws += 1;
-                self.bin_cmds += 1;
-                if self.trace && self.draws == 1 {
-                    eprintln!(
-                        "native-webgl: renderer={} first_draw={} instances={} upload_bytes={} depth={}",
-                        self.surface.renderer,
-                        command.count,
-                        command.instances,
-                        bytes,
-                        command.depth_func.is_some()
-                    );
-                }
-            }
+            binary::BinaryCommand::Clear(clear) => self.clear(&clear)?,
+            binary::BinaryCommand::Draw(command) => self.draw(&command, buffers)?,
+        }
+        self.bin_cmds += 1;
+        Ok(())
+    }
+
+    fn clear(&self, clear: &Clear) -> Result<(), String> {
+        if !clear.valid() {
+            return Err("invalid clear".into());
+        }
+        let op = || draw::clear(&self.surface.gl, clear);
+        if clear.target == 0 {
+            return op();
+        }
+        let (fbo, _) = self.pipeline.target(clear.target, &[])?;
+        self.surface.with_target(fbo, op)
+    }
+
+    fn draw(&mut self, command: &Draw, buffers: &[&[u8]]) -> Result<(), String> {
+        let bytes = buffers
+            .iter()
+            .fold(0usize, |sum, b| sum.saturating_add(b.len()));
+        if bytes > 32 * 1024 * 1024 {
+            return Err("upload budget exceeded".into());
+        }
+        command.validate(buffers, &self.pipeline)?;
+        let gl = &self.surface.gl;
+        if command.target == 0 {
+            self.pipeline.draw(gl, command, buffers)?;
+        } else {
+            let (fbo, _) = self.pipeline.target(command.target, &command.textures)?;
+            self.surface
+                .with_target(fbo, || self.pipeline.draw(gl, command, buffers))?;
+        }
+        self.draws += 1;
+        if self.trace && self.draws == 1 {
+            eprintln!(
+                "native-webgl: renderer={} first_draw={} instances={} upload_bytes={} depth={}",
+                self.surface.renderer,
+                command.count,
+                command.instances,
+                bytes,
+                command.depth_func.is_some()
+            );
         }
         Ok(())
     }
@@ -250,11 +265,34 @@ impl Canvas {
         let _guard = self.surface.current()?;
         match cmd {
             Command::Resize { width, height } => self.surface.resize(width, height)?,
-            Command::Clear(clear) => {
-                if !clear.valid() {
-                    return Err("invalid clear".into());
-                }
-                draw::clear(&self.surface.gl, &clear)?;
+            Command::Clear(clear) => self.clear(&clear)?,
+            Command::Target { id, color, depth } => {
+                let result =
+                    self.pipeline
+                        .attach_target(&self.surface.gl, id, &color, depth, buffers);
+                self.surface.restore_canvas();
+                result?;
+            }
+            Command::ReadTarget { id, rect } => {
+                let pixels = if id == 0 {
+                    self.surface.read_canvas_region(rect)?
+                } else {
+                    let (fbo, size) = self.pipeline.target(id, &[])?;
+                    self.surface
+                        .with_target(fbo, || self.surface.read_region(size, rect))?
+                };
+                self.reads += 1;
+                return Ok(Reply::Pixels(pixels));
+            }
+            Command::DeleteTarget { id } => self.pipeline.delete_target(&self.surface.gl, id),
+            Command::Depth { id, width, height } => {
+                self.pipeline
+                    .depth_storage(&self.surface.gl, id, [width, height])?
+            }
+            Command::DeleteDepth { id } => self.pipeline.delete_depth(&self.surface.gl, id),
+            Command::PatchTexture { id, version, rect } => {
+                self.pipeline
+                    .patch_texture(&self.surface.gl, id, version, rect, buffers)?
             }
             Command::Compile { vertex, source } => {
                 return Ok(Reply::Shader(draw::compile(
@@ -285,28 +323,7 @@ impl Canvas {
                 self.reads += 1;
                 return Ok(Reply::Pixels(bytes));
             }
-            Command::Draw(command) => {
-                let mut bytes = 0usize;
-                for buffer in buffers {
-                    bytes = bytes.saturating_add(buffer.len());
-                    if bytes > 32 * 1024 * 1024 {
-                        return Err("upload budget exceeded".into());
-                    }
-                }
-                command.validate(buffers, &self.pipeline)?;
-                self.pipeline.draw(&self.surface.gl, &command, buffers)?;
-                self.draws += 1;
-                if self.trace && self.draws == 1 {
-                    eprintln!(
-                        "native-webgl: renderer={} first_draw={} instances={} upload_bytes={} depth={}",
-                        self.surface.renderer,
-                        command.count,
-                        command.instances,
-                        bytes,
-                        command.depth_func.is_some()
-                    );
-                }
-            }
+            Command::Draw(command) => self.draw(&command, buffers)?,
         }
         Ok(Reply::Ok)
     }

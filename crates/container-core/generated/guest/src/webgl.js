@@ -177,6 +177,24 @@
 			RENDERBUFFER: 36161,
 			FRAMEBUFFER_COMPLETE: 36053,
 			FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: 36055,
+			FRAMEBUFFER_BINDING: 36006,
+			RENDERBUFFER_BINDING: 36007,
+			COLOR_ATTACHMENT0: 36064,
+			DEPTH_ATTACHMENT: 36096,
+			FRAMEBUFFER_INCOMPLETE_ATTACHMENT: 36054,
+			FRAMEBUFFER_INCOMPLETE_DIMENSIONS: 36057,
+			FRAMEBUFFER_UNSUPPORTED: 36061,
+			FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE: 36048,
+			FRAMEBUFFER_ATTACHMENT_OBJECT_NAME: 36049,
+			FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL: 36050,
+			FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE: 36051,
+			TEXTURE: 5890,
+			NONE: 0,
+			DEPTH_COMPONENT16: 33189,
+			RENDERBUFFER_WIDTH: 36162,
+			RENDERBUFFER_HEIGHT: 36163,
+			RENDERBUFFER_INTERNAL_FORMAT: 36164,
+			RENDERBUFFER_DEPTH_SIZE: 36180,
 			UNPACK_FLIP_Y_WEBGL: 37440,
 			UNPACK_PREMULTIPLY_ALPHA_WEBGL: 37441,
 			UNPACK_COLORSPACE_CONVERSION_WEBGL: 37443,
@@ -337,6 +355,18 @@
 			true
 		];
 		let boundFramebuffer = null;
+		const targets = native && native.installTargets(gl, fail, (fbo) => {
+			boundFramebuffer = fbo;
+		});
+		function complete() {
+			return !targets || !boundFramebuffer || targets.status() === gl.FRAMEBUFFER_COMPLETE;
+		}
+		function extentOfTarget() {
+			return native && boundFramebuffer ? boundFramebuffer.color : size();
+		}
+		function depthAvailable() {
+			return native && boundFramebuffer ? !!boundFramebuffer.depth : hasDepth;
+		}
 		let unpackAlignment = 4;
 		let unpackFlipY = false;
 		let unpackPremultiply = false;
@@ -493,7 +523,7 @@
 			return data;
 		}
 		function drawState(mode, first, count, indices) {
-			const extent = size();
+			const extent = extentOfTarget();
 			const attribState = native ? attribs : [];
 			if (!native) for (let index = 0; index < attribs.length; index += 1) {
 				const attrib = attribs[index];
@@ -535,13 +565,14 @@
 				frontFace: frontFaceMode,
 				colorMask,
 				framebufferBound: !!boundFramebuffer,
+				target: boundFramebuffer,
 				instanceId: version2 ? gl.__webgl2InstanceId | 0 : 0
 			};
 			if (version2 && typeof gl.__webgl2Annotate === "function") gl.__webgl2Annotate(drawn);
 			return drawn;
 		}
 		function paint(mode, first, count, indices, instances) {
-			if (native && boundFramebuffer) return fail(gl.INVALID_FRAMEBUFFER_OPERATION);
+			if (!complete()) return fail(gl.INVALID_FRAMEBUFFER_OPERATION);
 			if (blendEnabled && blendEquation !== gl.FUNC_ADD) {
 				fail(gl.INVALID_OPERATION);
 				return;
@@ -564,11 +595,11 @@
 				if (!state.linked) return fail(gl.INVALID_OPERATION);
 				if (!Number.isInteger(mode) || mode < gl.POINTS || mode > gl.TRIANGLE_FAN) return fail(gl.INVALID_ENUM);
 				if (!count || !state.width || !state.height) return;
-				state.depthFunc = hasDepth && depthEnabled ? depthFunc : null;
-				state.depthMask = hasDepth && depthMask;
+				state.depthFunc = depthAvailable() && depthEnabled ? depthFunc : null;
+				state.depthMask = depthAvailable() && depthMask;
 				state.depthRange = depthRange;
-				if (!available || !native.draw(state, draws)) return fail(gl.INVALID_OPERATION);
-				markDirty();
+				if (!boundFramebuffer && !available || !native.draw(state, draws)) return fail(gl.INVALID_OPERATION);
+				if (!boundFramebuffer) markDirty();
 				return;
 			}
 			for (let i = 0; i < draws; i++) {
@@ -763,7 +794,9 @@
 				case gl.GREEN_BITS:
 				case gl.BLUE_BITS:
 				case gl.ALPHA_BITS: return 8;
-				case gl.DEPTH_BITS: return hasDepth ? 24 : 0;
+				case gl.FRAMEBUFFER_BINDING: return expose(boundFramebuffer);
+				case gl.RENDERBUFFER_BINDING: return targets ? targets.depth() : null;
+				case gl.DEPTH_BITS: return depthAvailable() ? boundFramebuffer ? 16 : 24 : 0;
 				case gl.DEPTH_TEST: return depthEnabled;
 				case gl.DEPTH_FUNC: return depthFunc;
 				case gl.DEPTH_WRITEMASK: return depthMask;
@@ -800,14 +833,14 @@
 		};
 		gl.clear = function(mask) {
 			if (native) {
-				if (boundFramebuffer) return fail(gl.INVALID_FRAMEBUFFER_OPERATION);
+				if (!complete()) return fail(gl.INVALID_FRAMEBUFFER_OPERATION);
 				mask |= 0;
 				if (mask & ~(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)) return fail(gl.INVALID_VALUE);
-				mask &= gl.COLOR_BUFFER_BIT | (hasDepth ? gl.DEPTH_BUFFER_BIT : 0);
-				const extent = size();
+				mask &= gl.COLOR_BUFFER_BIT | (depthAvailable() ? gl.DEPTH_BUFFER_BIT : 0);
+				const extent = extentOfTarget();
 				if (!mask || !extent.width || !extent.height) return;
-				if (!available || !native.clear(mask, clear, depthClear, depthMask, colorMask, scissorEnabled ? scissor : null)) return fail(gl.INVALID_OPERATION);
-				if (mask & gl.COLOR_BUFFER_BIT) markDirty();
+				if (!boundFramebuffer && !available || !native.clear(mask, clear, depthClear, depthMask, colorMask, scissorEnabled ? scissor : null, boundFramebuffer)) return fail(gl.INVALID_OPERATION);
+				if (!boundFramebuffer && mask & gl.COLOR_BUFFER_BIT) markDirty();
 				return;
 			}
 			if ((mask & gl.COLOR_BUFFER_BIT) === 0) return;
@@ -830,8 +863,8 @@
 			}
 		};
 		gl.readPixels = function(x, y, width, height, format, type, pixels) {
-			if (native && boundFramebuffer) return fail(gl.INVALID_FRAMEBUFFER_OPERATION);
-			const extent = size();
+			if (!complete()) return fail(gl.INVALID_FRAMEBUFFER_OPERATION);
+			const extent = extentOfTarget();
 			if (format !== gl.RGBA || type !== gl.UNSIGNED_BYTE || !pixels) {
 				fail(gl.INVALID_ENUM);
 				return;
@@ -845,14 +878,14 @@
 			if (native) {
 				if (!(pixels instanceof Uint8Array) || pixels.length < clippedWidth * clippedHeight * 4) return fail(gl.INVALID_OPERATION);
 				if (!clippedWidth || !clippedHeight) return;
-				const bytes = available && native.read();
+				const bytes = (boundFramebuffer || available) && native.read(boundFramebuffer, [
+					x | 0,
+					y | 0,
+					clippedWidth,
+					clippedHeight
+				]);
 				if (!bytes) return fail(gl.INVALID_OPERATION);
-				const start = ((y | 0) * extent.width + (x | 0)) * 4;
-				if (clippedWidth === extent.width) pixels.set(bytes.subarray(start, start + clippedWidth * clippedHeight * 4));
-				else for (let row = 0; row < clippedHeight; row++) {
-					const offset = start + row * extent.width * 4;
-					pixels.set(bytes.subarray(offset, offset + clippedWidth * 4), row * clippedWidth * 4);
-				}
+				pixels.set(bytes);
 				return;
 			}
 			for (let row = 0; row < clippedHeight; row += 1) {
@@ -1158,10 +1191,10 @@
 				mipmap: false
 			});
 		};
-		gl.createFramebuffer = function() {
+		if (!native) gl.createFramebuffer = function() {
 			return expose(resource("framebuffer"));
 		};
-		gl.createRenderbuffer = function() {
+		if (!native) gl.createRenderbuffer = function() {
 			return expose(resource("renderbuffer"));
 		};
 		gl.bindBuffer = function(target, buf) {
@@ -1189,14 +1222,10 @@
 			}
 			textureUnits[activeUnit] = texture || null;
 		};
-		gl.bindFramebuffer = function(target, framebuffer) {
+		if (!native) gl.bindFramebuffer = function(target, framebuffer) {
 			if (target !== gl.FRAMEBUFFER) {
 				fail(gl.INVALID_ENUM);
 				return;
-			}
-			if (native && framebuffer) {
-				framebuffer = lookup(framebuffer);
-				if (!framebuffer) return fail(gl.INVALID_OPERATION);
 			}
 			if (framebuffer && framebuffer.__kind !== "framebuffer") {
 				fail(gl.INVALID_OPERATION);
@@ -1204,7 +1233,7 @@
 			}
 			boundFramebuffer = framebuffer || null;
 		};
-		gl.bindRenderbuffer = function() {};
+		if (!native) gl.bindRenderbuffer = function() {};
 		gl.bufferData = function(target, data, usage) {
 			const buf = target === gl.ARRAY_BUFFER ? arrayBuffer : target === gl.ELEMENT_ARRAY_BUFFER ? elementBuffer : null;
 			if (target !== gl.ARRAY_BUFFER && target !== gl.ELEMENT_ARRAY_BUFFER) {
@@ -1396,6 +1425,7 @@
 				if (!sourceWidth || !sourceHeight) {
 					texture.width = 0;
 					texture.height = 0;
+					texture.resident = false;
 					texture.type = gl.FLOAT;
 					texture.data = null;
 					texture.mipmap = false;
@@ -1414,6 +1444,7 @@
 				else if (same) dest.fill(0);
 				texture.width = sourceWidth;
 				texture.height = sourceHeight;
+				texture.resident = false;
 				texture.type = gl.FLOAT;
 				texture.data = dest;
 				texture.mipmap = false;
@@ -1432,6 +1463,7 @@
 			if (!sourceWidth || !sourceHeight) {
 				texture.width = 0;
 				texture.height = 0;
+				texture.resident = false;
 				texture.type = gl.UNSIGNED_BYTE;
 				texture.data = null;
 				texture.mipmap = false;
@@ -1446,6 +1478,8 @@
 			texture.width = sourceWidth;
 			texture.height = sourceHeight;
 			texture.type = gl.UNSIGNED_BYTE;
+			texture.resident = false;
+			texture.format = sourceFormat;
 			texture.data = uploaded;
 			texture.mipmap = false;
 			if (!same) texture.allocVersion += 1;
@@ -1490,7 +1524,7 @@
 				return;
 			}
 			const texture = textureUnits[activeUnit];
-			if (!texture || !texture.data) {
+			if (!texture || !texture.data && !texture.resident) {
 				fail(gl.INVALID_OPERATION);
 				return;
 			}
@@ -1530,6 +1564,10 @@
 			if (!w || !h) return;
 			const uploaded = uploadTexture(format, w, h, pixels ? copyBytes(pixels) : null);
 			if (!uploaded) return;
+			if (texture.resident) {
+				if (!targets.patch(texture, x, y, w, h, uploaded)) fail(gl.INVALID_OPERATION);
+				return;
+			}
 			if (x === 0 && w === texture.width) texture.data.set(uploaded, y * texture.width * 4);
 			else for (let row = 0; row < h; row++) texture.data.set(uploaded.subarray(row * w * 4, (row + 1) * w * 4), ((y + row) * texture.width + x) * 4);
 			texture.dataVersion += 1;
@@ -1548,7 +1586,7 @@
 				return;
 			}
 			const texture = textureUnits[activeUnit];
-			if (!texture || !texture.data) {
+			if (!texture || !texture.data && !texture.resident) {
 				fail(gl.INVALID_OPERATION);
 				return;
 			}
@@ -1904,7 +1942,7 @@
 		gl.flush = function() {
 			if (native) native.flush();
 		};
-		gl.checkFramebufferStatus = function(target) {
+		if (!native) gl.checkFramebufferStatus = function(target) {
 			if (target !== gl.FRAMEBUFFER) {
 				fail(gl.INVALID_ENUM);
 				return 0;
@@ -1928,14 +1966,19 @@
 			if (!native || !handle) return;
 			if (value?.__kind !== "texture") return fail(gl.INVALID_OPERATION);
 			for (let i = 0; i < textureUnits.length; i++) if (textureUnits[i] === value) textureUnits[i] = null;
+			if (value.deleted) return;
+			if (boundFramebuffer && boundFramebuffer.color === value) {
+				boundFramebuffer.color = null;
+				boundFramebuffer.ready = false;
+			}
 			native.deleteTexture(value.id);
 			value.deleted = true;
 			value.data = null;
 		};
-		gl.deleteFramebuffer = function(framebuffer) {
+		if (!native) gl.deleteFramebuffer = function(framebuffer) {
 			if (boundFramebuffer === lookup(framebuffer)) boundFramebuffer = null;
 		};
-		gl.deleteRenderbuffer = function() {};
+		if (!native) gl.deleteRenderbuffer = function() {};
 		gl.isBuffer = function(value) {
 			const v = lookup(value);
 			return v?.__kind === "buffer" && (!native || !v.deleted);
@@ -1951,10 +1994,10 @@
 			const v = lookup(value);
 			return v?.__kind === "program" && (!native || !v.deleteStatus);
 		};
-		gl.isFramebuffer = function(value) {
+		if (!native) gl.isFramebuffer = function(value) {
 			return lookup(value)?.__kind === "framebuffer";
 		};
-		gl.isRenderbuffer = function(value) {
+		if (!native) gl.isRenderbuffer = function(value) {
 			return lookup(value)?.__kind === "renderbuffer";
 		};
 		if (!native) Object.defineProperty(gl, "__webgl2Fail", { value: fail });

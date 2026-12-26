@@ -123,7 +123,18 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
         return Err("invalid binary command header".into());
     }
     let op = r.u8()?;
-    let _flags = r.u8()?;
+    // 零标记仍是默认画布；非零标记只携带当前上下文中的逻辑 ID，不接受 GL 名称。
+    let target = match r.u8()? {
+        0 => 0,
+        1 => {
+            let id = r.u32()?;
+            if id == 0 {
+                return Err("invalid offscreen target".into());
+            }
+            id
+        }
+        _ => return Err("invalid binary target flag".into()),
+    };
     match op {
         OP_CLEAR => {
             let mask = r.u32()?;
@@ -136,6 +147,7 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             let scissor = if has_scissor { Some(r.i32x4()?) } else { None };
             r.ensure_eof()?;
             Ok(BinaryCommand::Clear(Clear {
+                target,
                 mask,
                 color,
                 depth,
@@ -146,9 +158,8 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
         }
         OP_DRAW => {
             let program = r.u32()?;
-            let (attr_schema, uniform_schema) = programs
-                .schema(program)
-                .ok_or("unknown native program")?;
+            let (attr_schema, uniform_schema) =
+                programs.schema(program).ok_or("unknown native program")?;
             let mode = r.u32()?;
             let first = r.i32()?;
             let count = r.i32()?;
@@ -162,7 +173,10 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             let uniform_count = r.u16()? as usize;
             let _pad = r.u16()?;
             let front_face = r.u32()?;
-            if attr_count != attr_schema.len() || uniform_count != uniform_schema.len() || tex_count > 8 {
+            if attr_count != attr_schema.len()
+                || uniform_count != uniform_schema.len()
+                || tex_count > 8
+            {
                 return Err("binary draw layout mismatch".into());
             }
             let color_mask = [
@@ -289,6 +303,7 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             }
             r.ensure_eof()?;
             Ok(BinaryCommand::Draw(Box::new(Draw {
+                target,
                 program,
                 depth_range,
                 mode,
@@ -340,6 +355,19 @@ mod tests {
         assert_eq!(clear.mask, glow::COLOR_BUFFER_BIT);
         assert_eq!(clear.color, [0.25, 0.5, 0.75, 1.0]);
         assert!(clear.valid());
+        assert_eq!(clear.target, 0);
+        let mut offscreen = buf.clone();
+        offscreen[3] = 1;
+        assert!(decode(&offscreen, &MockSchema).is_err());
+        offscreen.splice(4..4, 17u32.to_le_bytes());
+        let BinaryCommand::Clear(clear) = decode(&offscreen, &MockSchema).unwrap() else {
+            panic!("expected offscreen clear");
+        };
+        assert_eq!(clear.target, 17);
+        offscreen[4] = 0;
+        assert!(decode(&offscreen, &MockSchema).is_err());
+        offscreen[3] = 2;
+        assert!(decode(&offscreen, &MockSchema).is_err());
         assert!(decode(&buf[..buf.len() - 1], &MockSchema).is_err());
         let mut bad_magic = buf.clone();
         bad_magic[0] = b'X';
@@ -374,7 +402,7 @@ mod tests {
         buf.extend_from_slice(&1u32.to_le_bytes()); // buf id
         buf.extend_from_slice(&1u64.to_le_bytes()); // buf version
         buf.extend_from_slice(&0i32.to_le_bytes()); // upload slot 0
-        // uniform 0
+                                                    // uniform 0
         buf.extend_from_slice(&4u16.to_le_bytes());
         buf.extend_from_slice(&[0, 0]);
         for f in [1.0f32, 0.0, 0.0, 1.0] {
