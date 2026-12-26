@@ -62,18 +62,55 @@ function hoverFeedback() {
   };
 }
 
+// Some WKWebViews suppress even the embedding realm's listeners when the
+// child sandbox disables scripts. Probe before mounting any application data.
+const listenerModeHosts = new WeakSet();
+const surfaceDocument = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src blob: data: http: https:; media-src blob:;"></head><body></body></html>`;
+
+function deliversEvents(document) {
+  let received = false;
+  const mark = () => { received = true; };
+  const probe = new Event('weapp-listener-probe');
+  document.addEventListener(probe.type, mark);
+  try { document.dispatchEvent(probe); }
+  finally { document.removeEventListener(probe.type, mark); }
+  return received;
+}
+
+async function openSurface(container, viewport, signal) {
+  const owner = container.ownerDocument;
+  let listenerMode = listenerModeHosts.has(owner);
+  for (;;) {
+    const iframe = owner.createElement('iframe');
+    // Only this fixed, CSP-locked srcdoc may use listener mode. Never navigate
+    // it to an app URL or interpolate markup into the document.
+    iframe.setAttribute('sandbox', listenerMode ? 'allow-same-origin allow-scripts' : 'allow-same-origin');
+    iframe.setAttribute('title', 'Weapp Container DOM surface');
+    iframe.inert = true;
+    iframe.style.cssText = `border:0;width:${viewport.width}px;height:${viewport.height}px;position:absolute;visibility:hidden;pointer-events:none;`;
+    const loaded = Promise.withResolvers();
+    iframe.addEventListener('load', loaded.resolve, { once: true });
+    iframe.addEventListener('error', () => loaded.reject(new Error('DOM surface load failed')), { once: true });
+    iframe.srcdoc = surfaceDocument;
+    container.append(iframe);
+    try {
+      await aborted(loaded.promise, signal);
+      if (!iframe.contentDocument?.body || !iframe.contentWindow?.CSS?.supports) unsupported('same-origin isolated DOM and CSS.supports');
+      if (deliversEvents(iframe.contentDocument)) {
+        if (listenerMode) listenerModeHosts.add(owner);
+        return iframe;
+      }
+      if (listenerMode) unsupported('embedded DOM event delivery');
+    } catch (error) { iframe.remove(); throw error; }
+    iframe.remove();
+    listenerMode = true;
+  }
+}
+
 export async function createBrowserCandidate(container, viewport, signal) {
   if (!record(viewport) || !['width', 'height'].every(key => Number.isFinite(viewport[key]) && viewport[key] > 0 && viewport[key] <= 4096)) fail('invalid logical viewport');
-  const iframe = container.ownerDocument.createElement('iframe');
-  iframe.setAttribute('sandbox', 'allow-same-origin'); iframe.setAttribute('title', 'Weapp Container DOM surface');
-  iframe.inert = true;
-  iframe.style.cssText = `border:0;width:${viewport.width}px;height:${viewport.height}px;position:absolute;visibility:hidden;pointer-events:none;`;
-  const loaded = new Promise((resolve, reject) => { iframe.addEventListener('load', resolve, { once: true }); iframe.addEventListener('error', () => reject(new Error('DOM surface load failed')), { once: true }); });
-  iframe.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src blob: data: http: https:; media-src blob:;"></head><body></body></html>';
-  container.append(iframe);
-  try { await aborted(loaded, signal); } catch (error) { iframe.remove(); throw error; }
+  const iframe = await openSurface(container, viewport, signal);
   const document = iframe.contentDocument, window = iframe.contentWindow;
-  if (!document?.body || !window?.CSS?.supports) { iframe.remove(); unsupported('same-origin isolated DOM and CSS.supports'); }
   const elements = new Map(), nativeNodes = new WeakMap(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
   const population = new AbortController();
   const hover = hoverFeedback();

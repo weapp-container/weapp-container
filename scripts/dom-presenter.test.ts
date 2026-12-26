@@ -1160,7 +1160,7 @@ test('invalid asynchronous disposer result is a failed barrier rather than clean
 
 // The real built-in browser candidate runs against an owned DOM/RAF shim.
 // These are unit contracts, not real-browser evidence or GPU acceptance.
-function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promise.resolve() } = {}) {
+function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promise.resolve(), allowEvents = () => true } = {}) {
   const images = [], requested = new Map(), canceled = [], allFrames = [], documentListeners = new Map()
   let rafSequence = 0, fontsObserved = 0
   const node = tag => {
@@ -1181,6 +1181,10 @@ function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promis
   const browserDocument = { head: node('head'), body: node('body'), fonts: { get ready() { fontsObserved++; return fonts } }, createElement: node,
     createTextNode: text => ({ nodeType: 3, textContent: text }), querySelector() {},
     createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ x: 0, y: 0, width: 80, height: 20 }) }),
+    dispatchEvent(event) {
+      if (allowEvents(allFrames.at(-1))) for (const listener of documentListeners.get(event.type) ?? []) listener(event)
+      return true
+    },
     addEventListener(name, listener) { const list = documentListeners.get(name) ?? []; list.push(listener); documentListeners.set(name, list) },
     removeEventListener(name, listener) { documentListeners.set(name, (documentListeners.get(name) ?? []).filter(value => value !== listener)) } }
   const browserWindow = Object.assign(new EventTarget(), { CSS: { supports: () => true },
@@ -1242,6 +1246,28 @@ async function submitOwnedButton(owned, presenter, value) {
   const [id, callback] = [...owned.requested][0]; owned.requested.delete(id); callback()
   return submitting
 }
+
+test('a WebView suppressing sandbox listeners gets a fresh functional surface, not a dead input lease', async t => {
+  const owned = ownedBrowserProvider({ allowEvents: frame => frame.attrs.get('sandbox').split(' ').includes('allow-scripts') })
+  const batches = [], presenter = new DomViewPresenter(owned.container, { onEventBatch: batch => batches.push(batch) })
+  t.after(() => presenter.disposeAsync())
+  await submitOwnedButton(owned, presenter, document([element('row', 'view', { events: [binding('select')] })]))
+  assert.equal(owned.allFrames[0].isConnected, false)
+  const row = owned.browserDocument.body.children[0].children[0]
+  owned.dispatchNative('click', { target: row, composedPath: () => [row], timeStamp: 1 })
+  await tick()
+  assert.deepEqual(batches.flatMap(batch => batch.events.map(event => event.targetOccurrenceId)), ['row'])
+  await submitOwnedButton(owned, presenter, document([element('next')], 2))
+  assert.equal(owned.allFrames.length, 3, 'a second render need not load the incompatible sandbox again')
+})
+
+test('a host that cannot deliver events never publishes an interactive surface', async () => {
+  const owned = ownedBrowserProvider({ allowEvents: () => false }), presenter = new DomViewPresenter(owned.container)
+  await assert.rejects(presenter.submit(document(), { viewport }), /embedded DOM event delivery/)
+  assert.equal(presenter.current, null)
+  assert.ok(owned.allFrames.every(frame => !frame.isConnected))
+  await presenter.disposeAsync()
+})
 
 test('built-in button provider uses native type, accessibility state and zero-specificity defaults', async () => {
   const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container)

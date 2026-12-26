@@ -76,6 +76,7 @@ export async function runDomPresenterBrowserSmoke({ outDir }) {
     await page.goto(report.url); await page.waitForFunction(() => window.ready)
     const first = await page.evaluate(fixture => window.presenter.submit(fixture, { viewport: { width: 375, height: 667 }, frameId: 1, configGeneration: 0 }), fixture)
     assert.equal(first.acknowledgement, 'standalone-compatibility')
+    assert.equal(await page.locator('iframe').getAttribute('sandbox'), 'allow-same-origin', 'working host listeners must not require script permission')
     const geometry = id => first.geometry.find(entry => entry.occurrenceId === id)
     assert.equal(geometry('root').width, 300); assert.equal(geometry('image').width, 16); assert.equal(geometry('inside').width, 40)
     assert.equal(geometry('inside').height, 20)
