@@ -81,6 +81,9 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
 `)
     const original = { wxml: await readFile(wxml, 'utf8'), wxss: await readFile(wxss, 'utf8'), script: await readFile(script, 'utf8'), appJson: await readFile(appJson, 'utf8') }
     if (!modern) {
+      // A renderer-only config also freezes the source tree for the packer.
+      // Its WXML copies must not feed back into the compiler's external watch.
+      await writeFile(join(project, 'container.config.json'), '{"renderer":{"default":"webview"}}\n')
       original.script = original.script.replace('onLoad(query) {', `onLoad(query) {
     const supported = wx.canIUse('createSelectorQuery')
     wx.createSelectorQuery().select('#dom-webp').boundingClientRect().exec(([rect]) => {
@@ -192,6 +195,10 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
       return sample.opacity === 0.8 && Math.abs(sample.x - endX) < 0.01 && sample
     }, 'CSS transition settles')
     report.checks.cssTransition = { intermediate, final }
+    const idle = await simulator.json('/api/state')
+    assert.equal(idle.revision, initial.state.revision, 'a clean project must not repack its own source snapshots')
+    assert.equal(idle.sessionId, initial.state.sessionId)
+    report.checks.stableConfiguredPreview = { revision: idle.revision }
     const densityBefore = clicked.state
     assert.equal(await page.locator('#renderScale').isDisabled(), true, 'DOM physical density is owned by the browser')
     const changePresentation = async patch => {
