@@ -1195,7 +1195,14 @@ fn browser_pack_ready_waits_for_exact_ack_and_rejection_keeps_accepted_inputs() 
     use container_runtime::BrowserViewSubmission;
 
     fn prepare(simulator: &mut Simulator) -> BrowserViewSubmission {
-        let request = simulator.browser_render_request().unwrap().clone();
+        let mut request = simulator.browser_render_request().unwrap().clone();
+        // Use the representation a browser sends back after JSON.stringify.
+        for coordinate in ["x", "y", "width", "height"] {
+            let value = &mut request.render["viewport"][coordinate];
+            let number = value.as_f64().unwrap();
+            assert_eq!(number.fract(), 0.0);
+            *value = serde_json::json!(number as i64);
+        }
         let result = simulator
             .dispatch_request(
                 op::VIEW_PREPARE,

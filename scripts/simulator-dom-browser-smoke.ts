@@ -62,7 +62,8 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     const home = join(project, 'pages/home/index'), wxml = `${home}.wxml`, wxss = `${home}.wxss`, script = `${home}.js`, appJson = join(project, 'app.json')
     await mkdir(join(project, 'assets'), { recursive: true })
     await cp(join(root, 'examples/apps/image-contract-app/assets/grid.png'), join(project, 'assets/grid.png'))
-    await writeFile(wxml, `${await readFile(wxml, 'utf8')}\n<image id="dom-resource" src="/assets/grid.png" style="width:16px;height:16px"/>\n<text id="dom-hot">DOM before update</text>\n`)
+    await writeFile(join(project, 'assets/pixel.webp'), Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAQAAAA8Q87//8x8OMqL/AQA=', 'base64'))
+    await writeFile(wxml, `${await readFile(wxml, 'utf8')}\n<image id="dom-resource" src="/assets/grid.png" style="width:16px;height:16px"/>\n<image id="dom-webp" webp="{{true}}" src="/assets/pixel.webp" style="width:16px;height:8px"/>\n<text id="dom-hot">DOM before update</text>\n`)
     const original = { wxml: await readFile(wxml, 'utf8'), wxss: await readFile(wxss, 'utf8'), script: await readFile(script, 'utf8'), appJson: await readFile(appJson, 'utf8') }
     await cp(project, join(options.out, 'fixture'), { recursive: true })
     simulator = await startSimulator({ root, project, port: 0, engine: options.engine, renderer: 'webview', wvBin: options.wvBin,
@@ -131,6 +132,9 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     assert.equal(image.complete, true); assert.ok(image.width > 0); assert.ok(image.src.startsWith('blob:'))
     assert.ok(report.requests.some(value => value.path.startsWith('/api/view-resources/')))
     report.checks.encodedResource = image
+    const webp = await dom(page).locator('#dom-webp').evaluate(element => [element.naturalWidth, element.naturalHeight])
+    assert.deepEqual(webp, [2, 1])
+    report.checks.webp = webp
     const expected = modern ? 'Update: 2' : '点击次数：1', countSelector = modern ? '#increment' : '#count'
     await dom(page).locator('#increment').click()
     await waitFor(async () => (await dom(page).locator(countSelector).textContent()) === expected, 'click setData')

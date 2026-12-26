@@ -472,7 +472,9 @@ export async function runCompilerWatch({ createCompilerContext, project, outputR
         // owner (mpDistRoot); build.outDir alone only redirects script chunks.
         outputRoot,
         inlineConfig: {
-          weapp: { hmr: { runtime: 'classic' } },
+          // weapp-vite's default copy/watch extensions omit WebP. Keep these
+          // assets in the same compiler-owned snapshot as PNG and JPEG.
+          weapp: { hmr: { runtime: 'classic' }, copy: { include: ['**/*.[wW][eE][bB][pP]'] } },
           server: { watch: { ...watchOptions } },
           build: { outDir: outputRoot, watch: { chokidar: { ...backendOptions }, exclude: buildExcluded } },
           plugins: [...(diagnostics ? [diagnostics.pre, diagnostics.post] : []), controller.plugin],

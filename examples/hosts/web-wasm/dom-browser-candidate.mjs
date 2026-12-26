@@ -1,6 +1,67 @@
 import { computedAnimationBaseline, stageAnimationStyles } from './dom-animation-sample.mjs'
 import { DOM_BASE_CSS, DomPointerContacts, aborted, buttonInteractions, buttonOnPath, cancelled, clone, fail, record, restoreDomTextControlState, scalar, truth, unsupported, attr } from './dom-presenter-support.mjs'
 
+// Press feedback belongs to one interactive iframe, never to the evaluated
+// document. Several contacts can hold the same ancestor at once.
+function hoverFeedback() {
+  const active = new Map(), presses = new Map();
+  function reset(state) {
+    clearTimeout(state.timer);
+    if (state.shown) {
+      if (state.original === null) state.element.removeAttribute('class');
+      else state.element.setAttribute('class', state.original);
+    }
+    active.delete(state.element);
+  }
+  function start(element, hover) {
+    const state = { element, original: element.getAttribute('class'), count: 0, shown: false, stay: hover.stay };
+    active.set(element, state);
+    const show = () => {
+      for (const name of hover.classes) element.classList.add(name);
+      state.shown = true;
+    };
+    if (hover.start) state.timer = setTimeout(show, hover.start);
+    else show();
+    return state;
+  }
+  function end(pointerId, cancel) {
+    const press = presses.get(pointerId);
+    if (!press) return;
+    presses.delete(pointerId);
+    for (const state of press.targets) {
+      if (--state.count) continue;
+      if (cancel || !state.shown || !state.stay) reset(state);
+      else state.timer = setTimeout(() => reset(state), state.stay);
+    }
+  }
+  return {
+    down(event, path, nativeNodes, plan) {
+      if (event.button !== 0) return;
+      let press;
+      for (const element of path) {
+        const hover = plan.allElements.get(nativeNodes.get(element))?.hover;
+        if (!hover) continue;
+        if (hover.classes.length) {
+          if (!press) {
+            press = { x: event.clientX, y: event.clientY, targets: [] };
+            presses.set(event.pointerId, press);
+          }
+          const state = active.get(element) ?? start(element, hover);
+          if (state.shown) clearTimeout(state.timer);
+          state.count++; press.targets.push(state);
+        }
+        if (hover.stop) break;
+      }
+    },
+    move(event) {
+      const press = presses.get(event.pointerId);
+      if (press && (Math.abs(event.clientX - press.x) > 10 || Math.abs(event.clientY - press.y) > 10)) end(event.pointerId, true);
+    },
+    end,
+    clear() { presses.clear(); for (const state of active.values()) reset(state); },
+  };
+}
+
 export async function createBrowserCandidate(container, viewport, signal) {
   if (!record(viewport) || !['width', 'height'].every(key => Number.isFinite(viewport[key]) && viewport[key] > 0 && viewport[key] <= 4096)) fail('invalid logical viewport');
   const iframe = container.ownerDocument.createElement('iframe');
@@ -15,6 +76,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
   if (!document?.body || !window?.CSS?.supports) { iframe.remove(); unsupported('same-origin isolated DOM and CSS.supports'); }
   const elements = new Map(), nativeNodes = new WeakMap(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
   const population = new AbortController();
+  const hover = hoverFeedback();
   let root, plan, disposed = false, activated = false, interactive = false, restoringFocus = false, observer, disposalResult;
   const notifyNativeSurface = () => {
     const CustomEvent = container.ownerDocument?.defaultView?.CustomEvent;
@@ -28,11 +90,14 @@ export async function createBrowserCandidate(container, viewport, signal) {
   };
   signal?.addEventListener('abort', cancelPopulation, { once: true });
   if (signal?.aborted) cancelPopulation();
+  // WebKit suspends RAF in a visibility:hidden iframe. The embedding window
+  // must own both the layout checkpoint and its cancellation before commit.
+  const frameWindow = container.ownerDocument.defaultView;
   const nextFrame = () => new Promise((resolve, reject) => {
     if (population.signal.aborted) { reject(cancelled()); return; }
     let frameId;
-    const cancel = () => { window.cancelAnimationFrame(frameId); population.signal.removeEventListener('abort', cancel); reject(cancelled()); };
-    frameId = window.requestAnimationFrame(() => { population.signal.removeEventListener('abort', cancel); resolve(); });
+    const cancel = () => { frameWindow.cancelAnimationFrame(frameId); population.signal.removeEventListener('abort', cancel); reject(cancelled()); };
+    frameId = frameWindow.requestAnimationFrame(() => { population.signal.removeEventListener('abort', cancel); resolve(); });
     population.signal.addEventListener('abort', cancel, { once: true });
   });
   const candidate = {
@@ -51,7 +116,8 @@ export async function createBrowserCandidate(container, viewport, signal) {
       notifyNativeSurface();
     },
     setInteractive(value) {
-      if (!value) contacts.clear();
+      if (!value) { contacts.clear(); hover.clear(); }
+      if (value) root.removeAttribute('data-wc-preparing');
       interactive = value; iframe.inert = !value; iframe.style.pointerEvents = value ? 'auto' : 'none';
       notifyNativeSurface();
       if (value && candidate.focus) {
@@ -67,8 +133,13 @@ export async function createBrowserCandidate(container, viewport, signal) {
     async populate(value) {
       if (population.signal.aborted || disposed) throw cancelled();
       plan = value;
-      const style = document.createElement('style'); style.textContent = DOM_BASE_CSS + plan.css; document.head.append(style);
-      root = document.createElement('wx-page'); root.setAttribute('data-wc-owner', 'p'); root.setAttribute('data-wc-tag', 'page'); document.body.append(root);
+      // The permit binds exact rectangles. Transform keyframes must not move
+      // the candidate between measurement and the runtime acknowledgement.
+      const style = document.createElement('style');
+      style.textContent = DOM_BASE_CSS + plan.css + 'wx-page[data-wc-preparing],wx-page[data-wc-preparing] *{animation-play-state:paused!important;}';
+      document.head.append(style);
+      root = document.createElement('wx-page'); root.setAttribute('data-wc-owner', 'p'); root.setAttribute('data-wc-tag', 'page');
+      root.setAttribute('data-wc-preparing', ''); document.body.append(root);
       function append(parent, nodes) {
         for (const node of nodes) {
           if (node.kind === 'text') { const text = document.createTextNode(node.value); parent.append(text); elements.set(node.occurrenceId, text); continue; }
@@ -189,7 +260,9 @@ export async function createBrowserCandidate(container, viewport, signal) {
           if (restoringFocus && ['focusin', 'focusout'].includes(native)) return;
           if (native === 'keydown' && !['Enter', ' ', 'Spacebar'].includes(event.key)) return;
           if (native === 'pointermove' && !event.buttons && event.pointerType !== 'touch') return;
-          const target = event.composedPath().find(element => nativeNodes.has(element)); if (!target) return;
+          if (type === 'touchend' || type === 'touchcancel') hover.end(event.pointerId, type === 'touchcancel');
+          if (type === 'touchmove') hover.move(event);
+          const path = event.composedPath(), target = path.find(element => nativeNodes.has(element)); if (!target) return;
           const id = nativeNodes.get(target), element = elements.get(id);
           const control = plan.allElements.get(id).textControl;
           if (control?.disabled) { event.stopImmediatePropagation(); if (event.cancelable) event.preventDefault(); return; }
@@ -204,7 +277,10 @@ export async function createBrowserCandidate(container, viewport, signal) {
           // A multiline editor keeps the browser's normal newline behavior.
           if (native === 'keydown' && (event.isComposing || event.keyCode === 229 || !control || control.type === 'textarea')) return;
           const facts = contacts.update(type, event); if (!facts) return;
-          if (native === 'pointerdown') try { target.setPointerCapture(event.pointerId); } catch { /* Detached targets cannot capture; registry is still cleared on freeze. */ }
+          if (native === 'pointerdown') {
+            hover.down(event, path, nativeNodes, plan);
+            try { target.setPointerCapture(event.pointerId); } catch { /* Detached targets cannot capture; registry is still cleared on freeze. */ }
+          }
           const detail = control && ['input', 'focus', 'blur', 'confirm'].includes(type)
             ? { value: element.value, cursor: element.selectionEnd, selectionStart: element.selectionStart, selectionEnd: element.selectionEnd }
             : { x: event.clientX ?? 0, y: event.clientY ?? 0, pointerId: event.pointerId ?? null, value: event.target.value ?? null, scrollTop: element.scrollTop, scrollLeft: element.scrollLeft };
@@ -212,6 +288,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
         };
         document.addEventListener(native, listener, { capture: true, passive: false }); listeners.push([native, listener]);
       }
+      window.addEventListener('blur', hover.clear);
       if (typeof window.ResizeObserver === 'function') {
         observer = new window.ResizeObserver(() => changed?.());
         observer.observe(root); for (const element of elements.values()) if (element.nodeType === 1) observer.observe(element);
@@ -219,7 +296,8 @@ export async function createBrowserCandidate(container, viewport, signal) {
     },
     dispose() {
       if (disposed) return disposalResult ?? []; disposed = true;
-      interactive = false; contacts.clear(); observer?.disconnect(); cancelPopulation();
+      interactive = false; contacts.clear(); hover.clear(); observer?.disconnect(); cancelPopulation();
+      window.removeEventListener('blur', hover.clear);
       signal?.removeEventListener('abort', cancelPopulation);
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
       for (const element of document.querySelectorAll?.('[data-weapp-native-media]') || []) element.__weappNativeDispose?.();

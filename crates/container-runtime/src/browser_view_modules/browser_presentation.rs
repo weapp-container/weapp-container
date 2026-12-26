@@ -499,6 +499,49 @@ impl Session {
         Ok(())
     }
 
+    fn share_browser_button(
+        &mut self,
+        key: &PresentationKey,
+        receiver_snapshot: Option<&Value>,
+        target: &Value,
+        messages: &mut Vec<BridgeEnvelope>,
+    ) -> Result<(), BridgeError> {
+        if !self.browser_key_is_current(key) || !self.engine_provider_available() {
+            return Ok(());
+        }
+        #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
+        if let Some(expected) = receiver_snapshot {
+            self.verify_browser_event_receivers(key.page_id, expected)?;
+        }
+        #[cfg(not(any(feature = "quickjs-native", feature = "v8-native")))]
+        let _ = receiver_snapshot;
+        let options = self.invoke_page_hook_for_id(
+            PageId(key.page_id),
+            "onShareAppMessage",
+            vec![json!({"from":"button","target":target})],
+        )?;
+        self.append_engine_effects(messages)?;
+        if !self.browser_key_is_current(key) || messages.iter().any(effect_continuation_stopped) {
+            return Ok(());
+        }
+        // Use the same capability checks and provider as wx.shareAppMessage.
+        // The preview provider records the request, not a completed user share.
+        self.call_engine(
+            CallTarget::Global {
+                name: "__container_share".into(),
+            },
+            vec![
+                json!("wx.shareAppMessage"),
+                if options.is_null() {
+                    json!({})
+                } else {
+                    options
+                },
+            ],
+        )?;
+        self.append_engine_effects(messages)
+    }
+
     /// One batch of real DOM facts. Handler/path/owner/dataset fields are not
     /// accepted on the wire and cannot grant authority to invoke JavaScript.
     pub fn dispatch_browser_events(&mut self, payload: Value) -> Result<BridgeBatch, BridgeError> {
@@ -742,6 +785,17 @@ impl Session {
             if failed || messages.iter().any(effect_continuation_stopped) {
                 break;
             }
+            if let Some(target) = event.get("shareTarget") {
+                if let Err(error) = self.share_browser_button(
+                    &batch.key,
+                    receiver_snapshot.as_deref(),
+                    target,
+                    &mut messages,
+                ) {
+                    messages.push(self.error_envelope(&error, String::new(), op::ERROR));
+                    break;
+                }
+            }
             if let Some(change) = pending_checkbox {
                 if let Err(error) = self.emit_browser_checkbox_change(
                     &batch.key,
@@ -902,5 +956,4 @@ impl Session {
         messages.insert(0, self.response(request, result));
         Ok(messages)
     }
-
 }

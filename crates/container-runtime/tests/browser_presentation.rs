@@ -119,6 +119,7 @@ fn fixture_with_browser_sources(
                 CapabilitySupport::Full,
             ),
             ("wx.pageScrollTo".into(), CapabilitySupport::Full),
+            ("wx.shareAppMessage".into(), CapabilitySupport::Partial),
             ("wx.canvas.draw".into(), CapabilitySupport::Partial),
             ("getCurrentPages".into(), CapabilitySupport::Partial),
             ("setTimeout".into(), CapabilitySupport::Partial),
@@ -256,6 +257,75 @@ fn target(submission: &BrowserViewSubmission) -> String {
 }
 fn input(submission: &BrowserViewSubmission) -> Value {
     json!({"version":"1.0","key":submission.key,"epoch":"0","events":[{"type":"tap","targetOccurrenceId":target(submission),"detail":{}}]})
+}
+
+#[test]
+fn share_button_uses_presented_ancestor_and_current_page_without_a_tap_listener() {
+    use container_runtime::{HostApiProvider, ProviderContext, ProviderError, SandboxProvider};
+    use std::sync::{Arc, Mutex};
+
+    struct ShareProvider(Arc<Mutex<SandboxProvider>>);
+    impl HostApiProvider for ShareProvider {
+        fn name(&self) -> &'static str {
+            "share-preview"
+        }
+        fn capabilities(&self) -> BTreeMap<String, CapabilitySupport> {
+            self.0.lock().unwrap().capabilities()
+        }
+        fn call(
+            &mut self,
+            name: &str,
+            payload: &serde_json::Map<String, Value>,
+            context: &ProviderContext,
+        ) -> Result<Value, ProviderError> {
+            self.0.lock().unwrap().call(name, payload, context)
+        }
+    }
+
+    for engine in engines() {
+        for disabled in [false, true] {
+            let (mut session, payload) = fixture_with_browser_sources(
+                engine,
+                false,
+                false,
+                r#"<button id="send" open-type="{{action}}" data-item="{{42}}" disabled="{{blocked}}"><text id="tap">Share</text></button>"#,
+                "App({shares:[]});",
+                &format!(
+                    r#"Page({{data:{{action:"share",blocked:{disabled}}},
+                    onShareAppMessage(event) {{
+                        getApp().shares.push([this.data.action, event.from, event.target.id, event.target.dataset.item]);
+                        return {{title:"Share item",path:"/pages/index/index?item=42"}};
+                    }}
+                }}); exports.inspect=()=>({{shares:getApp().shares}});"#
+                ),
+            );
+            let provider = Arc::new(Mutex::new(SandboxProvider::new()));
+            session.set_provider(Box::new(ShareProvider(provider.clone())));
+            let submission = present_for_query(&mut session, &payload);
+            let mut tap = input(&submission);
+            tap["events"][0]["detail"] = json!({"id":"forged","dataset":{"item":0}});
+            let result = session.dispatch_browser_events(tap);
+            if disabled {
+                assert!(result.unwrap_err().message.contains("disabled button"));
+                assert_eq!(inspect(&mut session)["shares"], json!([]));
+                assert!(provider.lock().unwrap().last_share().is_none());
+            } else {
+                let batch = result.unwrap();
+                assert!(
+                    !batch.messages.iter().any(|message| message.op == op::ERROR),
+                    "{batch:?}"
+                );
+                assert_eq!(
+                    inspect(&mut session)["shares"],
+                    json!([["share", "button", "send", 42]])
+                );
+                let provider = provider.lock().unwrap();
+                let request = provider.last_share().unwrap();
+                assert_eq!(request.title.as_deref(), Some("Share item"));
+                assert_eq!(request.path.as_deref(), Some("/pages/index/index?item=42"));
+            }
+        }
+    }
 }
 
 mod text_control_input {
@@ -1999,6 +2069,39 @@ fn live_input_rejects_an_old_page_incarnation_before_the_first_callback() {
         );
         assert_eq!(inspect(&mut session)["events"], json!([]), "{engine:?}");
         assert!(!session.is_browser_view_presented(), "{engine:?}");
+    }
+}
+
+#[test]
+fn live_share_button_cannot_target_a_replacement_page_without_a_tap_listener() {
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_sources(
+            engine,
+            false,
+            false,
+            r#"<button id="tap" open-type="share"/>"#,
+            "App({shares:0});",
+            r#"Page({onShareAppMessage(){getApp().shares++}});
+            exports.recreate=()=>{
+                __container_invoke_page_instance(1,0,'onUnload',[]);
+                delete __container_page_instances['1'];
+                __container_set_current_pages([0],[{index:0,instanceId:1}]);
+            };
+            exports.inspect=()=>({shares:getApp().shares});"#,
+        );
+        let submission = present_live_for_input(&mut session, render);
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"recreate","args":[]}),
+        );
+        let batch = session.dispatch_browser_events(input(&submission)).unwrap();
+        assert!(batch
+            .messages
+            .iter()
+            .any(|message| message.payload["error"]["code"] == "ERR_CANCELLED"));
+        assert_eq!(inspect(&mut session)["shares"], 0);
+        assert!(!session.is_browser_view_presented());
     }
 }
 

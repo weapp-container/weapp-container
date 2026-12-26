@@ -33,7 +33,10 @@ const editAttributes = ['value', 'placeholder', 'disabled', 'maxlength', 'focus'
 const evaluatedStructuralAttributes = new Set(['wx:if', 'wx:elif', 'wx:else', 'wx:for', 'wx:for-item', 'wx:for-index', 'wx:key']);
 const nativeAttributes = new Map([['text', ['selectable']], ['image', ['mode']], ['scroll-view', ['scroll-x', 'scroll-y']], ['input', ['value', 'placeholder', 'disabled', 'maxlength']], ['textarea', ['value', 'placeholder', 'disabled', 'maxlength']], ['button', ['size', 'plain', 'loading']]]);
 const tagAttributes = new Map([['text', ['selectable']], ['image', ['src', 'mode', 'alt']], ['scroll-view', ['scroll-x', 'scroll-y', 'scroll-top', 'scroll-left']], ['input', [...editAttributes, 'type', 'password']], ['textarea', editAttributes], ['button', ['type', 'size', 'plain', 'disabled', 'loading']]]);
-tagAttributes.get('button').push('open-type', 'phone-number-no-quota-toast', 'lang');
+const hoverAttributes = ['hover-class', 'hover-start-time', 'hover-stay-time', 'hover-stop-propagation'];
+tagAttributes.set('view', hoverAttributes);
+tagAttributes.get('scroll-view').push('enable-flex');
+tagAttributes.get('button').push('open-type', 'phone-number-no-quota-toast', 'lang', ...hoverAttributes);
 tagAttributes.set('checkbox', ['value', 'disabled', 'checked', 'color']);
 tagAttributes.set('checkbox-group', []);
 tagAttributes.set('label', ['for']);
@@ -90,8 +93,24 @@ export function declaresCheckboxToggle(tables, occurrenceId) {
   }
   return false;
 }
+function hoverState(node) {
+  const button = node.tag === 'button';
+  const name = scalar(attr(node, 'hover-class') ?? (button ? 'button-hover' : ''), 'hover-class').trim();
+  const stop = attr(node, 'hover-stop-propagation');
+  scalar(stop, 'hover-stop-propagation');
+  const delay = (key, fallback) => {
+    const value = attr(node, key);
+    if (value == null) return fallback;
+    const ms = Number(scalar(value, key));
+    if (!Number.isFinite(ms) || ms < 0 || ms > 2147483647) fail(`invalid ${key}`);
+    return ms;
+  };
+  return { classes: name && name !== 'none' ? name.split(/\s+/) : [], stop: truth(stop),
+    start: delay('hover-start-time', button ? 20 : 50), stay: delay('hover-stay-time', button ? 70 : 400) };
+}
 function buttonState(node) {
-  if (attr(node, 'open-type') != null && attr(node, 'open-type') !== 'getPhoneNumber') unsupported(`button open-type ${attr(node, 'open-type')}`);
+  const openType = attr(node, 'open-type');
+  if (openType != null && openType !== 'getPhoneNumber' && openType !== 'share') unsupported(`button open-type ${openType}`);
   const type = scalar(attr(node, 'type') ?? 'default', 'button type');
   const size = scalar(attr(node, 'size') ?? 'default', 'button size');
   if (!['default', 'primary', 'warn'].includes(type)) unsupported(`button type ${type}`);
@@ -209,6 +228,16 @@ function resolvePath(owner, reference) {
   const path = parts.join('/'); if (!canonical(path)) fail('invalid resolved resource path'); return path;
 }
 
+// As in the native image resolver, only the decoded path identifies an asset.
+// Resolve after decoding so encoded schemes and parent segments cannot bypass it.
+function imagePath(owner, reference) {
+  let path = reference.split(/[?#]/, 1)[0];
+  if (path.includes('%')) {
+    try { path = decodeURIComponent(path); } catch { fail('invalid image path encoding'); }
+  }
+  return resolvePath(owner, path);
+}
+
 // Split only outside strings, brackets and parentheses. Escaped CSS requires a
 // proper tokenizer adapter; rejecting it is safer than changing its meaning.
 function splitCss(value, delimiter) {
@@ -277,6 +306,21 @@ async function cssValue(value, viewport, resourceUrl, owner) {
   if (/\b(?:url|image-set|expression)\s*\(/i.test(result.replace(/url\("[^"\n]*"\)/g, ''))) unsupported('unresolved CSS resource or executable value');
   return result;
 }
+// Keyframes are document-global, unlike our scoped selectors. Rewrite names
+// on both sides, without treating timing functions or shorthand keywords as names.
+const animationIdentifier = /^-?[a-z_][\w-]*$/i;
+const animationKeyword = /^(?:infinite|normal|reverse|alternate|alternate-reverse|forwards|backwards|both|paused|running|ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)$/i;
+function scopeAnimation(value, scope, shorthand) {
+  return splitCss(value, c => /[\s,]/.test(c)).map(part => {
+    if (!animationIdentifier.test(part) || /^(?:none|initial|inherit|unset|revert|revert-layer)$/i.test(part)
+      || (shorthand && animationKeyword.test(part))) return part;
+    return `wc-${scope}-${part}`;
+  }).join('');
+}
+function keyframeSelector(value) {
+  return typeof value === 'string' && (/^(?:from|to)$/i.test(value)
+    || (/^(?:\d+(?:\.\d+)?|\.\d+)%$/.test(value) && parseFloat(value) <= 100));
+}
 function importPrelude(value) {
   const match = value.trim().match(/^(?:"([^"]+)"|'([^']+)'|url\(\s*(?:"([^"]+)"|'([^']+)'|([^\s()'";]+))\s*\))\s*(.*)$/i);
   if (!match) unsupported('WXSS import syntax');
@@ -328,7 +372,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
     releasePromise.catch(() => {}); return releasePromise;
   };
   async function resourceUrl(owner, reference, media = false) {
-    check(); const path = resolvePath(owner, reference), resource = tables.resources.get(path);
+    check(); const path = media ? resolvePath(owner, reference) : imagePath(owner, reference), resource = tables.resources.get(path);
     if (!resource || !(media ? mediaMimes : imageMimes).has(resource.mime)) unsupported(`undeclared or unsupported ${media ? 'media' : 'image'} resource ${path}`);
     if (urls.has(path)) return urls.get(path);
     if (resource.size > 16 * 1024 * 1024 || urls.size >= 1024) fail('DOM resource budget exceeded');
@@ -339,19 +383,22 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
     if (!nonempty(url) || /[\x00-\x20"<>]/.test(url) || !/^(?:blob:|https?:\/\/|\/(?!\/)|data:image\/(?:png|jpeg|webp|gif);base64,)/.test(url)) fail('resolver returned an invalid image URL');
     urls.set(path, url); return url;
   }
-  async function declarations(entries, owner) {
+  async function declarations(entries, owner, scope) {
     if (!Array.isArray(entries)) fail('invalid WXSS declarations');
     const output = [];
     for (const declaration of entries) {
       if (!record(declaration) || !/^(?:--[\w-]+|-?[a-z][a-z0-9-]*)$/i.test(declaration.property) || typeof declaration.value !== 'string' || typeof declaration.important !== 'boolean') fail('invalid WXSS declaration');
-      if (/^(?:animation|transition)(?:-|$)|^(?:behavior|-moz-binding)$/i.test(declaration.property)) unsupported(`CSS ${declaration.property}`);
-      const value = await cssValue(declaration.value, viewport, resourceUrl, owner);
+      if (/^(?:-webkit-)?transition(?:-|$)|^(?:behavior|-moz-binding)$/i.test(declaration.property)) unsupported(`CSS ${declaration.property}`);
+      let value = await cssValue(declaration.value, viewport, resourceUrl, owner);
       if (!supports(declaration.property, value)) unsupported(`CSS ${declaration.property}: ${value}`);
+      if (/^(?:-webkit-)?animation(?:-name)?$/i.test(declaration.property)) {
+        value = scopeAnimation(value, scope, !/-name$/i.test(declaration.property));
+      }
       output.push(`${declaration.property}:${value}${declaration.important ? '!important' : ''};`);
     }
     return output.join('');
   }
-  async function inline(value, owner) {
+  async function inline(value, owner, scope) {
     if (!value) return '';
     const entries = splitCss(scalar(value, 'style'), c => c === ';').filter(part => part !== ';' && part.trim());
     return declarations(entries.map(entry => {
@@ -359,7 +406,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (at < 0) fail('invalid inline style');
       const raw = parts.slice(at + 1).join('').trim(), important = /!important\s*$/i.test(raw);
       return { property: parts.slice(0, at).join('').trim(), value: raw.replace(/!important\s*$/i, '').trim(), important };
-    }), owner);
+    }), owner, scope);
   }
   const allElements = new Map();
   async function nodes(input) {
@@ -372,6 +419,8 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       const consumedAttributes = new Set();
       for (const name of Object.keys({ ...node.attrs, ...node.typedAttrs })) {
         if (evaluatedStructuralAttributes.has(name)) { consumedAttributes.add(name); continue; }
+        // WebP is a decoding hint, not an HTML attribute or resource authority.
+        if (node.tag === 'image' && name === 'webp') { scalar(attr(node, name), name); consumedAttributes.add(name); continue; }
         if (/^wx:/i.test(name)) unsupported(`${node.tag} attribute ${name}`);
         if (name === 'animation') {
           if (!animationOccurrences.has(node.occurrenceId)) unsupported(`${node.tag} attribute ${name} has no matching consumed animation metadata`);
@@ -390,7 +439,16 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       for (const name of nativeAttributes.get(node.tag) ?? []) {
         const value = attr(node, name); if (value != null) domAttributes[name] = scalar(value, name);
       }
-      const planned = { ...node, domAttributes, domTag: domTag(node.tag), scopeToken: token(node.ownership.eventOwner), inlineStyle: await inline(attr(node, 'style'), node.ownership.documentId) };
+      if (node.tag === 'scroll-view') {
+        const enabled = attr(node, 'enable-flex');
+        scalar(enabled, 'enable-flex');
+        if (truth(enabled)) domAttributes['enable-flex'] = '';
+      }
+      const scopeToken = token(node.ownership.eventOwner);
+      const planned = { ...node, domAttributes, domTag: domTag(node.tag), scopeToken, inlineStyle: await inline(attr(node, 'style'), node.ownership.documentId, scopeToken) };
+      if (node.tag === 'button' || (node.tag === 'view' && hoverAttributes.some(name => attr(node, name) != null))) planned.hover = hoverState(node);
+      // Runtime samples must measure a stable baseline, not a moving CSS frame.
+      if (animationOccurrences.has(node.occurrenceId)) planned.inlineStyle += 'animation-name:none!important;';
       // Keep consumed runtime data out of the browser projection altogether.
       // The source document remains intact for runtime identity/event facts.
       if (consumedAttributes.size) {
@@ -439,10 +497,21 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       for (const rule of values) {
         if (!record(rule) || !Array.isArray(rule.selectors) || !Array.isArray(rule.declarations) || !Array.isArray(rule.nested)) fail('invalid WXSS rule');
         if (rule.atRule != null) {
-          const match = rule.atRule.match(/^@(\w[\w-]*)\s*(.*)$/s); if (!match) fail('invalid at-rule');
+          const match = rule.atRule.match(/^@(-?\w[\w-]*)\s*(.*)$/s); if (!match) fail('invalid at-rule');
           const kind = match[1].toLowerCase(), argument = match[2];
           if (kind === 'import') { if (!importsOpen || rule.nested.length || rule.declarations.length || rule.selectors.length) unsupported('late or nested WXSS import'); output += await imported(argument); }
           else if (kind === 'charset' && importsOpen && /^['"]utf-8['"]$/i.test(argument)) { /* already decoded UTF-8 */ }
+          else if (kind === 'keyframes' || kind === '-webkit-keyframes') {
+            importsOpen = false;
+            if (rule.selectors.length || rule.declarations.length || !animationIdentifier.test(argument)) fail('invalid WXSS keyframes');
+            output += `@keyframes wc-${token(scope)}-${argument}{`;
+            for (const frame of rule.nested) {
+              if (!record(frame) || frame.atRule != null || !Array.isArray(frame.nested) || frame.nested.length
+                || !Array.isArray(frame.selectors) || !frame.selectors.length || !frame.selectors.every(keyframeSelector)) fail('invalid WXSS keyframe step');
+              output += `${frame.selectors.join(',')}{${await declarations(frame.declarations, owner, token(scope))}}`;
+            }
+            output += '}';
+          }
           else if (['media', 'supports'].includes(kind)) {
             importsOpen = false;
             if (rule.declarations.length || rule.selectors.length) fail('invalid conditional WXSS group');
@@ -452,7 +521,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
           importsOpen = false;
           if (rule.nested.length || !rule.selectors.length) unsupported('CSS nesting or empty selector');
           const selector = rule.selectors.map(value => scopeDomSelector(value, token(scope))).join(','); validateSelector(selector);
-          output += `${selector}{${await declarations(rule.declarations, owner)}}`;
+          output += `${selector}{${await declarations(rule.declarations, owner, token(scope))}}`;
         }
       }
       return output;
@@ -519,7 +588,7 @@ export function planDomEvent(document, targetOccurrenceId, type, detail = {}, ta
 
 // Zero-specificity button defaults let authored WXSS and inline declarations
 // override every visual choice. Native type/disabled semantics stay separate.
-const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}wx-view,wx-scroll-view,wx-component{display:block;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
+const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}wx-view,:where(wx-scroll-view),wx-component{display:block;}:where(wx-scroll-view[enable-flex]){display:flex;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
 :where(button[data-wc-tag="button"]){appearance:none;box-sizing:border-box;display:block;width:100%;min-height:46px;margin:0 auto;padding:0 14px;border:1px solid #ddd;border-radius:5px;background:#f8f8f8;color:#000;font:inherit;font-size:18px;line-height:2.5;text-align:center;cursor:pointer;}
 :where(button[data-wc-button-type="primary"]){background:#07c160;border-color:#07c160;color:#fff;}
 :where(button[data-wc-button-type="warn"]){background:#fa5151;border-color:#fa5151;color:#fff;}
@@ -527,6 +596,7 @@ const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:1
 :where(button[data-wc-button-plain="true"]){background:transparent;border-color:currentColor;color:#000;}
 :where(button[data-wc-button-plain="true"][data-wc-button-type="primary"]){color:#07c160;}
 :where(button[data-wc-button-plain="true"][data-wc-button-type="warn"]){color:#fa5151;}
+:where(button[data-wc-tag="button"].button-hover:not(:disabled)){filter:brightness(.9);}
 :where(button[data-wc-tag="button"]:disabled){opacity:.5;cursor:default;}
 :where(button[data-wc-tag="button"]:focus-visible){outline:2px solid currentColor;outline-offset:2px;}
 :where(button[data-wc-button-loading="true"])::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.4em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.1em;animation:wc-dom-button-spin .8s linear infinite;}

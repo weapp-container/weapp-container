@@ -56,6 +56,22 @@ export class RemoteDomSurface {
     this.client = new DomSessionClient({ presenter: this.presenter, transport: this.transport, queryScope: 'presentation',
       inputGate: () => this.isOwner,
       onDiagnostic: value => this.report(value), onState: value => this.emit({ ...value, owner: this.isOwner }) })
+    this.presenter.onGeometry = async batch => {
+      try { return await this.client.geometry(batch) }
+      catch (error) {
+        // A rejected geometry revokes input locally, but the host may keep the
+        // same render revision. Seek a fresh permit once, never replay input
+        // or re-enable the rejected iframe, and never race another owner.
+        if (error.code === 'ERR_CANCELLED' && !error.localCancellation && this.isOwner && !this.closed
+          && !this.runningJob && !this.pendingJob && this.completedToken && this.resyncToken !== this.completedToken
+          && identity(this.client.accepted?.key) === identity(batch.key)) {
+          this.resyncToken = this.completedToken
+          this.completedToken = null
+          this.schedule()
+        }
+        throw error
+      }
+    }
     this.presenter.onEventBatch = batch => {
       let sample
       try { sample = this.inputLedger.capture({ binding: { ...batch?.key, previewEpoch: this.preview?.epoch },
