@@ -1,6 +1,7 @@
 import { DomViewError, DomViewPresenter, validateDomPresentationKey } from './dom-presenter.mjs'
 import { DomSessionClient, SseBridgeTransport } from './dom-session-client.mjs'
 import { UncorrelatedInputLedger } from './input-causal-ledger.mjs'
+import { PreviewWx } from './preview-wx.mjs'
 
 const decimal = value => typeof value === 'string' && /^(?:0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= 18446744073709551615n
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -44,6 +45,7 @@ export class RemoteDomSurface {
     this.container = container; this.fetch = fetchRemote; this.clientId = clientId; this.onDiagnostic = onDiagnostic; this.onState = onState; this.onMetrics = onMetrics; this.clock = clock; this.stopInterval = stopInterval
     this.preview = null; this.authority = null; this.source = null; this.online = false; this.awaitingConnect = false; this.connectEpoch = null; this.closed = false; this.sequence = 0; this.pendingPreview = new Map(); this.pendingJob = null; this.runningJob = null; this.completedToken = null; this.drainPromise = null; this.workController = null; this.samples = []; this.timings = null
     this.inputLedger = new UncorrelatedInputLedger({ scope: 'remote-dom', clock }); this.inputTimingObserverFailures = 0
+    if (sessionQueries && container.ownerDocument) this.wx = new PreviewWx(this)
     this.presenter = createPresenter(container, { resolveResource: resolveResource ?? createDomResourceResolver({ fetch: fetchRemote }), onError: value => this.report(value) })
     const prepare = this.presenter.prepare.bind(this.presenter)
     this.presenter.prepare = async (...args) => { const start = clock(); try { return await prepare(...args) } finally { if (this.timings) this.timings.prepareMs += clock() - start } }
@@ -162,7 +164,10 @@ export class RemoteDomSurface {
     this.preview = Object.freeze(copy(value))
     if (!changed) return
     this.workController?.abort(); this.completedToken = null; this.pendingJob = null
-    if (wasOwner || !this.isOwner) this.client.disconnect('preview lease changed')
+    if (wasOwner || !this.isOwner) {
+      this.wx?.retire()
+      this.client.disconnect('preview lease changed')
+    }
     if (this.isOwner && this.authority) this.client.reconnect(this.authority)
     this.emit({ phase: this.isOwner ? 'owner' : 'readonly', owner: this.isOwner })
     this.schedule()
@@ -178,9 +183,13 @@ export class RemoteDomSurface {
     }
     if (this.source?.sessionId === state.sessionId && decimal(this.source.viewRequest?.revision) && decimal(state.viewRequest?.revision) && BigInt(state.viewRequest.revision) < BigInt(this.source.viewRequest.revision)) return
     this.source = state
+    this.wx?.update(state)
     this.schedule()
   }
-  receiveBridge(batch) { return this.transport.receive(batch) }
+  receiveBridge(batch) {
+    this.wx?.receive(batch)
+    return this.transport.receive(batch)
+  }
   receiveQueryBatch(batch) { return this.client?.receiveQueryBatch(batch) ?? 0 }
   schedule() {
     if (this.closed || !this.online || this.awaitingConnect || !this.source || !this.authority) return
@@ -226,6 +235,7 @@ export class RemoteDomSurface {
         }
         if (!this.current(job)) continue
         this.completedToken = job.token
+        this.wx?.flush()
         const now = this.clock(); this.samples.push(now); while (this.samples.length > 1 && this.samples[0] < now - 1000) this.samples.shift()
         const actualFps = this.samples.length > 1 ? (this.samples.length - 1) * 1000 / Math.max(1, now - this.samples[0]) : 0
         this.onMetrics?.({ renderer: 'webview', key: result.key, owner: job.mode === 'owner', actualFps, transactionCompletedAt: now,
@@ -242,6 +252,7 @@ export class RemoteDomSurface {
     }
   }
   disconnect(reason = 'DOM preview stream disconnected') {
+    this.wx?.retire()
     this.online = false; this.workController?.abort(); this.pendingJob = null; this.completedToken = null; this.client.disconnect(reason); this.emit({ phase: 'disconnected', owner: false })
   }
   dispose() {

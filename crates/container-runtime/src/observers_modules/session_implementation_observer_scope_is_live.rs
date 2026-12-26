@@ -721,13 +721,15 @@ impl Session {
                 })
                 .unwrap_or_default()
         };
-        if frame.is_none() && (viewport.0 == 0.0 || viewport.1 == 0.0) {
-            return Ok(());
-        }
-        let measurements = self
-            .observers
-            .borrow()
-            .measure(frame, current, viewport, unix_now_ns());
+        let measurements = {
+            let browser = self.browser_observation()?;
+            if frame.is_none() && browser.is_none() && (viewport.0 == 0.0 || viewport.1 == 0.0) {
+                return Ok(());
+            }
+            self.observers
+                .borrow()
+                .measure(frame, browser.as_ref(), current, viewport, unix_now_ns())
+        };
         if !measurements.media_notifications.is_empty() {
             #[cfg(all(test, any(feature = "quickjs-native", feature = "v8-native")))]
             self.fail_media_test_boundary(MediaTestBoundary::Dispatch)?;

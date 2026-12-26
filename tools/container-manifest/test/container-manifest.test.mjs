@@ -540,15 +540,12 @@ test('default packs admit system tab-bar transactions without claiming a default
   const names = [
     'wx.setTabBarBadge', 'wx.removeTabBarBadge', 'wx.showTabBarRedDot',
     'wx.hideTabBarRedDot', 'wx.setTabBarStyle',
+    'wx.showTabBar', 'wx.hideTabBar', 'wx.setTabBarItem',
   ];
   for (const name of names) {
     assert.equal(manifest.capabilities[name], 'partial');
     assert.equal(matrix.capabilities[name].status, 'partial');
     assert.ok(Object.values(matrix.capabilities[name].hosts).every(value => value === 'unsupported'));
-  }
-  for (const name of ['wx.showTabBar', 'wx.hideTabBar', 'wx.setTabBarItem']) {
-    assert.equal(manifest.capabilities[name], undefined);
-    assert.equal(matrix.capabilities[name], undefined);
   }
   const lowered = await buildManifest(root, {
     capabilities: Object.fromEntries(names.map(name => [name, 'unsupported'])),

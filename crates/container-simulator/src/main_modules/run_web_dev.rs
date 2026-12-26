@@ -503,6 +503,9 @@ fn dispatch_web_requests(
             let simulator = supervisor
                 .simulator_mut()
                 .ok_or_else(|| "simulator is not ready".to_owned())?;
+            if envelope.op.starts_with("view.wx.") {
+                return Ok(simulator.dispatch_preview_wx(envelope));
+            }
             let abort_key = (envelope.op == op::VIEW_ABORT)
                 .then(|| serde_json::from_value::<PresentationKey>(envelope.payload.clone()).ok())
                 .flatten();

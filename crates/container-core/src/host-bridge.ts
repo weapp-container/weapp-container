@@ -542,9 +542,11 @@
         wx[key] = function() { return nativeSnapshot(name); };
       } else if (descriptor.kind === "object" || descriptor.kind === "task") {
         wx[key] = function() { return createNativeObject(name, Array.prototype.slice.call(arguments)); };
-      } else if (descriptor.kind === "async" && typeof wx[key] !== "function") {
-        // Existing specialized facades retain their argument, callback and task
-        // contracts; the runtime delegates their ordinary api.call operations.
+      } else if (descriptor.kind === "async" && (typeof wx[key] !== "function"
+          || descriptor.owner === "host" && (name === "wx.sendSocketMessage" || name === "wx.closeSocket"))) {
+        // Local socket commands use SocketTask operations, not the named host
+        // APIs. Explicit registrations must reach their own native handlers.
+        // Other specialized facades already delegate their ordinary api.call.
         wx[key] = function(options) { return invokeNative(name, options); };
       }
     });

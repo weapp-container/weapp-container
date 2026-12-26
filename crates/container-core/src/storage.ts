@@ -8,6 +8,7 @@ const __storage_keys = Object.keys;
 const __storage_create = Object.create;
 const __storage_set_prototype = Object.setPrototypeOf;
 const __storage_is_array = Array.isArray;
+const __storage_is_integer = Number.isInteger;
 const __storage_char_code = Function.prototype.call.bind(String.prototype.charCodeAt);
 const __storage_sort = Function.prototype.call.bind(Array.prototype.sort);
 const __storage_bigint = BigInt;
@@ -15,8 +16,9 @@ const __storage_Error = Error;
 const __storage_TypeError = TypeError;
 const __storage_MAX_VALUE = 1048576;
 const __storage_MAX_TOTAL = 10485760;
+const __storage_MAX_BATCH = 100000;
 const __storage_MAX_PENDING = 4096;
-const __storage_MAX_PENDING_BYTES = 67108864;
+const __storage_MAX_TRANSFER_BYTES = 67108864;
 let __storage_entries = __storage_create(null);
 let __storage_usage = 0;
 let __storage_sequence = 0n;
@@ -169,7 +171,7 @@ function __storage_state(entries) {
   for (let index = 0; index < keys.length; index += 1) {
     const key = keys[index], entry = entries[key];
     state.usage += entry.entryBytes;
-    __storage_data(state.projection, key, entry.undefined ? undefined : __storage_parse(entry.valueJson));
+    __storage_data(state.projection, key, __storage_read(entry, undefined));
   }
   return state;
 }
@@ -212,7 +214,7 @@ function __storage_commit(patches) {
   transaction.json = '{"sequence":' + __storage_stringify(transaction.sequence) + ',"patches":' + __storage_stringify(patches) + '}';
   transaction.bytes = __container_utf8_size(transaction.json);
   transaction.next = null;
-  if (__storage_pending_count >= __storage_MAX_PENDING || __storage_pending_bytes + transaction.bytes > __storage_MAX_PENDING_BYTES) __storage_fail("storage pending transaction budget exceeded");
+  if (__storage_pending_count >= __storage_MAX_PENDING || __storage_pending_bytes + transaction.bytes > __storage_MAX_TRANSFER_BYTES) __storage_fail("storage pending transaction budget exceeded");
   // All fallible admission work precedes publication; optional trace failures
   // cannot undo or reject accepted private transactions.
   __storage_publish(state);
@@ -289,9 +291,11 @@ function __host_storage_prepare_snapshot(snapshot) {
 function __container_storage_require(name) {
   if (__container_capability(name) === "unsupported") throw __container_error(name, "unsupported");
 }
+function __storage_read(entry, missing) {
+  return entry ? (entry.undefined ? undefined : __storage_parse(entry.valueJson)) : missing;
+}
 function __container_storage_get(key) {
-  const entry = __storage_entries[key];
-  return entry ? (entry.undefined ? undefined : __storage_parse(entry.valueJson)) : undefined;
+  return __storage_read(__storage_entries[key], undefined);
 }
 function __container_storage_patch(patch) {
   // Compatibility diagnostic entry; a guest cannot append private authority.
@@ -334,9 +338,29 @@ function __storage_encrypt(options) {
   if (encrypt !== undefined && typeof encrypt !== "boolean") __storage_fail("storage encrypt must be boolean");
   if (encrypt) throw new __storage_Error("encrypted storage is not implemented");
 }
+function __storage_batch_length(items, field) {
+  const length = __storage_is_array(items) ? items.length : -1;
+  if (!__storage_is_integer(length) || length < 0 || length > __storage_MAX_BATCH) __storage_fail("storage batch requires a bounded " + field + " array");
+  return length;
+}
+function __storage_batch_get(keyList) {
+  const length = __storage_batch_length(keyList, "keyList");
+  const values = [];
+  // Normalize once before looking up any entries: key getters can commit nested writes.
+  for (let index = 0; index < length; index += 1) __storage_data(values, index, __storage_key(keyList[index]));
+  // Repeated keys can amplify a small store. Bound the aggregate before parsing any values.
+  let bytes = 0;
+  for (let index = 0; index < length; index += 1) {
+    const entry = __storage_entries[values[index]];
+    bytes += entry ? entry.valueBytes : 2;
+    if (bytes > __storage_MAX_TRANSFER_BYTES) __storage_fail("storage batch read exceeds result byte limit");
+    values[index] = entry;
+  }
+  for (let index = 0; index < length; index += 1) values[index] = __storage_read(values[index], "");
+  return values;
+}
 function __storage_batch(items) {
-  if (!__storage_is_array(items) || items.length > 100000) __storage_fail("storage batch requires a bounded kvList array");
-  const length = items.length;
+  const length = __storage_batch_length(items, "kvList");
   const patches = __storage_array();
   for (let index = 0; index < length; index += 1) {
     const item = items[index];
@@ -353,7 +377,7 @@ __storage_data(wx, "setStorageSync", function(key, value) {
 __storage_data(wx, "getStorageSync", function(key) {
   __container_storage_require("wx.getStorageSync");
   key = __storage_key(typeof key === "string" ? key : __container_options(key).key);
-  return __storage_entries[key] ? __container_storage_get(key) : "";
+  return __storage_read(__storage_entries[key], "");
 });
 __storage_data(wx, "removeStorageSync", function(key) {
   __container_storage_require("wx.removeStorageSync"); __storage_one("remove", typeof key === "string" ? key : __container_options(key).key);
@@ -361,6 +385,10 @@ __storage_data(wx, "removeStorageSync", function(key) {
 __storage_data(wx, "clearStorageSync", function() { __container_storage_require("wx.clearStorageSync"); __storage_one("clear"); });
 __storage_data(wx, "getStorageInfoSync", function() { __container_storage_require("wx.getStorageInfoSync"); return __container_storage_info(); });
 __storage_data(wx, "batchSetStorageSync", function(items) { __container_storage_require("wx.batchSetStorageSync"); __storage_batch(items); });
+__storage_data(wx, "batchGetStorageSync", function(keyList) {
+  __container_storage_require("wx.batchGetStorageSync");
+  return __storage_batch_get(keyList);
+});
 __storage_data(wx, "setStorage", function(options) {
   const item = __container_options(options);
   return __container_storage_async("wx.setStorage", item, function() { __storage_encrypt(item); __storage_one("set", item.key, item.data); return { errMsg: "wx.setStorage:ok" }; });
@@ -382,4 +410,10 @@ __storage_data(wx, "getStorageInfo", function(options) { return __container_stor
 __storage_data(wx, "batchSetStorage", function(options) {
   const item = __container_options(options);
   return __container_storage_async("wx.batchSetStorage", item, function() { __storage_batch(item.kvList); return { errMsg: "wx.batchSetStorage:ok" }; });
+});
+__storage_data(wx, "batchGetStorage", function(options) {
+  const item = __container_options(options);
+  return __container_storage_async("wx.batchGetStorage", item, function() {
+    return { dataList: __storage_batch_get(item.keyList), errMsg: "wx.batchGetStorage:ok" };
+  });
 });

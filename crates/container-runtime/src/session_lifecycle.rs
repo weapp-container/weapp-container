@@ -357,6 +357,8 @@ impl Session {
             performance_lifetime,
             chrome_catalog: RefCell::new(None),
             tab_bar_state: tab_bar::TabBarState::default(),
+            preview_chrome: Default::default(),
+            preview_wx: None,
             render_resources_verified: false,
             presentation_generation: 0,
             component_pages: BTreeMap::new(),

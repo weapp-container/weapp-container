@@ -131,6 +131,7 @@ const __container_lifecycle_notifications = (function() {
       for (let index = 0; index < entries.length; index += 1) {
         const name = entries[index][1]; lists[name].length = 0; generations[name] += 1;
       }
+      __preview_dispose_fixtures();
       __container_turn_scheduler.retire();
       __container_buffer_urls.retire();
       __container_routes.retire();
@@ -138,6 +139,7 @@ const __container_lifecycle_notifications = (function() {
       __container_page_not_found.retire();
       __container_unhandled_rejections.retire();
       __container_window_resize.retire();
+      __container_legacy_socket.retire();
       __container_host_layout.retire();
       __container_finite_notifications.retire();
       __container_log_manager.retire();

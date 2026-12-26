@@ -102,6 +102,21 @@ impl Session {
             document: prepared.document,
             animation: animation_metadata,
         };
+        #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
+        let observer_receivers = if !self.browser_view.live.enabled
+            && self.browser_intersection_configured()
+            && self.engine_provider_available()
+        {
+            Some(Box::new(self.selector_receiver_snapshot(
+                private_selector::FIRST_PRIVATE_ID,
+                submission.key.page_id,
+                &development::scopes(&submission.document),
+            )?))
+        } else {
+            None
+        };
+        #[cfg(not(any(feature = "quickjs-native", feature = "v8-native")))]
+        let observer_receivers = None;
         self.browser_view.sequence = sequence;
         self.browser_view.generation = surface_generation;
         self.browser_view.pending = Some(Candidate {
@@ -112,6 +127,7 @@ impl Session {
             geometry: None,
             permit: None,
             live: None,
+            observer_receivers,
             animations: prepared.animations,
             animation_baseline: None,
             development: None,
@@ -243,7 +259,11 @@ impl Session {
             .pending
             .take()
             .expect("validated candidate");
-        if let Some(development) = pending.development {
+        let mut observer_receivers = pending.observer_receivers;
+        if let Some(mut development) = pending.development {
+            if pending.live.is_none() && self.browser_intersection_configured() {
+                observer_receivers = development.receiver_snapshot.take().map(Box::new);
+            }
             self.publish_dev_browser_presentation(development);
         }
         if let Some(animations) = pending.animations {
@@ -270,6 +290,7 @@ impl Session {
             geometry: pending.geometry.expect("permit owns geometry"),
             permit: permit.clone(),
             receiver_snapshot: pending.live.map(|live| Arc::new(live.receiver_snapshot)),
+            observer_receivers,
         });
         self.browser_view.suspended = false;
         // Publication is irreversible even if a ready hook throws or navigates.
@@ -297,6 +318,7 @@ impl Session {
         if let Err(error) = effects {
             messages.push(self.render_commit_diagnostic(&request, frame_id, "effects", &error));
         }
+        self.append_browser_observations(&mut messages);
         self.append_browser_retirement_messages(&mut messages);
         Ok(BridgeBatch::new(messages))
     }
@@ -347,8 +369,15 @@ impl Session {
         Ok(result)
     }
 
+    pub(super) fn browser_observer_receivers(&self) -> Option<&Value> {
+        let accepted = self.browser_view.presented.as_ref()?;
+        accepted.observer_receivers.as_deref().or(accepted.receiver_snapshot.as_deref())
+    }
+
     /// Native DOM scrolling/editing updates geometry without evaluating View
     /// functions, performing Rust layout or changing document identity.
+    /// Direct callers drain observer work on the next owner poll; the
+    /// `view.geometry` bridge drains it in the accepting turn.
     pub fn update_browser_geometry(
         &mut self,
         geometry: BrowserGeometryBatch,
@@ -370,7 +399,10 @@ impl Session {
         {
             return Err(stale("stale browser geometry epoch"));
         }
-        accepted.geometry = geometry;
+        if geometry.epoch != accepted.geometry.epoch {
+            accepted.geometry = geometry;
+            self.observer_observation_pending |= self.browser_intersections_active();
+        }
         Ok(())
     }
 
@@ -834,7 +866,11 @@ impl Session {
             return self.handle_browser_live_operation(request);
         }
         if animation::is_animation_operation(&request.op) {
-            return self.handle_browser_animation_operation(request);
+            let mut messages = self.handle_browser_animation_operation(request)?;
+            if request.op == op::VIEW_SAMPLE_PRESENTED {
+                self.append_browser_observations(&mut messages);
+            }
+            return Ok(messages);
         }
         let mut messages = vec![];
         let result = match request.op.as_str() {
@@ -942,6 +978,9 @@ impl Session {
                 let geometry = serde_json::from_value(request.payload.clone())
                     .map_err(|error| invalid(format!("invalid browser geometry: {error}")))?;
                 self.update_browser_geometry(geometry)?;
+                if self.observer_observation_pending {
+                    self.append_browser_observations(&mut messages);
+                }
                 json!({"ok":true})
             }
             op::VIEW_EVENTS => {

@@ -1247,6 +1247,46 @@ async function submitOwnedButton(owned, presenter, value) {
   return submitting
 }
 
+test('iframe viewport offsets survive a page redraw but not a new surface owner', async t => {
+  const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container)
+  t.after(() => presenter.disposeAsync())
+  async function present(revision, generation) {
+    const value = document(undefined, revision)
+    const preparing = presenter.prepare(value, { viewport, presentationKey: key(value, String(revision), generation) })
+    await untilOwned(() => owned.requested.size === 1)
+    // The shim reuses its document: install a fresh scrolling element for the
+    // newly created iframe after the outgoing snapshot, before its layout RAF.
+    const scroller = owned.browserDocument.scrollingElement = { scrollLeft: 0, scrollTop: 0 }
+    const [id, callback] = [...owned.requested][0]; owned.requested.delete(id); callback()
+    const handle = await preparing
+    presenter.confirm(presenter.commit(handle, permit(handle)))
+    return scroller
+  }
+  const first = await present(1, '1')
+  first.scrollLeft = 7; first.scrollTop = 121.5
+  assert.deepEqual(await present(2, '1'), { scrollLeft: 7, scrollTop: 121.5 })
+  assert.deepEqual(await present(3, '2'), { scrollLeft: 0, scrollTop: 0 })
+})
+
+test('iframe viewport scroll publishes changed client rectangles without a WXML target', async t => {
+  const owned = ownedBrowserProvider(), geometries = [], events = []
+  const presenter = new DomViewPresenter(owned.container, {
+    onGeometry: batch => geometries.push(batch), onEventBatch: batch => events.push(batch),
+  })
+  t.after(() => presenter.disposeAsync())
+  await submitOwnedButton(owned, presenter, document())
+  await tick()
+  const prior = geometries.at(-1), row = owned.browserDocument.body.children[0].children[0]
+  row.getBoundingClientRect = () => ({ x: 0, y: -12.5, width: 100, height: 20 })
+  owned.dispatchNative('scroll', { target: owned.browserDocument, composedPath: () => [owned.browserDocument, owned.browserWindow] })
+  await tick()
+  const scrolled = geometries.at(-1)
+  assert.ok(BigInt(scrolled.epoch) > BigInt(prior.epoch))
+  assert.deepEqual(scrolled.key, prior.key)
+  assert.equal(scrolled.nodes[0].borderBox.y, -12.5)
+  assert.deepEqual(events, [])
+})
+
 test('a WebView suppressing sandbox listeners gets a fresh functional surface, not a dead input lease', async t => {
   const owned = ownedBrowserProvider({ allowEvents: frame => frame.attrs.get('sandbox').split(' ').includes('allow-scripts') })
   const batches = [], presenter = new DomViewPresenter(owned.container, { onEventBatch: batch => batches.push(batch) })

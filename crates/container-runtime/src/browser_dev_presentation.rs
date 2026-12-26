@@ -14,7 +14,7 @@ pub(super) struct DevBrowserPresentation {
     surface_generation: u64,
     base_generation: u64,
     generation: u64,
-    receiver_snapshot: Option<Value>,
+    pub(super) receiver_snapshot: Option<Value>,
     previous: Option<(PresentationKey, BrowserCommitPermit, Option<Value>)>,
     pub(super) live_bindings: Option<live::LiveBindings>,
 }
@@ -58,7 +58,7 @@ fn matches_staged_render(expected: &Value, actual: &Value) -> bool {
         })
 }
 
-fn scopes(document: &ViewDocument) -> Vec<String> {
+pub(super) fn scopes(document: &ViewDocument) -> Vec<String> {
     let mut result = BTreeSet::new();
     let mut nodes: Vec<_> = document.nodes.iter().collect();
     while let Some(node) = nodes.pop() {
@@ -323,6 +323,7 @@ impl Session {
             geometry: None,
             permit: None,
             live: None,
+            observer_receivers: None,
             animations: None,
             animation_baseline: None,
             development: Some(dev),

@@ -65,6 +65,7 @@ function hoverFeedback() {
 // Some WKWebViews suppress even the embedding realm's listeners when the
 // child sandbox disables scripts. Probe before mounting any application data.
 const listenerModeHosts = new WeakSet();
+const viewportScroll = Symbol('viewport scroll');
 const surfaceDocument = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src blob: data: http: https:; media-src blob:;"></head><body></body></html>`;
 
 function deliversEvents(document) {
@@ -237,6 +238,8 @@ export async function createBrowserCandidate(container, viewport, signal) {
     },
     snapshot() {
       const state = new Map();
+      const scroller = document.scrollingElement;
+      if (scroller) state.set(viewportScroll, { scrollTop: scroller.scrollTop, scrollLeft: scroller.scrollLeft });
       for (const [id, node] of elements) if (node.nodeType === 1) {
         const input = ['INPUT', 'TEXTAREA'].includes(node.tagName) ? node : null;
         const focusable = input ?? (node.tagName === 'BUTTON' ? node : null);
@@ -262,6 +265,13 @@ export async function createBrowserCandidate(container, viewport, signal) {
           const value = node.tag === 'scroll-view' ? attr(node, attribute) : undefined, offset = value == null ? scroll?.[property] ?? 0 : Number(value);
           if (!Number.isFinite(offset)) fail('invalid scroll offset'); element[property] = offset;
         }
+      }
+      // Restore after control contents, before measuring the hidden candidate.
+      // Browser layout owns clamping when a page shrinks between renders.
+      const viewportOffset = state?.get(viewportScroll), scroller = document.scrollingElement;
+      if (viewportOffset && scroller) {
+        scroller.scrollTop = viewportOffset.scrollTop;
+        scroller.scrollLeft = viewportOffset.scrollLeft;
       }
     },
     measureViewportScroll() {
@@ -295,6 +305,9 @@ export async function createBrowserCandidate(container, viewport, signal) {
         const listener = event => {
           if (!interactive) { event.stopImmediatePropagation(); if (event.cancelable) event.preventDefault(); return; }
           if (restoringFocus && ['focusin', 'focusout'].includes(native)) return;
+          // Viewport scrolls target the document, not a WXML occurrence.
+          // Refresh client rectangles without inventing an application event.
+          if (native === 'scroll' && event.target === document) { changed?.(); return; }
           if (native === 'keydown' && !['Enter', ' ', 'Spacebar'].includes(event.key)) return;
           if (native === 'pointermove' && !event.buttons && event.pointerType !== 'touch') return;
           if (type === 'touchend' || type === 'touchcancel') hover.end(event.pointerId, type === 'touchcancel');

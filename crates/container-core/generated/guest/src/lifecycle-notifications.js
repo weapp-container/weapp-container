@@ -159,6 +159,7 @@
 					lists[name].length = 0;
 					generations[name] += 1;
 				}
+				__preview_dispose_fixtures();
 				__container_turn_scheduler.retire();
 				__container_buffer_urls.retire();
 				__container_routes.retire();
@@ -166,6 +167,7 @@
 				__container_page_not_found.retire();
 				__container_unhandled_rejections.retire();
 				__container_window_resize.retire();
+				__container_legacy_socket.retire();
 				__container_host_layout.retire();
 				__container_finite_notifications.retire();
 				__container_log_manager.retire();

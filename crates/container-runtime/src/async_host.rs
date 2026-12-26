@@ -947,6 +947,25 @@ impl Session {
         Ok(())
     }
 
+    /// Forward only audio notifications verified by the active development owner.
+    pub fn preview_audio_event(&mut self, payload: Value) -> Result<BridgeBatch, BridgeError> {
+        if self.preview_wx.is_none() || self.host_calls.closed {
+            return Err(BridgeError::invalid("no preview audio recipient"));
+        }
+        validate_payload(&payload, 65536)?;
+        self.with_engine_batch_turn(None, |session| {
+            session.ensure_initialized()?;
+            session.sync_engine_storage_if_available()?;
+            session.call_engine(
+                CallTarget::Global {
+                    name: "__container_preview_audio_event".into(),
+                },
+                vec![payload],
+            )?;
+            session.host_completion_batch()
+        })
+    }
+
     pub fn send_host_message(&mut self, payload: Value) -> Result<BridgeBatch, BridgeError> {
         self.with_engine_batch_turn(None, |session| {
             session.send_host_message_within_turn(payload)

@@ -98,6 +98,7 @@ return function(snapshot) {
     __container_page_not_found.install(capabilities);
     __container_unhandled_rejections.install(capabilities);
     __container_window_resize.install(capabilities);
+    __container_legacy_socket.install(capabilities);
     __container_host_layout.install(capabilities);
     __container_finite_notifications.install(capabilities);
     __container_lifecycle_notifications.install(capabilities);
@@ -137,7 +138,8 @@ return function(snapshot) {
   __container_page_not_found.install(capabilities);
   __container_unhandled_rejections.install(capabilities);
   __container_window_resize.install(capabilities);
-    __container_host_layout.install(capabilities);
+  __container_legacy_socket.install(capabilities);
+  __container_host_layout.install(capabilities);
   __container_finite_notifications.install(capabilities);
   __container_lifecycle_notifications.install(capabilities);
   __container_log_manager.install(capabilities);
@@ -145,6 +147,11 @@ return function(snapshot) {
   __container_turn_scheduler.install(capabilities);
   __container_buffer_urls.install(capabilities);
   __container_capabilities = capabilities;
+  const preview = __host_value(values, "__previewWx");
+  if (preview) {
+    delete values.__previewWx;
+    __container_install_preview_wx(preview);
+  }
   __container_sync_api_values = values;
   __container_sync_api_errors = errors;
   if (storageState) __storage_publish(storageState);

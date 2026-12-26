@@ -32,6 +32,7 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         CONFORMANCE_GUEST_CAPTURE,
         RECEIVER_CAPTURE_BODY,
         facade,
+        include_guest_source!("legacy-socket.js"),
         include_guest_source!("error-notifications.js"),
         include_guest_source!("page-not-found-notifications.js"),
         include_guest_source!("unhandled-rejections.js"),
@@ -53,6 +54,10 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_guest_source!("log-manager.js"),
         include_guest_source!("event-channel.js"),
         include_guest_source!("tab-bar.js"),
+        include_guest_source!("preview-chrome.js"),
+        include_guest_source!("preview-fixtures.js"),
+        include_guest_source!("preview-audio.js"),
+        include_guest_source!("preview-wx.js"),
         include_guest_source!("random-values.js"),
         include_guest_source!("buffer-url.js"),
         "\nconst __receiver_page_table = __container_page_instances;\nconst __receiver_scope_table = __container_component_scopes;\n",
@@ -118,6 +123,7 @@ function __receiver_retire(receiver) {
   const entry = receiver && typeof receiver === "object" ? __receiver_get(__receiver_weak, receiver) : null;
   if (entry) {
     entry.retired = true;
+    __preview_dispose_fixtures(entry);
     let write = entry.writeHead;
     while (write) { write.ownerAlive = false; if (!write.queued) { __receiver_write_bytes -= write.charge; __receiver_write_count--; } write = write.entryNext; }
     entry.writeHead = entry.writeTail = null;

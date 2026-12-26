@@ -379,6 +379,15 @@ impl Session {
         payload: &Map<String, Value>,
     ) -> Result<Vec<BridgeEnvelope>, BridgeError> {
         self.reconcile_engine_storage()?;
+        if matches!(name, "wx.batchGetStorage" | "wx.batchGetStorageSync") {
+            let response = batch_get_storage_response(
+                self.app_service.storage(),
+                name,
+                self.effective_capability(name),
+                payload,
+            )?;
+            return Ok(vec![self.response(request, response)]);
+        }
         let is_sync = name.ends_with("Sync");
         let is_set = matches!(name, "wx.setStorage" | "wx.setStorageSync");
         let is_get = matches!(name, "wx.getStorage" | "wx.getStorageSync");

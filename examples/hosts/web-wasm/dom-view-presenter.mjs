@@ -120,7 +120,8 @@ export class DomViewPresenter {
       entry.externalAbort = () => { try { this.abort(handle); } catch (failure) { cleanupFailure(entry, failure); } }; signal?.addEventListener('abort', entry.externalAbort, { once: true });
       entry.timeout = setTimeout(entry.externalAbort, this.timeoutMs);
       if (signal?.aborted) { this.abort(handle); throw cancelled(); }
-      const previousState = accepted?.sessionId === key.sessionId && accepted.pageId === key.pageId ? acceptedEntry.candidate.snapshot() : undefined;
+      const previousState = accepted?.sessionId === key.sessionId && accepted.pageId === key.pageId
+        && accepted.surfaceGeneration === key.surfaceGeneration ? acceptedEntry.candidate.snapshot() : undefined;
       this.surface(this.currentEntry, true, false);
       const creating = acquisition(entry, this.createCandidate(viewport, controller.signal), candidate => {
         if (entry.candidate !== candidate) disposeOwned(entry, candidate);

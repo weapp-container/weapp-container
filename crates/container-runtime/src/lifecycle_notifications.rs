@@ -13,6 +13,7 @@ impl Session {
         self.buffer_urls.retire();
         self.performance_lifetime.retire();
         self.tab_bar_state = crate::tab_bar::TabBarState::default();
+        self.preview_chrome = Default::default();
         #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
         {
             self.private_selectors = Default::default();

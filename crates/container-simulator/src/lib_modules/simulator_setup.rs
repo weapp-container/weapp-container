@@ -106,6 +106,7 @@ impl Simulator {
             dev_errors: Vec::new(),
             dev_console: Vec::new(),
             dev_network: None,
+            dev_wx: Default::default(),
             pending_media: None,
             pending_scan: None,
             dev_location,
@@ -200,7 +201,8 @@ impl Simulator {
     /// End old browser input authority before a primary preview transfer or
     /// disconnect. Cancellation hooks settle before the next document request.
     pub fn retire_browser_preview(&mut self, reason: &str) -> Result<BridgeBatch, SimulatorError> {
-        let batch = self.host.retire_browser_preview(reason)?;
+        let mut batch = self.host.retire_browser_preview(reason)?;
+        self.retire_preview_wx(&mut batch)?;
         self.record_preview_retirement(batch, reason)
     }
 
@@ -450,6 +452,7 @@ impl Simulator {
             self.pending_media = None;
             self.pending_scan = None;
             self.pending_choose_location = None;
+            self.dev_wx = next.dev_wx;
             self.dev_location = next.dev_location;
             self.dev_opened_location = next.dev_opened_location;
             self.last_location_update = None;
@@ -713,6 +716,12 @@ impl Simulator {
     /// The development Web surface owns a query recipient for the whole session.
     /// Queue startup queries until the first ACK instead of measuring stale pixels.
     pub(crate) fn run_dev(&mut self) -> Result<SimulatorReport, SimulatorError> {
+        if !self.manifest.is_game() && self.config.browser_view_enabled {
+            self.host
+                .session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .enable_preview_wx(&self.config.host_fixtures.wx)?;
+        }
         if self.config.browser_view_enabled
             && self.config.renderer_override != Some(RendererProfile::Skia)
             && !self.manifest.is_game()

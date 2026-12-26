@@ -444,6 +444,9 @@ impl Session {
             let result = self.random_values_api_result(&options, None, None);
             return self.resolve_engine_api(id, name, result);
         }
+        if preview_chrome::APIS.contains(&name) || self.preview_handles(name) {
+            return self.preview_engine_call(id, name, options);
+        }
         if self.host_service_registered(name) {
             if self.effective_capability(name) == CapabilitySupport::Unsupported {
                 return self.resolve_engine_api(

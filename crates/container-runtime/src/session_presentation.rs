@@ -611,6 +611,9 @@ impl Session {
                 json!({"ok":true,"name":name,"result":result,"support":support}),
             )]);
         }
+        if preview_chrome::APIS.contains(&name) || self.preview_handles(name) {
+            return self.preview_bridge_call(request, name, payload, support);
+        }
         if tab_bar::is_api(name) {
             let result = self.tab_bar_api_result(
                 name,

@@ -106,6 +106,26 @@ cargo run --release -p container-simulator -- \
 
 默认地址是 `127.0.0.1:5179`。使用 `--host` 和 `--port` 可以更改 Web 监听地址，使用 `--out-dir` 选择生成目录，使用 `--wv-bin`/`--node-bin` 时工具不在 `PATH` 中。`--open` 会要求默认浏览器打开 `web` 或 `both` 的 Web URL。其启动器会在后台运行并被回收；失败时会打印手动 URL 而不会阻塞模拟器。页面暴露了 `/api/state`、`/api/frame`、兼容性接口 `/api/snapshot`、`GET/POST /api/presentation`、`POST /api/bridge` 以及 SSE 流 `/api/events`。
 
+### 本地预览中的 wx 接口
+
+`dev --surface web --renderer webview` 使用实际页面测量、滚动、音频和媒体文件。页面背景、下拉刷新、导航栏和系统 tabBar 由当前预览显示。自定义 tabBar 仍由小程序自己管理。
+
+需要在没有真机或微信服务时测试分支，可在回环地址启动时指定 `--host-fixtures preview/host-fixtures.json`。在已有宿主方法旁增加 `$wx`，只写要模拟的接口；配置变化后重启预览。
+
+```json
+{
+  "$wx": {
+    "wx.getWeRunData": { "reject": "用户拒绝授权" },
+    "wx.getBluetoothAdapterState": { "resolve": { "available": true, "discovering": false } },
+    "wx.onCompassChange": { "events": [{ "value": { "direction": 90 }, "delayMs": 50 }] },
+    "wx.getUpdateManager": { "resolve": {} },
+    "object:UpdateManager.onCheckForUpdate": { "events": [{ "value": { "hasUpdate": false } }] }
+  }
+}
+```
+
+每个接口只选一种结果。`resolve` 返回配置的数据，`reject` 触发失败，`events` 按监听注册后的延迟（毫秒）投递；支持的 `off` 取消监听。文件最多 256 KiB，不要放真实身份凭据。未配置且无本地实现的接口保持不可用。`wx.canIUse` 只表示当前预览可以调用，不代表设备或微信已授权。模拟不会调用真实设备或服务，不可覆盖本地实现、显式禁用或 SDK 专属接口。支付、钱包、卡券和订单能力必须由可信宿主 SDK 接入，不能用预览 JSON 启用。
+
 <a id="local-gpu-scene-presentation"></a>
 ### 本地 GPU 场景呈现
 

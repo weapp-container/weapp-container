@@ -9,8 +9,12 @@ use std::path::Path;
 const MAX_FIXTURE_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, Default, Deserialize)]
-#[serde(transparent)]
-pub struct HostFixtures(BTreeMap<String, HostFixture>);
+pub struct HostFixtures {
+    #[serde(default, rename = "$wx")]
+    pub(super) wx: BTreeMap<String, Value>,
+    #[serde(flatten)]
+    methods: BTreeMap<String, HostFixture>,
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -29,11 +33,13 @@ impl HostFixtures {
             return Err("host fixtures exceed 256 KiB".into());
         }
         let fixtures: Self = serde_json::from_slice(&bytes)?;
-        if fixtures.0.len() > 256
-            || fixtures.0.iter().any(|(name, fixture)| {
+        if fixtures.methods.len() > 256
+            || fixtures.methods.iter().any(|(name, fixture)| {
                 name.trim().is_empty()
                     || name.len() > 128
                     || name.starts_with("wx.")
+                    || name.starts_with("weappContainer.payment.")
+                    || name.starts_with("object:")
                     || matches!(fixture, HostFixture::Reject { reject } if reject.trim().is_empty())
             })
         {
@@ -43,15 +49,15 @@ impl HostFixtures {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.methods.is_empty()
     }
 
     pub(super) fn methods(&self) -> Vec<String> {
-        self.0.keys().cloned().collect()
+        self.methods.keys().cloned().collect()
     }
 
     pub(super) fn response(&self, method: &str) -> Option<Result<Value, ProviderError>> {
-        self.0.get(method).map(|fixture| match fixture {
+        self.methods.get(method).map(|fixture| match fixture {
             HostFixture::Resolve { resolve } => Ok(resolve.clone()),
             HostFixture::Reject { reject } => Err(ProviderError::invalid(reject)),
         })
