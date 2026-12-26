@@ -526,6 +526,18 @@ export class DomViewPresenter {
     return freeze({ geometry: { version: '1.0', key: entry.key, epoch: this.nextEpoch(), viewport: entry.preparation.viewport, nodes }, viewportScroll: { ...viewportScroll },
       ...(viewportExtent === undefined ? {} : { viewportExtent: { ...viewportExtent } }) });
   }
+  drawCanvas(payload) {
+    if (this.disposed || !record(payload) || !record(payload.key)) return false;
+    const targets = [this.currentEntry, this.pending, this.transaction].filter(entry =>
+      entry?.candidate && typeof entry.candidate.drawCanvas === 'function'
+      && entry.key?.sessionId === payload.key.sessionId
+      && entry.key?.pageId === payload.key.pageId);
+    let drawn = false;
+    for (const entry of targets) {
+      if (entry.candidate.drawCanvas(payload)) drawn = true;
+    }
+    return drawn;
+  }
   measure() { if (!this.currentEntry) fail('no accepted DOM document'); const entry = this.currentEntry; return { ...entry.receipt, revision: entry.plan.document.revision, geometry: legacyGeometry(geometryNodes(this.current.measure())) }; }
   async createCandidate(viewport, signal) { return createBrowserCandidate(this.container, viewport, signal); }
   drainDisposal() {

@@ -744,6 +744,12 @@ impl Simulator {
         if !modules.is_empty() {
             init.insert("modules".into(), Value::Array(modules));
         }
+        if self.config.browser_view_enabled {
+            self.dispatch_startup(
+                op::VIEW_QUERY_ENABLE,
+                json!({"version": "1.0", "scope": "session"}),
+            )?;
+        }
         self.dispatch_startup(op::APP_INIT, Value::Object(init))?;
         self.dispatch_startup(
             op::APP_LIFECYCLE,

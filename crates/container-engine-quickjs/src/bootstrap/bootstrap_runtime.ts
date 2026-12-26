@@ -115,6 +115,12 @@ function __container_capability(name) {
     || (canonical === "wx.audioContext" ? (__container_capabilities["wx.createAudioContext"] || "unsupported") : null)
     || (canonical === "wx.cameraContext" ? (__container_capabilities["wx.createCameraContext"] || "unsupported") : null)
     || (canonical === "wx.socketTask.send" || canonical === "wx.socketTask.close" ? (__container_capabilities["wx.connectSocket"] || "unsupported") : null)
+    || (raw === "canvas.type.2d"
+      ? (__container_capabilities["wx.createSelectorQuery"] !== "unsupported"
+        && __container_capabilities["wx.createCanvasContext"] !== "unsupported"
+        && __container_capabilities["wx.canvas.draw"] !== "unsupported"
+        ? "partial" : "unsupported")
+      : null)
     || (canonical.indexOf("wx.fs.") === 0 || canonical === "wx.saveFile" || canonical === "wx.removeSavedFile"
       || canonical === "wx.getFileInfo" || canonical === "wx.getSavedFileInfo" || canonical === "wx.getSavedFileList"
       ? (__container_capabilities["wx.getFileSystemManager"] || "unsupported")

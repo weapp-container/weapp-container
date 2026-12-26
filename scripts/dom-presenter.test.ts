@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { DomPointerContacts, DomViewPresenter, domTextControlState, restoreDomTextControlState, prepareDomDocument, planDomEvent, scopeDomSelector, validateDomInputFacts, validateDomPresentationKey, validateDomViewDocument } from '../examples/hosts/web-wasm/dom-presenter.mjs'
+import { DomPointerContacts, DomViewPresenter, domTextControlState, replayCanvas2dCommands, restoreDomTextControlState, prepareDomDocument, planDomEvent, scopeDomSelector, validateDomInputFacts, validateDomPresentationKey, validateDomViewDocument } from '../examples/hosts/web-wasm/dom-presenter.mjs'
 import { readCoreBootstrap } from './lib/core-bootstrap-source.ts'
 
 const owner = (eventOwner = null, documentId = 'pages/home.wxml') => ({ eventOwner, documentId })
@@ -1331,4 +1331,68 @@ test('optional asynchronous candidate disposer also fences previously delegated 
   await tick(); assert.equal(h.candidates[0].disposeCount, 1); assert.equal(releases, 0)
   cleanup.resolve(); await releasing
   assert.equal(releases, 1); await h.presenter.disposeAsync()
+})
+
+test('canvas type="2d" is presentable with bounded attributes, zero-specificity base CSS and 2D command replay', async () => {
+  const canvasNode = element('stage', 'canvas', {
+    attrs: { id: 'stageCanvas', type: '2d', 'disable-scroll': 'true', width: '672', height: '464' },
+    typedAttrs: { 'disable-scroll': true },
+    events: [binding('onTouchStart', 'bubble', false, 'touchstart')],
+  })
+  const doc = document([canvasNode])
+  const plan = await prepareDomDocument(doc, viewport)
+  assert.equal(plan.nodes[0].domTag, 'wx-canvas')
+  assert.deepEqual(plan.nodes[0].canvas, { type: '2d', canvasId: '', disableScroll: true, width: 672, height: 464 })
+
+  const unsupportedTypeDoc = document([element('gl', 'canvas', { attrs: { type: 'webgl' } })])
+  await assert.rejects(prepareDomDocument(unsupportedTypeDoc, viewport), /ERR_UNSUPPORTED_CAPABILITY: canvas type webgl/)
+
+  const recorded = []
+  const ctx = {
+    fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, globalAlpha: 1, font: '10px sans-serif',
+    textAlign: 'start', textBaseline: 'alphabetic', lineCap: 'butt', lineJoin: 'miter', lineDashOffset: 0,
+    save: () => recorded.push(['save']),
+    restore: () => recorded.push(['restore']),
+    clearRect: (...a) => recorded.push(['clearRect', ...a]),
+    scale: (...a) => recorded.push(['scale', ...a]),
+    fillRect: (...a) => recorded.push(['fillRect', ...a]),
+    beginPath: () => recorded.push(['beginPath']),
+    arc: (...a) => recorded.push(['arc', ...a]),
+    quadraticCurveTo: (...a) => recorded.push(['quadraticCurveTo', ...a]),
+    setLineDash: v => recorded.push(['setLineDash', v]),
+    fill: () => recorded.push(['fill']),
+    stroke: () => recorded.push(['stroke']),
+    fillText: (...a) => recorded.push(['fillText', ...a]),
+    strokeText: (...a) => recorded.push(['strokeText', ...a]),
+  }
+  const fakeCanvas = { width: 300, height: 150, getContext: kind => kind === '2d' ? ctx : null }
+  const ok = replayCanvas2dCommands(fakeCanvas, {
+    width: 672, height: 464, reserve: false,
+    commands: [
+      { op: 'save', args: [] },
+      { op: 'scale', args: [2, 2] },
+      { op: 'setFillStyle', args: ['#fff8eb'] },
+      { op: 'fillRect', args: [0, 0, 336, 232] },
+      { op: 'setFontSize', args: [20, '900 20px "PingFang SC", sans-serif'] },
+      { op: 'setLineDash', args: [[6, 4], 2] },
+      { op: 'beginPath', args: [] },
+      { op: 'arc', args: [100, 100, 32, 0, 6.2831853, false] },
+      { op: 'quadraticCurveTo', args: [120, 80, 160, 100] },
+      { op: 'fill', args: [] },
+      { op: 'stroke', args: [] },
+      { op: 'fillText', args: ['Na+', 100, 100] },
+      { op: 'strokeText', args: ['Cl-', 200, 100] },
+      { op: 'restore', args: [] },
+    ],
+  })
+  assert.equal(ok, true)
+  assert.equal(fakeCanvas.width, 672)
+  assert.equal(fakeCanvas.height, 464)
+  assert.equal(ctx.fillStyle, '#fff8eb')
+  assert.equal(ctx.font, '900 20px "PingFang SC", sans-serif')
+  assert.equal(ctx.lineDashOffset, 2)
+  assert.equal(recorded[0][0], 'save')
+  assert.equal(recorded.at(-1)[0], 'restore')
+  assert.ok(recorded.some(([op]) => op === 'fillText'))
+  assert.ok(recorded.some(([op]) => op === 'strokeText'))
 })

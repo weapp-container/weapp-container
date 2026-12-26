@@ -424,22 +424,24 @@ impl Session {
                 .get("operation")
                 .and_then(Value::as_str)
                 .unwrap_or("boundingClientRect");
-            if !matches!(operation, "boundingClientRect" | "scrollOffset" | "fields") {
+            if !matches!(
+                operation,
+                "boundingClientRect" | "scrollOffset" | "fields" | "node"
+            ) {
                 return Err(unsupported(
-                    "DOM query node/context handles are not implemented",
+                    "DOM query context handles are not implemented",
                 ));
             }
             let fields = parse_selector_fields(value.get("fields"))?;
             if fields.as_ref().is_some_and(|fields| {
-                fields.node
-                    || fields.context
+                fields.context
                     || !fields.computed_style.is_empty()
                     || fields
                         .properties
                         .iter()
                         .any(|name| !matches!(name.as_str(), "id" | "class"))
             }) {
-                return Err(unsupported("DOM query supports declaration id/class properties; computedStyle, node, context and live platform properties are not implemented"));
+                return Err(unsupported("DOM query supports declaration id/class properties and canvas 2d node handles; computedStyle, context and live platform properties are not implemented"));
             }
             let all = value.get("all").and_then(Value::as_bool).unwrap_or(false);
             let scope = match value.get("scopeId") {
@@ -582,18 +584,26 @@ impl Session {
             if !self.config.browser_view_enabled {
                 return Err(unsupported("browser presentation is not enabled"));
             }
+            let keep_session_lease = enable.scope == "presentation"
+                && matches!(self.browser_queries.lease, Some(QueryLease::Session));
             let lease = match enable.scope.as_str() {
                 "session" if !self.initialized && enable.key.is_none() => Some(QueryLease::Session),
                 "presentation" => {
                     let (submission, _, _) = self.browser_query_snapshot()?;
                     if enable.key.as_ref() != Some(&submission.key) { return Err(cancelled("query recipient does not own the presented key")); }
-                    Some(QueryLease::Presentation(submission.key.clone()))
+                    if keep_session_lease {
+                        Some(QueryLease::Session)
+                    } else {
+                        Some(QueryLease::Presentation(submission.key.clone()))
+                    }
                 }
                 "disabled" if enable.key.is_none() => None,
                 _ => return Err(BridgeError::invalid("session query negotiation must precede app.init; presentation negotiation requires its exact key")),
             };
-            self.retire_browser_queries("DOM query recipient changed");
-            self.retire_browser_query_waiters("DOM query recipient changed");
+            if !keep_session_lease {
+                self.retire_browser_queries("DOM query recipient changed");
+                self.retire_browser_query_waiters("DOM query recipient changed");
+            }
             self.browser_queries.lease = lease;
             if self.initialized && self.engine_provider_available() {
                 self.sync_engine_capabilities()?;
@@ -670,7 +680,14 @@ impl Session {
                         ));
                     }
                     (
-                        Ok(project_query(pending, topology, &geometry, scroll, extent)?),
+                        Ok(project_query(
+                            pending,
+                            topology,
+                            &geometry,
+                            scroll,
+                            extent,
+                            &|occurrence_id| self.browser_canvas_node_descriptor(occurrence_id),
+                        )?),
                         Some(geometry.epoch),
                     )
                 }
@@ -849,6 +866,7 @@ fn project_query(
     geometry: &BrowserGeometryBatch,
     viewport_scroll: ViewPoint,
     viewport_extent: Option<ViewSize>,
+    canvas_node: &dyn Fn(&str) -> Option<Value>,
 ) -> Result<Value, BridgeError> {
     let nodes = geometry
         .nodes
@@ -882,6 +900,7 @@ fn project_query(
                 geometry,
                 viewport_scroll,
                 viewport_extent,
+                canvas_node,
             )?);
         }
         result.push(if operation.all {
@@ -893,6 +912,26 @@ fn project_query(
     Ok(Value::Array(result))
 }
 
+fn project_node_handle(
+    metadata: Option<&ViewTopologyNode>,
+    id: &str,
+    canvas_node: &dyn Fn(&str) -> Option<Value>,
+) -> Value {
+    let Some(metadata) = metadata else {
+        return Value::Null;
+    };
+    let tag = metadata.tag.as_deref().unwrap_or("unknown");
+    let mut descriptor = Map::new();
+    descriptor.insert("type".into(), json!(tag));
+    descriptor.insert("id".into(), json!(id));
+    if tag == "canvas" {
+        if let Some(canvas2d) = canvas_node(&metadata.occurrence_id) {
+            descriptor.insert("canvas2d".into(), canvas2d);
+        }
+    }
+    Value::Object(descriptor)
+}
+
 fn project_node(
     operation: &QueryOperation,
     metadata: Option<&ViewTopologyNode>,
@@ -900,6 +939,7 @@ fn project_node(
     geometry: &BrowserGeometryBatch,
     viewport_scroll: ViewPoint,
     viewport_extent: Option<ViewSize>,
+    canvas_node: &dyn Fn(&str) -> Option<Value>,
 ) -> Result<Value, BridgeError> {
     let rect = measured.map(|node| node.border_box).unwrap_or(ViewRect {
         x: 0.0,
@@ -928,6 +968,11 @@ fn project_node(
         .unwrap_or("");
     let mut result = Map::new();
     let Some(fields) = &operation.fields else {
+        if operation.operation == "node" {
+            return Ok(json!({
+                "node": project_node_handle(metadata, id, canvas_node),
+            }));
+        }
         if operation.operation == "fields" {
             return Ok(Value::Object(result));
         }
@@ -992,6 +1037,9 @@ fn project_node(
                 .unwrap_or(Value::Null)
         };
         result.insert(name.clone(), value);
+    }
+    if fields.node {
+        result.insert("node".into(), project_node_handle(metadata, id, canvas_node));
     }
     Ok(Value::Object(result))
 }
@@ -1059,6 +1107,7 @@ mod basic_projection_tests {
             fields: None,
             matches: vec![],
         };
+        let no_canvas = |_: &str| None;
         let rect = project_node(
             &operation,
             Some(&node),
@@ -1066,6 +1115,7 @@ mod basic_projection_tests {
             &geometry,
             ViewPoint { x: 0.0, y: 0.0 },
             None,
+            &no_canvas,
         )
         .unwrap();
         assert_eq!(rect["id"], json!(""));
@@ -1084,6 +1134,7 @@ mod basic_projection_tests {
                 &geometry,
                 ViewPoint { x: 0.0, y: 0.0 },
                 None,
+                &no_canvas,
             )
             .unwrap(),
             json!({"id":"","dataset":node.dataset,"scrollLeft":4.0,"scrollTop":9.0,"scrollWidth":80.0,"scrollHeight":100.0})
@@ -1095,7 +1146,8 @@ mod basic_projection_tests {
                 None,
                 &geometry,
                 ViewPoint { x: 0.0, y: 0.0 },
-                None
+                None,
+                &no_canvas,
             )
             .is_err(),
             "viewport content cannot be inferred from its displayed size"
@@ -1113,6 +1165,7 @@ mod basic_projection_tests {
             &geometry,
             ViewPoint { x: 0.0, y: 0.0 },
             None,
+            &no_canvas,
         )
         .unwrap();
         assert_eq!(legacy_bounds["width"], json!(320.0));
@@ -1129,9 +1182,73 @@ mod basic_projection_tests {
                     width: 900.0,
                     height: 1200.0
                 }),
+                &no_canvas,
             )
             .unwrap(),
             json!({"id":"","dataset":{},"scrollLeft":2.0,"scrollTop":3.0,"scrollWidth":900.0,"scrollHeight":1200.0})
+        );
+
+        let canvas_node = ViewTopologyNode {
+            occurrence_id: "node:path:canvas".into(),
+            parent: None,
+            tag: Some("canvas".into()),
+            public_id: Some("stageCanvas".into()),
+            classes: vec![],
+            attrs: BTreeMap::from([("type".into(), "2d".into())]),
+            typed_attrs: BTreeMap::new(),
+            dataset: BTreeMap::new(),
+            mark: BTreeMap::new(),
+            ownership: node.ownership.clone(),
+            events: vec![],
+        };
+        let canvas_fields = parse_selector_fields(Some(&json!({
+            "node": true,
+            "size": true,
+            "rect": true
+        })))
+        .unwrap();
+        let canvas_op = QueryOperation {
+            all: false,
+            operation: "fields".into(),
+            fields: canvas_fields,
+            matches: vec![Some("node:path:canvas".into())],
+        };
+        let canvas_lookup = |id: &str| {
+            (id == "node:path:canvas").then(|| {
+                json!({
+                    "generation": "1",
+                    "scopeId": null,
+                    "width": 300,
+                    "height": 150
+                })
+            })
+        };
+        let projected = project_node(
+            &canvas_op,
+            Some(&canvas_node),
+            Some(&measured),
+            &geometry,
+            ViewPoint { x: 0.0, y: 0.0 },
+            None,
+            &canvas_lookup,
+        )
+        .unwrap();
+        assert_eq!(projected["width"], json!(40.0));
+        assert_eq!(projected["height"], json!(12.0));
+        assert_eq!(projected["left"], json!(-7.0));
+        assert_eq!(projected["top"], json!(11.0));
+        assert_eq!(
+            projected["node"],
+            json!({
+                "type": "canvas",
+                "id": "stageCanvas",
+                "canvas2d": {
+                    "generation": "1",
+                    "scopeId": null,
+                    "width": 300,
+                    "height": 150
+                }
+            })
         );
     }
 }

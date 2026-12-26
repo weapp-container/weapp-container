@@ -295,6 +295,24 @@
 		api.arcTo = function() {
 			command("arcTo", arguments);
 		};
+		api.ellipse = function(x, y, radiusX, radiusY, rotation, startAngle, endAngle, counterclockwise) {
+			const rx = Number(radiusX), ry = Number(radiusY);
+			if (!(rx > 0) || !(ry > 0)) return api;
+			command("save", []);
+			command("translate", [Number(x), Number(y)]);
+			if (rotation) command("rotate", [Number(rotation)]);
+			command("scale", [rx, ry]);
+			command("arc", [
+				0,
+				0,
+				1,
+				Number(startAngle),
+				Number(endAngle),
+				!!counterclockwise
+			]);
+			command("restore", []);
+			return api;
+		};
 		[
 			"fillRect",
 			"strokeRect",
@@ -720,8 +738,9 @@
 					return state.drawing.font;
 				},
 				set: function(value) {
-					command("setFontSize", [fontSizeFromCss(value)]);
-					state.drawing.font = String(value);
+					const css = String(value);
+					command("setFontSize", [fontSizeFromCss(css), css]);
+					state.drawing.font = css;
 				}
 			},
 			textAlign: {

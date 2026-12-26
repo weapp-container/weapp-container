@@ -18,7 +18,8 @@ const __container_owned_canvases = (function() {
   const nodes = new WeakMap();
   const nodeCacheLimit = 256;
   const delivered = __host_create(null), deliveredOrder = setPrototype([], null);
-  let session = false, retired = false, sequence = 0n, contextSequence = 0n;
+  const rafHandles = __host_create(null);
+  let session = false, retired = false, sequence = 0n, contextSequence = 0n, rafSequence = 0;
   let bytes = 0, items = 0, count = 0;
   const MAX_PENDING = 256, MAX_BYTES = 16 * 1024 * 1024, MAX_ITEMS = 1000000;
   const envelopeMeasurements = setPrototype([], null);
@@ -163,6 +164,35 @@ const __container_owned_canvases = (function() {
         }
         return ctx;
       },
+      requestAnimationFrame:function(callback) {
+        if (typeof callback !== 'function') throw new TypeError('requestAnimationFrame requires a function');
+        if (retired || !live(captured)) return 0;
+        const scheduleTimer = globalThis.setTimeout;
+        if (typeof scheduleTimer !== 'function') return 0;
+        const handleId = ++rafSequence;
+        const key = __host_string(handleId);
+        const timerId = scheduleTimer(function() {
+          delete rafHandles[key];
+          if (retired || !live(captured)) return;
+          try {
+            __container_turn_scheduler.withOwner(captured.receiver, function() {
+              apply(callback, undefined, [Date.now()]);
+            });
+          } catch (error) {
+            try { __container_report_error(error); } catch (_) {}
+          }
+        }, 16);
+        put(rafHandles, key, timerId);
+        return handleId;
+      },
+      cancelAnimationFrame:function(handleId) {
+        const key = __host_string(handleId);
+        const timerId = __receiver_value(rafHandles, key);
+        if (timerId === undefined) return;
+        delete rafHandles[key];
+        const clearTimer = globalThis.clearTimeout;
+        if (typeof clearTimer === 'function') clearTimer(timerId);
+      },
     };
     if (!stored) {
       if (cache.keys.length === nodeCacheLimit) {
@@ -258,6 +288,13 @@ const __container_owned_canvases = (function() {
     const receipts=__host_keys(delivered);
     for(let i=0;i<receipts.length;i++)delete delivered[receipts[i]];
     splice(deliveredOrder,0,deliveredOrder.length);
+    const rafKeys=__host_keys(rafHandles);
+    const clearTimer=globalThis.clearTimeout;
+    for(let i=0;i<rafKeys.length;i++){
+      const timerId=__receiver_value(rafHandles,rafKeys[i]);
+      delete rafHandles[rafKeys[i]];
+      if(typeof clearTimer==='function')clearTimer(timerId);
+    }
   }
   return {context:context,node:node,draw:draw,capture:capture,deliver:deliver,retire:retire,enable:function(){session=true;}};
 })();
