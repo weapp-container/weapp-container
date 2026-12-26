@@ -20,7 +20,7 @@ const freeze = value => { if (value && typeof value === 'object') { for (const c
 const canonical = value => nonempty(value) && !/[\\#?:\x00-\x1f\x7f-\x9f]/.test(value)
   && value.split('/').every(part => part && part !== '.' && part !== '..');
 const textControls = new Set(['input', 'textarea']);
-const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon']);
+const builtins = new Set(['view', 'text', 'image', 'scroll-view', 'input', 'textarea', 'button', 'canvas', 'camera', 'video', 'checkbox', 'checkbox-group', 'label', 'icon']);
 const domTag = tag => tag === 'image' ? 'img' : ['input', 'textarea', 'button'].includes(tag) ? tag : builtins.has(tag) || tag === 'page' ? `wx-${tag}` : 'wx-component';
 const supportedEvents = new Set(['tap', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'scroll', 'input', 'change', 'focus', 'blur', 'confirm', 'getphonenumber', 'initdone', 'error', 'stop', 'scancode', 'play', 'pause', 'ended', 'timeupdate', 'fullscreenchange', 'waiting', 'loadedmetadata', 'progress']);
 const touchEvents = new Set(['touchstart', 'touchmove', 'touchend', 'touchcancel']);
@@ -38,6 +38,7 @@ tagAttributes.set('checkbox', ['value', 'disabled', 'checked', 'color']);
 tagAttributes.set('checkbox-group', []);
 tagAttributes.set('label', ['for']);
 tagAttributes.set('icon', ['type', 'size', 'color']);
+tagAttributes.set('canvas', ['type', 'canvas-id', 'disable-scroll', 'width', 'height']);
 tagAttributes.set('camera', ['mode','device-position','flash','frame-size','resolution']);
 tagAttributes.set('video', ['src','duration','controls','danmu-list','danmu-btn','enable-danmu','autoplay','loop','muted','initial-time','direction','show-progress','show-fullscreen-btn','show-play-btn','show-center-play-btn','enable-progress-gesture','object-fit','poster','show-mute-btn','title','play-btn-position','enable-play-gesture','enable-auto-rotation','vslide-gesture','vslide-gesture-in-fullscreen','show-screen-lock-button','picture-in-picture-mode','enable-background-playback']);
 const imageMimes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -64,6 +65,23 @@ function iconState(node) {
   if (!Number.isFinite(size) || size <= 0 || size > 1024) fail('invalid icon size');
   const color = attr(node, 'color');
   return { type, size, color: color == null ? null : scalar(color, 'icon color') };
+}
+function canvasState(node) {
+  const rawType = attr(node, 'type');
+  const type = rawType == null ? '' : scalar(rawType, 'canvas type');
+  if (type !== '' && type !== '2d') unsupported(`canvas type ${type}`);
+  const rawCanvasId = attr(node, 'canvas-id');
+  const canvasId = rawCanvasId == null ? '' : scalar(rawCanvasId, 'canvas-id');
+  const rawDisableScroll = attr(node, 'disable-scroll');
+  if (rawDisableScroll != null) scalar(rawDisableScroll, 'canvas disable-scroll');
+  const dimension = (name, fallback) => {
+    const raw = attr(node, name);
+    if (raw == null || raw === '') return fallback;
+    const value = Number(scalar(raw, `canvas ${name}`));
+    if (!Number.isInteger(value) || value < 0 || value > 16384) fail(`invalid canvas ${name}`);
+    return value;
+  };
+  return { type, canvasId, disableScroll: truth(rawDisableScroll), width: dimension('width', 300), height: dimension('height', 150) };
 }
 /** A tap on a checkbox, or inside a label that contains one, must reach the
  * runtime even when that node declares no other listener. The runtime owns
@@ -165,6 +183,7 @@ export function validateDomViewDocument(document) {
     if (buttonAncestor && (['button', 'input', 'textarea'].includes(node.tag) || attr(node, 'tabindex') != null)) unsupported(`interactive descendant of button ${buttonAncestor}`);
     if (node.tag === 'button') buttonState(node);
     if (node.tag === 'icon') iconState(node);
+    if (node.tag === 'canvas') canvasState(node);
     if (textControls.has(node.tag)) domTextControlState(node);
     const bindings = new Set();
     for (const binding of node.events) {
@@ -416,6 +435,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (textControls.has(node.tag)) { planned.textControl = domTextControlState(node); if (node.tag === 'input') planned.inputType = planned.textControl.type; }
       if (node.tag === 'button') planned.button = buttonState(node);
       if (node.tag === 'icon') planned.icon = iconState(node);
+      if (node.tag === 'canvas') planned.canvas = canvasState(node);
       allElements.set(node.occurrenceId, planned);
       planned.children = await nodes(node.children); output.push(planned);
     }
@@ -536,6 +556,7 @@ wx-checkbox-group,wx-label,wx-checkbox{display:block;}
 wx-icon{display:inline-block;position:relative;box-sizing:border-box;vertical-align:middle;color:inherit;}
 wx-icon[data-wc-icon="success"],wx-icon[data-wc-icon="circle"]{border:1px solid currentColor;border-radius:50%;}
 wx-icon[data-wc-icon="success"]::after{content:"";position:absolute;left:28%;top:46%;width:28%;height:14%;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);}
+:where(wx-canvas[data-wc-tag="canvas"]){display:block;width:300px;height:150px;overflow:hidden;}
 [hidden]{display:none!important;}`;
 
 // Shared by the iframe and persistent-Document presenters so native controls
@@ -721,4 +742,113 @@ function boundedRelease(promise, timeoutMs, identity) {
   return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
 }
 
-export { fail, unsupported, cancelled, record, nonempty, integer, decimal, freeze, canonical, textControls, builtins, domTag, supportedEvents, touchEvents, buttonInteractions, buttonEvents, maxEventBatch, editAttributes, evaluatedStructuralAttributes, nativeAttributes, tagAttributes, imageMimes, mediaMimes, own, attr, truth, scalar, clone, exact, buttonState, resolvePath, splitCss, cssValue, importPrelude, baseCss, aborted, sameKey, geometryNodes, legacyGeometry, buttonOnPath, touchFields, candidateReleaseContract, inputGuardContract, releaseOwners, cleanupMessage, cleanupFailure, ownDrain, asyncResourceDrain, disposeOwned, acquisition, settleEntry, releaseDeadline, boundedRelease };
+function decodeCanvasBitmap(entry, document) {
+  if (!record(entry) || !integer(entry.width) || !integer(entry.height) || typeof entry.rgba !== 'string') return null;
+  if (entry.width <= 0 || entry.height <= 0) return null;
+  const binary = globalThis.atob(entry.rgba);
+  const expected = entry.width * entry.height * 4;
+  if (binary.length !== expected) return null;
+  const bytes = new Uint8ClampedArray(expected);
+  for (let i = 0; i < expected; i++) bytes[i] = binary.charCodeAt(i);
+  const offscreen = document.createElement('canvas');
+  offscreen.width = entry.width; offscreen.height = entry.height;
+  const offCtx = offscreen.getContext('2d');
+  if (!offCtx || typeof offCtx.createImageData !== 'function') return null;
+  const imageData = offCtx.createImageData(entry.width, entry.height);
+  imageData.data.set(bytes);
+  offCtx.putImageData(imageData, 0, 0);
+  return offscreen;
+}
+
+export function replayCanvas2dCommands(canvas, payload) {
+  if (!canvas || typeof canvas.getContext !== 'function' || !record(payload)) return false;
+  const width = Number(payload.width), height = Number(payload.height);
+  if (!Number.isInteger(width) || width < 0 || width > 16384 || !Number.isInteger(height) || height < 0 || height > 16384) return false;
+  const resized = canvas.width !== width || canvas.height !== height;
+  if (resized) { canvas.width = width; canvas.height = height; }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  if (!resized && !payload.reserve) ctx.clearRect(0, 0, width, height);
+  const commands = Array.isArray(payload.commands) ? payload.commands : [];
+  const bitmapMap = new Map();
+  if (Array.isArray(payload.bitmaps) && payload.bitmaps.length && canvas.ownerDocument) {
+    for (const entry of payload.bitmaps) {
+      if (typeof entry?.id === 'string') {
+        const surface = decodeCanvasBitmap(entry, canvas.ownerDocument);
+        if (surface) bitmapMap.set(entry.id, surface);
+      }
+    }
+  }
+  ctx.save();
+  try {
+    for (const command of commands) {
+      if (!record(command) || typeof command.op !== 'string' || !Array.isArray(command.args)) continue;
+      const args = command.args;
+      switch (command.op) {
+        case 'setFillStyle': ctx.fillStyle = args[0]; break;
+        case 'setStrokeStyle': ctx.strokeStyle = args[0]; break;
+        case 'setLineWidth': ctx.lineWidth = args[0]; break;
+        case 'setGlobalAlpha': ctx.globalAlpha = args[0]; break;
+        case 'setGlobalCompositeOperation': ctx.globalCompositeOperation = args[0]; break;
+        case 'setImageSmoothing': ctx.imageSmoothingEnabled = Boolean(args[0]); break;
+        case 'setFontSize': ctx.font = typeof args[1] === 'string' && args[1] ? args[1] : `${args[0]}px sans-serif`; break;
+        case 'setLineDash':
+          if (typeof ctx.setLineDash === 'function' && Array.isArray(args[0])) ctx.setLineDash(args[0]);
+          if (args.length > 1 && Number.isFinite(args[1])) ctx.lineDashOffset = args[1];
+          break;
+        case 'setLineCap': ctx.lineCap = args[0]; break;
+        case 'setLineJoin': ctx.lineJoin = args[0]; break;
+        case 'setMiterLimit': ctx.miterLimit = args[0]; break;
+        case 'setTextAlign': ctx.textAlign = args[0]; break;
+        case 'setTextBaseline': ctx.textBaseline = args[0]; break;
+        case 'setShadow':
+          if (args.length >= 4) {
+            ctx.shadowOffsetX = args[0]; ctx.shadowOffsetY = args[1];
+            ctx.shadowBlur = args[2]; ctx.shadowColor = args[3];
+          }
+          break;
+        case 'save': ctx.save(); break;
+        case 'restore': ctx.restore(); break;
+        case 'translate': ctx.translate(args[0], args[1]); break;
+        case 'rotate': ctx.rotate(args[0]); break;
+        case 'scale': ctx.scale(args[0], args[1]); break;
+        case 'transform': ctx.transform(args[0], args[1], args[2], args[3], args[4], args[5]); break;
+        case 'setTransform': ctx.setTransform(args[0], args[1], args[2], args[3], args[4], args[5]); break;
+        case 'clip': args.length ? ctx.clip(args[0]) : ctx.clip(); break;
+        case 'fillRect': ctx.fillRect(args[0], args[1], args[2], args[3]); break;
+        case 'strokeRect': ctx.strokeRect(args[0], args[1], args[2], args[3]); break;
+        case 'clearRect': ctx.clearRect(args[0], args[1], args[2], args[3]); break;
+        case 'beginPath': ctx.beginPath(); break;
+        case 'closePath': ctx.closePath(); break;
+        case 'moveTo': ctx.moveTo(args[0], args[1]); break;
+        case 'lineTo': ctx.lineTo(args[0], args[1]); break;
+        case 'arc': ctx.arc(args[0], args[1], args[2], args[3], args[4], Boolean(args[5])); break;
+        case 'arcTo': ctx.arcTo(args[0], args[1], args[2], args[3], args[4]); break;
+        case 'rect': ctx.rect(args[0], args[1], args[2], args[3]); break;
+        case 'quadraticCurveTo': ctx.quadraticCurveTo(args[0], args[1], args[2], args[3]); break;
+        case 'bezierCurveTo': ctx.bezierCurveTo(args[0], args[1], args[2], args[3], args[4], args[5]); break;
+        case 'fill': args.length ? ctx.fill(args[0]) : ctx.fill(); break;
+        case 'stroke': ctx.stroke(); break;
+        case 'fillText':
+          if (args.length > 3 && args[3] != null) ctx.fillText(args[0], args[1], args[2], args[3]);
+          else ctx.fillText(args[0], args[1], args[2]);
+          break;
+        case 'strokeText':
+          if (args.length > 3 && args[3] != null) ctx.strokeText(args[0], args[1], args[2], args[3]);
+          else ctx.strokeText(args[0], args[1], args[2]);
+          break;
+        case 'drawImage':
+          if (args[0] === 'bitmap') {
+            const surface = bitmapMap.get(args[1]);
+            if (surface) ctx.drawImage(surface, args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9]);
+          }
+          break;
+      }
+    }
+  } finally {
+    ctx.restore();
+  }
+  return true;
+}
+
+export { fail, unsupported, cancelled, record, nonempty, integer, decimal, freeze, canonical, textControls, builtins, domTag, supportedEvents, touchEvents, buttonInteractions, buttonEvents, maxEventBatch, editAttributes, evaluatedStructuralAttributes, nativeAttributes, tagAttributes, imageMimes, mediaMimes, own, attr, truth, scalar, clone, exact, buttonState, canvasState, resolvePath, splitCss, cssValue, importPrelude, baseCss, aborted, sameKey, geometryNodes, legacyGeometry, buttonOnPath, touchFields, candidateReleaseContract, inputGuardContract, releaseOwners, cleanupMessage, cleanupFailure, ownDrain, asyncResourceDrain, disposeOwned, acquisition, settleEntry, releaseDeadline, boundedRelease };

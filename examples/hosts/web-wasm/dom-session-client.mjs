@@ -747,6 +747,17 @@ export class DomSessionClient {
     let admitted = 0
     for (const message of messages) {
       if (this.closed || !this.online) break
+      if (message?.op === 'view.canvas.draw' && message.kind === 'event' && message.protocolVersion === '1.0') {
+        const draw = message.payload
+        if (record(draw) && draw.version === '1.0' && record(draw.key)
+          && draw.key.sessionId === this.authority?.sessionId
+          && typeof draw.occurrenceId === 'string' && draw.occurrenceId.length > 0
+          && typeof this.presenter.drawCanvas === 'function') {
+          try { if (this.presenter.drawCanvas(draw)) admitted++ }
+          catch (failure) { this.report(failure) }
+        }
+        continue
+      }
       let request
       try { request = queryRequest(message) } catch (failure) { this.report(failure); continue }
       if (!request || request.value.key.sessionId !== this.authority?.sessionId || request.sequence <= this.querySequence) continue
