@@ -11,7 +11,7 @@ import type { WeappViteArtifactWatcher, WeappViteBuildOptions, WeappViteCompiled
 const compilerModule = 'weapp-vite/test'
 
 /** weapp-vite versions this release will load. The bundled compiler is the same version. */
-export const weappViteRange = '7.14.0'
+export const weappViteRange = '7.16.0'
 
 interface ProjectConfig {
   compileType?: string

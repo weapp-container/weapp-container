@@ -63,7 +63,7 @@ State is displayed via the visibility field of the page, without relying on the 
 ## Current validation scope
 
 2026-10-26 Upstream SHA fixed
-`0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e` actual execution of WeChat target's `wv build`,
+`5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076` actual execution of WeChat target's `wv build`,
 then use existing packer to generate portable pack; two steps passed, schema 3 renderer correctly mapped for three routes, packer diagnostics empty. Build artifacts and logs saved in a separate build directory.
 
 This round did not run the new application in the browser, nor did it run DevTools, the native host, or performance acceptance.

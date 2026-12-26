@@ -304,7 +304,7 @@ test('matrix gate rejects stale compiler provenance even when every target repor
   const { matrix } = runWithMatrix(matrixReport(staleCompilerCommit), expectedCompilerCommit)
 
   assert.equal(matrix.status, 'incomplete')
-  assert.equal(matrix.expectedCompilerCommit, '0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e')
+  assert.equal(matrix.expectedCompilerCommit, git(root, 'rev-parse', 'HEAD:vendor/weapp-vite'))
   assert.match(matrix.reason, /explicit expected compiler commit does not match/)
 })
 
