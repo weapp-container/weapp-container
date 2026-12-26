@@ -295,7 +295,7 @@ export function scopeDomSelector(selector, scopeToken) {
         } else output += token[0];
         rest = rest.slice(token[0].length); continue;
       }
-      if (/^::(?:before|after)$/.test(rest)) { pseudoElement = rest; rest = ''; continue; }
+      if (/^::?(?:before|after)$/.test(rest) || rest === '::placeholder') { pseudoElement = rest; rest = ''; continue; }
       unsupported(`selector fragment ${rest}`);
     }
     if (!output) fail('empty CSS selector');
@@ -402,18 +402,42 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
     if (!nonempty(url) || /[\x00-\x20"<>]/.test(url) || !/^(?:blob:|https?:\/\/|\/(?!\/)|data:image\/(?:png|jpeg|webp|gif);base64,)/.test(url)) fail('resolver returned an invalid image URL');
     urls.set(path, url); return url;
   }
-  async function declarations(entries, owner, scope) {
+  // An iframe replacement has no native before-change style. Retain just
+  // the authored property names for `transition: all`, never entire rules.
+  const properties = new Set();
+  const canonicalProperty = name => name.startsWith('--') ? name : name.toLowerCase().replace(/^-(?:webkit|moz|ms|o)-/, '');
+  let transitions = false;
+  async function declarations(entries, owner, scope, conditional = false) {
     if (!Array.isArray(entries)) fail('invalid WXSS declarations');
     const output = [];
+    let rejected;
     for (const declaration of entries) {
       if (!record(declaration) || !/^(?:--[\w-]+|-?[a-z][a-z0-9-]*)$/i.test(declaration.property) || typeof declaration.value !== 'string' || typeof declaration.important !== 'boolean') fail('invalid WXSS declaration');
-      if (/^(?:-webkit-)?transition(?:-|$)|^(?:behavior|-moz-binding)$/i.test(declaration.property)) unsupported(`CSS ${declaration.property}`);
+      let property = declaration.property;
+      const canonical = canonicalProperty(property);
+      if (canonical === 'behavior' || canonical === 'binding') unsupported(`CSS ${property}`);
       let value = await cssValue(declaration.value, viewport, resourceUrl, owner);
-      if (!supports(declaration.property, value)) unsupported(`CSS ${declaration.property}: ${value}`);
-      if (/^(?:-webkit-)?animation(?:-name)?$/i.test(declaration.property)) {
-        value = scopeAnimation(value, scope, !/-name$/i.test(declaration.property));
+      if (!supports(property, value)) {
+        // Vendor aliases, feature queries and fallback stacks are deliberate
+        // alternatives. Validate resources first, even in inactive branches.
+        if (!property.startsWith('--') && canonical !== property.toLowerCase() && supports(canonical, value)) property = canonical;
+        else {
+          if (!conditional) (rejected ??= []).push({ property, canonical, value });
+          continue;
+        }
       }
-      output.push(`${declaration.property}:${value}${declaration.important ? '!important' : ''};`);
+      if (/^animation(?:-name)?$/.test(canonical)) {
+        value = scopeAnimation(value, scope, canonical === 'animation');
+      }
+      if (/^transition(?:-|$)/.test(canonical)) transitions = true;
+      else if (!canonical.startsWith('--')) properties.add(canonical);
+      output.push(`${property}:${value}${declaration.important ? '!important' : ''};`);
+    }
+    if (rejected) {
+      const accepted = new Set(output.map(css => canonicalProperty(css.slice(0, css.indexOf(':')))));
+      for (const { property, canonical, value } of rejected) {
+        if (!accepted.has(canonical)) unsupported(`CSS ${property}: ${value}`);
+      }
     }
     return output.join('');
   }
@@ -467,7 +491,9 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       const planned = { ...node, domAttributes, domTag: domTag(node.tag), scopeToken, inlineStyle: await inline(attr(node, 'style'), node.ownership.documentId, scopeToken) };
       if (node.tag === 'button' || (node.tag === 'view' && hoverAttributes.some(name => attr(node, name) != null))) planned.hover = hoverState(node);
       // Runtime samples must measure a stable baseline, not a moving CSS frame.
-      if (animationOccurrences.has(node.occurrenceId)) planned.inlineStyle += 'animation-name:none!important;';
+      if (animationOccurrences.has(node.occurrenceId)) {
+        planned.inlineStyle += 'transition-property:none!important;animation-name:none!important;';
+      }
       // Keep consumed runtime data out of the browser projection altogether.
       // The source document remains intact for runtime identity/event facts.
       if (consumedAttributes.size) {
@@ -511,7 +537,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       const css = await sheetCss(target, scope, chain);
       return condition ? `@media ${await cssValue(condition, viewport, resourceUrl, owner)}{${css}}` : css;
     }
-    async function rules(values, depth = 0) {
+    async function rules(values, depth = 0, conditional = false) {
       if (!Array.isArray(values) || depth > 128) fail('invalid WXSS rule graph');
       let output = '', importsOpen = depth === 0;
       for (const rule of values) {
@@ -528,20 +554,20 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
             for (const frame of rule.nested) {
               if (!record(frame) || frame.atRule != null || !Array.isArray(frame.nested) || frame.nested.length
                 || !Array.isArray(frame.selectors) || !frame.selectors.length || !frame.selectors.every(keyframeSelector)) fail('invalid WXSS keyframe step');
-              output += `${frame.selectors.join(',')}{${await declarations(frame.declarations, owner, token(scope))}}`;
+              output += `${frame.selectors.join(',')}{${await declarations(frame.declarations, owner, token(scope), conditional)}}`;
             }
             output += '}';
           }
           else if (['media', 'supports'].includes(kind)) {
             importsOpen = false;
             if (rule.declarations.length || rule.selectors.length) fail('invalid conditional WXSS group');
-            output += `@${kind} ${await cssValue(argument, viewport, resourceUrl, owner)}{${await rules(rule.nested, depth + 1)}}`;
+            output += `@${kind} ${await cssValue(argument, viewport, resourceUrl, owner)}{${await rules(rule.nested, depth + 1, conditional || kind === 'supports')}}`;
           } else unsupported(`WXSS @${kind}`);
         } else {
           importsOpen = false;
           if (rule.nested.length || !rule.selectors.length) unsupported('CSS nesting or empty selector');
           const selector = rule.selectors.map(value => scopeDomSelector(value, token(scope))).join(','); validateSelector(selector);
-          output += `${selector}{${await declarations(rule.declarations, owner, token(scope))}}`;
+          output += `${selector}{${await declarations(rule.declarations, owner, token(scope), conditional)}}`;
         }
       }
       return output;
@@ -557,7 +583,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       for (const sheet of document.styles.filter(sheet => sheet.id === root)) css += await sheetCss(root, sheet.scopeId);
     }
     check();
-    return { document, viewport: { ...viewport }, nodes: plannedNodes, tables, allElements, css, urls: [...urls.values()], dispose, disposeAsync };
+    return { document, viewport: { ...viewport }, nodes: plannedNodes, tables, allElements, css, properties, transitions, urls: [...urls.values()], dispose, disposeAsync };
   } catch (error) {
     const errors = dispose(); if (errors.length) error.cleanupErrors = errors;
     error.cleanupDrain = disposeAsync();

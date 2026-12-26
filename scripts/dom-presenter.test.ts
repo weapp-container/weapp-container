@@ -178,16 +178,50 @@ test('runtime samples keep a stable baseline without blocking CSS animations on 
   plan.dispose()
 })
 
-test('consumed runtime animation metadata never enables authored CSS transitions', async () => {
+test('WXSS and inline transitions coexist with runtime animation samples on a different occurrence', async () => {
   const payload = { actions: [] }
   const animation = { version: '1.0', requestId: 'animation:1', baselines: [{ occurrenceId: 'root', opacity: false, transform: false }], styles: [] }
-  for (const property of ['transition', 'transition-duration']) {
-    const value = document([element('root', 'view', { attrs: { animation: JSON.stringify(payload), 'wx:if': '{{visible}}', style: `${property}:none` }, typedAttrs: { animation: payload } })])
-    await assert.rejects(prepareDomDocument(value, viewport, { animation }), new RegExp(`CSS ${property}`))
-    value.nodes[0].attrs.style = ''
-    value.styleRoots = ['style:pages/home.wxss']; value.styles = [sheet('pages/home.wxss', [rule('view', { [property]: 'none' })])]
-    await assert.rejects(prepareDomDocument(value, viewport, { animation }), new RegExp(`CSS ${property}`))
+  const value = document([
+    element('root', 'view', { attrs: { animation: JSON.stringify(payload), style: 'transition:all .2s!important' }, typedAttrs: { animation: payload } }),
+    element('other', 'view', { attrs: { style: 'transition-property:opacity, transform;transition-duration:.2s, 150ms;transition-delay:-50ms;transition-timing-function:cubic-bezier(.1,.2,.8,1)' } }),
+  ])
+  value.styleRoots = ['style:pages/home.wxss']
+  value.styles = [sheet('pages/home.wxss', [rule('view', { transition: 'opacity .2s ease, transform .3s linear' }),
+    rule('view:active', { transform: 'translateX(12rpx)' }), rule('view:before', {opacity:'.5'})])]
+  const plan = await prepareDomDocument(value, viewport, { animation })
+  assert.match(plan.nodes[0].inlineStyle, /transition-property:none!important;animation-name:none!important;$/)
+  assert.match(plan.nodes[1].inlineStyle, /^transition-property:opacity, transform;transition-duration:\.2s, 150ms;transition-delay:-50ms;transition-timing-function:cubic-bezier\(\.1,\.2,\.8,1\);$/)
+  assert.match(plan.css, /transition:opacity \.2s ease, transform \.3s linear;/)
+  assert.match(plan.css, /translateX\(6px\)/)
+  assert.match(plan.css, /:before\{opacity:\.5;/)
+  plan.dispose()
+})
+
+test('browser capability checks accept real fallback stacks, not unsafe or unrecognized declarations', async () => {
+  const value = document([element('box', 'view', {attrs:{style:'-webkit-transition:opacity .3s;display:-webkit-box;display:flex'}})])
+  const supports = (name, value) => name === 'transition' || (name === 'display' && value === 'flex')
+  const plan = await prepareDomDocument(value, viewport, {supports})
+  assert.equal(plan.nodes[0].inlineStyle, 'transition:opacity .3s;display:flex;')
+  plan.dispose()
+  for (const bad of ['transition:expression(js)', 'transition:url(https://invalid.example/a)', 'behavior:bad', 'transition-duration:wrong']) {
+    value.nodes[0].attrs.style = bad
+    await assert.rejects(prepareDomDocument(value, viewport, {supports}), /ERR_UNSUPPORTED_CAPABILITY/)
   }
+})
+
+test('feature-gated declarations cannot block fallback styles or bypass resource validation', async () => {
+  const value = document()
+  const gated = { atRule: '@supports (transition-behavior: allow-discrete)', selectors: [], declarations: [],
+    nested: [rule('view', { 'transition-behavior': 'allow-discrete' })] }
+  value.styleRoots = ['style:app.wxss']
+  value.styles = [sheet('app.wxss', [gated, rule('view', { transition: 'opacity .3s ease' })])]
+  const supports = property => property === 'transition'
+  const plan = await prepareDomDocument(value, viewport, { supports })
+  assert.match(plan.css, /transition:opacity \.3s ease;/)
+  assert.doesNotMatch(plan.css, /\{transition-behavior:/)
+  plan.dispose()
+  gated.nested = [rule('view', { 'background-image': 'url(https://remote.invalid/image.png)' })]
+  await assert.rejects(prepareDomDocument(value, viewport, { supports }), /resource reference/)
 })
 
 test('scoped browser selectors preserve specificity while preventing descendant scope leaks', () => {

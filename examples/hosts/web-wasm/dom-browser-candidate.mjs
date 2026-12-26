@@ -1,6 +1,47 @@
 import { computedAnimationBaseline, stageAnimationStyles } from './dom-animation-sample.mjs'
 import { DOM_BASE_CSS, DomPointerContacts, aborted, buttonInteractions, buttonOnPath, cancelled, clone, fail, record, restoreDomTextControlState, scalar, truth, unsupported, attr } from './dom-presenter-support.mjs'
 
+// A setData publication replaces the sandbox. Seed the next instance with
+// the previous *computed* values, then let the browser apply the new cascade,
+// delays and easing only after the geometry transaction has been accepted.
+// No rule text, custom properties or leased resources cross document owners.
+function transitionStarts(elements, plan, previous, view) {
+  if (!previous || !plan.transitions) return;
+  const starts = [];
+  let all;
+  for (const [id, element] of elements) {
+    const snapshot = previous.get(id), old = snapshot?.source;
+    if (!old?.isConnected || element.nodeType !== 1 || old.localName !== element.localName
+        || old.id !== element.id || old.hidden || element.hidden) continue;
+    const node = plan.allElements.get(id), before = snapshot.owner;
+    if (before.documentId !== node.ownership.documentId || before.componentScope !== node.ownership.componentScope
+        || before.eventOwner !== node.ownership.eventOwner || before.slotOwner !== node.ownership.slotOwner) continue;
+    const next = view.getComputedStyle(element);
+    if (next.transitionProperty === 'none' || next.display === 'none'
+        || ![next.transitionDuration, next.transitionDelay].some(list => list.split(',').some(time => parseFloat(time) > 0))) continue;
+    const prior = old.ownerDocument.defaultView.getComputedStyle(old);
+    if (prior.display === 'none') continue;
+    const list = next.transitionProperty.split(',').map(name => name.trim());
+    const names = list.includes('all') ? (all ??= new Set([...plan.properties, ...previous.properties])) : list;
+    let start;
+    for (const name of names) {
+      const key = name === 'background' ? 'background-color' : name;
+      if (/^(?:--|(?:-webkit-)?(?:animation|transition)|display$|visibility$|pointer-events$|content$|cursor$|all$|none$)/i.test(key)) continue;
+      const value = prior.getPropertyValue(key);
+      if (!value || value === next.getPropertyValue(key) || /(?:url|image-set)\s*\(/i.test(value)) continue;
+      (start ??= []).push([key, value]);
+    }
+    if (start) starts.push({ element, start, style: element.getAttribute('style') });
+  }
+  // Read all values before writing any: a parent's temporary width or color
+  // must not affect its children's target values or force per-node layouts.
+  for (const { element, start } of starts) {
+    element.style.setProperty('transition-property', 'none', 'important');
+    for (const [name, value] of start) element.style.setProperty(name, value, 'important');
+  }
+  return starts;
+}
+
 // Press feedback belongs to one interactive iframe, never to the evaluated
 // document. Several contacts can hold the same ancestor at once.
 function hoverFeedback() {
@@ -115,6 +156,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
   const elements = new Map(), nativeNodes = new WeakMap(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
   const population = new AbortController();
   const hover = hoverFeedback();
+  let transitions;
   let root, plan, disposed = false, activated = false, interactive = false, restoringFocus = false, observer, disposalResult;
   const notifyNativeSurface = () => {
     const CustomEvent = container.ownerDocument?.defaultView?.CustomEvent;
@@ -238,19 +280,30 @@ export async function createBrowserCandidate(container, viewport, signal) {
     },
     snapshot() {
       const state = new Map();
+      state.properties = plan.properties;
       const scroller = document.scrollingElement;
       if (scroller) state.set(viewportScroll, { scrollTop: scroller.scrollTop, scrollLeft: scroller.scrollLeft });
       for (const [id, node] of elements) if (node.nodeType === 1) {
         const input = ['INPUT', 'TEXTAREA'].includes(node.tagName) ? node : null;
         const focusable = input ?? (node.tagName === 'BUTTON' ? node : null);
         const planned = plan.allElements.get(id), control = planned?.textControl;
-        state.set(id, { scrollTop: node.scrollTop, scrollLeft: node.scrollLeft, value: input?.value, sourceValue: control?.value, controlIdentity: control?.identity,
+        state.set(id, { source: node, owner: planned.ownership,
+          scrollTop: node.scrollTop, scrollLeft: node.scrollLeft, value: input?.value, sourceValue: control?.value, controlIdentity: control?.identity,
           ...(planned?.canvasIdentity ? { canvas: node, canvasIdentity: planned.canvasIdentity } : {}),
           focus: focusable !== null && document.activeElement === focusable, selectionStart: input?.selectionStart, selectionEnd: input?.selectionEnd, selectionDirection: input?.selectionDirection });
       }
       return state;
     },
+    startTransitions() {
+      if (!transitions) return;
+      for (const { element, style } of transitions) {
+        if (style === null) element.removeAttribute('style');
+        else element.setAttribute('style', style);
+      }
+      transitions = undefined;
+    },
     restore(state) {
+      transitions = transitionStarts(elements, plan, state, window);
       let canvasPixels = 0;
       for (const [id, element] of elements) if (element.nodeType === 1) {
         const node = plan.allElements.get(id), old = state?.get(id);
@@ -359,6 +412,13 @@ export async function createBrowserCandidate(container, viewport, signal) {
           send(id, type, detail, event, facts);
         };
         document.addEventListener(native, listener, { capture: true, passive: false }); listeners.push([native, listener]);
+      }
+      // Transforms do not trigger ResizeObserver. Refresh the accepted
+      // rectangles when CSS settles, including interrupted hover transitions.
+      if (plan.transitions) for (const type of ['transitionend', 'transitioncancel']) {
+        const refresh = () => { if (interactive) changed?.(); };
+        document.addEventListener(type, refresh, true);
+        listeners.push([type, refresh]);
       }
       window.addEventListener('blur', hover.clear);
       if (typeof window.ResizeObserver === 'function') {

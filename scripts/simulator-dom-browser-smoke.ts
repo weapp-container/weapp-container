@@ -63,7 +63,15 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     await mkdir(join(project, 'assets'), { recursive: true })
     await cp(join(root, 'examples/apps/image-contract-app/assets/grid.png'), join(project, 'assets/grid.png'))
     await writeFile(join(project, 'assets/pixel.webp'), Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAQAAAA8Q87//8x8OMqL/AQA=', 'base64'))
-    await writeFile(wxml, `${await readFile(wxml, 'utf8')}\n<image id="dom-resource" src="/assets/grid.png" style="width:16px;height:16px"/>\n<image id="dom-webp" webp="{{true}}" src="/assets/pixel.webp" style="width:16px;height:8px"/>\n<text id="dom-hot">DOM before update</text>\n`)
+    // Changing count replaces an entire candidate iframe. The old visual
+    // value must survive the handoff without animating the hidden geometry.
+    await writeFile(wxml, `${await readFile(wxml, 'utf8')}
+<image id="dom-resource" src="/assets/grid.png" style="width:16px;height:16px"/>
+<image id="dom-webp" webp="{{true}}" src="/assets/pixel.webp" style="width:16px;height:8px"/>
+<text id="dom-hot">DOM before update</text>
+<view id="transition-probe" class="phase-{{count}}" />
+`)
+    await writeFile(wxss, `${await readFile(wxss, 'utf8')}\n#transition-probe{width:20rpx;height:20rpx;opacity:.2;transition:opacity 1s linear,transform 1s linear}\n#transition-probe.phase-${modern ? 2 : 1}{opacity:.8;transform:translateX(40rpx)}\n`)
     const original = { wxml: await readFile(wxml, 'utf8'), wxss: await readFile(wxss, 'utf8'), script: await readFile(script, 'utf8'), appJson: await readFile(appJson, 'utf8') }
     if (!modern) {
       original.script = original.script.replace('onLoad(query) {', `onLoad(query) {
@@ -149,10 +157,26 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
       assert.deepEqual(startupQuery, { supported: true, width: 16, height: 8 })
     }
     const expected = modern ? 'Update: 2' : '点击次数：1', countSelector = modern ? '#increment' : '#count'
+    const transition = () => dom(page).locator('#transition-probe').evaluate(element => {
+      const view = element.ownerDocument.defaultView, style = view.getComputedStyle(element)
+      return { opacity: Number(style.opacity), x: style.transform === 'none' ? 0 : new view.DOMMatrix(style.transform).m41 }
+    })
+    assert.deepEqual(await transition(), { opacity: 0.2, x: 0 })
     await dom(page).locator('#increment').click()
     await waitFor(async () => (await dom(page).locator(countSelector).textContent()) === expected, 'click setData')
     const clicked = await waitPresented()
     report.checks.click = clicked.ui.receipt
+    const endX = clicked.state.presentation.logicalWidth * 40 / 750
+    const intermediate = await waitFor(async () => {
+      const sample = await transition()
+      if (sample.opacity === 0.8) throw new Error('CSS transition skipped its intermediate frames')
+      return sample.opacity > 0.2 && sample.opacity < 0.8 && sample.x > 0 && sample.x < endX && sample
+    }, 'setData CSS transition')
+    const final = await waitFor(async () => {
+      const sample = await transition()
+      return sample.opacity === 0.8 && Math.abs(sample.x - endX) < 0.01 && sample
+    }, 'CSS transition settles')
+    report.checks.cssTransition = { intermediate, final }
     const densityBefore = clicked.state
     assert.equal(await page.locator('#renderScale').isDisabled(), true, 'DOM physical density is owned by the browser')
     const changePresentation = async patch => {

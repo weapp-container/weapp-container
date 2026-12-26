@@ -288,7 +288,10 @@ export class DomViewPresenter {
       entry.confirmFailure = new DomViewError('ERR_RENDER', `previous surface cleanup failed: ${errors.join('; ')}`);
       this.report(entry.confirmFailure); throw entry.confirmFailure;
     }
-    try { this.surface(entry, true, inputEnabled); }
+    try {
+      entry.candidate.startTransitions?.();
+      this.surface(entry, true, inputEnabled);
+    }
     catch (error) { this.surface(entry, true, false); entry.confirmFailure = new DomViewError('ERR_RENDER', `surface activation failed: ${error}`); throw entry.confirmFailure; }
     this.notifyGeometry(entry, entry.geometry);
     // Restored focus can affect :focus styles and geometry synchronously.
