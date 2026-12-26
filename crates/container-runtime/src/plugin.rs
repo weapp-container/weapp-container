@@ -109,10 +109,10 @@ impl PluginHostProvider {
         &mut self,
         wrap: impl FnOnce(Box<dyn HostApiProvider>) -> Box<dyn HostApiProvider>,
     ) {
-        let provider = std::mem::replace(
-            &mut self.fallback,
-            Box::<crate::StrictHostProvider>::default(),
-        );
+        // The trait object has no default. Keep the slot fail-closed if the
+        // host unwinds while taking ownership of the existing provider.
+        let unconfigured: Box<dyn HostApiProvider> = Box::<crate::StrictHostProvider>::default();
+        let provider = std::mem::replace(&mut self.fallback, unconfigured);
         self.fallback = wrap(provider);
     }
 
