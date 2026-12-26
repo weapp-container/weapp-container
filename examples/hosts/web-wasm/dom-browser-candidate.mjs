@@ -117,6 +117,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
           if (node.kind === 'text') { const text = document.createTextNode(node.value); parent.append(text); elements.set(node.occurrenceId, text); continue; }
           const element = document.createElement(node.domTag); elements.set(node.occurrenceId, element); nativeNodes.set(element, node.occurrenceId);
           element.setAttribute('data-wc-id', node.occurrenceId); element.setAttribute('data-wc-tag', node.tag); element.setAttribute('data-wc-owner', node.scopeToken);
+          if (node.clickable) element.setAttribute('data-wc-clickable', 'true');
           for (const name of ['id', 'class', 'role', 'tabindex', 'aria-label']) { const value = attr(node, name); if (value != null) element.setAttribute(name, scalar(value, name)); }
           for (const name of Object.keys({ ...node.attrs, ...node.typedAttrs }).filter(name => /^(?:data-|aria-)/.test(name))) {
             const value = attr(node, name); if (value != null) element.setAttribute(name, typeof value === 'object' ? JSON.stringify(value) : scalar(value, name));

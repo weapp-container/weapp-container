@@ -439,6 +439,8 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (node.tag === 'view' || node.tag === 'button') { const hover = hoverState(node); if (hover) planned.hover = hover; }
       if (node.tag === 'button') planned.button = buttonState(node);
       if (node.tag === 'icon') planned.icon = iconState(node);
+      const disabledControl = planned.button?.disabled || planned.textControl?.disabled || (node.tag === 'checkbox' && truth(attr(node, 'disabled')));
+      if (!disabledControl && (Boolean(planned.hover) || node.events.some(binding => binding.event === 'tap'))) planned.clickable = true;
       allElements.set(node.occurrenceId, planned);
       planned.children = await nodes(node.children); output.push(planned);
     }
@@ -567,6 +569,8 @@ const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:1
 :where(button[data-wc-button-plain="true"][data-wc-button-type="primary"]){color:#07c160;}
 :where(button[data-wc-button-plain="true"][data-wc-button-type="warn"]){color:#fa5151;}
 :where(button[data-wc-tag="button"]:disabled){opacity:.5;cursor:default;}
+:where([data-wc-clickable="true"]){cursor:pointer;}
+:where([data-wc-clickable="true"]:disabled,[data-wc-clickable="true"][aria-disabled="true"]){cursor:default;}
 :where(button[data-wc-tag="button"]:focus-visible){outline:2px solid currentColor;outline-offset:2px;}
 :where(button[data-wc-button-loading="true"])::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.4em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.1em;animation:wc-dom-button-spin .8s linear infinite;}
 @keyframes wc-dom-button-spin{to{transform:rotate(360deg);}}

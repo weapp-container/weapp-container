@@ -248,6 +248,27 @@ test('view and button hover-class, scroll-view enable-flex, canvas, webp images 
   await h.presenter.disposeAsync()
 })
 
+test('clickable nodes with tap bindings or hover-class are marked for zero-specificity cursor:pointer unless disabled', async () => {
+  const value = document([
+    element('bindTapView', 'view', { events: [binding('onTap', 'bubble', false, 'tap')] }),
+    element('catchTapView', 'view', { events: [binding('onCatch', 'bubble', true, 'tap')] }),
+    element('hoverView', 'view', { attrs: { 'hover-class': 'is-pressed' } }),
+    element('plainView', 'view'),
+    element('noneHoverView', 'view', { attrs: { 'hover-class': 'none' } }),
+    element('disabledBtn', 'button', { typedAttrs: { disabled: true }, attrs: { 'hover-class': 'btn-pressed' }, events: [binding('onTap', 'bubble', false, 'tap')] }),
+  ])
+  const plan = await prepareDomDocument(value, viewport)
+  assert.equal(plan.nodes[0].clickable, true)
+  assert.equal(plan.nodes[1].clickable, true)
+  assert.equal(plan.nodes[2].clickable, true)
+  assert.equal(Boolean(plan.nodes[3].clickable), false)
+  assert.equal(Boolean(plan.nodes[4].clickable), false)
+  assert.equal(Boolean(plan.nodes[5].clickable), false)
+  const { DOM_BASE_CSS } = await import('../examples/hosts/web-wasm/dom-presenter-support.mjs')
+  assert.match(DOM_BASE_CSS, /:where\(\[data-wc-clickable="true"\]\)\{cursor:pointer;\}/)
+  assert.match(DOM_BASE_CSS, /:where\(\[data-wc-clickable="true"\]:disabled,\[data-wc-clickable="true"\]\[aria-disabled="true"\]\)\{cursor:default;\}/)
+})
+
 test('interactive button descendants reject before candidate creation or any resource acquisition', async () => {
   for (const child of [element('nested', 'button'), element('nested', 'input'), element('nested', 'textarea'), element('nested', 'text', { attrs: { tabindex: '0' } }),
     element('component', 'card', { ownership: { ...owner(), componentScope: 'card' }, children: [element('nested', 'input')] })]) {
