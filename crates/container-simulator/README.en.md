@@ -258,6 +258,11 @@ cargo run --release -p container-simulator -- \
   --node-bin /absolute/node --port 0 --open
 ```
 
+In WebView preview, check `wx.canIUse('canvas.type.2d')` before querying
+`<canvas type="2d" id="stage">` with `wx.createSelectorQuery().select('#stage').fields({ node: true, size: true })`.
+The node supports `getContext('2d')`, `requestAnimationFrame` and `cancelAnimationFrame`.
+Cancel the animation when leaving the page. Callbacks use simulator timers, not display vsync.
+
 Use the same CLI with `--renderer skia` to select Worker + CanvasKit/WebGL2.
 Skia requires a completed Worker producer whose independent pins specify
 `"renderer": "canvaskit"`; use its matching `--browser-runtime-dir` and

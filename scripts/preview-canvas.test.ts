@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate as flush } from 'node:timers/promises'
-import { prepareDomDocument } from '../examples/hosts/web-wasm/dom-presenter.mjs'
+import { prepareDomDocument, replayCanvas2dCommands } from '../examples/hosts/web-wasm/dom-presenter.mjs'
 import { createAppServiceTestRealm } from './app-service-test-realm.ts'
+import { previewCanvas, refreshPreviewCanvas, retirePreviewCanvas } from '../examples/hosts/web-wasm/preview-canvas.mjs'
 
 function realm(engine) {
   const r = createAppServiceTestRealm(engine)
@@ -79,6 +80,62 @@ for (const engine of ['quickjs', 'v8']) {
     assert.equal((await r.run('put')).errMsg, 'canvasPutImageData:ok')
   })
 }
+
+test('2D command replay paints paths, transformed ellipses, text, dashes and frame-owned RGBA images', () => {
+  const calls = []
+  const paint = { font: '', lineDashOffset: 0 }
+  for (const method of ['save', 'restore', 'scale', 'translate', 'beginPath', 'arc', 'quadraticCurveTo', 'fill', 'stroke',
+    'setLineDash', 'fillText', 'strokeText', 'drawImage']) paint[method] = (...args) => calls.push([method, ...args])
+  const pixels = []
+  const bitmap = { getContext: () => ({ createImageData: () => ({ data: new Uint8ClampedArray(4) }), putImageData: image => pixels.push(...image.data) }) }
+  const canvas = { width: 300, height: 150, ownerDocument: { createElement: () => bitmap }, getContext: () => paint }
+  const sequence = [
+    ['setFontSize', 20], ['setLineDash', [6, 4], 2], ['beginPath'], ['save'], ['translate', 4, 4], ['scale', 5, 3],
+    ['arc', 0, 0, 1, 0, Math.PI * 2, false], ['restore'], ['quadraticCurveTo', 120, 80, 160, 100],
+    ['fill'], ['stroke'], ['fillText', 'Na+', 100, 100], ['strokeText', 'Cl-', 200, 100], ['drawImage', 'bitmap', 1, 0, 0, 1, 1, 3, 4, 5, 6],
+  ]
+  replayCanvas2dCommands(canvas, { width: 672, height: 464, reserve: false, commands: sequence.map(([op, ...args]) => ({ op, args })),
+    bitmaps: [{ id: 1, width: 1, height: 1, rgba: 'AID//w==' }] })
+  assert.equal(canvas.width, 672); assert.equal(canvas.height, 464)
+  assert.equal(paint.font, '20px sans-serif'); assert.equal(paint.lineDashOffset, 2)
+  assert.deepEqual(calls.slice(calls.findIndex(([op]) => op === 'setLineDash')),
+    [['setLineDash', [6, 4]], ...sequence.slice(2, -1), ['drawImage', bitmap, 0, 0, 1, 1, 3, 4, 5, 6]])
+  assert.deepEqual(pixels, [0, 128, 255, 255])
+  const font = '900 20px "PingFang SC", sans-serif'
+  replayCanvas2dCommands(canvas, { width: 672, height: 464, reserve: true, commands: [{ op: 'setFontSize', args: [20, font] }], bitmaps: [] })
+  assert.equal(paint.font, font)
+})
+
+test('node replay rejects oversized frames, save stack overflow and nonlocal drawImage sources', () => {
+  const canvas = { width: 300, height: 150, getContext: () => ({ save() {}, restore() {} }) }
+  const replay = change => replayCanvas2dCommands(canvas, { width: 300, height: 150, reserve: true, commands: [], bitmaps: [], ...change }, 256)
+  assert.throws(() => replay({ width: 4096, height: 4096 }), /dimensions/)
+  assert.throws(() => replay({ commands: new Array(16385) }), /batch/)
+  assert.throws(() => replay({ commands: [{ op: 'save', args: [] }] }), /depth/)
+  assert.throws(() => replay({ bitmaps: [{ id: 1, width: 2048, height: 2048, rgba: '' }] }), /bitmap/)
+  for (const source of ['https://example.org/leak', 'canvas', 'bitmap']) {
+    assert.throws(() => replay({ commands: [{ op: 'drawImage', args: [source, 1, 0, 0, 1, 1, 0, 0, 1, 1] }] }), /bitmap reference/)
+  }
+})
+
+test('legacy preview draw still uses a fresh scoped staging context and rejects partial paints', async t => {
+  const published = []
+  const document = { defaultView: { AbortSignal }, createElement() {
+    const paint = { fillText(text) { this.text = text } }
+    return { getContext: () => paint }
+  } }
+  const frame = { ownerDocument: document, isConnected: true, matches: () => true, contentDocument: { querySelectorAll: () => [canvas] } }
+  const canvas = { isConnected: true, ownerDocument: frame.contentDocument, width: 300, height: 150,
+    getAttribute: name => name === 'canvas-id' ? 'stage' : 'scope',
+    getContext: () => ({ save() {}, restore() {}, drawImage(source) { const { font, text } = source.getContext('2d'); published.push([font, text]) } }) }
+  refreshPreviewCanvas(document, frame, '11')
+  t.after(() => retirePreviewCanvas(document))
+  const draw = commands => previewCanvas({ name: 'wx.previewCanvasDraw', document, frame, pageId: '11', signal: new AbortController().signal,
+    options: { canvasId: 'stage', scopeId: 'scope', pageId: '11', reserve: false, commands } })
+  await draw([{ op: 'setFontSize', args: [15] }, { op: 'fillText', args: ['legacy', 5, 5] }])
+  await assert.rejects(draw([{ op: 'fillText', args: ['invalid', 0, 0] }, { op: 'constructor', args: [] }]), /unsupported canvas command/)
+  assert.deepEqual(published, [['15px sans-serif', 'legacy']])
+})
 
 test('canvas DOM admission rejects spoofed metadata, unexpected browser attributes, children, invalid sizes and unimplemented contexts', async () => {
   const element = { kind: 'element', tag: 'canvas', occurrenceId: 'chart', ownership: { documentId: 'pages/chart.wxml' }, events: [], children: [] }

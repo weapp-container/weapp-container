@@ -192,7 +192,7 @@ const __container_selector_queries = (function() {
             const values=session?outcome.values:outcome;
             validate(record);
             if(!__host_is_array(values) || values.length!==batch.length)throw error('ERR_INVALID_REQUEST','provider returned an invalid result batch');
-            if(session && !record.dom && record.owner) {
+            if(session && record.owner) {
               for(let i=0;i<batch.length;i++) {
                 hydrateCanvas(values[i],batch[i].canvasOwner.receiver);
               }

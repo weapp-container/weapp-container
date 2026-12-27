@@ -20,6 +20,10 @@
 		const queued = setPrototype([], null);
 		const dirty = setPrototype([], null);
 		const nodes = new WeakMap();
+		const scheduleFrame = __container_schedule, cancelFrame = __container_cancel_timer;
+		const frameTime = Date.now;
+		const frames = __host_create(null);
+		let frameCount = 0;
 		const nodeCacheLimit = 256;
 		const delivered = __host_create(null), deliveredOrder = setPrototype([], null);
 		let session = false, retired = false, sequence = 0n, contextSequence = 0n;
@@ -212,6 +216,29 @@
 				set height(value) {
 					resize("height", value);
 				},
+				requestAnimationFrame: function(callback) {
+					if (typeof callback !== "function") throw new TypeError("requestAnimationFrame requires a function");
+					if (retired || !live(captured)) return 0;
+					if (frameCount >= MAX_PENDING) throw fail("Canvas callback budget exceeded", "ERR_RESOURCE_LIMIT");
+					const id = scheduleFrame(function() {
+						delete frames[id];
+						frameCount--;
+						if (!retired && live(captured)) {
+							__container_turn_scheduler.withOwner(captured.receiver, function() {
+								apply(callback, undefined, [frameTime()]);
+							});
+						}
+					}, 16, false);
+					put(frames, id, canvas);
+					frameCount++;
+					return id;
+				},
+				cancelAnimationFrame: function(id) {
+					if (typeof id !== "number" || frames[id] !== canvas) return;
+					delete frames[id];
+					frameCount--;
+					cancelFrame(id);
+				},
 				getContext: function(kind) {
 					if (kind !== "2d" || !live(captured)) return null;
 					if (!ctx) {
@@ -359,6 +386,12 @@
 			splice(queued, 0, queued.length);
 			bytes = 0;
 			items = 0;
+			const timers = __host_keys(frames);
+			for (let i = 0; i < timers.length; i++) {
+				cancelFrame(timers[i]);
+				delete frames[timers[i]];
+			}
+			frameCount = 0;
 			splice(dirty, 0, dirty.length);
 			const keys = __host_keys(pending);
 			for (let i = 0; i < keys.length; i++) {

@@ -335,6 +335,16 @@ export class DomSessionClient {
     if (!attempt.acknowledged) attempt.controller.abort()
     attempt.signal?.removeEventListener('abort', attempt.abort)
     if (this.active === attempt) this.active = null
+    const frames = attempt.canvasFrames
+    if (!frames) return
+    attempt.canvasFrames = null
+    // Flush on this same transaction turn. Deferring past query enablement
+    // could let a later incremental draw overtake its initial transform.
+    if (attempt.connection !== this.connection || this.accepted !== attempt.accepted || !attempt.acknowledged) return
+    for (const frame of frames) {
+      try { this.drawCanvas(JSON.parse(frame)) }
+      catch (failure) { this.report(failure) }
+    }
   }
   retainAcknowledgement(attempt) {
     if (attempt.acknowledged && attempt.remoteSettled) return attempt.accepted
@@ -738,6 +748,33 @@ export class DomSessionClient {
   }
   geometry(batch) { return this.sendInput('view.geometry', batch) }
   events(batch) { return this.sendInput('view.events', batch) }
+  receiveCanvas(message) {
+    const draw = message.payload
+    if (message.kind !== 'event' || message.protocolVersion !== '1.0' || message.sessionId !== this.authority?.sessionId
+      || !record(draw) || draw.version !== '1.0' || !record(draw.key) || draw.key.sessionId !== message.sessionId
+      || typeof this.presenter.drawCanvas !== 'function') return false
+    const attempt = this.active
+    if (attempt) {
+      // A native final may include the first draw. SSE delivers the batch
+      // before resolving the ACK; never paint the unconfirmed candidate.
+      const awaitingAck = attempt.kind === 'sample' ? attempt.phase === 'presenting' : attempt.presentedRequested
+      if (!awaitingAck || !sameKey(attempt.key, draw.key) || attempt.controller.signal.aborted || !this.current(attempt.authority)) return false
+      const frames = attempt.canvasFrames ??= []
+      if (frames.length >= 32) throw error('ERR_RENDER', 'pending canvas frame count exceeded')
+      const serialized = JSON.stringify(draw)
+      const bytes = (attempt.canvasBytes ?? 0) + serialized.length * 2
+      if (bytes > 4194304) throw error('ERR_RENDER', 'pending canvas frame byte budget exceeded')
+      attempt.canvasBytes = bytes
+      frames.push(serialized)
+      return true
+    }
+    return this.drawCanvas(draw)
+  }
+  drawCanvas(draw) {
+    const owner = this.accepted
+    return owner?.inputEnabled && !this.active && sameKey(owner.key, draw.key) && this.inputAllowed(owner.authority, owner.key)
+      && owner.inputEnabled && this.accepted === owner && !this.active && this.presenter.drawCanvas(draw)
+  }
   /** Runtime-issued selector jobs share the transaction lane and close barrier.
    * The native session's monotonic query sequence prevents duplicate samples
    * without retaining an unbounded request/result cache. */
@@ -747,6 +784,11 @@ export class DomSessionClient {
     let admitted = 0
     for (const message of messages) {
       if (this.closed || !this.online) break
+      if (message?.op === 'view.canvas.draw') {
+        try { if (this.receiveCanvas(message)) admitted++ }
+        catch (failure) { this.report(failure) }
+        continue
+      }
       let request
       try { request = queryRequest(message) } catch (failure) { this.report(failure); continue }
       if (!request || request.value.key.sessionId !== this.authority?.sessionId || request.sequence <= this.querySequence) continue

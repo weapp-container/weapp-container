@@ -654,6 +654,17 @@ impl Session {
                 .is_some_and(|accepted| self.browser_key_is_current(&accepted.submission.key))
     }
 
+    /// A suspended presentation is only an old picture, not a draw target.
+    pub(super) fn presented_browser_key(&self) -> Option<&PresentationKey> {
+        if !self.is_browser_view_presented() {
+            return None;
+        }
+        self.browser_view
+            .presented
+            .as_ref()
+            .map(|view| &view.submission.key)
+    }
+
     pub(super) fn browser_query_snapshot(
         &self,
     ) -> Result<(&BrowserViewSubmission, &ViewTopology, &BrowserGeometryBatch), BridgeError> {
@@ -751,5 +762,4 @@ impl Session {
         self.retire_faulted_view_authority();
         result
     }
-
 }

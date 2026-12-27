@@ -2,6 +2,8 @@
 	const __container_canvas_intrinsics = (function() {
 		const define = Object.defineProperty;
 		return {
+			define,
+			defineProperties: Object.defineProperties,
 			isArray: Array.isArray,
 			descriptor: Object.getOwnPropertyDescriptor,
 			hasOwn: Function.prototype.call.bind(Object.prototype.hasOwnProperty),
@@ -42,7 +44,7 @@
 			nodeReset: 0,
 			drawing: defaults(),
 			stack: [],
-			bitmaps: Object.create(null)
+			bitmaps: { __proto__: null }
 		};
 		const api = {};
 		function invalid(message, code) {
@@ -294,6 +296,23 @@
 		});
 		api.arcTo = function() {
 			command("arcTo", arguments);
+		};
+		if (scheduleNode) api.ellipse = function(x, y, rx, ry, rotation, start, end, counterclockwise) {
+			if (rx < 0 || ry < 0) throw new RangeError("ellipse radii must be non-negative");
+			if (!rx || !ry) return;
+			command("save", []);
+			command("translate", [x, y]);
+			if (rotation) command("rotate", [rotation]);
+			command("scale", [rx, ry]);
+			command("arc", [
+				0,
+				0,
+				1,
+				start,
+				end,
+				!!counterclockwise
+			]);
+			command("restore", []);
 		};
 		[
 			"fillRect",
@@ -666,7 +685,7 @@
 				return api;
 			};
 		}
-		Object.defineProperties(api, {
+		__container_canvas_intrinsics.defineProperties(api, {
 			fillStyle: {
 				get: function() {
 					return state.drawing.fillStyle;
@@ -728,8 +747,9 @@
 					return state.drawing.font;
 				},
 				set: function(value) {
-					command("setFontSize", [fontSizeFromCss(value)]);
-					state.drawing.font = String(value);
+					const size = fontSizeFromCss(value);
+					command("setFontSize", scheduleNode ? [size, value] : [size]);
+					state.drawing.font = value;
 				}
 			},
 			textAlign: {
@@ -851,7 +871,7 @@
 			if (state.bitmapReset || state.commands.length) submit(true);
 		}
 		if (!scheduleNode) api.draw = submit;
-		Object.defineProperty(api, "__containerFlushGameFrame", {
+		__container_canvas_intrinsics.define(api, "__containerFlushGameFrame", {
 			value: function(force) {
 				if (force || state.bitmapReset || state.commands.length) api.draw();
 			},
@@ -859,10 +879,10 @@
 			enumerable: false,
 			writable: false
 		});
-		Object.defineProperty(api, "__containerFlushCanvasSource", { value: function() {
+		__container_canvas_intrinsics.define(api, "__containerFlushCanvasSource", { value: function() {
 			api.__containerFlushGameFrame(!state.bitmapSubmitted);
 		} });
-		Object.defineProperty(api, "__containerResizeGameCanvas", {
+		__container_canvas_intrinsics.define(api, "__containerResizeGameCanvas", {
 			value: function() {
 				if (state.recording || state.admitting) invalid("cannot resize a canvas during draw admission");
 				schedule();

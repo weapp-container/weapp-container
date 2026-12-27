@@ -1,5 +1,5 @@
 import { computedAnimationBaseline, stageAnimationStyles } from './dom-animation-sample.mjs'
-import { DOM_BASE_CSS, DomPointerContacts, aborted, buttonInteractions, buttonOnPath, cancelled, clone, fail, record, restoreDomTextControlState, scalar, truth, unsupported, attr } from './dom-presenter-support.mjs'
+import { DOM_BASE_CSS, DomPointerContacts, aborted, buttonInteractions, buttonOnPath, cancelled, canvasDimensions, clone, fail, record, replayCanvas2dCommands, restoreDomTextControlState, scalar, truth, unsupported, attr } from './dom-presenter-support.mjs'
 
 // A setData publication replaces the sandbox. Seed the next instance with
 // the previous *computed* values, then let the browser apply the new cascade,
@@ -149,11 +149,44 @@ async function openSurface(container, viewport, signal) {
   }
 }
 
+// A scriptless WebKit document can expose a functioning getContext() but
+// lay out only the canvas's fallback children. Detect actual layout rather
+// than granting script permission or encoding images on a normal canvas.
+function canvasFallback(element) {
+  const probe = element.ownerDocument.createElement('span');
+  probe.style.cssText = 'display:block;width:1px;height:1px;';
+  element.append(probe);
+  const visible = probe.getClientRects().length > 0;
+  probe.remove();
+  if (!visible) return null;
+  const image = element.ownerDocument.createElement('img');
+  image.alt = ''; image.draggable = false;
+  image.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+  element.append(image);
+  return image;
+}
+
+function publishCanvas({ element, fallback }, backing, src) {
+  const paint = element.getContext('2d');
+  if (paint && !paint.isContextLost?.()) {
+    if (element.width !== backing.width) element.width = backing.width;
+    if (element.height !== backing.height) element.height = backing.height;
+    paint.save();
+    try {
+      paint.globalCompositeOperation = 'copy';
+      paint.drawImage(backing, 0, 0);
+    } finally { paint.restore(); }
+  } else if (!fallback) fail('canvas bitmap presentation unavailable');
+  if (fallback) fallback.src = src || backing.toDataURL('image/png');
+}
+
 export async function createBrowserCandidate(container, viewport, signal) {
   if (!record(viewport) || !['width', 'height'].every(key => Number.isFinite(viewport[key]) && viewport[key] > 0 && viewport[key] <= 4096)) fail('invalid logical viewport');
   const iframe = await openSurface(container, viewport, signal);
   const document = iframe.contentDocument, window = iframe.contentWindow;
   const elements = new Map(), nativeNodes = new WeakMap(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
+  const canvasNodes = new Map();
+  let canvasPixels = 0;
   const population = new AbortController();
   const hover = hoverFeedback();
   let transitions;
@@ -277,6 +310,23 @@ export async function createBrowserCandidate(container, viewport, signal) {
       await aborted(document.fonts.ready, population.signal);
       await nextFrame();
     },
+    drawCanvas(payload) {
+      const surface = canvasNodes.get(payload.occurrenceId);
+      if (disposed || !interactive || !surface || !surface.element.isConnected || surface.element.ownerDocument !== document
+        || iframe.contentDocument !== document) return false;
+      const { width, height } = payload;
+      canvasDimensions(width, height);
+      const pixels = canvasPixels - surface.pixels + width * height;
+      if (pixels > 8388608) fail('canvas bitmap budget exceeded');
+      // The embedding document owns the incremental context across setData
+      // iframe swaps. Only the accepted declaration may advance that context.
+      const backing = surface.backing ?? container.ownerDocument.createElement('canvas');
+      const depth = replayCanvas2dCommands(backing, payload, surface.depth);
+      publishCanvas(surface, backing);
+      surface.backing = backing; surface.depth = depth; surface.pixels = width * height;
+      canvasPixels = pixels;
+      return true;
+    },
     snapshot({ editorsOnly = false } = {}) {
       const state = new Map();
       if (!editorsOnly) {
@@ -291,7 +341,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
         const focusable = input ?? (node.tagName === 'BUTTON' ? node : null);
         state.set(id, { source: editorsOnly ? undefined : node, owner: planned.ownership,
           scrollTop: node.scrollTop, scrollLeft: node.scrollLeft, value: input?.value, sourceValue: control?.value, controlIdentity: control?.identity,
-          ...(planned?.canvasIdentity ? { canvas: node, canvasIdentity: planned.canvasIdentity } : {}),
+          ...(planned.canvasIdentity ? { canvas: node, canvasIdentity: planned.canvasIdentity, canvasNode: canvasNodes.get(id) } : {}),
           focus: focusable !== null && document.activeElement === focusable, selectionStart: input?.selectionStart, selectionEnd: input?.selectionEnd, selectionDirection: input?.selectionDirection });
       }
       return state;
@@ -306,13 +356,22 @@ export async function createBrowserCandidate(container, viewport, signal) {
     },
     restore(state) {
       transitions = transitionStarts(elements, plan, state, window);
-      let canvasPixels = 0;
+      canvasPixels = 0;
       for (const [id, element] of elements) if (element.nodeType === 1) {
         const node = plan.allElements.get(id), previous = state?.get(id);
         // A new button or scroller can reuse a former editor's occurrence.
         // Do not carry focus or scroll offsets across a control identity change.
         const old = previous?.controlIdentity === node.textControl?.identity ? previous : undefined;
-        if (node.canvasIdentity) {
+        if (node.domAttributes['data-wc-canvas-type'] === '2d') {
+          const retained = old?.canvasIdentity === node.canvasIdentity ? old.canvasNode : null;
+          const backing = retained?.backing;
+          const width = backing?.width ?? element.width, height = backing?.height ?? element.height;
+          canvasDimensions(width, height);
+          if ((canvasPixels += width * height) > 8388608) fail('canvas bitmap budget exceeded');
+          const surface = { element, fallback: canvasFallback(element), backing, depth: retained?.depth ?? 0, pixels: width * height };
+          canvasNodes.set(id, surface);
+          if (backing) publishCanvas(surface, backing, retained.fallback?.src);
+        } else if (node.canvasIdentity) {
           // A legacy WXML canvas with no intrinsic size paints in layout pixels.
           // clientWidth/Height ignore CSS transforms, unlike its bounding box.
           const css = window.getComputedStyle(element);
@@ -436,6 +495,8 @@ export async function createBrowserCandidate(container, viewport, signal) {
       window.removeEventListener('blur', hover.clear);
       signal?.removeEventListener('abort', cancelPopulation);
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
+      for (const { fallback } of canvasNodes.values()) fallback?.removeAttribute('src');
+      canvasNodes.clear();
       for (const element of document.querySelectorAll?.('[data-weapp-native-media]') || []) element.__weappNativeDispose?.();
       iframe.inert = true; iframe.style.visibility = 'hidden'; iframe.style.pointerEvents = 'none';
       const finish = () => { iframe.remove(); return plan?.dispose() ?? []; };

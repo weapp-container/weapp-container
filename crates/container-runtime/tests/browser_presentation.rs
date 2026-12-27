@@ -111,6 +111,23 @@ fn fixture_with_browser_capabilities(
     page: &str,
     capabilities: BTreeMap<String, CapabilitySupport>,
 ) -> (Session, Value) {
+    fixture_with_browser_modules(
+        engine,
+        route_profile,
+        session_query,
+        (wxml_source, app, page),
+        capabilities,
+        None,
+    )
+}
+fn fixture_with_browser_modules(
+    engine: EngineKind,
+    route_profile: bool,
+    session_query: bool,
+    (wxml_source, app, page): (&str, &str, &str),
+    capabilities: BTreeMap<String, CapabilitySupport>,
+    panel: Option<(&str, &str)>,
+) -> (Session, Value) {
     let wxml = parse_wxml(wxml_source).unwrap().canonical_json().unwrap();
     // This valid browser CSS must not be reduced by the Rust layout engine.
     let wxss = parse_wxss(FIXTURE_WXSS).unwrap().canonical_json().unwrap();
@@ -140,15 +157,25 @@ fn fixture_with_browser_capabilities(
             ("wx.pageScrollTo".into(), CapabilitySupport::Full),
             ("wx.shareAppMessage".into(), CapabilitySupport::Partial),
             ("wx.canvas.draw".into(), CapabilitySupport::Partial),
+            ("wx.createCanvasContext".into(), CapabilitySupport::Partial),
             ("getCurrentPages".into(), CapabilitySupport::Partial),
             ("setTimeout".into(), CapabilitySupport::Partial),
         ]),
         ..Default::default()
     };
-    for (id, source, scope) in [
+    let mut modules = Vec::new();
+    let sources = [
         ("module:app.js", app, ModuleScope::App),
         ("module:pages/index/index.js", page, ModuleScope::Page),
-    ] {
+    ];
+    for (id, source, scope) in sources.into_iter().chain(panel.map(|(_, source)| {
+        (
+            "module:components/panel/index.js",
+            source,
+            ModuleScope::Component,
+        )
+    })) {
+        modules.push(json!({"id":id,"source":source}));
         manifest.modules.push(Module {
             id: id.into(),
             sha256: hex_digest(source.as_bytes()),
@@ -170,6 +197,27 @@ fn fixture_with_browser_capabilities(
         wxss_ir: style_hash.clone(),
         scope: StyleScope::App,
     });
+    let mut blobs = BTreeMap::from([(template_hash, wxml), (style_hash, wxss)]);
+    if let Some((markup, _)) = panel {
+        manifest
+            .capabilities
+            .insert("Page.selectComponent".into(), CapabilitySupport::Full);
+        manifest.components.push(Component {
+            id: "components:pages/index/index.json".into(),
+            owner: "pages/index/index.json".into(),
+            using_components: BTreeMap::from([("panel".into(), "components/panel/index".into())]),
+            multiple_slots: None,
+        });
+        let bytes = parse_wxml(markup).unwrap().canonical_json().unwrap();
+        let pointer = format!("sha256:{}", hex_digest(&bytes));
+        manifest.templates.push(Template {
+            id: "template:components/panel/index.wxml".into(),
+            wxml_ast: pointer.clone(),
+            bindings: vec![],
+            wxs_modules: Default::default(),
+        });
+        blobs.insert(pointer, bytes);
+    }
     if route_profile {
         manifest.schema_version = RENDERING_MANIFEST_SCHEMA_VERSION;
         manifest.rendering = Some(RendererProfiles {
@@ -205,7 +253,7 @@ fn fixture_with_browser_capabilities(
     dispatch(
         &mut session,
         op::APP_INIT,
-        json!({"modules":[{"id":"module:app.js","source":app},{"id":"module:pages/index/index.js","source":page}],"blobs":{template_hash:wxml,style_hash:wxss}}),
+        json!({"modules":modules,"blobs":blobs}),
     );
     dispatch(&mut session, op::APP_LIFECYCLE, json!({"event":"launch"}));
     dispatch(
@@ -739,7 +787,11 @@ fn dom_intersection_tracks_accepted_scroll_boxes_by_occurrence_and_drains_callba
         };
         let permit = session.prepare_browser_commit(sample(0, 0.0)).unwrap();
         session.poll_timers(now_ns());
-        assert_eq!(intersection_events(&mut session), json!([]), "{engine:?}: hidden candidate");
+        assert_eq!(
+            intersection_events(&mut session),
+            json!([]),
+            "{engine:?}: hidden candidate"
+        );
         session.acknowledge_browser_presentation(&permit).unwrap();
         session.acknowledge_browser_presentation(&permit).unwrap();
         let events = intersection_events(&mut session);
@@ -750,16 +802,27 @@ fn dom_intersection_tracks_accepted_scroll_boxes_by_occurrence_and_drains_callba
         assert_eq!(events[0]["relativeRect"]["top"], 32.0);
         assert_eq!(events[0]["relativeRect"]["bottom"], 64.0);
         assert_eq!(events[0]["intersectionRect"]["height"], 24.0);
-        assert_eq!(session.app_service().pages().current().unwrap().data["seen"], 1);
+        assert_eq!(
+            session.app_service().pages().current().unwrap().data["seen"],
+            1
+        );
 
         let mut incomplete = sample(1, 16.0);
         incomplete.nodes.pop();
         assert!(session.update_browser_geometry(incomplete).is_err());
         assert!(session.update_browser_geometry(sample(0, 16.0)).is_err());
         session.poll_timers(now_ns());
-        assert_eq!(intersection_events(&mut session), events, "rejected measurement advanced state");
+        assert_eq!(
+            intersection_events(&mut session),
+            events,
+            "rejected measurement advanced state"
+        );
         for (epoch, offset) in [(1, 16.0), (1, 16.0), (2, 32.0)] {
-            dispatch(&mut session, op::VIEW_GEOMETRY, json!(sample(epoch, offset)));
+            dispatch(
+                &mut session,
+                op::VIEW_GEOMETRY,
+                json!(sample(epoch, offset)),
+            );
         }
         let events = intersection_events(&mut session);
         assert_eq!(events.as_array().unwrap().len(), 3, "{engine:?}: {events}");
@@ -856,7 +919,10 @@ fn dom_intersection_resize_waits_for_new_viewport_ack_then_observes_owner_poll()
         }
         session.update_browser_geometry(changed).unwrap();
         session.poll_timers(now_ns());
-        assert_eq!(intersection_events(&mut session), json!([[36, 0.375], [36, 1]]));
+        assert_eq!(
+            intersection_events(&mut session),
+            json!([[36, 0.375], [36, 1]])
+        );
         assert!(session.renderer_if_initialized().is_none());
     }
 }
@@ -894,7 +960,11 @@ fn dom_intersection_recreated_receiver_cannot_observe_an_older_document() {
             changed.epoch = 1;
             dispatch(&mut session, op::VIEW_GEOMETRY, json!(changed));
             session.poll_timers(now_ns());
-            assert_eq!(intersection_events(&mut session), json!(["original"]), "{engine:?} {live}");
+            assert_eq!(
+                intersection_events(&mut session),
+                json!(["original"]),
+                "{engine:?} {live}"
+            );
             if live {
                 let submission = live_prepare(&mut session, "fresh", render);
                 let permit = live_permit(&mut session, "fresh-permit", &submission);
@@ -908,7 +978,10 @@ fn dom_intersection_recreated_receiver_cannot_observe_an_older_document() {
             } else {
                 present_for_query(&mut session, &render);
             }
-            assert_eq!(intersection_events(&mut session), json!(["original", "replacement"]));
+            assert_eq!(
+                intersection_events(&mut session),
+                json!(["original", "replacement"])
+            );
         }
     }
 }
@@ -1185,6 +1258,8 @@ fn dom_selector_rejects_handles_computed_style_and_live_dom_properties() {
         present_for_query(&mut session, &payload);
         for query in [
             json!({"selector":"#tap","operation":"node"}),
+            json!({"selector":"#tap","operation":"fields","fields":{"node":true}}),
+            json!({"target":"viewport","operation":"node"}),
             json!({"selector":"#tap","operation":"fields","fields":{"context":true}}),
             json!({"selector":"#tap","operation":"fields","fields":{"computedStyle":["width"]}}),
             json!({"selector":"#tap","operation":"fields","fields":{"properties":["value"]}}),
@@ -1199,6 +1274,145 @@ fn dom_selector_rejects_handles_computed_style_and_live_dom_properties() {
                 "ERR_UNSUPPORTED_CAPABILITY"
             );
         }
+    }
+}
+
+#[test]
+fn browser_canvas_2d_nodes_draw_to_their_own_scoped_occurrences() {
+    let page = r#"
+        Page({data:{stageId:'stage'}});
+        exports.query=()=>{
+          const page=getCurrentPages()[0], panel=page.selectComponent('#panel');
+          const q=wx.createSelectorQuery();
+          q.in(page).select('#stage').fields({node:true,size:true,rect:true});
+          q.select('#stage').node();
+          q.in(panel).select('#stage').node();
+          q.exec(([rect,again,child])=>{
+            const node=rect.node, other=child.node;
+            const ctx=node.getContext('2d');
+            getApp().state={
+              supported:wx.canIUse('canvas.type.2d'),
+              same:node===again.node && ctx===again.node.getContext('2d'),
+              distinct:node!==other, rect:[rect.left,rect.top,rect.width,rect.height],
+              backing:[node.width,node.height,other.width,other.height],
+              cancel:typeof node.cancelAnimationFrame,
+              scheduled:node.requestAnimationFrame(()=>{})>0
+            };
+            page.ctx=ctx;
+            node.width=672; node.height=464;
+            ctx.fillStyle='#fff8eb'; ctx.fillRect(0,0,672,464);
+            ctx.font='900 20px "PingFang SC", sans-serif'; ctx.fillText('Na+',120,180);
+            other.getContext('2d').fillRect(0,0,4,2);
+          });
+          return true;
+        };
+        exports.draw=()=>{getCurrentPages()[0].ctx.fillRect(2,1,3,4);return true;};
+        exports.rename=()=>{getCurrentPages()[0].setData({stageId:'replacement'});return true;};
+        exports.inspect=()=>getApp().state;
+    "#;
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_modules(
+            engine,
+            false,
+            true,
+            (
+                r#"<view><canvas id="{{stageId}}" type="2d"/><panel id="panel"/></view>"#,
+                "App({state:{}});",
+                page,
+            ),
+            BTreeMap::new(),
+            Some((
+                r#"<canvas id="stage" type="2d" width="4" height="2"/>"#,
+                "Component({});",
+            )),
+        );
+        let submission = present_for_query(&mut session, &render);
+        let pending = query_request(&schedule_query(&mut session, json!([])));
+        assert_eq!(pending["occurrenceIds"].as_array().unwrap().len(), 2);
+        let batch = session.dispatch(request(
+            op::VIEW_QUERY_RESULT,
+            fresh_query_result(&pending, &submission),
+        ));
+        assert_eq!(batch.messages[0].payload["ok"], true, "{batch:?}");
+        assert_eq!(
+            inspect(&mut session),
+            json!({
+                "supported":true,"same":true,"distinct":true,"rect":[41,24,90,32],
+                "backing":[300,150,4,2],"cancel":"function","scheduled":true
+            }),
+            "{engine:?}"
+        );
+        let draws = batch
+            .messages
+            .iter()
+            .filter(|message| message.op == op::VIEW_CANVAS_DRAW)
+            .map(|message| &message.payload)
+            .collect::<Vec<_>>();
+        assert_eq!(draws.len(), 2, "{batch:?}");
+        let mut nodes = submission.document.nodes.iter().collect::<Vec<_>>();
+        while let Some(node) = nodes.pop() {
+            let ViewNode::Element {
+                tag,
+                ownership,
+                children,
+                occurrence_id,
+                ..
+            } = node
+            else {
+                continue;
+            };
+            nodes.extend(children);
+            if tag != "canvas" {
+                continue;
+            }
+            let draw = draws
+                .iter()
+                .find(|item| item["occurrenceId"].as_str() == Some(occurrence_id.as_str()))
+                .unwrap();
+            assert_eq!(draw["version"], "1.0");
+            assert_eq!(draw["key"], json!(submission.key));
+            assert!(draw["frameId"].as_str().unwrap().parse::<u64>().unwrap() > 0);
+            assert_eq!(draw["bitmaps"], json!([]));
+            assert!(draw["reserve"].is_boolean());
+            let commands = draw["commands"].as_array().unwrap();
+            assert!(commands.iter().any(|cmd| cmd["op"] == "fillRect"));
+            if ownership.event_owner.is_some() {
+                assert_eq!((&draw["width"], &draw["height"]), (&json!(4), &json!(2)));
+            } else {
+                assert_eq!(
+                    (&draw["width"], &draw["height"]),
+                    (&json!(672), &json!(464))
+                );
+                assert!(commands
+                    .iter()
+                    .any(|cmd| cmd["op"] == "fillText" && cmd["args"][0] == "Na+"));
+                assert!(commands.iter().any(|cmd| cmd["op"] == "setFontSize"
+                    && cmd["args"][1] == "900 20px \"PingFang SC\", sans-serif"));
+            }
+        }
+        let call = |session: &mut Session, export: &str| {
+            session.dispatch(request(
+                op::MODULE_CALL,
+                json!({"moduleId":"module:pages/index/index.js","export":export,"args":[]}),
+            ))
+        };
+        let next = present_for_query(&mut session, &render);
+        let redraw = call(&mut session, "draw");
+        let event = redraw
+            .messages
+            .iter()
+            .find(|message| message.op == op::VIEW_CANVAS_DRAW)
+            .unwrap();
+        assert_eq!(event.payload["key"], json!(next.key));
+        assert_eq!(event.payload["width"], 672);
+        call(&mut session, "rename");
+        present_for_query(&mut session, &render);
+        let retired = call(&mut session, "draw");
+        assert!(retired
+            .messages
+            .iter()
+            .all(|message| message.op != op::VIEW_CANVAS_DRAW));
+        assert!(session.renderer_if_initialized().is_none());
     }
 }
 

@@ -3,6 +3,8 @@
 use super::*;
 use container_render_skia::CanvasOwnerKey;
 
+mod browser;
+
 const MAX_CONTEXTS: usize = 256;
 const MAX_PENDING: usize = 256;
 const MAX_PENDING_BYTES: usize = 16 * 1024 * 1024;
@@ -30,6 +32,7 @@ struct Context {
 #[derive(Clone)]
 struct Declaration {
     key: CanvasOwnerKey,
+    browser: Option<browser::BrowserNode>,
     canvas_id: Option<String>,
     node_2d: bool,
     width: u32,
@@ -94,6 +97,23 @@ struct CapturedRequest {
     ticket: Option<String>,
     #[serde(default)]
     options: Option<Map<String, Value>>,
+}
+
+fn encoded_bytes(value: &impl serde::Serialize) -> Result<usize, BridgeError> {
+    struct Counter(usize);
+    impl std::io::Write for Counter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(bytes.len());
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counter = Counter(0);
+    serde_json::to_writer(&mut counter, value)
+        .map_err(|error| BridgeError::invalid(error.to_string()))?;
+    Ok(counter.0)
 }
 
 fn cancelled(message: &str) -> BridgeError {
@@ -218,6 +238,7 @@ impl Session {
                                 (page, identity.clone()),
                                 Declaration {
                                     key: key.clone(),
+                                    browser: None,
                                     canvas_id: canvas_id.cloned(),
                                     node_2d,
                                     width,
@@ -489,19 +510,22 @@ impl Session {
         }
     }
 
-    /// Only the private native SelectorQuery result may carry this generation.
     pub(super) fn canvas_node_descriptor(&self, node: &RenderNode) -> Option<Value> {
+        self.canvas_descriptor_for_identity(node.event_identity.as_deref()?)
+    }
+
+    /// Only the private SelectorQuery result may carry this generation.
+    pub(super) fn canvas_descriptor_for_identity(&self, identity: &str) -> Option<Value> {
         if self.effective_capability("wx.createCanvasContext") == CapabilitySupport::Unsupported
             || self.effective_capability("wx.canvas.draw") == CapabilitySupport::Unsupported
         {
             return None;
         }
         let page = self.app_service.pages().current()?.id.0;
-        let identity = node.event_identity.as_ref()?;
         let declaration = self
             .owned_canvases
             .declarations
-            .get(&(page, identity.clone()))?;
+            .get(&(page, identity.to_owned()))?;
         declaration.node_2d.then(|| {
             json!({
                 "generation": declaration.key.node_generation.to_string(),
@@ -522,7 +546,15 @@ impl Session {
         if self.observer_frame_page != Some(PageId(page)) {
             return Ok(false);
         }
-        if self
+        let browser = self.browser_route_active();
+        if browser {
+            if !self
+                .presented_browser_key()
+                .is_some_and(|key| key.page_id == page)
+            {
+                return Ok(false);
+            }
+        } else if self
             .last_frame_input(self.render_revision())
             .is_some_and(|input| input.template_revision != self.view.template_revision)
         {
@@ -534,56 +566,47 @@ impl Session {
         if context.binding.is_some() {
             return Ok(true);
         }
-        if !self.accepted_skia_scene {
+        if !browser && !self.accepted_skia_scene {
             return Err(cancelled(
                 "owned Canvas needs an evaluated page declaration",
             ));
         }
-        let matches = self
-            .owned_canvases
-            .declarations
-            .values()
-            .filter(|entry| {
-                entry.key.page_id == page
-                    && entry.key.scope_id == context.owner.scope_id
-                    && match context.node_generation {
-                        Some(generation) => {
-                            entry.node_2d && entry.key.node_generation == generation
-                        }
-                        None => {
-                            !entry.node_2d
-                                && entry.canvas_id.as_deref() == Some(context.canvas_id.as_str())
-                        }
+        let mut matches = self.owned_canvases.declarations.values().filter(|entry| {
+            entry.key.page_id == page
+                && entry.key.scope_id == context.owner.scope_id
+                && match context.node_generation {
+                    Some(generation) => entry.node_2d && entry.key.node_generation == generation,
+                    None => {
+                        !entry.node_2d
+                            && entry.canvas_id.as_deref() == Some(context.canvas_id.as_str())
                     }
-                    && token(&context.receivers, None).ok() == Some(entry.key.page_incarnation)
-                    && context
-                        .owner
-                        .scope_id
-                        .as_deref()
-                        .map(|scope| token(&context.receivers, Some(scope)))
-                        .transpose()
-                        .ok()
-                        .flatten()
-                        == entry.key.scope_incarnation
-            })
-            .map(|entry| entry.key.clone())
-            .collect::<Vec<_>>();
-        if matches.len() != 1 {
-            return Err(cancelled(
-                "owned Canvas declaration is missing or ambiguous",
-            ));
-        }
+                }
+                && token(&context.receivers, None).ok() == Some(entry.key.page_incarnation)
+                && context
+                    .owner
+                    .scope_id
+                    .as_deref()
+                    .map(|scope| token(&context.receivers, Some(scope)))
+                    .transpose()
+                    .ok()
+                    .flatten()
+                    == entry.key.scope_incarnation
+        });
+        let entry = matches
+            .next()
+            .filter(|_| matches.next().is_none())
+            .ok_or_else(|| cancelled("owned Canvas declaration is missing or ambiguous"))?;
         self.owned_canvases
             .contexts
             .get_mut(&id)
             .expect("context retained")
-            .binding = Some(matches[0].clone());
+            .binding = Some(entry.key.clone());
         Ok(true)
     }
 
     fn submit_owned_canvas_draw(
         &mut self,
-        request: &CapturedRequest,
+        request: &mut CapturedRequest,
     ) -> Result<Option<Value>, BridgeError> {
         let context_id = number(&request.context, "context")?;
         let context = self
@@ -604,12 +627,6 @@ impl Session {
         if self.app_service.pages().current().map(|page| page.id.0) != Some(page) {
             return Err(cancelled("owned Canvas Page is not current"));
         }
-        if self.browser_route_active() {
-            return Err(BridgeError::new(
-                BridgeErrorCode::UnsupportedCapability,
-                "owned Canvas page images are not connected to the browser presenter",
-            ));
-        }
         if !self.bind_canvas_context(context_id)? {
             return Ok(None);
         }
@@ -618,7 +635,6 @@ impl Session {
             .contexts
             .get(&context_id)
             .expect("context bound");
-        let canvas_id = context.canvas_id.clone();
         let node_2d = context.node_generation.is_some();
         let key = context.binding.clone().expect("binding exists");
         let declaration = self
@@ -627,11 +643,11 @@ impl Session {
             .values()
             .find(|entry| entry.key == key)
             .ok_or_else(|| cancelled("owned Canvas node generation was retired"))?;
-        let mut payload = request
+        let payload = request
             .options
-            .clone()
+            .as_mut()
             .ok_or_else(|| BridgeError::invalid("owned Canvas draw options missing"))?;
-        if payload.get("canvasId").and_then(Value::as_str) != Some(canvas_id.as_str()) {
+        if payload.get("canvasId").and_then(Value::as_str) != Some(context.canvas_id.as_str()) {
             return Err(BridgeError::invalid("owned Canvas local name changed"));
         }
         if self.effective_capability("wx.canvas.draw") == CapabilitySupport::Unsupported {
@@ -649,8 +665,18 @@ impl Session {
             .max(self.view.last_frame_id.unwrap_or_default())
             .checked_add(1)
             .ok_or_else(|| BridgeError::invalid("owned Canvas frame sequence exhausted"))?;
+        let browser = self.browser_route_active();
+        if browser {
+            browser::admit_commands(payload)?;
+        }
         let frame =
-            CanvasFrame::from_payload(&payload, frame_id, None).map_err(render_bridge_error)?;
+            CanvasFrame::from_payload(payload, frame_id, None).map_err(render_bridge_error)?;
+        if browser {
+            return self
+                .submit_browser_canvas_draw(&key, frame, payload)
+                .map(Some);
+        }
+        let canvas_id = context.canvas_id.clone();
         let authority = self.current_skia_frame_authority().cloned();
         if !self.has_current_skia_scene()
             || (self.skia_frame_authority_required() && authority.is_none())
@@ -783,11 +809,9 @@ impl Session {
                     return Err(BridgeError::invalid("invalid owned Canvas draw ticket"));
                 }
                 let bytes =
-                    serde_json::to_vec(request.options.as_ref().ok_or_else(|| {
+                    encoded_bytes(request.options.as_ref().ok_or_else(|| {
                         BridgeError::invalid("owned Canvas draw options missing")
-                    })?)
-                    .map_err(|error| BridgeError::invalid(error.to_string()))?
-                    .len();
+                    })?)?;
                 if self.owned_canvases.pending.len() >= MAX_PENDING {
                     return Err(BridgeError::invalid(
                         "retained Canvas callback count exceeded",
@@ -825,7 +849,7 @@ impl Session {
                 .pop_front()
                 .expect("bounded pending queue");
             if pending.completion.is_none() {
-                pending.completion = match self.submit_owned_canvas_draw(&pending.request) {
+                pending.completion = match self.submit_owned_canvas_draw(&mut pending.request) {
                     Ok(None) => None,
                     Ok(Some(value)) => Some(Ok(value)),
                     Err(error) => Some(Err(error)),

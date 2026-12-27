@@ -24,6 +24,35 @@ function events(r) {
   return batch.events;
 }
 for(const engine of ['quickjs','v8']) {
+  test(`${engine}: DOM canvas frames keep their receiver and respect cancellation and unload`,async()=>{
+    const r=fixture(engine);
+    r.transports.installHostEnvironment({kind:'dom-query',enabled:true});
+    r.run(`globalThis.trace=[];
+      globalThis.request=wx.createSelectorQuery().in(second).select('#stage').fields({node:true,size:true}).exec()`);
+    const {requests:[query]}=JSON.parse(r.transports.captureReceiverIncarnations({kind:'selector-query-requests',after:'0'}));
+    const descriptor={type:'canvas',id:'stage',canvas2d:{generation:'3',scopeId:null,width:200,height:100}};
+    r.transports.dispatchLifecycleNotification('selectorQuery',{ticket:query.ticket,result:[{node:descriptor,width:200,height:100}]});
+    const [{node}]=await r.run('request');
+    r.context.stage=node;
+    r.run(`const cancelled=stage.requestAnimationFrame(()=>trace.push('cancelled'));
+      stage.cancelAnimationFrame(cancelled);
+      stage.requestAnimationFrame(time=>{
+        trace.push([Number.isFinite(time),__container_capture_api_owner()===second]);
+        const ctx=stage.getContext('2d');
+        ctx.beginPath();ctx.ellipse(10,20,4,2,0,0,Math.PI*2);ctx.fill();
+        stage.requestAnimationFrame(()=>trace.push('retired'));
+      });`);
+    const advance=offset=>r.run(`__container_timer_begin(Date.now()+${offset},10);while(__container_timer_task()){}__container_timer_end()`);
+    advance(1000);
+    assert.deepEqual(r.json('trace'),[[true,true]]);
+    const [registration,draw]=r.capture();
+    assert.equal(registration.nodeGeneration,'3');
+    assert.equal(draw.owner.pageId,'12');
+    assert.deepEqual(draw.options.commands.map(c=>c.op),['beginPath','save','translate','scale','arc','restore','fill']);
+    r.run(`__container_invoke_page_instance(12,1,'onUnload',[])`);
+    advance(2000);
+    assert.deepEqual(r.json('trace'),[[true,true]]);
+  });
   test(`${engine}: Canvas captures real receivers and exact private incarnation proof`,()=>{
     const r=fixture(engine);
     r.run(`globalThis.a=wx.createCanvasContext('shared',component);globalThis.b=wx.createCanvasContext('shared');

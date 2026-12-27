@@ -191,6 +191,22 @@ impl Session {
     #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
     fn environment_capabilities(&self) -> BTreeMap<String, String> {
         let mut negotiated = self.effective_capabilities();
+        // Both AppService engines consume this mirror. A tag alone is not
+        // enough: the host must be able to return a node and accept its draws.
+        let enabled = |name: &str| {
+            negotiated
+                .get(name)
+                .is_some_and(|value| *value != CapabilitySupport::Unsupported)
+        };
+        if self.browser_route_active()
+            && self.browser_queries_enabled()
+            && enabled("wx.createSelectorQuery")
+            && enabled("wx.createCanvasContext")
+            && enabled("wx.canvas.draw")
+            && (enabled("wx.timer") || enabled("setTimeout"))
+        {
+            negotiated.insert("canvas.type.2d".into(), CapabilitySupport::Partial);
+        }
         for name in [
             "wx.fs.readFileSync",
             "wx.fs.writeFileSync",

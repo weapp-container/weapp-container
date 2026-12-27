@@ -168,6 +168,8 @@ WebView 预览按浏览器实际支持的写法处理 WXSS 和行内样式，包
 
 DOM 使用浏览器的原生 DPR。其密度选择器已禁用；显示缩放、逻辑尺寸和目标更新帧率仍可用。更改已保存的密度偏好不会重新评估视图函数或对 DOM 进行超采样。逻辑尺寸调整会调用运行时钩子，并等待新的浏览器几何信息。
 
+在 WebView 预览中，先用 `wx.canIUse('canvas.type.2d')` 检查支持情况。可用时，通过 `wx.createSelectorQuery().select('#stage').fields({ node: true, size: true })` 获取 `<canvas type="2d" id="stage">` 的节点和布局尺寸。节点支持 `getContext('2d')`、`requestAnimationFrame` 和 `cancelAnimationFrame`；离开页面时应取消动画。回调由模拟器定时调度，不保证与屏幕刷新同步。
+
 普通的 CLI 现在共享管理的浏览器开发运行器：
 
 ```sh

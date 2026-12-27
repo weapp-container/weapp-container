@@ -1,6 +1,8 @@
 const __container_canvas_intrinsics = (function() {
   const define = Object.defineProperty;
   return {
+    define: define,
+    defineProperties: Object.defineProperties,
     isArray: Array.isArray,
     descriptor: Object.getOwnPropertyDescriptor,
     hasOwn: Function.prototype.call.bind(Object.prototype.hasOwnProperty),
@@ -26,7 +28,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     canvasId: String(canvasId || ""), commands: [], commandBytes: 0, admitting: false, recording: false,
     bitmapReset: false, bitmapSubmitted: false,
     nodeQueued: false, nodePending: false, nodeReset: 0,
-    drawing: defaults(), stack: [], bitmaps: Object.create(null)
+    drawing: defaults(), stack: [], bitmaps: {__proto__:null}
   };
   const api = {};
   function invalid(message, code) {
@@ -203,6 +205,16 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     api[name] = function() { command(name, arguments); };
   });
   api.arcTo = function() { command("arcTo", arguments); };
+  if (scheduleNode) api.ellipse = function(x, y, rx, ry, rotation, start, end, counterclockwise) {
+    if (rx < 0 || ry < 0) throw new RangeError("ellipse radii must be non-negative");
+    if (!rx || !ry) return;
+    command("save", []);
+    command("translate", [x, y]);
+    if (rotation) command("rotate", [rotation]);
+    command("scale", [rx, ry]);
+    command("arc", [0, 0, 1, start, end, !!counterclockwise]);
+    command("restore", []);
+  };
   ["fillRect", "strokeRect", "clearRect", "beginPath", "closePath", "moveTo", "lineTo",
     "arc", "rect", "fill", "stroke", "fillText", "strokeText", "translate", "rotate", "scale", "quadraticCurveTo", "bezierCurveTo"].forEach(function(name) {
       api[name] = function() { return command(name, arguments); };
@@ -445,7 +457,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     // would reject the whole frame, so game canvases ignore it.
     api.setShadow = function() { return api; };
   }
-  Object.defineProperties(api, {
+  __container_canvas_intrinsics.defineProperties(api, {
     fillStyle: { get: function() { return state.drawing.fillStyle; }, set: function(value) { command("setFillStyle", [String(value)]); } },
     strokeStyle: { get: function() { return state.drawing.strokeStyle; }, set: function(value) { command("setStrokeStyle", [String(value)]); } },
     lineWidth: { get: function() { return state.drawing.lineWidth; }, set: function(value) { command("setLineWidth", [Number(value)]); } },
@@ -466,7 +478,11 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     // so save/restore and readback keep the authored string.
     font: {
       get: function() { return state.drawing.font; },
-      set: function(value) { command("setFontSize", [fontSizeFromCss(value)]); state.drawing.font = String(value); }
+      set: function(value) {
+        const size = fontSizeFromCss(value);
+        command("setFontSize", scheduleNode ? [size, value] : [size]);
+        state.drawing.font = value;
+      }
     },
     textAlign: { get: function() { return state.drawing.textAlign; }, set: function(value) { command("setTextAlign", [value]); } },
     textBaseline: { get: function() { return state.drawing.textBaseline; }, set: function(value) { command("setTextBaseline", [value]); } },
@@ -540,18 +556,18 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     if (state.bitmapReset || state.commands.length) submit(true);
   }
   if (!scheduleNode) api.draw = submit;
-  Object.defineProperty(api, "__containerFlushGameFrame", {
+  __container_canvas_intrinsics.define(api, "__containerFlushGameFrame", {
     value: function(force) { if (force || state.bitmapReset || state.commands.length) api.draw(); },
     configurable: false,
     enumerable: false,
     writable: false
   });
-  Object.defineProperty(api, "__containerFlushCanvasSource", {
+  __container_canvas_intrinsics.define(api, "__containerFlushCanvasSource", {
     // The first read needs a transparent bitmap even if there is no drawing.
     // Later reads reuse it until a draw or resize changes the source.
     value: function() { api.__containerFlushGameFrame(!state.bitmapSubmitted); }
   });
-  Object.defineProperty(api, "__containerResizeGameCanvas", {
+  __container_canvas_intrinsics.define(api, "__containerResizeGameCanvas", {
     value: function() {
       if (state.recording || state.admitting) invalid("cannot resize a canvas during draw admission");
       schedule();

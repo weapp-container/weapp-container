@@ -517,6 +517,20 @@ export class DomViewPresenter {
       this.attachEvents(accepted, events);
     });
   }
+  drawCanvas(payload) {
+    const entry = this.currentEntry;
+    if (!record(payload) || payload.version !== '1.0' || !record(payload.key) || !sameKey(entry?.key, payload.key)
+      || !nonempty(payload.occurrenceId) || !nonempty(payload.frameId) || payload.frameId.length > 20 || !decimal(payload.frameId)
+      || !this.interactive(entry) || typeof entry.candidate.drawCanvas !== 'function') return false;
+    validateDomPresentationKey(payload.key);
+    const node = entry.plan.allElements.get(payload.occurrenceId);
+    if (node?.tag !== 'canvas' || attr(node, 'type') !== '2d') return false;
+    const frameId = BigInt(payload.frameId);
+    if (frameId <= (entry.canvasFrames?.get(payload.occurrenceId) ?? 0n)) return false;
+    if (!entry.candidate.drawCanvas(payload)) return false;
+    (entry.canvasFrames ??= new Map()).set(payload.occurrenceId, frameId);
+    return true;
+  }
   /** Selector queries are actual browser samples, independent of the geometry
    * admitted for event dispatch. Never answer from preparation/scroll caches. */
   sampleQueryGeometry(key, afterEpoch, occurrenceIds = [], includeViewportExtent = false) {

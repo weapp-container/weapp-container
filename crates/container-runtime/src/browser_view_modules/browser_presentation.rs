@@ -103,18 +103,28 @@ impl Session {
             animation: animation_metadata,
         };
         #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
-        let observer_receivers = if !self.browser_view.live.enabled
-            && self.browser_intersection_configured()
-            && self.engine_provider_available()
-        {
-            Some(Box::new(self.selector_receiver_snapshot(
-                private_selector::FIRST_PRIVATE_ID,
-                submission.key.page_id,
-                &development::scopes(&submission.document),
-            )?))
-        } else {
-            None
-        };
+        let observer_receivers =
+            if !self.browser_view.live.enabled && self.engine_provider_available() {
+                // Capture receiver incarnations at evaluation, never from a replacement
+                // Page or Component that happens to exist by the time the ACK arrives.
+                let scopes = if self.browser_intersection_configured() {
+                    Some(development::scopes(&submission.document))
+                } else {
+                    self.browser_canvas_scopes(&submission.document)?
+                };
+                scopes
+                    .map(|scopes| {
+                        self.selector_receiver_snapshot(
+                            private_selector::FIRST_PRIVATE_ID,
+                            submission.key.page_id,
+                            &scopes,
+                        )
+                        .map(Box::new)
+                    })
+                    .transpose()?
+            } else {
+                None
+            };
         #[cfg(not(any(feature = "quickjs-native", feature = "v8-native")))]
         let observer_receivers = None;
         self.browser_view.sequence = sequence;
@@ -253,12 +263,20 @@ impl Session {
         if let Some(animations) = pending.animations.as_ref() {
             self.validate_prepared_animations(animations)?;
         }
+        let receivers = pending
+            .observer_receivers
+            .as_deref()
+            .or_else(|| pending.live.as_ref().map(|live| &live.receiver_snapshot))
+            .or_else(|| pending.development.as_ref()?.receiver_snapshot.as_ref());
+        let canvas_bindings =
+            self.prepare_browser_canvas_bindings(&pending.submission.document, receivers)?;
         let component_indexes = self.prepare_dev_browser_publication()?;
         let pending = self
             .browser_view
             .pending
             .take()
             .expect("validated candidate");
+        self.accept_browser_canvas_bindings(canvas_bindings);
         let mut observer_receivers = pending.observer_receivers;
         if let Some(mut development) = pending.development {
             if pending.live.is_none() && self.browser_intersection_configured() {
@@ -371,7 +389,10 @@ impl Session {
 
     pub(super) fn browser_observer_receivers(&self) -> Option<&Value> {
         let accepted = self.browser_view.presented.as_ref()?;
-        accepted.observer_receivers.as_deref().or(accepted.receiver_snapshot.as_deref())
+        accepted
+            .observer_receivers
+            .as_deref()
+            .or(accepted.receiver_snapshot.as_deref())
     }
 
     /// Native DOM scrolling/editing updates geometry without evaluating View

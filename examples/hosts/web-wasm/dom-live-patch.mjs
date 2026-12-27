@@ -93,7 +93,8 @@ function stage(plan, runtimeIdentities, budget) {
     }
     projected.identity = JSON.stringify([projected.kind, projected.domTag ?? null, projected.tag ?? null,
       runtimeIdentity, projected.key ?? null, projected.ownership.documentId, projected.ownership.eventOwner ?? null,
-      projected.ownership.componentScope ?? null, projected.ownership.slotOwner ?? null, projected.control?.identity ?? null])
+      projected.ownership.componentScope ?? null, projected.ownership.slotOwner ?? null, projected.control?.identity ?? null,
+      node.canvasIdentity ?? null])
     bytes += byteLength(JSON.stringify(projected))
     operationCount += 4 + projected.children.length + Object.keys(projected.attributes ?? {}).length + (projected.control ? 8 : 0)
     if (bytes > budget.maxPatchBytes || operationCount > budget.maxOperations) invalid('live DOM patch byte/operation budget exceeded')

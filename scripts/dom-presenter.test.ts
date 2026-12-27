@@ -1243,7 +1243,7 @@ test('invalid asynchronous disposer result is a failed barrier rather than clean
 
 // The real built-in browser candidate runs against an owned DOM/RAF shim.
 // These are unit contracts, not real-browser evidence or GPU acceptance.
-function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promise.resolve(), allowEvents = () => true } = {}) {
+function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promise.resolve(), allowEvents = () => true, canvasFallback = false } = {}) {
   const images = [], requested = new Map(), canceled = [], allFrames = [], documentListeners = new Map()
   let rafSequence = 0, fontsObserved = 0
   const node = tag => {
@@ -1257,6 +1257,11 @@ function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promis
       remove() { value.removeCount = (value.removeCount ?? 0) + 1; value.isConnected = false },
       getBoundingClientRect: () => ({ x: 0, y: 0, width: 100, height: 20 }),
       focus() { browserDocument.activeElement = value },
+    }
+    if (tag === 'span') value.getClientRects = () => canvasFallback ? [value.getBoundingClientRect()] : []
+    if (tag === 'canvas') {
+      const paint = { save() {}, restore() {}, drawImage(source) { value.published = source; value.draws++ } }
+      Object.assign(value, { width: 300, height: 150, draws: 0, ownerDocument: browserDocument, getContext: () => paint })
     }
     if (tag === 'img') { value.decode = () => decode(value); images.push(value) }
     return value
@@ -1329,6 +1334,46 @@ async function submitOwnedButton(owned, presenter, value) {
   const [id, callback] = [...owned.requested][0]; owned.requested.delete(id); callback()
   return submitting
 }
+
+for (const canvasFallback of [false, true]) test(`2D canvas publishes to ${canvasFallback ? 'otherwise blank scriptless fallback content' : 'native pixels without encoding'} across setData`, async t => {
+  const owned = ownedBrowserProvider({ canvasFallback }), presenter = new DomViewPresenter(owned.container)
+  t.after(() => presenter.disposeAsync())
+  const create = owned.container.ownerDocument.createElement, fills = []
+  let encoded = 0
+  owned.container.ownerDocument.createElement = tag => {
+    if (tag !== 'canvas') return create(tag)
+    const paint = { fillStyle: '#000000', save() { this.saved = this.fillStyle }, restore() { this.fillStyle = this.saved },
+      fillRect(...args) { fills.push([this.fillStyle, ...args]) } }
+    return { width: 300, height: 150, getContext: () => paint, toDataURL() { encoded++; return 'data:image/png;base64,AA==' } }
+  }
+  const canvas = () => owned.browserDocument.body.children.at(-1).children[0]
+  const submit = (revision, eventOwner) => submitOwnedButton(owned, presenter, document([element('stage', 'canvas', {
+    attrs: { type: '2d', id: 'stageCanvas', style: 'width:336px;height:232px', 'disable-scroll': 'true' }, ownership: owner(eventOwner),
+  })], revision))
+  const first = await submit(1, 'chart')
+  const draw = { version: '1.0', key: first.key, occurrenceId: 'stage', frameId: '1', width: 672, height: 464, reserve: false,
+    commands: [{ op: 'setFillStyle', args: ['#123456'] }, { op: 'fillRect', args: [0, 0, 10, 10] }], bitmaps: [] }
+  assert.equal(presenter.drawCanvas(draw), true)
+  const original = canvas()
+  assert.equal(original.attrs.get('data-wc-disable-scroll'), '')
+  assert.equal(original.width, 672); assert.equal(original.height, 464)
+  assert.equal(original.draws, 1)
+  assert.equal(encoded, Number(canvasFallback))
+  assert.match(original.style.cssText, /width:336px;height:232px/)
+  assert.throws(() => presenter.drawCanvas({ ...draw, frameId: '2', width: 12, commands: [
+    { op: 'setFillStyle', args: ['#abcdef'] }, { op: 'fillRect', args: [0, 0, 5, 5] }, { op: 'constructor', args: [] },
+  ] }), /unsupported canvas command/)
+  assert.equal(original.published.width, 672)
+  const second = await submit(2, 'chart')
+  assert.equal(canvas().published, original.published)
+  assert.equal(presenter.drawCanvas(draw), false)
+  assert.equal(presenter.drawCanvas({ ...draw, key: second.key, frameId: '2', reserve: true, commands: [{ op: 'fillRect', args: [5, 6, 7, 8] }] }), true)
+  assert.deepEqual(fills, [['#123456', 0, 0, 10, 10], ['#123456', 5, 6, 7, 8]])
+  assert.equal(encoded, canvasFallback ? 2 : 0)
+  assert.equal(owned.images.at(-1)?.src, canvasFallback ? 'data:image/png;base64,AA==' : undefined)
+  await submit(3, 'other')
+  assert.equal(canvas().draws, 0, 'a reused occurrence may not inherit another component’s bitmap')
+})
 
 test('standalone resize preserves only compatible editors, not surface resources or another owner’s text', async t => {
   const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container)

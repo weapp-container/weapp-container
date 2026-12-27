@@ -65,6 +65,7 @@ function canvasIdentity(node, attributes) {
   if (type && type !== '2d') unsupported(`canvas type ${type}`);
   if (id.length > 256) fail('invalid canvas-id');
   if (id) attributes['canvas-id'] = id;
+  if (type) attributes['data-wc-canvas-type'] = type;
   for (const name of ['width', 'height']) {
     const value = attr(node, name);
     if (value == null) continue;
@@ -74,8 +75,185 @@ function canvasIdentity(node, attributes) {
   const owner = node.ownership;
   if (owner.eventOwner != null) attributes['data-wc-canvas-scope'] = owner.eventOwner;
   if (truth(attr(node, 'disable-scroll'))) attributes['data-wc-disable-scroll'] = '';
-  return JSON.stringify([id, type, node.key ?? null, owner.documentId, owner.eventOwner ?? null, owner.componentScope ?? null, owner.slotOwner ?? null]);
+  return JSON.stringify([id, type, node.key ?? null, owner.documentId, owner.eventOwner ?? null, owner.componentScope ?? null, owner.slotOwner ?? null,
+    ...(type === '2d' ? [scalar(attr(node, 'id'), 'id'), attributes.width ?? '300', attributes.height ?? '150'] : [])]);
 }
+
+// Legacy preview and node frames share the same bounded drawing primitives.
+// Image sources are authorized separately by each transport.
+const checkCanvas = (condition, message) => { if (!condition) throw new Error(message) };
+export function canvasDimensions(width, height) {
+  checkCanvas(Number.isSafeInteger(width) && width > 0 && width <= 4096 && Number.isSafeInteger(height) && height > 0 && height <= 4096
+    && width * height <= 4194304, 'invalid or oversized canvas dimensions')
+}
+
+const canvasPaths = new Map([
+  ['save', 0], ['restore', 0], ['beginPath', 0], ['closePath', 0], ['stroke', 0], ['fill', 0], ['clip', 0],
+  ['moveTo', 2], ['lineTo', 2], ['quadraticCurveTo', 4], ['bezierCurveTo', 6], ['arcTo', 5],
+  ['fillRect', 4], ['strokeRect', 4], ['clearRect', 4], ['rect', 4],
+  ['translate', 2], ['rotate', 1], ['scale', 2], ['transform', 6], ['setTransform', 6],
+])
+const canvasSettings = new Map([
+  ['setLineCap', 'lineCap'], ['setLineJoin', 'lineJoin'], ['setTextAlign', 'textAlign'], ['setTextBaseline', 'textBaseline'],
+  ['setGlobalCompositeOperation', 'globalCompositeOperation'], ['setGlobalAlpha', 'globalAlpha'], ['setLineWidth', 'lineWidth'],
+  ['setMiterLimit', 'miterLimit'], ['setImageSmoothing', 'imageSmoothingEnabled'],
+])
+const canvasScalar = value => Number.isFinite(value) && Math.abs(value) <= 1000000
+export function canvasCoordinates(args, start = 0, end = args.length) {
+  for (let i = start; i < end; i++) checkCanvas(canvasScalar(args[i]), 'invalid canvas coordinate')
+}
+function canvasColor(paint, key, value) {
+  checkCanvas(typeof value === 'string' && value.length <= 128, 'invalid canvas color')
+  // Browsers silently ignore unparseable paints. Distinguish a valid black
+  // from an ignored assignment using two distinct initial values.
+  paint[key] = '#000000'
+  paint[key] = value
+  if (paint[key] !== '#000000') return
+  paint[key] = '#ffffff'
+  paint[key] = value
+  checkCanvas(paint[key] !== '#ffffff', 'invalid canvas color')
+}
+
+// Admission may probe browser paint/enum parsing but never draws or changes
+// the current path. The node caller protects these probes with save/restore.
+function validateCanvasCommand(paint, op, args, node) {
+  const value = args[0]
+  if (node && (op === 'fill' || op === 'clip') && args.length === 1) {
+    checkCanvas(value === 'nonzero' || value === 'evenodd', 'invalid canvas winding rule')
+  } else if (canvasPaths.has(op)) {
+    checkCanvas(args.length === canvasPaths.get(op), 'invalid canvas path arguments')
+    canvasCoordinates(args)
+    if (op === 'arcTo') checkCanvas(args[4] >= 0, 'invalid canvas arc radius')
+  } else if (canvasSettings.has(op)) {
+    const key = canvasSettings.get(op)
+    checkCanvas(args.length === 1 && typeof value === typeof paint[key], 'invalid canvas setting')
+    if (typeof value === 'number') checkCanvas(canvasScalar(value) && (key === 'globalAlpha' ? value >= 0 && value <= 1 : value > 0), 'invalid canvas setting')
+    if (typeof value === 'string') {
+      checkCanvas(value.length <= 32, 'invalid canvas enum')
+      paint[key] = value
+      checkCanvas(paint[key] === value, 'unsupported canvas setting')
+    }
+  } else if (op === 'arc') {
+    checkCanvas((args.length === 5 || args.length === 6 && typeof args[5] === 'boolean') && args[2] >= 0, 'invalid canvas arc')
+    canvasCoordinates(args, 0, 5)
+  } else if (op === 'setFillStyle' || op === 'setStrokeStyle') {
+    checkCanvas(args.length === 1, 'invalid canvas style')
+    canvasColor(paint, op === 'setFillStyle' ? 'fillStyle' : 'strokeStyle', value)
+  } else if (op === 'setFontSize') {
+    checkCanvas(canvasScalar(value) && value > 0 && value <= 1024, 'invalid canvas font size')
+    if (node && args.length === 2) {
+      const font = args[1]
+      checkCanvas(typeof font === 'string' && font.length <= 512 && !/[\\;{}()\x00-\x1f]/.test(font)
+        && Number(/(?:^|\s)(\d+(?:\.\d+)?)px(?:\s|$)/i.exec(font)?.[1]) === value, 'invalid canvas font')
+    } else checkCanvas(args.length === 1, 'invalid canvas font arguments')
+  } else if (op === 'setLineDash') {
+    checkCanvas(args.length === 2 && Array.isArray(value) && value.length <= 1024 && value.every(n => canvasScalar(n) && n >= 0)
+      && canvasScalar(args[1]), 'invalid canvas line dash')
+  } else if (op === 'setShadow') {
+    checkCanvas(args.length === 4 && canvasScalar(value) && canvasScalar(args[1]) && canvasScalar(args[2]) && args[2] >= 0 && args[2] <= 128, 'invalid canvas shadow')
+    canvasColor(paint, 'shadowColor', args[3])
+  } else if (op === 'fillText' || op === 'strokeText') {
+    checkCanvas((args.length === 3 || args.length === 4) && typeof value === 'string' && value.length <= 8192, 'invalid canvas text')
+    canvasCoordinates(args, 1, node && args[3] == null ? 3 : args.length)
+  } else throw new Error('unsupported canvas command')
+}
+
+function paintCanvasCommand(paint, op, args) {
+  if (canvasPaths.has(op) || op === 'arc') paint[op](...args)
+  else if (canvasSettings.has(op)) paint[canvasSettings.get(op)] = args[0]
+  else if (op === 'setFillStyle') paint.fillStyle = args[0]
+  else if (op === 'setStrokeStyle') paint.strokeStyle = args[0]
+  else if (op === 'setFontSize') paint.font = args[1] ?? `${args[0]}px sans-serif`
+  else if (op === 'setLineDash') {
+    paint.setLineDash(args[0])
+    paint.lineDashOffset = args[1]
+  } else if (op === 'setShadow') {
+    paint.shadowOffsetX = args[0]; paint.shadowOffsetY = args[1]
+    paint.shadowBlur = args[2]; paint.shadowColor = args[3]
+  } else if (op === 'fillText' || op === 'strokeText') {
+    if (args[3] == null) paint[op](args[0], args[1], args[2])
+    else paint[op](...args)
+  } else throw new Error('unsupported canvas command')
+}
+
+export function applyCanvasCommand(paint, op, args) {
+  validateCanvasCommand(paint, op, args, false)
+  paintCanvasCommand(paint, op, args)
+}
+
+// Node drawImage accepts only pixels from this exact frame. Never look up a
+// URL, a named DOM canvas or a bitmap retained by another declaration.
+function decodeCanvasBitmaps(document, entries, bitmaps) {
+  let bytes = 0
+  for (const entry of entries) {
+    const { id, width, height, rgba } = entry
+    const size = width * height * 4
+    checkCanvas((integer(id) && id > 0 && id <= 0xffffffff || nonempty(id) && id.length <= 256) && !bitmaps.has(id)
+      && integer(width) && width > 0 && width <= 2048 && integer(height) && height > 0 && height <= 2048
+      && size <= 4194304 && (bytes += size) <= 33554432
+      && typeof rgba === 'string' && rgba.length === Math.ceil(size / 3) * 4, 'invalid canvas bitmap')
+    const binary = globalThis.atob(rgba)
+    checkCanvas(binary.length === size, 'invalid canvas RGBA length')
+    const canvas = document.createElement('canvas')
+    bitmaps.set(id, canvas)
+    canvas.width = width; canvas.height = height
+    const paint = canvas.getContext('2d')
+    const image = paint.createImageData(width, height)
+    for (let i = 0; i < size; ++i) image.data[i] = binary.charCodeAt(i)
+    paint.putImageData(image, 0, 0)
+  }
+}
+
+export function replayCanvas2dCommands(canvas, payload, depth = 0) {
+  const { width, height, reserve, commands, bitmaps } = payload
+  canvasDimensions(width, height)
+  checkCanvas(typeof reserve === 'boolean' && Array.isArray(commands) && commands.length <= 16384
+    && Array.isArray(bitmaps) && bitmaps.length <= 32, 'invalid node canvas batch')
+  const images = bitmaps.length ? new Map() : null
+  try {
+    if (images) decodeCanvasBitmaps(canvas.ownerDocument, bitmaps, images)
+    const reset = !reserve || canvas.width !== width || canvas.height !== height
+    if (reset) depth = 0
+    const paint = canvas.getContext('2d')
+    checkCanvas(paint && !paint.isContextLost?.(), '2D canvas unavailable')
+    // Validate the entire delta before mutating even the retained backing.
+    // Otherwise a rejected prefix could leak into a later reserve or setData.
+    paint.save()
+    try {
+      let bytes = 0, draws = 0
+      for (const { op, args } of commands) {
+        checkCanvas(typeof op === 'string' && Array.isArray(args) && args.length <= 10, 'invalid canvas command')
+        bytes += 8 * args.length
+        if (typeof args[0] === 'string') bytes += args[0].length * 2
+        if (Array.isArray(args[0])) bytes += args[0].length * 8
+        if (typeof args[1] === 'string') bytes += args[1].length * 2
+        checkCanvas(bytes <= 4194304, 'canvas command byte budget exceeded')
+        if (op === 'save') checkCanvas(++depth <= 256, 'canvas save depth exceeded')
+        if (op === 'restore' && depth) depth--
+        if (op === 'drawImage') {
+          checkCanvas(args[0] === 'bitmap' && images?.has(args[1]) && args.length === 10 && ++draws <= 32, 'invalid canvas bitmap reference')
+          canvasCoordinates(args, 2)
+        } else validateCanvasCommand(paint, op, args, true)
+      }
+    } finally { paint.restore() }
+
+    // A node flush is incremental, unlike a legacy draw(). The native
+    // transform, clip, path and save stack survive until an intrinsic resize.
+    if (reset) {
+      canvas.width = width
+      if (canvas.height !== height) canvas.height = height
+    }
+    for (const { op, args } of commands) {
+      if (op === 'drawImage') paint.drawImage(images.get(args[1]), args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9])
+      else paintCanvasCommand(paint, op, args)
+    }
+    checkCanvas(!paint.isContextLost?.(), 'canvas bitmap unavailable')
+    return depth
+  } finally {
+    if (images) for (const image of images.values()) image.width = image.height = 0
+  }
+}
+
 function iconState(node) {
   const type = scalar(attr(node, 'type') ?? 'success', 'icon type');
   if (!['success', 'circle'].includes(type)) unsupported(`icon type ${type}`);
@@ -599,7 +777,13 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (textControls.has(node.tag)) { planned.textControl = domTextControlState(node); if (node.tag === 'input') planned.inputType = planned.textControl.type; }
       if (node.tag === 'button') planned.button = buttonState(node);
       if (node.tag === 'icon') planned.icon = iconState(node);
-      if (node.tag === 'canvas') planned.canvasIdentity = canvasIdentity(node, domAttributes);
+      if (node.tag === 'canvas') {
+        planned.canvasIdentity = canvasIdentity(node, domAttributes);
+        if (domAttributes['data-wc-canvas-type'] === '2d') {
+          // A node's pixel ratio changes the backing size, not its WXML box.
+          planned.inlineStyle += `--wc-canvas-width:${domAttributes.width ?? 300}px;--wc-canvas-height:${domAttributes.height ?? 150}px;`;
+        }
+      }
       allElements.set(node.occurrenceId, planned);
       planned.children = await nodes(node.children); output.push(planned);
     }
@@ -732,6 +916,7 @@ const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:1
 :where(wx-scroll-view[scroll-x]:not([scroll-x="false"],[scroll-x="0"])){overflow-x:auto;}
 :where(wx-scroll-view[scroll-y]:not([scroll-y="false"],[scroll-y="0"])){overflow-y:auto;}
 :where(canvas){display:block;}:where(canvas[data-wc-disable-scroll]){touch-action:none;}
+:where(canvas[data-wc-canvas-type="2d"]){width:var(--wc-canvas-width);height:var(--wc-canvas-height);overflow:hidden;}
 :where(button[data-wc-tag="button"]){appearance:none;box-sizing:border-box;display:block;width:100%;min-height:46px;margin:0 auto;padding:0 14px;border:1px solid #ddd;border-radius:5px;background:#f8f8f8;color:#000;font:inherit;font-size:18px;line-height:2.5;text-align:center;cursor:pointer;}
 :where(button[data-wc-button-type="primary"]){background:#07c160;border-color:#07c160;color:#fff;}
 :where(button[data-wc-button-type="warn"]){background:#fa5151;border-color:#fa5151;color:#fff;}

@@ -61,6 +61,8 @@ pub mod op {
     pub const VIEW_QUERY_ENABLE: &str = "view.query.enable";
     pub const VIEW_QUERY_REQUEST: &str = "view.query.request";
     pub const VIEW_QUERY_RESULT: &str = "view.query.result";
+    /// Runtime-only drawing event for an owned occurrence in the visible document.
+    pub const VIEW_CANVAS_DRAW: &str = "view.canvas.draw";
     /// Mount a registered Component definition as a host view instance.
     /// The payload carries the registration index and initial properties;
     /// lifecycle callbacks are invoked in the engine's deterministic batch.
@@ -114,6 +116,7 @@ pub mod op {
                 | VIEW_QUERY_ENABLE
                 | VIEW_QUERY_REQUEST
                 | VIEW_QUERY_RESULT
+                | VIEW_CANVAS_DRAW
                 | COMPONENT_MOUNT
                 | COMPONENT_UPDATE
                 | COMPONENT_UNMOUNT
