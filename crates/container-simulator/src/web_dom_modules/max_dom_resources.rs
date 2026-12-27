@@ -72,6 +72,7 @@ struct CachedView {
     key: PresentationKey,
     submission: Value,
     resources: BTreeMap<String, EncodedAsset>,
+    frames: CanvasFrames,
 }
 
 /// Old DOM owners are moved here while Shared is locked, then released only
@@ -517,6 +518,7 @@ impl WebSurfaceHandle {
             key,
             submission,
             resources,
+            frames: CanvasFrames::default(),
         });
         drop(shared);
         drop(retired);

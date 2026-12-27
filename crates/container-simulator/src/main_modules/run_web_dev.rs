@@ -23,6 +23,11 @@ fn run_web_dev(
             apply_web_preview_requests(&mut supervisor, &handle);
             apply_web_presentation(&mut supervisor, &handle, &mut presentation);
             dispatch_web_requests(&mut supervisor, &handle);
+            // A full source reload replaces the Simulator and drops its link.
+            #[cfg(target_os = "macos")]
+            if let Some(simulator) = supervisor.simulator_mut() {
+                simulator.enable_web_display_clock();
+            }
             let redraw = cadence.due(std::time::Instant::now(), presentation.fps);
             if let Some(event) = supervisor.pump_runtime_with_render(now_ns(), redraw)? {
                 publish_dev_event(&handle, &mut supervisor, event);
@@ -81,6 +86,8 @@ fn run_game_web(
             "ERR_UNSUPPORTED_CAPABILITY: dev --pack currently accepts game manifests only".into(),
         );
     }
+    #[cfg(target_os = "macos")]
+    simulator.enable_web_display_clock();
     let report = simulator.run()?;
     let mut surface = WebSurface::bind(host, port)?;
     let handle = surface.handle();
@@ -677,6 +684,13 @@ fn synchronize_browser_publication(
                     let key: PresentationKey =
                         serde_json::from_value(message.payload["key"].clone())
                             .map_err(|error| error.to_string())?;
+                    if let Some(session) = simulator.host().session() {
+                        handle.restore_webgl_frames(
+                            &key,
+                            |id| session.retains_webgl_frame(&key, id),
+                            &mut cleanup_messages,
+                        );
+                    }
                     handle.confirm_view_presented(&key, message.payload["inputEnabled"] == true)
                 }
                 op::VIEW_ABORT => {

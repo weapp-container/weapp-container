@@ -16,6 +16,12 @@ macro_rules! include_engine_source {
 }
 
 mod execution;
+#[cfg(all(
+    feature = "quickjs-native",
+    feature = "native-webgl",
+    target_os = "macos"
+))]
+mod native_webgl;
 mod view;
 use execution::ExecutionControl;
 #[cfg(all(feature = "quickjs-native", not(target_arch = "wasm32")))]

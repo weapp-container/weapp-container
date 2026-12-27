@@ -1278,6 +1278,83 @@ fn dom_selector_rejects_handles_computed_style_and_live_dom_properties() {
 }
 
 #[test]
+fn browser_webgl_node_presents_pixels_and_retires_on_type_change() {
+    let page = r#"
+        Page({data:{kind:'webgl'}});
+        exports.query=()=>{
+          wx.createSelectorQuery().select('#stage').fields({node:true,size:true}).exec(([{node}])=>{
+            const gl=node.getContext('webgl');
+            gl.clearColor(1,0,0,1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            const pixel=new Uint8Array(4);
+            gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+            getApp().state={pixel:Array.from(pixel),error:gl.getError(),supported:wx.canIUse('canvas.type.webgl'),
+              same:gl===node.getContext('experimental-webgl'),exclusive:node.getContext('2d')===null};
+            getCurrentPages()[0].gl=gl;
+          });
+          return true;
+        };
+        exports.inspect=()=>getApp().state;
+        exports.replace=()=>{getCurrentPages()[0].setData({kind:'2d'});return true;};
+        exports.paint=()=>{const gl=getCurrentPages()[0].gl;gl.clear(gl.COLOR_BUFFER_BIT);return true;};
+    "#;
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_modules(
+            engine,
+            false,
+            true,
+            (
+                r#"<canvas id="stage" type="{{kind}}" width="1" height="1"/>"#,
+                "App({});",
+                page,
+            ),
+            BTreeMap::new(),
+            None,
+        );
+        let submission = present_for_query(&mut session, &render);
+        let pending = query_request(&schedule_query(&mut session, json!([])));
+        let batch = session.dispatch(request(
+            op::VIEW_QUERY_RESULT,
+            fresh_query_result(&pending, &submission),
+        ));
+        assert_eq!(
+            inspect(&mut session),
+            json!({"pixel":[255,0,0,255],"error":0,
+            "supported":true,"same":true,"exclusive":true}),
+            "{batch:?}"
+        );
+        let draw = &batch
+            .messages
+            .iter()
+            .find(|msg| msg.op == op::VIEW_CANVAS_DRAW)
+            .unwrap()
+            .payload;
+        assert_eq!(draw["webgl"], true);
+        assert_eq!(draw["key"], json!(submission.key));
+        assert_eq!(draw["bitmaps"][0]["rgba"], "/wAA/w==");
+        let id = draw["frameId"].as_str().unwrap().parse::<u64>().unwrap();
+        assert!(session.retains_webgl_frame(&submission.key, id));
+        let unchanged = present_for_query(&mut session, &render);
+        assert!(session.retains_webgl_frame(&unchanged.key, id));
+        assert!(!session.retains_webgl_frame(&submission.key, id));
+        assert_eq!(draw["commands"][2]["args"][0], "bitmap");
+        let call = |session: &mut Session, name: &str| {
+            session.dispatch(request(
+                op::MODULE_CALL,
+                json!({"moduleId":"module:pages/index/index.js","export":name,"args":[]}),
+            ))
+        };
+        call(&mut session, "replace");
+        let changed = present_for_query(&mut session, &render);
+        assert!(!session.retains_webgl_frame(&changed.key, id));
+        assert!(call(&mut session, "paint")
+            .messages
+            .iter()
+            .all(|msg| msg.op != op::VIEW_CANVAS_DRAW));
+    }
+}
+
+#[test]
 fn browser_canvas_2d_nodes_draw_to_their_own_scoped_occurrences() {
     let page = r#"
         Page({data:{stageId:'stage'}});

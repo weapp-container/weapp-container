@@ -9,6 +9,7 @@ pub(super) struct BrowserNode {
     public_id: Option<String>,
     key: Option<String>,
     surface_bytes: usize,
+    webgl_frame: Option<u64>,
 }
 
 pub(crate) struct BrowserBindings {
@@ -27,6 +28,14 @@ struct Node<'a> {
 }
 
 impl<'a> Node<'a> {
+    fn canvas_kind(&self) -> Option<&'static str> {
+        match self.attr("type") {
+            Some("2d") => Some("2d"),
+            Some("webgl") => Some("webgl"),
+            _ => None,
+        }
+    }
+
     fn attr(&self, name: &str) -> Option<&'a str> {
         self.typed
             .get(name)
@@ -74,7 +83,7 @@ fn visit_canvases(
                 attrs,
                 typed: typed_attrs,
             };
-            if node.attr("type") == Some("2d") || node.canvas_id().is_some() {
+            if node.canvas_kind().is_some() || node.canvas_id().is_some() {
                 visit(node)?;
             }
         }
@@ -150,7 +159,7 @@ impl Session {
                     "owned Canvas declaration identity exceeds its budget",
                 ));
             }
-            let node_2d = node.attr("type") == Some("2d");
+            let node_kind = node.canvas_kind();
             let width = node.dimension("width", 300)?;
             let height = node.dimension("height", 150)?;
             let page_incarnation = token(proof, None)?;
@@ -161,7 +170,7 @@ impl Session {
             let index = (page, node.occurrence.to_owned());
             let unchanged = state.declarations.get(&index).filter(|entry| {
                 entry.canvas_id.as_deref() == canvas_id
-                    && entry.node_2d == node_2d
+                    && entry.node_kind == node_kind
                     && entry.width == width
                     && entry.height == height
                     && entry.key.page_incarnation == page_incarnation
@@ -194,9 +203,10 @@ impl Session {
                     public_id: public_id.map(str::to_owned),
                     key: node.key.map(str::to_owned),
                     surface_bytes: 0,
+                    webgl_frame: None,
                 }),
                 canvas_id: canvas_id.map(str::to_owned),
-                node_2d,
+                node_kind,
                 width,
                 height,
             };
@@ -233,7 +243,22 @@ impl Session {
             .declarations
             .get(&(page.id.0, occurrence.to_owned()))
             .is_some_and(|entry| {
-                entry.node_2d && entry.browser.is_some() && entry.key.scope_id.as_deref() == scope
+                entry.node_kind.is_some()
+                    && entry.browser.is_some()
+                    && entry.key.scope_id.as_deref() == scope
+            })
+    }
+
+    /// A display replacement may carry a pending full-frame download only
+    /// when this exact receiver and canvas generation survived the commit.
+    pub fn retains_webgl_frame(&self, key: &container_ir::PresentationKey, id: u64) -> bool {
+        self.presented_browser_key() == Some(key)
+            && self.owned_canvases.declarations.values().any(|entry| {
+                entry.key.page_id == key.page_id
+                    && entry
+                        .browser
+                        .as_ref()
+                        .is_some_and(|node| node.webgl_frame == Some(id))
             })
     }
 
@@ -278,14 +303,21 @@ impl Session {
         event["bitmaps"] = payload
             .remove("bitmaps")
             .unwrap_or_else(|| Value::Array(Vec::new()));
-        let node = self
+        let declaration = self
             .owned_canvases
             .declarations
             .values_mut()
             .find(|entry| entry.key == *owner)
-            .and_then(|entry| entry.browser.as_mut())
+            .ok_or_else(|| cancelled("owned Canvas declaration was retired"))?;
+        let node = declaration
+            .browser
+            .as_mut()
             .ok_or_else(|| cancelled("owned Canvas declaration was retired"))?;
         node.surface_bytes = bytes;
+        if declaration.node_kind == Some("webgl") {
+            node.webgl_frame = Some(frame_id);
+            event["webgl"] = Value::Bool(true);
+        }
         self.canvas_frame_sequence = frame_id;
         self.queue_browser_retirement_message(BridgeEnvelope::event(
             self.config.session_id.clone(),

@@ -20,6 +20,43 @@ fn style_frame(commands: &[(&str, serde_json::Value)]) -> CanvasFrame {
 }
 
 #[test]
+fn game_frame_strips_do_not_replace_retained_sprite_bitmaps() {
+    use serde_json::json;
+    let mut service = CanvasService::default();
+    let mut sprite = style_frame(&[("drawImage", json!(["bitmap", 1, 0, 0, 1, 1, 0, 0, 1, 1]))]);
+    sprite.bitmaps.push(canvas_image::DecodedBitmap {
+        id: 1,
+        width: 1,
+        height: 1,
+        rgba: vec![255, 0, 0, 255],
+    });
+    service.commit(sprite.clone()).unwrap();
+    let mut screen = style_frame(&[(
+        "drawImage",
+        json!(["frameBitmap", 1, 0, 0, 1, 1, 0, 0, 1, 1]),
+    )]);
+    screen.canvas_id = "game".into();
+    assert!(service.commit(screen.clone()).is_err());
+    screen.bitmaps.push(canvas_image::DecodedBitmap {
+        id: 1,
+        width: 1,
+        height: 1,
+        rgba: vec![0, 0, 255, 255],
+    });
+    assert_eq!(
+        &service.commit(screen).unwrap().pixels[..4],
+        &[0, 0, 255, 255]
+    );
+    sprite.bitmaps.clear();
+    sprite.commands.clear();
+    sprite.reserve = true;
+    assert_eq!(
+        &service.commit(sprite).unwrap().pixels[..4],
+        &[255, 0, 0, 255]
+    );
+}
+
+#[test]
 fn reserve_preserves_pixels_but_resets_style_path_ctm_and_save_stack() {
     use serde_json::json;
     let mut service = CanvasService::default();

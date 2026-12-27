@@ -366,6 +366,9 @@ impl Shared {
                 }
             }
         }
+        if kind == "bridge" && self.dom.enabled {
+            self.detach_webgl_frames(&mut payload);
+        }
         let mut wire = encode(&kind, &payload);
         if kind == "state" {
             self.webview_state = None;

@@ -118,6 +118,8 @@ impl Simulator {
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
+            #[cfg(target_os = "macos")]
+            display_clock: None,
             rendered_state: None,
             last_render_attempt: None,
             browser_render_request: None,
@@ -813,10 +815,13 @@ impl Simulator {
         self.started = true;
         let now_ns = unix_time_ns();
         self.host_clock_ns = now_ns;
-        if self.manifest.is_game() {
-            // A game commonly paints its first frame from requestAnimationFrame
-            // during startup. Advance the deterministic host clock once so a
-            // headless run and a live host observe the same initial Canvas.
+        #[cfg(target_os = "macos")]
+        let synthetic_start = self.display_clock.is_none();
+        #[cfg(not(target_os = "macos"))]
+        let synthetic_start = true;
+        if self.manifest.is_game() && synthetic_start {
+            // Headless games expect one deterministic startup frame. A live
+            // display owner must instead wait for its first real refresh.
             self.host_clock_ns = now_ns.saturating_add(20_000_000);
             self.pump_with_render(self.host_clock_ns, true)?;
         }

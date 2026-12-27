@@ -87,6 +87,8 @@ mod owned_process;
 mod dev_density;
 mod dev_logical_resize;
 mod dev_reload;
+#[cfg(target_os = "macos")]
+mod display_clock;
 
 /// Shared reload scope used by native SDKs and development surfaces.
 pub use container_runtime::dev_reload::DevReloadKind;
@@ -657,6 +659,8 @@ pub struct Simulator {
     /// Unix time of the last host-clock pump. Headless scripts advance this
     /// explicitly; live surfaces keep their own event-loop clock.
     host_clock_ns: u64,
+    #[cfg(target_os = "macos")]
+    display_clock: Option<display_clock::DisplayClock>,
     /// Identity and View revision used for the last manifest-backed frame.
     /// Checking this small token avoids cloning page data on every idle tick.
     rendered_state: Option<RenderStateIdentity>,

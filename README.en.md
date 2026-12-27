@@ -108,6 +108,8 @@ cargo run -p container-simulator --features quickjs-native -- \
 
 This path requires `game.json` and `game.js`. It does not decrypt platform packages. The portable game runtime provides a Canvas 2D subset, frame scheduling, and normalized host events through `game.event` for touch, keyboard, sensor, audio interruption and memory warnings. App visibility uses `app.lifecycle`; viewport updates resize the game Canvas and notify `wx.onWindowResize`. Event payloads follow [`schemas/game-event-v1.schema.json`](schemas/game-event-v1.schema.json). API support remains capability-negotiated. Official DevTools, GPU and device parity remain unverified.
 
+The macOS simulator enables `native-webgl` by default. QuickJS games and WebView pages with `<canvas type="webgl">` can use native OpenGL via `getContext('webgl')`. Clears, draws and buffer uploads use a binary interface. Page presentation still reads pixels back; this is not zero-copy. Check `gl.getParameter(gl.RENDERER)` to identify the backend. WebGL 2, unavailable acceleration and `WEAPP_CONTAINER_WEBGL_GPU=0` use software rendering. Interactive preview paces `requestAnimationFrame` with display refresh, falling back to timers for missing display signals or virtual clocks. Set `WEAPP_CONTAINER_WEBGL_TRACE=1` and `WEAPP_CONTAINER_DISPLAY_TRACE=1` for draw and refresh diagnostics.
+
 ## Open-source mini-program examples
 
 `examples/apps/community/` contains three curated runnable snapshots: an upstream `miniprogram-demo` text page, an Ant Design Mini button component, and a Taro blended-basic page. Each sample retains its upstream MIT license. Its directory guide and `SOURCES.json` record the repository, pinned commit, and local adaptations.

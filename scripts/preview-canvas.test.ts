@@ -141,7 +141,7 @@ test('canvas DOM admission rejects spoofed metadata, unexpected browser attribut
   const element = { kind: 'element', tag: 'canvas', occurrenceId: 'chart', ownership: { documentId: 'pages/chart.wxml' }, events: [], children: [] }
   const prepare = (attrs, children = []) => prepareDomDocument({ version: '1.0', sessionId: 'canvas', pageId: 11, profile: 'webview',
     revision: 1, routePath: 'pages/chart', styleRoots: [], styles: [], resources: [], nodes: [{ ...element, attrs, children }] }, { width: 375, height: 667 })
-  for (const attrs of [{ 'data-wc-canvas-scope': 'other' }, { src: 'file:///tmp/image' }, { onload: 'alert(1)' }, { width: '1000000' }, { type: 'webgl' }]) {
+  for (const attrs of [{ 'data-wc-canvas-scope': 'other' }, { src: 'file:///tmp/image' }, { onload: 'alert(1)' }, { width: '1000000' }, { type: 'webgpu' }]) {
     await assert.rejects(prepare(attrs), error => ['ERR_RENDER', 'ERR_UNSUPPORTED_CAPABILITY'].includes(error.code))
   }
   await assert.rejects(prepare({}, [{ kind: 'text', occurrenceId: 'child', value: 'hidden', ownership: element.ownership }]), /canvas children/)

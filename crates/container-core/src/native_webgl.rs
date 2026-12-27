@@ -1,0 +1,271 @@
+//! macOS WebGL 1: an unshared, thread-affine CGL context per canvas.
+//! Each JS canvas retains its own native closure, not an application-controlled
+//! object ID or a shared context.
+mod binary;
+mod draw;
+mod packet;
+mod surface;
+
+use base64::prelude::{Engine as _, BASE64_STANDARD};
+use glow::HasContext;
+use packet::{Clear, Command, Draw};
+use std::{cell::Cell, rc::Rc};
+
+/// 最多允许同一运行域同时存活的原生 WebGL 上下文数量。
+const MAX_LIVE_CONTEXTS: usize = 4;
+
+/// Up to sixteen vertex buffers, an index buffer and eight textures.
+pub const MAX_UPLOADS: usize = 16 + 1 + 8;
+
+/// 单个画布私有的原生 OpenGL 4.1 上下文与绘制管线状态。
+pub struct Canvas {
+    surface: surface::Surface,
+    pipeline: draw::Pipeline,
+    live: Rc<Cell<usize>>,
+    trace: bool,
+    draws: u64,
+    bin_cmds: u64,
+    reads: u64,
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        self.live.set(self.live.get() - 1);
+        if let Ok(_guard) = self.surface.current() {
+            self.pipeline.dispose(&self.surface.gl);
+        }
+        if self.trace {
+            let s = &self.pipeline.stats;
+            eprintln!(
+                "native-webgl: draws={} bin_cmds={} readbacks={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={}",
+                self.draws,
+                self.bin_cmds,
+                self.reads,
+                s.vbo_uploads,
+                s.vbo_reuses,
+                s.tex_uploads,
+                s.tex_sub_uploads,
+                s.tex_reuses
+            );
+        }
+    }
+}
+
+/// 原生 WebGL 单条命令执行结果。
+pub enum Reply {
+    Ok,
+    Pixels(Vec<u8>),
+    Shader(Result<serde_json::Value, String>),
+}
+
+impl Canvas {
+    /// Context quota is shared only by canvases opened in the same QuickJS realm.
+    pub fn open(live: &Rc<Cell<usize>>, trace: bool) -> Result<Self, String> {
+        if live.get() >= MAX_LIVE_CONTEXTS {
+            return Err("live native WebGL context limit reached".into());
+        }
+        let surface = surface::Surface::new()?;
+        live.set(live.get() + 1);
+        Ok(Self {
+            surface,
+            pipeline: draw::Pipeline::new(),
+            live: live.clone(),
+            trace,
+            draws: 0,
+            bin_cmds: 0,
+            reads: 0,
+        })
+    }
+
+    /// 返回实际硬件渲染器名称。
+    pub fn renderer(&self) -> &str {
+        &self.surface.renderer
+    }
+
+    /// 返回硬件支持的顶点纹理单元数（上限钳制为 8）。
+    pub fn max_vertex_texture_units(&self) -> u32 {
+        self.surface.max_vertex_texture_units
+    }
+
+    /// 返回硬件支持的最大纹理尺寸（上限钳制为 4096）。
+    pub fn max_texture_size(&self) -> u32 {
+        self.surface.max_texture_size
+    }
+
+    /// 校验并同步执行一条二进制热路径命令（`clear` / `draw`），避免逐帧 JSON 序列化。
+    pub fn execute_binary(&mut self, cmd_bytes: &[u8], buffers: &[&[u8]]) -> Result<(), String> {
+        if buffers.len() > MAX_UPLOADS {
+            return Err("too many WebGL uploads".into());
+        }
+        let cmd = binary::decode(cmd_bytes, |program| self.pipeline.layout(program))?;
+        let _guard = self.surface.current()?;
+        match cmd {
+            binary::BinaryCommand::Clear(clear) => {
+                if !buffers.is_empty() {
+                    return Err("unexpected clear uploads".into());
+                }
+                self.clear(&clear)?;
+            }
+            binary::BinaryCommand::Draw(command) => self.draw(&command, buffers)?,
+        }
+        self.bin_cmds += 1;
+        Ok(())
+    }
+
+    fn clear(&self, clear: &Clear) -> Result<(), String> {
+        if !clear.valid() {
+            return Err("invalid clear".into());
+        }
+        let op = || draw::clear(&self.surface.gl, clear);
+        if clear.target == 0 {
+            return op();
+        }
+        let (fbo, _) = self.pipeline.target(clear.target, &[])?;
+        self.surface.with_target(fbo, op)
+    }
+
+    fn draw(&mut self, command: &Draw, buffers: &[&[u8]]) -> Result<(), String> {
+        let bytes = buffers
+            .iter()
+            .fold(0usize, |sum, b| sum.saturating_add(b.len()));
+        if bytes > 32 * 1024 * 1024 {
+            return Err("upload budget exceeded".into());
+        }
+        command.validate(buffers, &self.pipeline)?;
+        let gl = &self.surface.gl;
+        if command.target == 0 {
+            self.pipeline.draw(gl, command, buffers)?;
+        } else {
+            let (fbo, _) = self.pipeline.target(command.target, &command.textures)?;
+            self.surface
+                .with_target(fbo, || self.pipeline.draw(gl, command, buffers))?;
+        }
+        self.draws += 1;
+        if self.trace && self.draws == 1 {
+            eprintln!(
+                "native-webgl: renderer={} first_draw={} instances={} upload_bytes={} depth={}",
+                self.surface.renderer,
+                command.count,
+                command.instances,
+                bytes,
+                command.depth_func.is_some()
+            );
+        }
+        Ok(())
+    }
+
+    /// 校验并同步执行一条原生 WebGL JSON 命令与关联的二进制缓冲列表。
+    pub fn execute(&mut self, json: &str, buffers: &[&[u8]]) -> Result<Reply, String> {
+        if json.len() > 256 * 1024 || buffers.len() > 1 {
+            return Err("command budget exceeded".into());
+        }
+        let cmd: Command = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let _guard = self.surface.current()?;
+        match cmd {
+            Command::Resize { width, height } => self.surface.resize(width, height)?,
+            Command::Target { id, color, depth } => {
+                let result =
+                    self.pipeline
+                        .attach_target(&self.surface.gl, id, &color, depth, buffers);
+                self.surface.restore_canvas();
+                result?;
+            }
+            Command::ReadTarget { id, rect } => {
+                let pixels = if id == 0 {
+                    self.surface.read_canvas_region(rect)?
+                } else {
+                    let (fbo, size) = self.pipeline.target(id, &[])?;
+                    self.surface
+                        .with_target(fbo, || self.surface.read_region(size, rect))?
+                };
+                self.reads += 1;
+                return Ok(Reply::Pixels(pixels));
+            }
+            Command::DeleteTarget { id } => self.pipeline.delete_target(&self.surface.gl, id),
+            Command::Depth { id, width, height } => {
+                self.pipeline
+                    .depth_storage(&self.surface.gl, id, [width, height])?
+            }
+            Command::DeleteDepth { id } => self.pipeline.delete_depth(&self.surface.gl, id),
+            Command::PatchTexture { id, version, rect } => {
+                self.pipeline
+                    .patch_texture(&self.surface.gl, id, version, rect, buffers)?
+            }
+            Command::Compile { vertex, source } => {
+                return Ok(Reply::Shader(draw::compile(
+                    &self.surface.gl,
+                    vertex,
+                    &source,
+                )))
+            }
+            Command::Link {
+                vertex,
+                fragment,
+                bindings,
+            } => {
+                return Ok(Reply::Shader(self.pipeline.link(
+                    &self.surface.gl,
+                    &vertex,
+                    &fragment,
+                    bindings,
+                )))
+            }
+            Command::Delete { program } => self.pipeline.delete(&self.surface.gl, program),
+            Command::DeleteBuffer { id } => self.pipeline.delete_buffer(&self.surface.gl, id),
+            Command::DeleteTexture { id } => self.pipeline.delete_texture(&self.surface.gl, id),
+            Command::Finish => unsafe { self.surface.gl.finish() },
+            Command::Flush => unsafe { self.surface.gl.flush() },
+            Command::Read => {
+                let bytes = self.surface.read()?;
+                self.reads += 1;
+                return Ok(Reply::Pixels(bytes));
+            }
+        }
+        Ok(Reply::Ok)
+    }
+}
+
+/// 将 RGBA 像素切片（按需反预乘）编码为 Base64 字符串，供位图回放路径使用。
+pub fn encode_rgba_base64(
+    pixels: &[u8],
+    premultiplied: bool,
+    offset: usize,
+    length: usize,
+) -> Result<String, &'static str> {
+    if length > 4 * 1024 * 1024 || !length.is_multiple_of(4) {
+        return Err("invalid native bitmap range");
+    }
+    let bytes = offset
+        .checked_add(length)
+        .and_then(|end| pixels.get(offset..end))
+        .ok_or("invalid native bitmap range")?;
+    if premultiplied
+        && bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] != 255 && p[3] != 0)
+    {
+        let mut straight = bytes.to_vec();
+        for p in straight.as_chunks_mut::<4>().0 {
+            let a = u32::from(p[3]);
+            if a > 0 && a < 255 {
+                for c in &mut p[..3] {
+                    *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+                }
+            }
+        }
+        return Ok(BASE64_STANDARD.encode(straight));
+    }
+    Ok(BASE64_STANDARD.encode(bytes))
+}
+
+/// The macOS native-webgl build opts in unless the host explicitly opts out.
+pub fn env_gpu_enabled() -> bool {
+    std::env::var_os("WEAPP_CONTAINER_WEBGL_GPU").as_deref() != Some(std::ffi::OsStr::new("0"))
+}
+
+/// 检查是否启用原生 WebGL 诊断日志输出。
+pub fn env_trace_enabled() -> bool {
+    std::env::var_os("WEAPP_CONTAINER_WEBGL_TRACE").as_deref() == Some(std::ffi::OsStr::new("1"))
+}

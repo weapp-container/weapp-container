@@ -31,10 +31,10 @@
 // the 1.00 subset already rejects (if, loops, arrays, user functions).
 // texImage3D and the other stubs set INVALID_OPERATION.
 // This is not a GPU and not Cocos Creator or Unity parity.
-function __container_create_webgl2_context(canvas, attributes) {
+function __container_create_webgl2_context(canvas, attributes, presentation) {
   const options = attributes && typeof attributes === "object" ? attributes : {};
   if (options.failIfMajorPerformanceCaveat) return null;
-  const gl = __container_create_webgl_context(canvas);
+  const gl = __container_create_webgl_context(canvas, presentation, true, options);
   const depthRequested = options.depth !== false;
   const stencilRequested = options.stencil === true;
   const fail = gl.__webgl2Fail;
@@ -373,6 +373,8 @@ function __container_create_webgl2_context(canvas, attributes) {
   function drawMany(mode, first, count, instanceCount, type, offset) {
     const instances = instanceCount | 0;
     if (instances < 0 || (first | 0) < 0 || (count | 0) < 0) { fail(gl.INVALID_VALUE); return; }
+    if (!(count | 0) || !instances) return;
+    if ((count | 0) * instances > 4194304) return fail(gl.INVALID_OPERATION);
     for (let i = 0; i < instances; i += 1) {
       gl.__webgl2InstanceId = i;
       if (type == null) gl.drawArrays(mode, first, count);

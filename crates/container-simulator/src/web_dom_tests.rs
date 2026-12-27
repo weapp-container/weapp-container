@@ -386,6 +386,59 @@
     }
 
     #[test]
+    fn webgl_frames_require_the_exact_live_view_and_never_detach_incremental_batches() {
+        let (_surface, handle) = setup();
+        connect(&handle, "owner");
+        let (key, doc) = submission(&handle, 1, b"a");
+        handle.publish_view_submission(doc, |_| Ok(b"a")).unwrap();
+        let mut batch = json!({"messages":[{"kind":"event","op":"view.canvas.draw","payload":{
+            "key":key,"frameId":"9","width":1,"height":2,"webgl":true,"reserve":true,
+            "bitmaps":[{"id":1,"width":1,"height":1,"rgba":"/wAA/w=="},{"id":2,"width":1,"height":1,"rgba":"AAD//w=="}]
+        }}]});
+        let mut shared = handle.shared.lock().unwrap();
+        shared.detach_webgl_frames(&mut batch);
+        assert!(shared.dom.canvas_bytes(&key, 9).is_none());
+        batch["messages"][0]["payload"]["reserve"] = json!(false);
+        shared.detach_webgl_frames(&mut batch);
+        let payload = &batch["messages"][0]["payload"];
+        assert_eq!(payload["rgbaBytes"], 8);
+        assert!(payload["bitmaps"][0].get("rgba").is_none());
+        let pixels = shared.dom.canvas_bytes(&key, 9).unwrap();
+        assert_eq!(*pixels, [255, 0, 0, 255, 0, 0, 255, 255]);
+        let mut other = key.clone();
+        other.presentation_revision += 1;
+        assert!(shared.dom.canvas_bytes(&other, 9).is_none());
+        drop(shared);
+        handle.confirm_view_presented(&key, true).unwrap();
+        let (next, document) = submission(&handle, 2, b"a");
+        handle
+            .publish_view_submission(document, |_| Ok(b"a"))
+            .unwrap();
+        let mut restored = Vec::new();
+        handle.restore_webgl_frames(&next, |_| false, &mut restored);
+        assert!(restored.is_empty());
+        handle.restore_webgl_frames(&next, |id| id == 9, &mut restored);
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].payload["key"], json!(next));
+        handle.confirm_view_presented(&next, true).unwrap();
+        let retained = handle
+            .shared
+            .lock()
+            .unwrap()
+            .dom
+            .canvas_bytes(&next, 9)
+            .unwrap();
+        assert!(std::sync::Arc::ptr_eq(&pixels, &retained));
+        assert!(handle
+            .shared
+            .lock()
+            .unwrap()
+            .dom
+            .canvas_bytes(&key, 9)
+            .is_none());
+    }
+
+    #[test]
     fn resources_require_exact_pending_or_accepted_key_and_verified_bytes() {
         let (_surface, handle) = setup();
         connect(&handle, "owner");

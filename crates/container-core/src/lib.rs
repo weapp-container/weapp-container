@@ -36,6 +36,9 @@ mod buffer_urls;
 #[cfg(feature = "conformance-observation")]
 mod conformance_observation;
 mod host_environment;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+#[doc(hidden)]
+pub mod native_webgl;
 pub use buffer_urls::{BufferUrlStore, BUFFER_URL_MAX_BYTES};
 #[cfg(feature = "conformance-observation")]
 pub use conformance_observation::{

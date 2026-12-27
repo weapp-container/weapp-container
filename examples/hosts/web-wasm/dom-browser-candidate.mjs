@@ -362,7 +362,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
         // A new button or scroller can reuse a former editor's occurrence.
         // Do not carry focus or scroll offsets across a control identity change.
         const old = previous?.controlIdentity === node.textControl?.identity ? previous : undefined;
-        if (node.domAttributes['data-wc-canvas-type'] === '2d') {
+        if (node.domAttributes['data-wc-canvas-type']) {
           const retained = old?.canvasIdentity === node.canvasIdentity ? old.canvasNode : null;
           const backing = retained?.backing;
           const width = backing?.width ?? element.width, height = backing?.height ?? element.height;

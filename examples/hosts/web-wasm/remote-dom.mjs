@@ -57,6 +57,7 @@ export class RemoteDomSurface {
     this.transport.request = async (...args) => { const start = clock(); try { return await request(...args) } finally { if (this.timings) this.timings.bridgeMs += clock() - start } }
     // A second enable would retire the session's outstanding startup queries.
     this.client = new DomSessionClient({ presenter: this.presenter, transport: this.transport, queryScope: sessionQueries ? undefined : 'presentation',
+      fetchCanvas: fetchRemote,
       inputGate: () => this.isOwner,
       onDiagnostic: value => this.report(value), onState: value => this.emit({ ...value, owner: this.isOwner }) })
     this.presenter.onGeometry = async batch => {

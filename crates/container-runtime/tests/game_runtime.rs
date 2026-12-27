@@ -390,6 +390,144 @@ fn schema_v4_game_starts_canvas_and_dispatches_touch() {
 }
 
 #[test]
+fn game_presents_webgl_frames_without_claiming_a_2d_context() {
+    for kind in ["webgl", "webgl2"] {
+        let game = r#"
+            const screen = wx.createCanvas();
+            screen.width = 4;
+            screen.height = 4;
+            function start() {
+                const gl = screen.getContext('CONTEXT');
+                if (!gl || screen.getContext('2d') || screen.getContext('experimental-CONTEXT') !== gl) {
+                    throw Error('wrong context');
+                }
+                const renderer = gl.getParameter(gl.RENDERER);
+                exports.renderer = () => ({value:renderer});
+                const native = renderer !== 'software-canvas';
+                gl.clearColor(0, 0, 1, 1);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                if (native) {
+                    const fb = gl.createFramebuffer();
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+                    gl.clear(gl.COLOR_BUFFER_BIT);
+                    if (gl.getError() !== gl.INVALID_FRAMEBUFFER_OPERATION) throw Error('empty FBO');
+                    const color = gl.createTexture();
+                    gl.bindTexture(gl.TEXTURE_2D, color);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+                    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+                    const depth = gl.createRenderbuffer();
+                    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+                    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, 2, 2);
+                    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+                    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('FBO');
+                    gl.clearColor(1, 0, 0, 1);
+                    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+                    const texel = new Uint8Array(4);
+                    gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, texel);
+                    if (texel[0] !== 255 || texel[2] !== 0) throw Error('offscreen readback');
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                }
+                const program = gl.createProgram();
+                function attach(type, source) {
+                    const shader = gl.createShader(type);
+                    gl.shaderSource(shader, source);
+                    gl.compileShader(shader);
+                    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+                    gl.attachShader(program, shader);
+                }
+                attach(gl.VERTEX_SHADER, 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }');
+                attach(gl.FRAGMENT_SHADER, native
+                    ? 'uniform sampler2D color; void main(){ gl_FragColor = texture2D(color, vec2(0.5)); }'
+                    : 'void main(){ gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }');
+                gl.linkProgram(program);
+                if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+                gl.useProgram(program);
+                gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+                gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+                const position = gl.getAttribLocation(program, 'p');
+                gl.enableVertexAttribArray(position);
+                gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+                gl.viewport(0, 0, 4, 2);
+                gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+                gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array([0,1,2]), gl.STATIC_DRAW);
+                wx.onTouchStart(() => {
+                    if ('CONTEXT' === 'webgl') {
+                        const angle = gl.getExtension('ANGLE_instanced_arrays');
+                        angle.drawElementsInstancedANGLE(gl.TRIANGLES, 3, gl.UNSIGNED_BYTE, 0, 2);
+                    } else gl.drawArrays(gl.TRIANGLES, 0, 3);
+                    const pixels = new Uint8Array(8);
+                    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels.subarray(4));
+                    if (gl.getError() || pixels[0] || pixels[4] !== 255 || pixels[6]) throw Error('bottom left');
+                });
+            }
+            if ('CONTEXT' === 'webgl') start();
+            else requestAnimationFrame(start);
+        "#
+        .replace("CONTEXT", kind);
+        let mut config = SessionConfig {
+            engine: EngineKind::Quickjs,
+            ..Default::default()
+        };
+        config.host.window_width = 4;
+        config.host.window_height = 4;
+        let mut session = Session::new(game_manifest(&game), config).unwrap();
+        let mut sequence = 0;
+        let init = dispatch(
+            &mut session,
+            &mut sequence,
+            op::APP_INIT,
+            json!({"modules": [
+                {"id":"module:game.json","source":GAME_JSON},
+                {"id":"module:game.js","source":game}
+            ]}),
+        );
+        assert_eq!(init.messages[0].payload["ok"], true, "{kind}: {init:?}");
+        let launch = dispatch(
+            &mut session,
+            &mut sequence,
+            op::APP_LIFECYCLE,
+            json!({"event":"launch","launchOptions":{"scene":42}}),
+        );
+        assert_eq!(launch.messages[0].payload["ok"], true, "{launch:?}");
+        session.poll_timers(u64::MAX);
+        let blue = [0, 0, 255, 255];
+        let first = session.canvas_snapshot("game").expect("first GL frame");
+        assert_eq!(first.pixels, blue.repeat(16));
+        let state = dispatch(
+            &mut session,
+            &mut sequence,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:game.js", "export":"renderer"}),
+        );
+        let renderer = state.messages[0].payload["result"][0]["value"]
+            .as_str()
+            .expect("WebGL renderer");
+        eprintln!("game {kind} renderer: {renderer}");
+        let gpu = std::env::var("WEAPP_CONTAINER_WEBGL_GPU").ok();
+        if kind == "webgl2" || gpu.as_deref() == Some("0") {
+            assert_eq!(renderer, "software-canvas");
+        } else if cfg!(all(target_os = "macos", feature = "native-webgl"))
+            && gpu.as_deref() == Some("1")
+        {
+            assert!(!renderer.is_empty() && renderer != "software-canvas");
+        }
+        let touch = dispatch(
+            &mut session,
+            &mut sequence,
+            op::GAME_TOUCH,
+            json!({"type":"touchstart","touches":[{"identifier":1,"pageX":1,"pageY":1}],
+                "changedTouches":[{"identifier":1,"pageX":1,"pageY":1}]}),
+        );
+        assert_eq!(touch.messages[0].payload["ok"], true, "{touch:?}");
+        let frame = session.canvas_snapshot("game").unwrap();
+        assert_eq!(&frame.pixels[..32], blue.repeat(8));
+        assert_eq!(&frame.pixels[32..], [255, 0, 0, 255].repeat(8));
+        assert!(session.prepare_game_presentation(false).unwrap());
+    }
+}
+
+#[test]
 fn game_reuses_an_offscreen_bitmap_until_the_source_changes() {
     let game_js = r#"
         const screen = wx.createCanvas().getContext('2d');

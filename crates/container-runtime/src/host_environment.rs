@@ -206,6 +206,7 @@ impl Session {
             && (enabled("wx.timer") || enabled("setTimeout"))
         {
             negotiated.insert("canvas.type.2d".into(), CapabilitySupport::Partial);
+            negotiated.insert("canvas.type.webgl".into(), CapabilitySupport::Partial);
         }
         for name in [
             "wx.fs.readFileSync",

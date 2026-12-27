@@ -1,5 +1,12 @@
 use super::*;
 
+#[derive(Default)]
+struct DisplayPoll {
+    refreshed: Option<bool>,
+    pending: bool,
+    tasks: u64,
+}
+
 impl Session {
     #[cfg(feature = "skia-gpu-gles")]
     pub fn detach_gles_context(&mut self) {
@@ -454,16 +461,41 @@ impl Session {
     /// thread per timer. Passing an explicit clock also makes timer behavior
     /// deterministic in headless conformance tests.
     pub fn poll_timers(&mut self, now_ns: u64) -> BridgeBatch {
-        self.with_engine_batch_turn(None, |session| Ok(session.poll_timers_within_turn(now_ns)))
-            .unwrap_or_else(|error| self.host_turn_failure_batch(&error, String::new(), op::ERROR))
+        self.poll_clock(now_ns, &mut DisplayPoll::default())
     }
 
-    pub(super) fn poll_timers_within_turn(&mut self, now_ns: u64) -> BridgeBatch {
+    /// Poll ordinary timers on every turn, admitting animation callbacks only
+    /// on a host-observed refresh. Returns demand for another refresh and the
+    /// number of frame tasks actually dispatched, outside the bridge protocol.
+    pub fn poll_timers_with_display(
+        &mut self,
+        now_ns: u64,
+        refreshed: bool,
+    ) -> (BridgeBatch, bool, u64) {
+        let mut display = DisplayPoll {
+            refreshed: Some(refreshed),
+            ..Default::default()
+        };
+        let batch = self.poll_clock(now_ns, &mut display);
+        (batch, display.pending, display.tasks)
+    }
+
+    fn poll_clock(&mut self, now_ns: u64, display: &mut DisplayPoll) -> BridgeBatch {
+        self.with_engine_batch_turn(None, |session| {
+            Ok(session.poll_timers_within_turn(now_ns, display))
+        })
+        .unwrap_or_else(|error| self.host_turn_failure_batch(&error, String::new(), op::ERROR))
+    }
+
+    fn poll_timers_within_turn(&mut self, now_ns: u64, display: &mut DisplayPoll) -> BridgeBatch {
         #[cfg(feature = "testing")]
-        let now_ns = self
-            .testing_time_ms
-            .map(|now| now.saturating_mul(1_000_000))
-            .unwrap_or(now_ns);
+        let now_ns = if let Some(now) = self.testing_time_ms {
+            // Automation owns both clocks, even inside an interactive session.
+            display.refreshed = None;
+            now.saturating_mul(1_000_000)
+        } else {
+            now_ns
+        };
         if !self.initialized {
             return BridgeBatch::new(Vec::new());
         }
@@ -479,12 +511,24 @@ impl Session {
         if self.engine_provider_available() {
             let timer_result = self.prepare_engine_environment().and_then(|()| {
                 self.drain_engine_turn_scheduler(None)?;
-                self.call_engine(
+                let now = json!(now_ns / 1_000_000);
+                let args = match display.refreshed {
+                    Some(tick) => vec![now, json!(1000), Value::Bool(tick)],
+                    None => vec![now],
+                };
+                let mut fired = self.call_engine(
                     CallTarget::Global {
                         name: "__container_drain_timers".into(),
                     },
-                    vec![json!(now_ns / 1_000_000)],
-                )
+                    args,
+                )?;
+                // Strip the private demand trailer before emitting timer IDs.
+                if display.refreshed.is_some() && fired.last().is_some_and(Value::is_object) {
+                    let status = fired.pop().expect("checked timer trailer");
+                    display.pending = status["framePending"] == Value::Bool(true);
+                    display.tasks = status["frameTasks"].as_u64().unwrap_or_default();
+                }
+                Ok(fired)
             });
             match timer_result {
                 Ok(fired) if !fired.is_empty() => {

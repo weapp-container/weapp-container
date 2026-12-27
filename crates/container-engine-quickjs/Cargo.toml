@@ -18,6 +18,7 @@ stub = []
 testing = ["quickjs-native"]
 conformance-observation = ["container-core/conformance-observation"]
 quickjs-native = ["dep:rquickjs"]
+native-webgl = ["quickjs-native", "container-core/native-webgl"]
 # Android triples have no bundled rquickjs-sys bindings. Require the NDK
 # sysroot and bindgen explicitly instead of using a desktop ABI layout.
 quickjs-native-android = ["quickjs-native", "rquickjs/bindgen"]

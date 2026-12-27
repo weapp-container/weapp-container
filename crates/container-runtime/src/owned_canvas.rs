@@ -34,7 +34,7 @@ struct Declaration {
     key: CanvasOwnerKey,
     browser: Option<browser::BrowserNode>,
     canvas_id: Option<String>,
-    node_2d: bool,
+    node_kind: Option<&'static str>,
     width: u32,
     height: u32,
 }
@@ -182,7 +182,11 @@ impl Session {
                     for node in nodes {
                         let canvas_id =
                             node.attributes.get("canvas-id").filter(|id| !id.is_empty());
-                        let node_2d = node.attributes.get("type").is_some_and(|kind| kind == "2d");
+                        let node_kind = node
+                            .attributes
+                            .get("type")
+                            .is_some_and(|kind| kind == "2d")
+                            .then_some("2d");
                         let identity = node.event_identity.as_ref().ok_or_else(|| {
                             BridgeError::invalid("owned Canvas needs an evaluated node identity")
                         })?;
@@ -211,7 +215,7 @@ impl Session {
                             .get(&(page, identity.clone()));
                         let unchanged = previous.filter(|entry| {
                             entry.canvas_id.as_ref() == canvas_id
-                                && entry.node_2d == node_2d
+                                && entry.node_kind == node_kind
                                 && entry.width == width
                                 && entry.height == height
                                 && entry.key.page_incarnation == page_incarnation
@@ -240,7 +244,7 @@ impl Session {
                                     key: key.clone(),
                                     browser: None,
                                     canvas_id: canvas_id.cloned(),
-                                    node_2d,
+                                    node_kind,
                                     width,
                                     height,
                                 },
@@ -526,9 +530,10 @@ impl Session {
             .owned_canvases
             .declarations
             .get(&(page, identity.to_owned()))?;
-        declaration.node_2d.then(|| {
+        declaration.node_kind.map(|kind| {
             json!({
-                "generation": declaration.key.node_generation.to_string(),
+                 "kind": kind,
+                 "generation": declaration.key.node_generation.to_string(),
                 "scopeId": declaration.key.scope_id,
                 "width": declaration.width,
                 "height": declaration.height,
@@ -575,9 +580,11 @@ impl Session {
             entry.key.page_id == page
                 && entry.key.scope_id == context.owner.scope_id
                 && match context.node_generation {
-                    Some(generation) => entry.node_2d && entry.key.node_generation == generation,
+                    Some(generation) => {
+                        entry.node_kind.is_some() && entry.key.node_generation == generation
+                    }
                     None => {
-                        !entry.node_2d
+                        entry.node_kind.is_none()
                             && entry.canvas_id.as_deref() == Some(context.canvas_id.as_str())
                     }
                 }
@@ -635,7 +642,7 @@ impl Session {
             .contexts
             .get(&context_id)
             .expect("context bound");
-        let node_2d = context.node_generation.is_some();
+        let canvas_node = context.node_generation.is_some();
         let key = context.binding.clone().expect("binding exists");
         let declaration = self
             .owned_canvases
@@ -656,7 +663,7 @@ impl Session {
                 "wx.canvas.draw is unsupported",
             ));
         }
-        if !node_2d {
+        if !canvas_node {
             payload.insert("width".into(), json!(declaration.width));
             payload.insert("height".into(), json!(declaration.height));
         }
@@ -696,7 +703,7 @@ impl Session {
         // Receiver proof has just been rechecked. No guest code or checkpoint
         // runs between this validation, native preparation and joint accept.
         let renderer = self.skia_backend.renderer.ensure_mut();
-        let prepared = if node_2d {
+        let prepared = if canvas_node {
             renderer.prepare_owned_canvas_node_draw(&key, frame)
         } else {
             renderer.prepare_owned_canvas_draw(&key, frame)

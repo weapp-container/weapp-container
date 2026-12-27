@@ -18,7 +18,8 @@ path = "src/devtools_native.rs"
 required-features = ["native-launcher"]
 
 [features]
-default = ["quickjs-native", "skia-raster"]
+default = ["native-webgl", "skia-raster"]
+native-webgl = ["quickjs-native", "container-runtime/native-webgl"]
 quickjs-native = ["container-runtime/quickjs-native", "dep:rquickjs"]
 v8-native = ["container-runtime/v8-native"]
 skia-raster = ["container-render-skia/skia-backend", "container-runtime/skia-backend"]
@@ -26,6 +27,7 @@ desktop-window = ["dep:container-host-desktop", "dep:winit", "container-host-des
 native-launcher = ["dep:gtk", "dep:tao", "dep:wry"]
 
 [dependencies]
+base64 = "0.23"
 container-bridge = { path = "../container-bridge", package = "weapp-container-bridge" }
 container-core = { path = "../container-core", package = "weapp-container-core" }
 container-host-common = { path = "../container-host-common" }

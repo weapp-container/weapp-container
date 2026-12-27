@@ -110,6 +110,8 @@ cargo run -p container-simulator --features quickjs-native -- \
 
 运行时提供 Canvas 2D 子集和 requestAnimationFrame。宿主通过平台无关的 `game.event` 提交规范化触摸、键盘、传感器、音频中断和内存告警事件。显示/隐藏沿用 `app.lifecycle`，viewport 更新会调整游戏 Canvas 并通知 `wx.onWindowResize`。事件载荷见 [game-event-v1.schema.json](schemas/game-event-v1.schema.json)。小游戏 API 仍按清单和宿主能力协商，官方 DevTools、GPU 与设备一致性尚未验证。
 
+macOS 模拟器默认启用 `native-webgl`：QuickJS 小游戏主画布与 WebView 页面的 `<canvas type="webgl">` 可通过 `getContext('webgl')` 使用原生 OpenGL。清屏、绘制与缓冲上传走二进制接口。页面仍需读回像素，并非零拷贝。可通过 `gl.getParameter(gl.RENDERER)` 确认实际后端；没有加速设备、使用 WebGL 2 或设置 `WEAPP_CONTAINER_WEBGL_GPU=0` 时使用软件实现。交互预览按显示刷新唤醒 `requestAnimationFrame`，无显示信号或虚拟时钟下使用计时器。可设置 `WEAPP_CONTAINER_WEBGL_TRACE=1` 和 `WEAPP_CONTAINER_DISPLAY_TRACE=1` 查看绘制与刷新记录。
+
 ## 开源小程序示例
 
 `examples/apps/community/` 收录了上游 `miniprogram-demo` 文本页、Ant Design Mini 按钮组件和 Taro blended-basic 页面三个经过整理的可运行快照。每个样例保留上游 MIT 许可证，并在目录说明与 `SOURCES.json` 中记录仓库、固定提交和本地调整。

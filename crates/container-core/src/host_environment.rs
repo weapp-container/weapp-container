@@ -45,6 +45,7 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_guest_source!("webgl-glsl300.js"),
         include_guest_source!("webgl-depth.js"),
         include_guest_source!("webgl-raster.js"),
+         include_guest_source!("webgl-native.js"),
         include_guest_source!("webgl.js"),
         include_guest_source!("webgl2.js"),
         include_guest_bootstrap!("webassembly.js"),

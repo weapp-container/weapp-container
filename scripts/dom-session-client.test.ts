@@ -239,6 +239,7 @@ function canvasHarness(t) {
     for (const [occurrenceId, attrs, eventOwner] of [
       ['stage', { id: 'art', type: '2d' }, null], ['component', { id: 'art', type: '2d' }, 'scope'],
       ['legacy', { 'canvas-id': 'art' }, null],
+      ['gpu', { id: 'gpu', type: 'webgl' }, null],
     ]) doc.nodes.push({ kind: 'element', occurrenceId, tag: 'canvas', attrs, events: [], children: [],
       ownership: { documentId: 'pages/home.wxml', eventOwner } })
     return result
@@ -257,6 +258,44 @@ function canvasHarness(t) {
   })
   return { ...h, drawn, event }
 }
+
+test('WebGL coalesces replacement downloads, recovers from bad bytes and drops a retired presentation', async t => {
+  const { client, event, drawn } = canvasHarness(t)
+  const requests = [], diagnostics = []
+  client.onDiagnostic = error => diagnostics.push(error.message)
+  client.fetchCanvas = (url, { signal }) => {
+    const request = deferred()
+    const abort = () => request.reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    requests.push({ url, signal, ...request })
+    return request.promise.finally(() => signal.removeEventListener('abort', abort))
+  }
+  await client.present({})
+  const send = id => {
+    const frame = event(String(id), 'gpu')
+    Object.assign(frame.payload, { webgl: true, width: 1, height: 1, rgbaBytes: 4 })
+    return client.receiveQueryBatch(frame)
+  }
+  const respond = (index, size = 4) => requests[index].resolve(new Response(new Uint8Array(size), { headers: { 'Content-Length': '4' } }))
+  assert.equal(send(1), 1)
+  send(2); send(3)
+  assert.equal(requests.length, 1)
+  respond(0, 2)
+  await tick()
+  assert.equal(diagnostics.length, 1)
+  assert.match(diagnostics[0], /truncated WebGL frame/)
+  assert.match(requests[1].url, /^\/api\/canvas-frames\/3\?key=/)
+  respond(1)
+  await tick()
+  assert.deepEqual(drawn, [['gpu', '3', true]])
+  send(4)
+  assert.equal(requests.length, 3)
+  client.disconnect()
+  assert.equal(requests[2].signal.aborted, true)
+  respond(2)
+  await tick()
+  assert.deepEqual(drawn, [['gpu', '3', true]])
+})
 
 test('canvas frames require a live exact presentation, typed occurrence and increasing per-node u64', async t => {
   const { client, event, drawn, presenter } = canvasHarness(t)

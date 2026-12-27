@@ -62,7 +62,7 @@ function exact(value, allowed, name) {
 }
 function canvasIdentity(node, attributes) {
   const type = scalar(attr(node, 'type'), 'type'), id = scalar(attr(node, 'canvas-id'), 'canvas-id');
-  if (type && type !== '2d') unsupported(`canvas type ${type}`);
+  if (type && type !== '2d' && type !== 'webgl') unsupported(`canvas type ${type}`);
   if (id.length > 256) fail('invalid canvas-id');
   if (id) attributes['canvas-id'] = id;
   if (type) attributes['data-wc-canvas-type'] = type;
@@ -76,7 +76,7 @@ function canvasIdentity(node, attributes) {
   if (owner.eventOwner != null) attributes['data-wc-canvas-scope'] = owner.eventOwner;
   if (truth(attr(node, 'disable-scroll'))) attributes['data-wc-disable-scroll'] = '';
   return JSON.stringify([id, type, node.key ?? null, owner.documentId, owner.eventOwner ?? null, owner.componentScope ?? null, owner.slotOwner ?? null,
-    ...(type === '2d' ? [scalar(attr(node, 'id'), 'id'), attributes.width ?? '300', attributes.height ?? '150'] : [])]);
+    ...(type ? [scalar(attr(node, 'id'), 'id'), attributes.width ?? '300', attributes.height ?? '150'] : [])]);
 }
 
 // Legacy preview and node frames share the same bounded drawing primitives.
@@ -183,7 +183,7 @@ export function applyCanvasCommand(paint, op, args) {
 
 // Node drawImage accepts only pixels from this exact frame. Never look up a
 // URL, a named DOM canvas or a bitmap retained by another declaration.
-function decodeCanvasBitmaps(document, entries, bitmaps) {
+function decodeCanvasBitmaps(document, entries, bitmaps, pixels) {
   let bytes = 0
   for (const entry of entries) {
     const { id, width, height, rgba } = entry
@@ -191,17 +191,22 @@ function decodeCanvasBitmaps(document, entries, bitmaps) {
     checkCanvas((integer(id) && id > 0 && id <= 0xffffffff || nonempty(id) && id.length <= 256) && !bitmaps.has(id)
       && integer(width) && width > 0 && width <= 2048 && integer(height) && height > 0 && height <= 2048
       && size <= 4194304 && (bytes += size) <= 33554432
-      && typeof rgba === 'string' && rgba.length === Math.ceil(size / 3) * 4, 'invalid canvas bitmap')
-    const binary = globalThis.atob(rgba)
-    checkCanvas(binary.length === size, 'invalid canvas RGBA length')
+      && (pixels ? rgba === undefined && pixels instanceof Uint8ClampedArray && bytes <= pixels.length
+        : typeof rgba === 'string' && rgba.length === Math.ceil(size / 3) * 4), 'invalid canvas bitmap')
     const canvas = document.createElement('canvas')
     bitmaps.set(id, canvas)
     canvas.width = width; canvas.height = height
     const paint = canvas.getContext('2d')
     const image = paint.createImageData(width, height)
-    for (let i = 0; i < size; ++i) image.data[i] = binary.charCodeAt(i)
+    if (pixels) image.data.set(pixels.subarray(bytes - size, bytes))
+    else {
+      const binary = globalThis.atob(rgba)
+      checkCanvas(binary.length === size, 'invalid canvas RGBA length')
+      for (let i = 0; i < size; ++i) image.data[i] = binary.charCodeAt(i)
+    }
     paint.putImageData(image, 0, 0)
   }
+  if (pixels) checkCanvas(bytes === pixels.length, 'invalid canvas RGBA length')
 }
 
 export function replayCanvas2dCommands(canvas, payload, depth = 0) {
@@ -211,7 +216,7 @@ export function replayCanvas2dCommands(canvas, payload, depth = 0) {
     && Array.isArray(bitmaps) && bitmaps.length <= 32, 'invalid node canvas batch')
   const images = bitmaps.length ? new Map() : null
   try {
-    if (images) decodeCanvasBitmaps(canvas.ownerDocument, bitmaps, images)
+    if (images) decodeCanvasBitmaps(canvas.ownerDocument, bitmaps, images, payload.rgba)
     const reset = !reserve || canvas.width !== width || canvas.height !== height
     if (reset) depth = 0
     const paint = canvas.getContext('2d')
@@ -779,7 +784,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (node.tag === 'icon') planned.icon = iconState(node);
       if (node.tag === 'canvas') {
         planned.canvasIdentity = canvasIdentity(node, domAttributes);
-        if (domAttributes['data-wc-canvas-type'] === '2d') {
+        if (domAttributes['data-wc-canvas-type']) {
           // A node's pixel ratio changes the backing size, not its WXML box.
           planned.inlineStyle += `--wc-canvas-width:${domAttributes.width ?? 300}px;--wc-canvas-height:${domAttributes.height ?? 150}px;`;
         }
@@ -916,7 +921,7 @@ const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:1
 :where(wx-scroll-view[scroll-x]:not([scroll-x="false"],[scroll-x="0"])){overflow-x:auto;}
 :where(wx-scroll-view[scroll-y]:not([scroll-y="false"],[scroll-y="0"])){overflow-y:auto;}
 :where(canvas){display:block;}:where(canvas[data-wc-disable-scroll]){touch-action:none;}
-:where(canvas[data-wc-canvas-type="2d"]){width:var(--wc-canvas-width);height:var(--wc-canvas-height);overflow:hidden;}
+:where(canvas[data-wc-canvas-type]){width:var(--wc-canvas-width);height:var(--wc-canvas-height);overflow:hidden;}
 :where(button[data-wc-tag="button"]){appearance:none;box-sizing:border-box;display:block;width:100%;min-height:46px;margin:0 auto;padding:0 14px;border:1px solid #ddd;border-radius:5px;background:#f8f8f8;color:#000;font:inherit;font-size:18px;line-height:2.5;text-align:center;cursor:pointer;}
 :where(button[data-wc-button-type="primary"]){background:#07c160;border-color:#07c160;color:#fff;}
 :where(button[data-wc-button-type="warn"]){background:#fa5151;border-color:#fa5151;color:#fff;}

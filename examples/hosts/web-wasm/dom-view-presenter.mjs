@@ -524,7 +524,7 @@ export class DomViewPresenter {
       || !this.interactive(entry) || typeof entry.candidate.drawCanvas !== 'function') return false;
     validateDomPresentationKey(payload.key);
     const node = entry.plan.allElements.get(payload.occurrenceId);
-    if (node?.tag !== 'canvas' || attr(node, 'type') !== '2d') return false;
+    if (node?.tag !== 'canvas' || !node.domAttributes['data-wc-canvas-type']) return false;
     const frameId = BigInt(payload.frameId);
     if (frameId <= (entry.canvasFrames?.get(payload.occurrenceId) ?? 0n)) return false;
     if (!entry.candidate.drawCanvas(payload)) return false;

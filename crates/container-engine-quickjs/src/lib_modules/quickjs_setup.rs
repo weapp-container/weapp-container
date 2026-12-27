@@ -230,6 +230,8 @@ impl QuickJsEngine {
         let performance_origin = web_time::Instant::now();
         context
             .with(|ctx| -> rquickjs::Result<()> {
+                #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                native_webgl::install(&ctx)?;
                 let log_callback = rquickjs::Function::new(ctx.clone(), move |text: rquickjs::function::Opt<String>| {
                     text.0.map_or_else(|| log_writer.is_active(), |text| log_writer.append_json(&text))
                 })?;

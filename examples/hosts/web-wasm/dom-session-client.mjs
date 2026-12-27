@@ -205,7 +205,8 @@ function queryRequest(message) {
  * input authority. The client owns the presenter's callbacks and disposal.
  */
 export class DomSessionClient {
-  constructor({ presenter, transport, resolveResource, inputGate = () => true, queryScope, onDiagnostic, onState, timeoutMs = 5000 } = {}) {
+  constructor({ presenter, transport, resolveResource, fetchCanvas, inputGate = () => true, queryScope, onDiagnostic, onState, timeoutMs = 5000 } = {}) {
+    this.fetchCanvas = fetchCanvas
     if (!presenter || !['prepare', 'commit', 'confirm', 'abort', 'suspendInput', 'dispose'].every(method => typeof presenter[method] === 'function') || typeof transport?.request !== 'function' || typeof inputGate !== 'function') throw error('ERR_PROTOCOL_VERSION', 'DOM client needs a transactional presenter and runtime transport')
     this.presenter = presenter; this.transport = transport; this.inputGate = inputGate; this.onDiagnostic = onDiagnostic; this.onState = onState; this.timeoutMs = deadline(timeoutMs, 'DOM client timeout')
     this.authority = null; this.online = true; this.closed = false; this.sequence = 0; this.active = null; this.accepted = null; this.turn = Promise.resolve(); this.background = new Set(); this.connection = new AbortController(); this.disposePromise = null; this.strictPresenterUsed = false; preparedTransactions.set(this, new WeakMap())
@@ -356,6 +357,9 @@ export class DomSessionClient {
     attempt.remoteSettled = true
     const accepted = { key: attempt.key, authority: attempt.authority, geometryEpoch: attempt.candidate.preparation.epoch,
       consumedInput: attempt.scheduling?.consumedInput, inputLifetimeRevision: attempt.inputLifetimeRevision, inputEnabled: false }
+    const previous = this.accepted
+    if (previous?.key.sessionId === accepted.key.sessionId && previous.key.pageId === accepted.key.pageId
+      && previous.key.surfaceGeneration === accepted.key.surfaceGeneration) accepted.webglPresented = previous.webglPresented
     attempt.accepted = accepted; this.accepted = accepted
     return accepted
   }
@@ -772,8 +776,62 @@ export class DomSessionClient {
   }
   drawCanvas(draw) {
     const owner = this.accepted
-    return owner?.inputEnabled && !this.active && sameKey(owner.key, draw.key) && this.inputAllowed(owner.authority, owner.key)
-      && owner.inputEnabled && this.accepted === owner && !this.active && this.presenter.drawCanvas(draw)
+    if (!owner?.inputEnabled || this.active || !sameKey(owner.key, draw.key) || !this.inputAllowed(owner.authority, owner.key)
+      || !owner.inputEnabled || this.accepted !== owner || this.active) return false
+    if (draw.rgbaBytes === undefined) return this.presenter.drawCanvas(draw)
+    if (!this.fetchCanvas || draw.webgl !== true || draw.reserve !== false
+      || typeof draw.occurrenceId !== 'string' || !draw.occurrenceId || draw.occurrenceId.length > 4096
+      || typeof draw.frameId !== 'string' || draw.frameId.length > 20 || !decimal(draw.frameId)
+      || !Number.isSafeInteger(draw.rgbaBytes) || draw.rgbaBytes <= 0 || draw.rgbaBytes > 16777216
+      || draw.rgbaBytes !== draw.width * draw.height * 4) return false
+    // A full WebGL replacement can supersede another full replacement, never
+    // an incremental 2D delta. Keep one download and one latest notice per node.
+    if (owner.webglPresented?.get(draw.occurrenceId) === draw.frameId) return true
+    const inflight = owner.canvasDownloads ??= new Map()
+    const slot = inflight.get(draw.occurrenceId)
+    if (slot) {
+      if (BigInt(draw.frameId) <= slot.latest) return false
+      slot.latest = BigInt(draw.frameId)
+      slot.next = draw
+      return true
+    }
+    if (inflight.size >= 32) return false
+    const current = { latest: BigInt(draw.frameId), next: null }
+    inflight.set(draw.occurrenceId, current)
+    this.track(this.downloadCanvas(owner, draw, current, this.connection.signal))
+    return true
+  }
+  async downloadCanvas(owner, draw, slot, signal) {
+    const { occurrenceId } = draw
+    const active = () => !signal.aborted && this.accepted === owner && !this.active && owner.inputEnabled
+    try {
+      while (draw && active()) {
+        try {
+          const frame = await this.readCanvasFrame(draw, signal)
+          if (frame && active() && this.drawCanvas(frame)) {
+            const presented = owner.webglPresented ??= new Map()
+            if (presented.size >= 256) presented.delete(presented.keys().next().value)
+            presented.set(occurrenceId, frame.frameId)
+          }
+        } catch (failure) {
+          if (active()) this.report(failure)
+        }
+        draw = slot.next
+        slot.next = null
+      }
+    } finally {
+      owner.canvasDownloads.delete(occurrenceId)
+    }
+  }
+  async readCanvasFrame({ rgbaBytes, ...frame }, signal) {
+    const url = `/api/canvas-frames/${frame.frameId}?key=${encodeURIComponent(JSON.stringify(frame.key))}`
+    const response = await this.fetchCanvas(url, { signal, cache: 'no-store' })
+    if (response.status === 404 || signal.aborted) return null
+    if (!response.ok || Number(response.headers.get('content-length')) !== rgbaBytes) throw error('ERR_RENDER', 'invalid WebGL frame size')
+    const bytes = await response.arrayBuffer()
+    if (bytes.byteLength !== rgbaBytes) throw error('ERR_RENDER', 'truncated WebGL frame')
+    frame.rgba = new Uint8ClampedArray(bytes)
+    return frame
   }
   /** Runtime-issued selector jobs share the transaction lane and close barrier.
    * The native session's monotonic query sequence prevents duplicate samples

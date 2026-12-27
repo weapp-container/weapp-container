@@ -44,7 +44,7 @@ function target(job) {
   let canvas
   // The selector is constant. No id, component selector or DOM reference is
   // accepted from the guest in lieu of a scoped WXML declaration.
-  for (const node of job.frame.contentDocument.querySelectorAll('canvas[data-wc-tag="canvas"][canvas-id]:not([data-wc-canvas-type="2d"])')) {
+  for (const node of job.frame.contentDocument.querySelectorAll('canvas[data-wc-tag="canvas"][canvas-id]:not([data-wc-canvas-type])')) {
     if (node.getAttribute('canvas-id') !== canvasId || node.getAttribute('data-wc-canvas-scope') !== scopeId) continue
     check(!canvas, 'ambiguous canvasId')
     canvas = node

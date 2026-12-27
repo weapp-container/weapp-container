@@ -12,6 +12,9 @@ const __container_canvas_intrinsics = (function() {
       define(array, array.length, {__proto__:null, value:value, writable:true, enumerable:true, configurable:true});
     },
     finite: Number.isFinite,
+    floor: Math.floor,
+    min: Math.min,
+    round: Math.round,
     fround: Math.fround
   };
 })();
@@ -620,10 +623,15 @@ function __container_canvas_context_for(canvas, kind, attributes, context2d, web
   if (normalized !== "2d" && normalized !== "webgl" && normalized !== "webgl2") return null;
   const existing = current();
   if (existing && existing !== normalized) return null;
-  const created = normalized === "webgl2" ? webgl2(attributes) : normalized === "webgl" ? webgl() : context2d();
-  if (!created) return null;
-  if (!existing) setKind(normalized);
-  return created;
+  // Attribute getters can reenter getContext while a native surface opens.
+  if (!existing) setKind("creating");
+  let created;
+  try {
+    created = normalized === "webgl2" ? webgl2(attributes) : normalized === "webgl" ? webgl(attributes) : context2d();
+    return created || null;
+  } finally {
+    if (!existing) setKind(created ? normalized : null);
+  }
 }
 function __container_create_offscreen_canvas(options) {
   const name = "wx.createOffscreenCanvas";
@@ -672,7 +680,7 @@ function __container_create_offscreen_canvas(options) {
         const value = context2d();
         if (!value.canvas) value.canvas = canvas;
         return value;
-      }, function() { return webgl || (webgl = __container_create_webgl_context(canvas)); }, function(attribs) {
+      }, function(attribs) { return webgl || (webgl = __container_create_webgl_context(canvas, null, false, attribs)); }, function(attribs) {
         return webgl || (webgl = __container_create_webgl2_context(canvas, attribs));
       }, function() { return contextKind; }, function(next) { contextKind = next; });
     },
@@ -683,6 +691,45 @@ function __container_create_offscreen_canvas(options) {
     }
   };
   return canvas;
+}
+// GL readback starts at the lower left. Flip once during replay, not in
+// readPixels, and split the surface into at most 4 MiB per decoded bitmap.
+function __container_gl_frame(canvasId, width, height, buffer, premultiplied, nativeEncode) {
+  if (width < 1 || width > 2048 || height < 1 || height > 2048 || buffer.byteLength !== width * height * 4) {
+    throw new RangeError("invalid WebGL bitmap dimensions");
+  }
+  const kind = canvasId === "game" ? "frameBitmap" : "bitmap";
+  const commands = [
+    { op: "setTransform", args: [1, 0, 0, -1, 0, height] },
+    { op: "setImageSmoothing", args: [false] }
+  ];
+  const bitmaps = [];
+  const {floor, min, round, append} = __container_canvas_intrinsics;
+  const rows = floor(1024 * 1024 / width);
+  for (let y = 0; y < height; y += rows) {
+    const count = min(rows, height - y);
+    const id = bitmaps.length + 1;
+    const offset = y * width * 4, length = count * width * 4;
+    append(commands, { op: "drawImage", args: [kind, id, 0, 0, width, count, 0, y, width, count] });
+    if (nativeEncode) {
+      const rgba = nativeEncode(buffer, premultiplied, offset, length);
+      append(bitmaps, { id, width, height: count, rgba });
+      continue;
+    }
+    let bytes = buffer.subarray(offset, offset + length);
+    // Replay expects straight RGBA. Copy only strips requiring conversion.
+    if (premultiplied) {
+      let copied = false;
+      for (let i = 0; i < length; i += 4) {
+        const a = bytes[i + 3];
+        if (!a || a === 255) continue;
+        if (!copied) { bytes = bytes.slice(); copied = true; }
+        for (let j = i; j < i + 3; j++) bytes[j] = min(255, round(bytes[j] * 255 / a));
+      }
+    }
+    append(bitmaps, { id, width, height: count, rgba: encodeBase64(bytes) });
+  }
+  return { canvasId, width, height, reserve: false, commands, bitmaps };
 }
 function __container_create_game_canvas(width, height) {
   const name = "wx.createCanvas";
@@ -703,6 +750,10 @@ function __container_create_game_canvas(width, height) {
     height: dimension(height, 150)
   };
   const canvasId = "game";
+  const presentation = {
+    __proto__: null, id: canvasId, context: canvasId, layer: false, size,
+    submit(frame) { return __container_api_call("wx.canvas.draw", frame); }
+  };
   let context = null;
   let contextKind = null;
   let webgl = null;
@@ -716,13 +767,21 @@ function __container_create_game_canvas(width, height) {
   // it an instance-owned mutable layer instead of Object.prototype.
   const canvasPrototype = Object.create(Object.prototype);
   const canvas = Object.create(canvasPrototype);
-  Object.defineProperty(canvas, "__containerCanvasId", { value: canvasId });
-  Object.defineProperties(canvas, {
+  __container_canvas_intrinsics.define(canvas, "__containerCanvasId", { value: canvasId });
+  __container_canvas_intrinsics.defineProperties(canvas, {
+    __containerFlushGameFrame: {
+      value: function(force) {
+        // Do not claim 2D before a game's first animation callback chooses GL.
+        if (context) context.__containerFlushGameFrame(force);
+        else if (webgl) presentation.flush(force);
+      }
+    },
     width: {
       get: function() { return size.width; },
       set: function(value) {
         const width = resizeDimension(value, "width");
         if (context) context.__containerResizeGameCanvas();
+        else if (webgl) webgl.__containerResizeGameCanvas();
         size.width = width;
       }
     },
@@ -731,6 +790,7 @@ function __container_create_game_canvas(width, height) {
       set: function(value) {
         const height = resizeDimension(value, "height");
         if (context) context.__containerResizeGameCanvas();
+        else if (webgl) webgl.__containerResizeGameCanvas();
         size.height = height;
       }
     },
@@ -743,8 +803,10 @@ function __container_create_game_canvas(width, height) {
           const value = context2d();
           if (!value.canvas) value.canvas = canvas;
           return value;
-        }, function() { return webgl || (webgl = __container_create_webgl_context(canvas)); }, function(attribs) {
-          return webgl || (webgl = __container_create_webgl2_context(canvas, attribs));
+        }, function(attribs) {
+          return webgl || (webgl = __container_create_webgl_context(canvas, presentation, false, attribs));
+        }, function(attribs) {
+          return webgl || (webgl = __container_create_webgl2_context(canvas, attribs, presentation));
         }, function() { return contextKind; }, function(next) { contextKind = next; });
       },
       enumerable: true

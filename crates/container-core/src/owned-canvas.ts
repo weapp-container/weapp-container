@@ -16,8 +16,7 @@ const __container_owned_canvases = (function() {
   const queued = setPrototype([], null);
   const dirty = setPrototype([], null);
   const nodes = new WeakMap();
-  const scheduleFrame = __container_schedule, cancelFrame = __container_cancel_timer;
-  const frameTime = Date.now;
+  const scheduleFrame = __container_schedule_frame, cancelFrame = __container_cancel_frame;
   const frames = __host_create(null);
   let frameCount = 0;
   const nodeCacheLimit = 256;
@@ -116,7 +115,12 @@ const __container_owned_canvases = (function() {
     if (stored && stored.generation === details.generation) return stored.canvas;
     const canvasId = '__page_canvas_' + details.generation;
     const size = {width:details.width,height:details.height};
-    let ctx;
+    const declared = __receiver_value(details, 'kind') || '2d';
+    let ctx, selected;
+    function schedule(flush) {
+      if (dirty.length >= MAX_PENDING) throw fail('dirty Canvas budget exceeded','ERR_RESOURCE_LIMIT');
+      push(dirty,{owner:captured,flush:flush});
+    }
     function resize(axis,value) {
       const number = Number(value);
       if (!Number.isInteger(number) || number < 0 || number > 16384) throw new RangeError('invalid Canvas ' + axis);
@@ -132,15 +136,15 @@ const __container_owned_canvases = (function() {
         if (typeof callback !== 'function') throw new TypeError('requestAnimationFrame requires a function');
         if (retired || !live(captured)) return 0;
         if (frameCount >= MAX_PENDING) throw fail('Canvas callback budget exceeded','ERR_RESOURCE_LIMIT');
-        const id = scheduleFrame(function() {
+        const id = scheduleFrame(function(timestamp) {
           delete frames[id];
           frameCount--;
           if (!retired && live(captured)) {
             __container_turn_scheduler.withOwner(captured.receiver, function() {
-              apply(callback, undefined, [frameTime()]);
+              apply(callback, undefined, [timestamp]);
             });
           }
-        }, 16, false);
+        });
         put(frames, id, canvas);
         frameCount++;
         return id;
@@ -151,16 +155,24 @@ const __container_owned_canvases = (function() {
         frameCount--;
         cancelFrame(id);
       },
-      getContext:function(kind) {
-        if (kind !== '2d' || !live(captured)) return null;
-        if (!ctx) {
-          const registration = context(canvasId,receiver,details.generation);
-          ctx = __container_canvas_context_impl(canvasId,size,registration,function(flush) {
-            if (dirty.length >= MAX_PENDING) throw fail('dirty Canvas budget exceeded','ERR_RESOURCE_LIMIT');
-            push(dirty,{owner:captured,flush:flush});
-          });
+      getContext:function(kind, attributes) {
+        if (!live(captured)) return null;
+        if (kind === 'experimental-webgl') kind = 'webgl';
+        if (kind !== declared && !(declared === 'webgl' && kind === 'webgl2')) return null;
+        if (ctx) return selected === kind ? ctx : null;
+        if (kind !== '2d' && attributes?.failIfMajorPerformanceCaveat) return null;
+        const registration = context(canvasId,receiver,details.generation);
+        if (kind === '2d') {
+          ctx = __container_canvas_context_impl(canvasId,size,registration,schedule);
           __host_define(ctx,'canvas',{__proto__:null,value:canvas,enumerable:true});
+        } else {
+          // The bitmap belongs to this exact page node, not a global game surface.
+          const presentation = {id:canvasId,context:registration.id,layer:false,size,schedule,
+            submit(frame) {draw(registration,frame);}};
+          ctx = kind === 'webgl2' ? __container_create_webgl2_context(canvas,attributes,presentation)
+            : __container_create_webgl_context(canvas,presentation,false,attributes);
         }
+        selected = kind;
         return ctx;
       },
     };
@@ -196,7 +208,7 @@ const __container_owned_canvases = (function() {
     // Both constructors are intrinsic: the own undefined constructor also
     // excludes mutable Promise species from the retained then operation.
     then(promise,undefined,function(){});
-    put(pending,ticket,{__proto__:null,resolve:resolve,reject:reject,callback:callback,owner:context.owner,settle:settle});count += 1;
+    put(pending,ticket,{__proto__:null,resolve:resolve,reject:reject,callback:callback,owner:context.owner,node:context.generation!==undefined,settle:settle});count += 1;
     commitAppend(prepared);
     return promise;
   }
@@ -242,7 +254,7 @@ const __container_owned_canvases = (function() {
     if(error!=null) {
       const failure=parse(__receiver_snapshot_json(error));
       record.reject(failure);
-      if(record.settle && alive && failure.code!=='ERR_CANCELLED') __container_report_error(failure);
+      if(record.node && alive && failure.code!=='ERR_CANCELLED') __container_report_error(failure);
     }
     else if(!alive)record.reject(fail('owned canvas receiver was retired before delivery'));
     else {

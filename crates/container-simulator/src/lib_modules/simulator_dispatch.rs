@@ -9,8 +9,22 @@ impl Simulator {
         if !self.started
             || self.host.lifecycle_state().ok() == Some(container_core::LifecycleState::Destroyed)
         {
+            #[cfg(target_os = "macos")]
+            if let Some(clock) = self.display_clock.as_mut() {
+                clock.stop();
+            }
             return Ok(BridgeBatch::new(Vec::new()));
         }
+        #[cfg(target_os = "macos")]
+        let mut batch = match self.display_clock.as_mut() {
+            Some(clock) => clock.poll(
+                self.host.session_mut().ok_or(HostSessionError::NotLoaded)?,
+                now_ns,
+                allow_render,
+            ),
+            None => self.host.poll_timers(now_ns)?,
+        };
+        #[cfg(not(target_os = "macos"))]
         let mut batch = self.host.poll_timers(now_ns)?;
         if self.config.dev_network {
             self.service_dev_network(now_ns, &mut batch)?;
