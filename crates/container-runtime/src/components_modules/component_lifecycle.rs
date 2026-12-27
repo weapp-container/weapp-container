@@ -252,6 +252,7 @@ impl Session {
         let Some(source) = templates.get(&template) else {
             return Ok(());
         };
+        self.prepare_render_view_program(&Arc::clone(&self.render_blobs))?;
         let evaluated = self.evaluate_page_template(page, &template, source, &data, &templates)?;
         self.managed_component_tree(page, &evaluated, &template, &templates)?;
         Ok(())
@@ -420,5 +421,4 @@ impl Session {
             self.view.invalidate_template();
         }
     }
-
 }

@@ -84,6 +84,20 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
       // A renderer-only config also freezes the source tree for the packer.
       // Its WXML copies must not feed back into the compiler's external watch.
       await writeFile(join(project, 'container.config.json'), '{"renderer":{"default":"webview"}}\n')
+      // A page push discovers components before its first regular render.
+      // After an in-place template update it must use the new View program.
+      const app = JSON.parse(original.appJson)
+      app.pages.push('pages/detail/index')
+      original.appJson = JSON.stringify(app)
+      await writeFile(appJson, original.appJson)
+      const detail = join(project, 'pages/detail/index')
+      await mkdir(dirname(detail))
+      await cp(`${home}.json`, `${detail}.json`)
+      await writeFile(`${detail}.js`, `Page({ data: { title: 'Detail', config: { step: 1, label: 'Counter' } }, back() { wx.navigateBack() } })`)
+      await writeFile(`${detail}.wxml`, '<view id="back" bindtap="back">{{title}}</view><managed-counter config="{{config}}"/>')
+      original.wxml += '\n<view id="open-detail" bindtap="openDetail">Open detail</view>\n'
+      await writeFile(wxml, original.wxml)
+      original.script = original.script.replace('Page({', `Page({ openDetail() { wx.navigateTo({url: '/pages/detail/index'}) },`)
       original.script = original.script.replace('onLoad(query) {', `onLoad(query) {
     const supported = wx.canIUse('createSelectorQuery')
     wx.createSelectorQuery().select('#dom-webp').boundingClientRect().exec(([rect]) => {
@@ -238,6 +252,23 @@ export async function runDomDevSmoke(options, { chromium, signal, startSimulator
     assert.equal(await dom(page).locator(countSelector).textContent(), modern ? 'Update: 1' : expected)
     assert.equal(await dom(page).locator('#dom-hot').textContent(), 'DOM hot update')
     report.checks.wxmlReload = { kind: modern ? 'restart' : 'in-place', revision: templated.state.revision, previous: styled.state.sessionId, sessionId: templated.state.sessionId }
+    if (!modern) {
+      await dom(page).locator('#open-detail').click()
+      await waitFor(async () => {
+        const state = await simulator.json('/api/state')
+        assert.deepEqual(state.diagnostics, [])
+        return state.route === 'pages/detail/index' && state.viewInputEnabled && state.viewPresented?.key.pageId !== templated.state.viewPresented.key.pageId
+      }, 'component page presentation after WXML reload')
+      assert.equal(await dom(page).locator('#back').textContent(), 'Detail')
+      const detail = await waitPresented()
+      assert.equal(detail.state.sessionId, initial.state.sessionId)
+      assert.deepEqual(detail.state.diagnostics, [])
+      await dom(page).locator('#back').click()
+      await waitFor(async () => (await simulator.json('/api/state')).route === 'pages/home/index', 'return after WXML reload')
+      assert.equal(await dom(page).locator(countSelector).textContent(), expected)
+      assert.equal(await dom(page).locator('#dom-hot').textContent(), 'DOM hot update')
+      report.checks.navigationAfterReload = { sessionId: detail.state.sessionId, count: expected }
+    }
     const beforeBroken = (await waitPresented()).state
     await writeFile(appJson, '{ invalid DOM development test JSON')
     await waitFor(async () => (await simulator.json('/api/state')).diagnostics?.some(value => value.code === 'BUILD_FAILED'), 'build failure')
