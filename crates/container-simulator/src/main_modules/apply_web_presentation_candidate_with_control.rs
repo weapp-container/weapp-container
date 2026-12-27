@@ -609,7 +609,7 @@ fn publish_simulator_report_with_runtime(
         }
         synchronize_browser_retained_state(handle, simulator);
     }
-    handle.set_state_json(state.clone());
+    handle.set_state_json(state);
     handle.publish("state", handle.state());
     if let Some(simulator) = simulator {
         if simulator.current_renderer_profile() == RendererProfile::WebView {

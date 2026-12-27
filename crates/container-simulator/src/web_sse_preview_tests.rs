@@ -12,6 +12,33 @@ pub(in crate::web) fn setup() -> (WebSurface, WebSurfaceHandle) {
     (surface, handle)
 }
 
+#[test]
+fn webview_trace_deltas_do_not_hide_new_pages_or_lose_their_base() {
+    let mut shared = Shared::default();
+    let mut state = json!({"webRenderer":"webview","sessionId":"test","revision":1,
+        "viewPresented":{"key":{"pageId":"1"},"document":"retained view"},
+        "traceCount":1,"traceSummary":{"complete":true},"viewInputEnabled":true});
+    shared.publish("state".into(), state.clone());
+    state["traceCount"] = json!(2);
+    shared.publish("state".into(), state.clone());
+    let event = shared.events.back().unwrap();
+    assert_eq!(event.kind, "trace");
+    let text = std::str::from_utf8(&event.wire).unwrap();
+    assert!(text.contains("\"traceCount\":2"));
+    assert!(!text.contains("retained view"));
+    state["viewInputEnabled"] = json!(false);
+    shared.publish("state".into(), state.clone());
+    assert_eq!(shared.events.back().unwrap().kind, "state");
+    state["viewPresented"]["key"]["pageId"] = json!("2");
+    shared.publish("state".into(), state.clone());
+    assert_eq!(shared.events.back().unwrap().kind, "state");
+    for _ in 0..MAX_EVENTS {
+        shared.publish("bridge".into(), json!({}));
+    }
+    shared.publish("state".into(), state);
+    assert_eq!(shared.events.back().unwrap().kind, "state");
+}
+
 fn pump_until(surface: &mut WebSurface, mut condition: impl FnMut(&WebSurface) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(3);
     while !condition(surface) {

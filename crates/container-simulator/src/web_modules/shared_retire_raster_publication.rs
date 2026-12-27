@@ -345,7 +345,31 @@ impl Shared {
                 .into_bytes()
                 .into()
         };
+        // A canvas timer can advance only trace counters. Avoid resending the
+        // accepted document in that case; changed authority, input, data or
+        // diagnostics always publish a complete state.
+        let webview = kind == "state"
+            && payload["webRenderer"] == "webview"
+            && payload["viewPresented"]["key"].is_object()
+            && payload["traceSummary"].is_object()
+            && payload["traceCount"].is_u64();
+        if webview {
+            if let Some((base, previous)) = &self.webview_state {
+                if self.events.front().is_some_and(|first| first.id <= *base)
+                    && same_except_trace(previous, &payload)
+                {
+                    kind = "trace".into();
+                    payload = json!({
+                        "sessionId": payload["sessionId"], "revision": payload["revision"],
+                        "traceCount": payload["traceCount"], "traceSummary": payload["traceSummary"],
+                    });
+                }
+            }
+        }
         let mut wire = encode(&kind, &payload);
+        if kind == "state" {
+            self.webview_state = None;
+        }
         if wire.len() > MAX_EVENT_BYTES {
             payload = json!({
                 "code": "ERR_DEV_EVENT_TOO_LARGE",
@@ -354,6 +378,8 @@ impl Shared {
             });
             kind = "error".into();
             wire = encode(&kind, &payload);
+        } else if webview && kind == "state" {
+            self.webview_state = Some((id, payload));
         }
         self.event_bytes += wire.len();
         self.events.push_back(WebEvent {
@@ -373,6 +399,16 @@ impl Shared {
         }
         id
     }
+}
+
+fn same_except_trace(previous: &Value, current: &Value) -> bool {
+    let (Some(a), Some(b)) = (previous.as_object(), current.as_object()) else {
+        return false;
+    };
+    a.len() == b.len()
+        && b.iter().all(|(key, value)| {
+            matches!(key.as_str(), "traceCount" | "traceSummary") || a.get(key) == Some(value)
+        })
 }
 
 fn snapshot_notification(snapshot: &Value) -> Value {
