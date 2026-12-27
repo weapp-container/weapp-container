@@ -2,6 +2,8 @@ const __container_canvas_intrinsics = (function() {
   const define = Object.defineProperty;
   return {
     define: define,
+    detach: Object.setPrototypeOf,
+    string: String,
     defineProperties: Object.defineProperties,
     isArray: Array.isArray,
     descriptor: Object.getOwnPropertyDescriptor,
@@ -26,6 +28,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
   }
   const state = {
     canvasId: String(canvasId || ""), commands: [], commandBytes: 0, admitting: false, recording: false,
+    commandItems: 0,
     bitmapReset: false, bitmapSubmitted: false,
     nodeQueued: false, nodePending: false, nodeReset: 0,
     drawing: defaults(), stack: [], bitmaps: {__proto__:null}
@@ -65,7 +68,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     if (op === "fillText" || op === "strokeText") {
       // CanvasRenderingContext2D converts the text argument with String().
       // Game adapters commonly pass numeric scores directly.
-      args[0] = String(value);
+      args[0] = __container_canvas_intrinsics.string(value);
     } else if (op === "setTransform" || op === "transform") {
       if (args.length < 6) invalid("canvas transform requires six scalars");
       for (let index = 0; index < 6; index += 1) scalar(args[index]);
@@ -175,6 +178,16 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     if (!match) invalid("canvas font requires a px size");
     return Number(match[1]);
   }
+  // The recorder owns all arrays returned by snapshot(). Strip prototypes
+  // before native JSON encoding so no inherited toJSON hook can run.
+  function detachAndCount(array) {
+    __container_canvas_intrinsics.detach(array, null);
+    let items = array.length;
+    for (let i = 0; i < array.length; i++) {
+      if (__container_canvas_intrinsics.isArray(array[i])) items += detachAndCount(array[i]);
+    }
+    return items;
+  }
   function command(op, args) {
     if (state.recording) invalid("cannot mutate a canvas while copying command arguments");
     if (state.commands.length >= 16384) invalid("canvas command budget exceeded", "ERR_RESOURCE_LIMIT");
@@ -187,7 +200,11 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     values.bytes += (values.values.length - originalLength) * 8;
     if (values.bytes + state.commandBytes > 4194304) invalid("canvas pending byte budget exceeded", "ERR_RESOURCE_LIMIT");
     schedule();
-    const entry = { op: op, args: values.values };
+    const entry = { __proto__:null, op: op, args: values.values };
+    if (owner) {
+      if (typeof op !== "string") invalid("invalid canvas operation");
+      state.commandItems += 3 + detachAndCount(entry.args); // record, op, args and values
+    }
     __container_canvas_intrinsics.append(state.commands, entry);
     state.commandBytes += values.bytes;
     applyState(entry);
@@ -498,8 +515,12 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     state.admitting = true;
     try {
       const count = state.commands.length, bytes = state.commandBytes;
-      const commands = [];
-      for (let index = 0; index < count; index += 1) __container_canvas_intrinsics.append(commands, state.commands[index]);
+      const commands = owner ? __container_canvas_intrinsics.detach([], null) : [];
+      for (let index = 0; index < count; index += 1) {
+        if (owner) commands[index] = state.commands[index];
+        else __container_canvas_intrinsics.append(commands, state.commands[index]);
+      }
+      const packed = owner && { __proto__:null, array: commands, children: state.commandItems };
       const options = { canvasId: state.canvasId, reserve: !!reserve && !state.bitmapReset, commands: commands };
       const bitmaps = [];
       const seen = __host_create(null);
@@ -522,7 +543,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
         state.nodePending = false;
         if (accepted && state.nodeReset === reset) state.bitmapReset = false;
         if (state.commands.length || state.nodeReset !== reset) schedule();
-      } : undefined) : __container_api_call("wx.canvas.draw", options);
+      } : undefined, packed) : __container_api_call("wx.canvas.draw", options);
       if (scheduleNode) state.nodePending = true;
       else state.bitmapReset = false;
       state.bitmapSubmitted = true;
@@ -533,6 +554,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
       for (let index = count; index < state.commands.length; index += 1) __container_canvas_intrinsics.append(retained, state.commands[index]);
       state.commands = retained;
       state.commandBytes -= bytes;
+      if (packed) state.commandItems -= packed.children;
       // Legacy draw keeps pixels with reserve, but every admitted draw starts
       // a fresh drawing context (including paths/transforms/save stack). New
       // work enqueued reentrantly belongs to that next batch. Replay its owned
@@ -573,6 +595,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
       schedule();
       state.commands = [];
       state.commandBytes = 0;
+      state.commandItems = 0;
       state.drawing = defaults();
       state.stack = [];
       state.bitmapReset = true;

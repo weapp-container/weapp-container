@@ -335,7 +335,7 @@ function __receiver_component_finish(mutation, dirty) {
 // Encode only own data, without inherited toJSON, getters or mutable
 // serialization functions. The bounded result is a proof of the actual
 // snapshot returned by the facade, independent of its public JSON transport.
-function __receiver_snapshot_json(source, budget, measurement) {
+function __receiver_snapshot_json(source, budget, measurement, initialDepth = 0, packed) {
   let count = 0;
   function encode(value, depth) {
     if (++count > (budget || 100000) || depth > 64) throw "component snapshot proof budget exceeded";
@@ -345,6 +345,13 @@ function __receiver_snapshot_json(source, budget, measurement) {
     if (kind === "number") return value === value && value !== 1/0 && value !== -1/0 ? __receiver_json(value) : "null";
     if (kind === "undefined" || kind === "function" || kind === "symbol") return undefined;
     if (kind !== "object") throw "component snapshot is not JSON";
+    // Only a recorder-owned, already bounded array can supply a packed
+    // subtree. All caller-supplied objects still go through own descriptors.
+    if (packed && value === packed.array) {
+      count += packed.children;
+      if (count > budget) throw "component snapshot proof budget exceeded";
+      return __receiver_json(value);
+    }
     let text = "";
     if (__host_is_array(value)) {
       const length = __receiver_value(value, "length");
@@ -368,7 +375,7 @@ function __receiver_snapshot_json(source, budget, measurement) {
     }
     return "{" + text + "}";
   }
-  const encoded = encode(source, 0);
+  const encoded = encode(source, initialDepth);
   // Internal callers can charge the exact same successful traversal that
   // defines the capture limit. Measurement never inspects guest properties.
   if (measurement) __host_define(measurement, "items", {__proto__:null,value:count});

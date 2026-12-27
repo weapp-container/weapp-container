@@ -25,7 +25,8 @@ const __container_owned_canvases = (function() {
   let session = false, retired = false, sequence = 0n, contextSequence = 0n;
   let bytes = 0, items = 0, count = 0;
   const MAX_PENDING = 256, MAX_BYTES = 16 * 1024 * 1024, MAX_ITEMS = 1000000;
-  const envelopeMeasurements = setPrototype([], null);
+  const prefix = '{"requests":[';
+  const suffix = ']}';
   function put(object, key, value) {
     __host_define(object, key, {__proto__:null,value:value,writable:true,enumerable:true,configurable:true});
   }
@@ -52,48 +53,20 @@ const __container_owned_canvases = (function() {
     if (record.identity.scopeId !== null) put(scopes, record.identity.scopeId, record.identity.token);
     return {pageToken:record.page.token,scopes:scopes};
   }
-  function wireEnvelope(requests) {
-    return {__proto__:null,requests:requests};
-  }
-  function measure(source) {
-    const measurement = __host_create(null);
-    const encoded = __receiver_snapshot_json(source, MAX_ITEMS, measurement);
-    return {__proto__:null,items:measurement.items,bytes:encoded.length * 2};
-  }
-  const nullMeasurement = measure(null);
-  function envelopeMeasurement(length) {
-    let measurement = __receiver_value(envelopeMeasurements, __host_string(length));
-    if (measurement) return measurement;
-    const placeholders = setPrototype([], null);
-    for (let i=0;i<length;i++) push(placeholders,null);
-    const encoded = measure(wireEnvelope(placeholders));
-    // Replace measured null values with measured requests. This derives all
-    // wrapper/array/delimiter costs from the actual capture serializer, rather
-    // than duplicating its traversal or hard-coding envelope constants.
-    measurement = {__proto__:null,
-      items:encoded.items - length * nullMeasurement.items,
-      bytes:encoded.bytes - length * nullMeasurement.bytes};
-    put(envelopeMeasurements,__host_string(length),measurement);
-    return measurement;
-  }
-  function prepareAppend(request) {
+  function prepareAppend(request, packed) {
     if (count >= MAX_PENDING || queued.length >= MAX_PENDING) throw fail('owned canvas pending request budget exceeded','ERR_RESOURCE_LIMIT');
     if (sequence >= 18446744073709551615n) throw fail('owned canvas request identity exhausted','ERR_RESOURCE_LIMIT');
     setPrototype(request, null);
     put(request, 'sequence', __host_string(sequence + 1n));
-    const singleton = setPrototype([], null);
-    push(singleton,request);
-    let encoded;
-    // A singleton uses the real capture nesting, including the depth limit.
-    try { encoded = measure(wireEnvelope(singleton)); }
-    catch (_) { throw fail('owned canvas request snapshot budget exceeded','ERR_RESOURCE_LIMIT'); }
-    const singleEnvelope = envelopeMeasurement(1);
-    const charge = {__proto__:null,request:request,
-      items:encoded.items - singleEnvelope.items,
-      bytes:encoded.bytes - singleEnvelope.bytes};
-    const envelope = envelopeMeasurement(queued.length + 1);
-    if (items + charge.items + envelope.items > MAX_ITEMS) throw fail('owned canvas pending item budget exceeded','ERR_RESOURCE_LIMIT');
-    if (bytes + charge.bytes + envelope.bytes > MAX_BYTES) throw fail('owned canvas pending byte budget exceeded','ERR_RESOURCE_LIMIT');
+    // Keep the exact admitted wire fragment. Retries and partial ACKs must not
+    // walk the commands again or consult any mutable guest serialization hooks.
+    const charge = {__proto__:null,sequence:sequence + 1n};
+    try { charge.json = __receiver_snapshot_json(request, MAX_ITEMS, charge, 2, packed); }
+    catch { throw fail('owned canvas request snapshot budget exceeded','ERR_RESOURCE_LIMIT'); }
+    charge.bytes = charge.json.length * 2;
+    // Count the enclosing object and array, plus one comma per previous entry.
+    if (items + charge.items + 2 > MAX_ITEMS) throw fail('owned canvas pending item budget exceeded','ERR_RESOURCE_LIMIT');
+    if (bytes + charge.bytes + (prefix.length + suffix.length + queued.length) * 2 > MAX_BYTES) throw fail('owned canvas pending byte budget exceeded','ERR_RESOURCE_LIMIT');
     return charge;
   }
   function commitAppend(entry) {
@@ -201,7 +174,7 @@ const __container_owned_canvases = (function() {
     put(cache.values,key,{generation:details.generation,canvas:canvas});
     return canvas;
   }
-  function draw(context, options, callback, settle) {
+  function draw(context, options, callback, settle, packed) {
     if (retired || context.failure || !live(context.owner)) throw context.failure || fail('owned canvas receiver was retired');
     const ticket = 'canvas:' + __host_string(sequence + 1n);
     // All commands/options were already snapshotted by the common facade.
@@ -215,7 +188,7 @@ const __container_owned_canvases = (function() {
       if (options.bitmaps) put(request.options,'bitmaps',options.bitmaps);
     }
     if (count >= MAX_PENDING) throw fail('owned canvas callback budget exceeded','ERR_RESOURCE_LIMIT');
-    const prepared = prepareAppend(request);
+    const prepared = prepareAppend(request, packed);
     let resolve, reject;
     const promise = new PromiseCtor(function(yes,no){resolve=yes;reject=no;});
     __host_define(promise,'constructor',{__proto__:null,value:undefined});
@@ -229,9 +202,13 @@ const __container_owned_canvases = (function() {
   }
   function capture(request) {
     const cursor = integer(__receiver_value(request,'after'));
-    while (queued.length && integer(queued[0].request.sequence) <= cursor) {
-      bytes -= queued[0].bytes;items -= queued[0].items;splice(queued,0,1);
+    let acknowledged = 0;
+    while (acknowledged < queued.length && queued[acknowledged].sequence <= cursor) {
+      const entry = queued[acknowledged++];
+      bytes -= entry.bytes;
+      items -= entry.items;
     }
+    if (acknowledged) splice(queued,0,acknowledged);
     // This capture runs after the engine has drained the turn's promise jobs.
     // Only retained recorder closures run here, never application callbacks.
     const ready = splice(dirty,0,dirty.length);
@@ -247,9 +224,9 @@ const __container_owned_canvases = (function() {
       }
     }
     if (defer) return '{"requests":[],"defer":true}';
-    const requests = setPrototype([],null);
-    for (let i=0;i<queued.length;i++) push(requests,queued[i].request);
-    return __receiver_snapshot_json(wireEnvelope(requests),MAX_ITEMS);
+    let result = prefix;
+    for (let i=0;i<queued.length;i++) result += (i ? ',' : '') + queued[i].json;
+    return result + suffix;
   }
 
   function deliver(payload) {

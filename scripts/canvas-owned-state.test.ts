@@ -123,6 +123,23 @@ for(const engine of ['quickjs','v8']) {
     assert.deepEqual(r.capture(batch.at(-1).sequence),[]);r.run('ctx.draw()');
     assert.deepEqual(r.capture()[0].options.commands,[{op:'fillRect',args:[0,0,1,1]}]);
   });
+  test(`${engine}: nested command data stays immutable across captures without calling inherited serializers`,()=>{
+    const r=fixture(engine);
+    r.run(`const ctx=wx.createCanvasContext('shared',first);
+      const dash=[2,3];
+      globalThis.hooks=0;
+      Object.defineProperty(Array.prototype,'toJSON',{get(){hooks++;throw Error('guest hook')}});
+      ctx.setLineDash(dash,1);
+      ctx.fillText('a"b\\n中',2,3);
+      dash[0]=99; ctx.draw();`);
+    const [registration,draw]=r.capture();
+    assert.deepEqual(draw.options.commands,[
+      {op:'setLineDash',args:[[2,3],1]}, {op:'fillText',args:['a"b\n中',2,3]},
+    ]);
+    assert.deepEqual(r.capture(registration.sequence),[draw]);
+    assert.deepEqual(r.capture(draw.sequence),[]);
+    assert.equal(r.run('hooks'),0);
+  });
   test(`${engine}: prototype and serializer poisoning never exposes private Canvas records`,()=>{
     const r=fixture(engine);r.run(`globalThis.hooks=0;const define=Object.defineProperty;const poison=function(){hooks++;throw Error('guest hook')};
       for(const key of ['sequence','bytes','failure','toJSON'])define(Object.prototype,key,{get:poison,set:poison,configurable:true});
