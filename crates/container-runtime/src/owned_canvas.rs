@@ -4,6 +4,8 @@ use super::*;
 use container_render_skia::CanvasOwnerKey;
 
 mod browser;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+pub(crate) mod metal;
 
 const MAX_CONTEXTS: usize = 256;
 const MAX_PENDING: usize = 256;
@@ -27,6 +29,8 @@ struct Context {
     owner: browser_query::QueryOwner,
     receivers: Value,
     binding: Option<CanvasOwnerKey>,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    metal_bitmap: bool,
 }
 
 #[derive(Clone)]
@@ -803,6 +807,8 @@ impl Session {
                         owner: request.owner,
                         receivers: request.receivers,
                         binding: None,
+                        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                        metal_bitmap: false,
                     },
                 );
                 if self.bind_canvas_context(context_id).is_err() {

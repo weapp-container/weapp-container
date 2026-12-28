@@ -6,6 +6,8 @@ fn run_web_dev(
     mut presentation: PresentationSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let handle = surface.handle();
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    let mut metal = metal_window::Window::open(&surface.url())?;
     handle.set_presentation(serde_json::to_value(&presentation)?);
     let mut cadence = FrameCadence::new(presentation.fps);
     let mut shutdown_reason = "error";
@@ -31,6 +33,13 @@ fn run_web_dev(
             let redraw = cadence.due(std::time::Instant::now(), presentation.fps);
             if let Some(event) = supervisor.pump_runtime_with_render(now_ns(), redraw)? {
                 publish_dev_event(&handle, &mut supervisor, event);
+            }
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            if let Some(window) = metal.as_mut() {
+                if !window.pump(supervisor.simulator_mut(), &handle, &presentation, redraw)? {
+                    shutdown_reason = "window-closed";
+                    break;
+                }
             }
             publish_changed_supervisor_interaction(&handle, &supervisor, &mut published_interaction);
             if let Some(event) = supervisor.poll()? {
@@ -103,6 +112,8 @@ fn run_game_web(
     handle.publish("ready", json!({"revision": 0, "report": report}));
     let url = surface.url();
     eprintln!("weapp-simulator: game Web surface {url}");
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    let mut metal = metal_window::Window::open(&url)?;
     if open {
         open_browser(&url);
     }
@@ -184,6 +195,13 @@ fn run_game_web(
             );
             if redraw {
                 publish_game_frame(&handle, &simulator, &presentation);
+            }
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            if let Some(window) = metal.as_mut() {
+                if !window.pump(Some(&mut simulator), &handle, &presentation, redraw)? {
+                    shutdown_reason = "window-closed";
+                    break;
+                }
             }
             if simulator.host().lifecycle_state().ok()
                 == Some(container_core::LifecycleState::Destroyed)

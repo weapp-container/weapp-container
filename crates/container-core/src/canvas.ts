@@ -619,7 +619,7 @@ function __container_canvas_context_for(canvas, kind, attributes, context2d, web
   let normalized = requested;
   if (requested === "webgl" || requested === "experimental-webgl") normalized = "webgl";
   else if (requested === "webgl2" || requested === "experimental-webgl2") normalized = "webgl2";
-  // webgl2 is the software context in webgl2.ts. Any other kind stays null.
+  // All contexts share the first successful selection on this canvas.
   if (normalized !== "2d" && normalized !== "webgl" && normalized !== "webgl2") return null;
   const existing = current();
   if (existing && existing !== normalized) return null;

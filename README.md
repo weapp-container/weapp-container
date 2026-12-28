@@ -110,7 +110,9 @@ cargo run -p container-simulator --features quickjs-native -- \
 
 运行时提供 Canvas 2D 子集和 requestAnimationFrame。宿主通过平台无关的 `game.event` 提交规范化触摸、键盘、传感器、音频中断和内存告警事件。显示/隐藏沿用 `app.lifecycle`，viewport 更新会调整游戏 Canvas 并通知 `wx.onWindowResize`。事件载荷见 [game-event-v1.schema.json](schemas/game-event-v1.schema.json)。小游戏 API 仍按清单和宿主能力协商，官方 DevTools、GPU 与设备一致性尚未验证。
 
-macOS 模拟器默认启用 `native-webgl`：QuickJS 小游戏主画布与 WebView 页面的 `<canvas type="webgl">` 可通过 `getContext('webgl')` 使用原生 OpenGL。清屏、绘制与缓冲上传走二进制接口。页面仍需读回像素，并非零拷贝。可通过 `gl.getParameter(gl.RENDERER)` 确认实际后端；没有加速设备、使用 WebGL 2 或设置 `WEAPP_CONTAINER_WEBGL_GPU=0` 时使用软件实现。交互预览按显示刷新唤醒 `requestAnimationFrame`，无显示信号或虚拟时钟下使用计时器。可设置 `WEAPP_CONTAINER_WEBGL_TRACE=1` 和 `WEAPP_CONTAINER_DISPLAY_TRACE=1` 查看绘制与刷新记录。
+macOS 模拟器默认启用 `native-webgl`：QuickJS 小游戏主画布与 WebView 页面的 `<canvas type="webgl">` 可通过 `getContext('webgl')` 或 `getContext('webgl2')` 使用原生 OpenGL。WebGL 2 部分支持 VAO、实例化绘制、32 位索引、std140 和 GLSL ES 3.00 转换，不代表完整 WebGL 2 规范。清屏、绘制与缓冲上传走二进制接口。可通过 `gl.getParameter(gl.RENDERER)` 确认实际后端；没有加速设备、请求模板缓冲或设置 `WEAPP_CONTAINER_WEBGL_GPU=0` 时使用软件实现。交互预览按显示刷新唤醒 `requestAnimationFrame`，无显示信号或虚拟时钟下使用计时器。可设置 `WEAPP_CONTAINER_WEBGL_TRACE=1` 和 `WEAPP_CONTAINER_DISPLAY_TRACE=1` 查看绘制与刷新记录。
+
+macOS 上可用 `weapp-simulator dev --project <项目目录> --renderer webview --metal-window`，小游戏用 `weapp-simulator dev --pack <游戏包目录> --metal-window`。这个独立窗口让 WebKit 与模拟器在同一进程，WebGL 直接写入 Metal 可采样的 IOSurface；无需把每帧像素读回 CPU。窗口仍有 GPU 合成和同步开销。只允许本地回环地址，不能与 `--open`、`--software` 同用。画布被其他元素遮挡或 CSS 效果无法用原生层表达时回退到位图。独立浏览器和 Eta 内嵌网页不会接收原生纹理句柄，仍使用二进制帧。
 
 ## 开源小程序示例
 

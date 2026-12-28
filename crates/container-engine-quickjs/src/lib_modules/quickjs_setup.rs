@@ -224,6 +224,8 @@ impl QuickJsEngine {
         execution.retire_on_fault(move || buffer_retirement.retire());
         let route_rewrite = std::rc::Rc::new(container_core::RouteRewriteSlot::default());
         let route_callback = route_rewrite.clone();
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        let metal = metal_preview::Registry::current();
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         let performance_origin = std::time::Instant::now();
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -231,7 +233,7 @@ impl QuickJsEngine {
         context
             .with(|ctx| -> rquickjs::Result<()> {
                 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-                native_webgl::install(&ctx)?;
+                native_webgl::install(&ctx, metal.clone())?;
                 let log_callback = rquickjs::Function::new(ctx.clone(), move |text: rquickjs::function::Opt<String>| {
                     text.0.map_or_else(|| log_writer.is_active(), |text| log_writer.append_json(&text))
                 })?;
@@ -453,6 +455,8 @@ impl QuickJsEngine {
             },
         )));
         Ok(NativeQuickJs {
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            metal,
             #[cfg(feature = "testing")]
             testing,
             batch_call,

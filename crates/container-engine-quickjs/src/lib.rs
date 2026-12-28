@@ -22,6 +22,10 @@ mod execution;
     target_os = "macos"
 ))]
 mod native_webgl;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+mod metal_preview;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+pub use metal_preview::MetalPreview;
 mod view;
 use execution::ExecutionControl;
 #[cfg(all(feature = "quickjs-native", not(target_arch = "wasm32")))]
@@ -97,6 +101,8 @@ struct NativePromiseRejections {
 
 #[cfg(feature = "quickjs-native")]
 struct NativeQuickJs {
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    metal: Option<metal_preview::Registry>,
     #[cfg(feature = "testing")]
     testing: rquickjs::Persistent<rquickjs::Function<'static>>,
     batch_call: rquickjs::Persistent<rquickjs::Function<'static>>,

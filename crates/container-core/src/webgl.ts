@@ -1,5 +1,26 @@
-// WebGL 1 shares state and presentation across page and game canvases.
-// WebGL 2 uses the software rasterizer, as do contexts without a native host.
+// Capture the intrinsics before guest code runs. Handles never transfer
+// resource ownership across contexts, even across different backends.
+const __container_webgl_handles = (function() {
+  const MapCtor = WeakMap;
+  const get = Function.call.bind(MapCtor.prototype.get), set = Function.call.bind(MapCtor.prototype.set);
+  return function() {
+    const handles = new MapCtor(), records = new MapCtor();
+    function expose(record) {
+      if (!record) return null;
+      let handle = get(handles, record);
+      if (!handle) {
+        handle = {};
+        set(handles, record, handle);
+        set(records, handle, record);
+      }
+      return handle;
+    }
+    return { expose, lookup: handle => get(records, handle) };
+  };
+})();
+
+// Both versions share resource ownership, validation and presentation. A
+// stencil request needs the software backend; CGL has no stencil attachment.
 function __container_create_webgl_context(canvas, presentation, version2, attributes) {
   const gl = {};
   const game = presentation?.id === 'game';
@@ -8,7 +29,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   const premultiplied = !!(attributes?.premultipliedAlpha ?? (presentation && !game));
   const depthRequested = attributes?.depth !== false;
   let native = null;
-  if (presentation && !version2 && !attributes?.stencil && typeof __container_open_native_gl === 'function') {
+  if (presentation && !attributes?.stencil && typeof __container_open_native_gl === 'function') {
     native = __container_open_native_gl(presentation, premultiplied);
   }
   const constants = {
@@ -92,6 +113,12 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     const { width, height } = size();
     scheduled = false;
     if ((!frameDirty && !force) || !width || !height) return;
+    // The owner samples the shared attachment after it verifies the live
+    // canvas binding. Only bitmap hosts and explicit readPixels need a read.
+    if (native && available && native.present?.()) {
+      frameDirty = false;
+      return;
+    }
     const bytes = native ? available && native.read() : buffer;
     if (!bytes) return fail(constants.INVALID_OPERATION);
     const frame = __container_gl_frame(presentation.id, width, height, bytes, premultiplied,
@@ -106,15 +133,19 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   if (game) presentation.flush = flushFrame;
   let program = null;
   let arrayBuffer = null;
-  let elementBuffer = null;
   let activeUnit = 0;
   const textureUnits = [null, null, null, null, null, null, null, null];
-  const attribs = [];
-  for (let index = 0; index < 16; index += 1) {
-    const slot = { enabled: false, buffer: null, size: 4, type: gl.FLOAT, normalized: false, stride: 0, offset: 0, divisor: 0, value: [0, 0, 0, 1] };
-    if (native) __container_canvas_intrinsics.append(attribs, slot);
-    else attribs.push(slot);
+  function vertexArray() {
+    const attribs = [];
+    for (let index = 0; index < 16; index += 1) {
+      const slot = { enabled: false, buffer: null, size: 4, type: gl.FLOAT, normalized: false, stride: 0, offset: 0, divisor: 0, value: [0, 0, 0, 1] };
+      if (native) __container_canvas_intrinsics.append(attribs, slot);
+      else attribs.push(slot);
+    }
+    return { __kind: "vertex-array", attribs, elementBuffer: null, deleted: false };
   }
+  const defaultVAO = vertexArray();
+  let vao = defaultVAO;
   let blendEnabled = false;
   let cullEnabled = false;
   let depthEnabled = false;
@@ -173,9 +204,9 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   let viewport = [0, 0, created.width, created.height];
   let scissor = [0, 0, created.width, created.height];
   function fail(code) { if (!error) error = code; }
-  function resource(kind) { return { __kind: kind }; }
-  function expose(record) { return native ? native.expose(record) : record; }
-  function lookup(handle) { return native ? native.lookup(handle) : handle; }
+  const handles = native || (version2 && __container_webgl_handles());
+  const expose = handles ? handles.expose : value => value;
+  const lookup = handles ? handles.lookup : expose;
   function finite(value) {
     const number = Number(value);
     return isFinite(number) ? number : 0;
@@ -216,8 +247,8 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   }
   function setUniform(location, type, data) {
     if (location == null) return;
-    if (native) {
-      location = native.lookup(location);
+    if (handles) {
+      location = lookup(location);
       if (!location || location.linked !== program?.linked) return fail(gl.INVALID_OPERATION);
     }
     if (!program || location.__program !== program || !program.uniforms) { fail(gl.INVALID_OPERATION); return; }
@@ -245,6 +276,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   }
   function drawState(mode, first, count, indices) {
     const extent = extentOfTarget();
+    const attribs = vao.attribs;
     const attribState = native ? attribs : [];
     if (!native) for (let index = 0; index < attribs.length; index += 1) {
       const attrib = attribs[index];
@@ -261,36 +293,24 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       });
     }
     const textures = native ? textureUnits : textureUnits.slice();
-    const drawn = {
-      mode: mode,
-      first: first,
-      count: count,
-      indices: indices,
+    return {
+      mode, first, count, indices,
       framebuffer: buffer,
       width: extent.width,
       height: extent.height,
       linked: program ? program.linked : null,
       uniforms: program ? program.uniforms : null,
       attribs: attribState,
-      textures: textures,
-      viewport: viewport,
-      scissor: scissor,
-      scissorEnabled: scissorEnabled,
-      blendEnabled: blendEnabled,
-      blendSrcRgb: blendSrcRgb,
-      blendDstRgb: blendDstRgb,
-      blendSrcA: blendSrcA,
-      blendDstA: blendDstA,
-      cullEnabled: cullEnabled,
+      textures, viewport, scissor, scissorEnabled,
+      blendEnabled, blendSrcRgb, blendDstRgb, blendSrcA, blendDstA,
+      cullEnabled,
       cullFace: cullFaceMode,
       frontFace: frontFaceMode,
       colorMask: colorMask,
       framebufferBound: !!boundFramebuffer,
       target: boundFramebuffer,
-      instanceId: version2 ? gl.__webgl2InstanceId | 0 : 0
+      instanceId: 0
     };
-    if (version2 && typeof gl.__webgl2Annotate === "function") gl.__webgl2Annotate(drawn);
-    return drawn;
   }
   const boundsOnly = [];
   function paint(mode, first, count, indices, instances) {
@@ -298,9 +318,12 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     if (blendEnabled && blendEquation !== gl.FUNC_ADD) { fail(gl.INVALID_OPERATION); return; }
     const state = drawState(mode, first, count, indices);
     if (count * (instances ?? 1) > 4194304) return fail(gl.INVALID_OPERATION);
-    if (instances !== undefined) {
-      if (!state.linked) return fail(gl.INVALID_OPERATION);
-      if (!instances || !count) return;
+    if (instances !== undefined && !state.linked) return fail(gl.INVALID_OPERATION);
+    if (instances !== undefined && (!instances || !count)) return;
+    if (webgl2 && !webgl2.prepareDraw(program)) return fail(gl.INVALID_OPERATION);
+    // Native WebGL 2 validates all attribute and index bounds in the host.
+    // Only ANGLE requires at least one enabled per-vertex attribute.
+    if (instances !== undefined && !(native && version2)) {
       let perVertex = false;
       for (let i = 0; i < state.linked.attributes.length; i++) {
         const slot = state.attribs[state.linked.attributes[i].location];
@@ -310,7 +333,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
         // asks the static rasterizer to validate the stride and bounds only.
         else if (!native && (!slot.data || !__webgl_read_attrib_into(slot, Math.floor((instances - 1) / slot.divisor), boundsOnly))) return fail(gl.INVALID_OPERATION);
       }
-      if (!perVertex) return fail(gl.INVALID_OPERATION);
+      if (!version2 && !perVertex) return fail(gl.INVALID_OPERATION);
     }
     const draws = instances === undefined ? 1 : instances;
     if (native) {
@@ -324,8 +347,19 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       if (!boundFramebuffer) markDirty();
       return;
     }
+    if (webgl2) {
+      webgl2.softwareTargets(state);
+      state.depthTest = depthEnabled;
+      state.depthFunc = depthFunc;
+      state.depthMask = depthMask;
+      state.depthNear = depthRange[0];
+      state.depthFar = depthRange[1];
+      state.stencilTest = stencilEnabled;
+    }
+    const instanceId = version2 && state.uniforms?.__container_instance_id;
     for (let i = 0; i < draws; i++) {
-      if (instances !== undefined) state.instanceId = i;
+      state.instanceId = i;
+      if (instanceId) instanceId.data[0] = i;
       const code = __container_webgl_draw(state);
       if (code) return fail(code);
     }
@@ -387,7 +421,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   const angle = {
     VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE: 0x88fe,
     vertexAttribDivisorANGLE: function(index, divisor) {
-      const slot = attribs[index >>> 0];
+      const slot = vao.attribs[index >>> 0];
       if (!slot) return fail(gl.INVALID_VALUE);
       slot.divisor = divisor >>> 0;
     },
@@ -414,9 +448,9 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     return null;
   };
   gl.getVertexAttrib = function(index, name) {
-    const slot = attribs[index >>> 0];
+    const slot = vao.attribs[index >>> 0];
     if (!slot) { fail(gl.INVALID_VALUE); return null; }
-    if (!version2 && name === 0x88fe) return slot.divisor || 0;
+    if (name === 0x88fe) return slot.divisor;
     fail(gl.INVALID_ENUM);
     return null;
   };
@@ -456,7 +490,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       case gl.DEPTH_CLEAR_VALUE: return depthClear;
       case gl.STENCIL_CLEAR_VALUE: return 0;
       case gl.ARRAY_BUFFER_BINDING: return expose(arrayBuffer);
-      case gl.ELEMENT_ARRAY_BUFFER_BINDING: return expose(elementBuffer);
+      case gl.ELEMENT_ARRAY_BUFFER_BINDING: return expose(vao.elementBuffer);
       case gl.CURRENT_PROGRAM: return expose(program);
       case gl.TEXTURE_BINDING_2D: return expose(textureUnits[activeUnit]);
       default: return null;
@@ -478,6 +512,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       if (!boundFramebuffer && (mask & gl.COLOR_BUFFER_BIT)) markDirty();
       return;
     }
+    if (webgl2) webgl2.clearSoftwareTargets(mask, depthClear, depthMask);
     if ((mask & gl.COLOR_BUFFER_BIT) === 0) return;
     const extent = size();
     markDirty();
@@ -518,7 +553,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   };
   gl.createShader = function(type) {
     if (type !== gl.VERTEX_SHADER && type !== gl.FRAGMENT_SHADER) { fail(gl.INVALID_ENUM); return null; }
-    return expose({ __kind: "shader", type: type, source: "", log: "", compiled: null, deleteStatus: false });
+    return expose({ __kind: "shader", type: type, source: "", log: "", compiled: null, lowered: null, deleteStatus: false });
   };
   gl.shaderSource = function(shader, source) {
     shader = lookup(shader);
@@ -528,9 +563,12 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     shader = lookup(shader);
     if (!shader || shader.__kind !== "shader") { fail(gl.INVALID_VALUE); return; }
     const stage = shader.type === gl.VERTEX_SHADER ? "vertex" : "fragment";
-    const compiled = native ? native.compile(stage, shader.source) : __container_webgl_compile_shader(stage, shader.source);
-    shader.compiled = compiled;
-    shader.log = compiled.log || "";
+    const lowered = version2 ? __container_webgl_lower_glsl300(stage, shader.source, !!native) : null;
+    const source = lowered ? lowered.source : shader.source;
+    shader.compiled = lowered?.error ? { ok: false, log: lowered.error }
+      : native ? native.compile(stage, source, !!lowered?.es300) : __container_webgl_compile_shader(stage, source);
+    shader.lowered = lowered;
+    shader.log = shader.compiled.log || "";
   };
   gl.getShaderParameter = function(shader, name) {
     shader = lookup(shader);
@@ -543,7 +581,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   gl.getShaderInfoLog = function(shader) { return lookup(shader)?.log || ""; };
   gl.getShaderSource = function(shader) { return lookup(shader)?.source || ""; };
   gl.createProgram = function() {
-    return expose({ __kind: "program", shaders: [], attribBindings: Object.create(null), linked: null, log: "", uniforms: Object.create(null), deleteStatus: false, validateStatus: false });
+    return expose({ __kind: "program", shaders: [], attribBindings: Object.create(null), linked: null, uniformBlocks: null, log: "", uniforms: Object.create(null), deleteStatus: false, validateStatus: false });
   };
   gl.attachShader = function(prog, shader) {
     prog = lookup(prog);
@@ -575,8 +613,9 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   gl.linkProgram = function(prog) {
     prog = lookup(prog);
     if (!prog || prog.__kind !== "program") { fail(gl.INVALID_VALUE); return; }
-    if (native && prog.deleteStatus) return fail(gl.INVALID_OPERATION);
+    if (handles && prog.deleteStatus) return fail(gl.INVALID_OPERATION);
     if (native && prog.linked) native.remove(prog.linked.id);
+    prog.uniformBlocks = null;
     let vertex = null;
     let fragment = null;
     let vertexCount = 0;
@@ -584,8 +623,8 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     for (let index = 0; index < prog.shaders.length; index += 1) {
       const shader = prog.shaders[index];
       if (!shader.compiled) continue;
-      if (shader.type === gl.VERTEX_SHADER) { vertexCount += 1; vertex = shader.compiled; }
-      if (shader.type === gl.FRAGMENT_SHADER) { fragmentCount += 1; fragment = shader.compiled; }
+      if (shader.type === gl.VERTEX_SHADER) { vertexCount += 1; vertex = shader; }
+      if (shader.type === gl.FRAGMENT_SHADER) { fragmentCount += 1; fragment = shader; }
     }
     if (vertexCount !== 1 || fragmentCount !== 1) {
       prog.linked = null;
@@ -593,10 +632,15 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       prog.log = "program needs one compiled vertex shader and one compiled fragment shader";
       return;
     }
-    const linked = native ? native.link(vertex, fragment, prog.attribBindings) : __container_webgl_link_shaders(vertex, fragment, prog.attribBindings);
+    const layout = version2 ? __container_webgl2_layout(vertex.lowered, fragment.lowered, prog.attribBindings) : null;
+    const bindings = layout ? layout.bindings : prog.attribBindings;
+    const linked = layout?.log ? { ok: false, log: layout.log }
+      : native ? native.link(vertex.compiled, fragment.compiled, bindings)
+      : __container_webgl_link_shaders(vertex.compiled, fragment.compiled, bindings);
     prog.log = linked.log || "";
     if (!linked.ok) { prog.linked = null; prog.uniforms = Object.create(null); return; }
     prog.linked = linked;
+    if (version2) prog.uniformBlocks = layout.blocks;
     prog.uniforms = Object.create(null);
     for (let index = 0; index < linked.uniforms.length; index += 1) {
       const uniform = linked.uniforms[index];
@@ -646,18 +690,16 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     const match = native && /\[(\d+)\]$/.exec(key);
     const base = match ? key.slice(0, match.index) : key.replace(/\[0\]$/, '');
     const slot = prog.uniforms[base];
-    if (!slot) return null;
-    if (native) {
-      const offset = match ? Number(match[1]) : 0;
-      if (offset * slot.width >= slot.data.length) return null;
-      return expose({ __program: prog, __name: base, offset, linked: prog.linked });
-    }
-    return { __program: prog, __name: base };
+    if (!slot || (webgl2 && webgl2.hiddenUniform(prog, base))) return null;
+    if (!handles) return { __program: prog, __name: base };
+    const offset = match ? Number(match[1]) : 0;
+    if (offset * slot.width >= slot.data.length) return null;
+    return expose({ __kind: "uniform-location", __program: prog, __name: base, offset, linked: prog.linked });
   };
   gl.getUniform = function(prog, location) {
     prog = lookup(prog);
     location = lookup(location);
-    if (native && location?.linked !== prog?.linked) { fail(gl.INVALID_OPERATION); return null; }
+    if (handles && location?.linked !== prog?.linked) { fail(gl.INVALID_OPERATION); return null; }
     if (!prog || !prog.linked || !location || location.__program !== prog) { fail(gl.INVALID_OPERATION); return null; }
     const slot = prog.uniforms[location.__name];
     if (!slot) { fail(gl.INVALID_OPERATION); return null; }
@@ -670,7 +712,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     return new Float32Array(slot.data);
   };
   gl.useProgram = function(next) {
-    if (native && next != null) {
+    if (handles && next != null) {
       next = lookup(next);
       if (!next || next.deleteStatus) return fail(gl.INVALID_OPERATION);
     }
@@ -682,7 +724,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   gl.deleteProgram = function(prog) {
     if (prog == null) return;
     prog = lookup(prog);
-    if (native && prog?.__kind !== "program") return fail(gl.INVALID_OPERATION);
+    if (handles && prog?.__kind !== "program") return fail(gl.INVALID_OPERATION);
     if (native && prog.linked && !prog.deleteStatus) native.remove(prog.linked.id);
     if (prog) prog.deleteStatus = true;
     if (program === prog) program = null;
@@ -691,20 +733,20 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   gl.createTexture = function() {
     return expose({ __kind: "texture", id: nextTextureId++, allocVersion: 0, dataVersion: 0, deleted: false, resident: false, format: 0, type: gl.UNSIGNED_BYTE, width: 0, height: 0, data: null, minFilter: gl.NEAREST_MIPMAP_LINEAR, magFilter: gl.LINEAR, wrapS: gl.REPEAT, wrapT: gl.REPEAT, mipmap: false });
   };
-  if (!native) gl.createFramebuffer = function() { return expose(resource("framebuffer")); };
-  if (!native) gl.createRenderbuffer = function() { return expose(resource("renderbuffer")); };
+  if (!native) gl.createFramebuffer = () => expose({ __kind: "framebuffer" });
+  if (!native) gl.createRenderbuffer = () => expose({ __kind: "renderbuffer" });
   gl.bindBuffer = function(target, buf) {
-    if (native && buf != null) {
+    if (buf != null) {
       buf = lookup(buf);
       if (buf?.__kind !== "buffer" || buf.deleted) return fail(gl.INVALID_OPERATION);
     }
-    if (target === gl.ARRAY_BUFFER) arrayBuffer = buf && buf.__kind === "buffer" ? buf : null;
-    else if (target === gl.ELEMENT_ARRAY_BUFFER) elementBuffer = buf && buf.__kind === "buffer" ? buf : null;
+    if (target === gl.ARRAY_BUFFER) arrayBuffer = buf || null;
+    else if (target === gl.ELEMENT_ARRAY_BUFFER) vao.elementBuffer = buf || null;
+    else if (webgl2 && target === gl.UNIFORM_BUFFER) webgl2.uniformTarget = buf || null;
     else fail(gl.INVALID_ENUM);
-    if (buf && buf.__kind !== "buffer") fail(gl.INVALID_OPERATION);
   };
   gl.bindTexture = function(target, texture) {
-    if (native && texture != null) {
+    if (handles && texture != null) {
       texture = lookup(texture);
       if (!texture || texture.deleted) return fail(gl.INVALID_OPERATION);
     }
@@ -714,15 +756,23 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   };
   if (!native) gl.bindFramebuffer = function(target, framebuffer) {
     if (target !== gl.FRAMEBUFFER) { fail(gl.INVALID_ENUM); return; }
-    if (framebuffer && framebuffer.__kind !== "framebuffer") { fail(gl.INVALID_OPERATION); return; }
-    boundFramebuffer = framebuffer || null;
+    const value = lookup(framebuffer);
+    if (framebuffer != null && value?.__kind !== "framebuffer") return fail(gl.INVALID_OPERATION);
+    boundFramebuffer = value || null;
   };
   if (!native) gl.bindRenderbuffer = function() {};
+  function boundBuffer(target) {
+    if (target === gl.ARRAY_BUFFER) return arrayBuffer;
+    if (target === gl.ELEMENT_ARRAY_BUFFER) return vao.elementBuffer;
+    if (webgl2 && target === gl.UNIFORM_BUFFER) return webgl2.uniformTarget;
+    fail(gl.INVALID_ENUM);
+    return null;
+  }
   gl.bufferData = function(target, data, usage) {
-    const buf = target === gl.ARRAY_BUFFER ? arrayBuffer : target === gl.ELEMENT_ARRAY_BUFFER ? elementBuffer : null;
-    if (target !== gl.ARRAY_BUFFER && target !== gl.ELEMENT_ARRAY_BUFFER) { fail(gl.INVALID_ENUM); return; }
+    const buf = boundBuffer(target);
     if (!buf) { fail(gl.INVALID_OPERATION); return; }
-    if (usage !== gl.STATIC_DRAW && usage !== gl.DYNAMIC_DRAW && usage !== gl.STREAM_DRAW) { fail(gl.INVALID_ENUM); return; }
+    if (usage !== gl.STATIC_DRAW && usage !== gl.DYNAMIC_DRAW && usage !== gl.STREAM_DRAW &&
+        !(webgl2 && webgl2.extraUsage(usage))) { fail(gl.INVALID_ENUM); return; }
     if (typeof data === "number") {
       const bytes = data;
       if (!Number.isSafeInteger(bytes) || bytes < 0) { fail(gl.INVALID_VALUE); return; }
@@ -751,7 +801,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     buf.version += 1;
   };
   gl.bufferSubData = function(target, offset, data) {
-    const buf = target === gl.ARRAY_BUFFER ? arrayBuffer : target === gl.ELEMENT_ARRAY_BUFFER ? elementBuffer : null;
+    const buf = boundBuffer(target);
     if (!buf || !buf.data) { fail(gl.INVALID_OPERATION); return; }
     const dest = offset | 0;
     const copy = native && ArrayBuffer.isView(data)
@@ -816,7 +866,8 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       if (sourceFormat !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
     }
     if (arguments.length > 6 && (border | 0) !== 0) { fail(gl.INVALID_VALUE); return; }
-    if (internalFormat !== sourceFormat) { fail(gl.INVALID_OPERATION); return; }
+    if (!webgl2 && internalFormat !== sourceFormat) { fail(gl.INVALID_OPERATION); return; }
+    if (webgl2 && !webgl2.validFormat(internalFormat, sourceFormat, sourceType)) return fail(gl.INVALID_OPERATION);
     const maxTex = native ? native.maxTextureSize : 2048;
     if (native && floatTextureEnabled && sourceType === gl.FLOAT) {
       if (arguments.length <= 6 || sourceFormat !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
@@ -836,7 +887,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       texture.dataVersion += 1;
       return;
     }
-    if (sourceType !== gl.UNSIGNED_BYTE) { fail(gl.INVALID_ENUM); return; }
+    if (!webgl2 && sourceType !== gl.UNSIGNED_BYTE) { fail(gl.INVALID_ENUM); return; }
     if (sourceWidth < 0 || sourceHeight < 0 || sourceWidth > maxTex || sourceHeight > maxTex || sourceWidth * sourceHeight > 4194304) { fail(gl.INVALID_VALUE); return; }
     if (!sourceWidth || !sourceHeight) {
       texture.width = 0;
@@ -849,16 +900,18 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       texture.dataVersion += 1;
       return;
     }
-    const bytes = source == null ? null : arguments.length <= 6 ? source : copyBytes(source);
+    const bytes = source == null ? null : arguments.length <= 6 ? source : webgl2 ? webgl2.viewBytes(source) : copyBytes(source);
     if (source != null && !bytes) return fail(gl.INVALID_OPERATION);
-    const uploaded = uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
+    const uploaded = webgl2
+      ? webgl2.unpack(sourceFormat, sourceType, sourceWidth, sourceHeight, bytes, unpackAlignment, unpackFlipY, unpackPremultiply)
+      : uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
     if (!uploaded) return;
     const same = texture.type === gl.UNSIGNED_BYTE && texture.width === sourceWidth && texture.height === sourceHeight && texture.data?.byteLength === uploaded.byteLength;
     texture.width = sourceWidth;
     texture.height = sourceHeight;
     texture.type = gl.UNSIGNED_BYTE;
     texture.resident = false;
-    texture.format = sourceFormat;
+    texture.format = webgl2 ? gl.RGBA : sourceFormat;
     texture.data = uploaded;
     texture.mipmap = false;
     if (!same) texture.allocVersion += 1;
@@ -881,14 +934,19 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     return { width, height, bytes };
   }
   gl.texSubImage2D = function(target, level, xoffset, yoffset, width, height, format, type, pixels) {
-    if (!native) { fail(gl.INVALID_OPERATION); return; }
+    if (!native && !webgl2) { fail(gl.INVALID_OPERATION); return; }
     if (target !== gl.TEXTURE_2D) { fail(gl.INVALID_ENUM); return; }
     const texture = textureUnits[activeUnit];
     if (!texture || (!texture.data && !texture.resident)) { fail(gl.INVALID_OPERATION); return; }
     if ((level | 0) !== 0) { fail(gl.INVALID_VALUE); return; }
+    if (webgl2 && arguments.length === 7) {
+      const image = imageBytes(format);
+      if (!image) return fail(gl.INVALID_OPERATION);
+      format = width; type = height; width = image.width; height = image.height; pixels = image.bytes;
+    }
     const x = xoffset | 0, y = yoffset | 0, w = width | 0, h = height | 0;
     if (x < 0 || y < 0 || w < 0 || h < 0 || x + w > texture.width || y + h > texture.height) { fail(gl.INVALID_VALUE); return; }
-    if (format !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
+    if (!webgl2 && format !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
     if (type === gl.FLOAT) {
       if (!floatTextureEnabled || texture.type !== gl.FLOAT) { fail(gl.INVALID_OPERATION); return; }
       if (!w || !h) return;
@@ -899,11 +957,12 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       texture.dataVersion += 1;
       return;
     }
-    if (type !== gl.UNSIGNED_BYTE || texture.type !== gl.UNSIGNED_BYTE) { fail(gl.INVALID_OPERATION); return; }
+    if ((!webgl2 && type !== gl.UNSIGNED_BYTE) || texture.type !== gl.UNSIGNED_BYTE) { fail(gl.INVALID_OPERATION); return; }
     if (!w || !h) return;
-    const bytes = copyBytes(pixels);
+    const bytes = webgl2 ? webgl2.viewBytes(pixels) : copyBytes(pixels);
     if (!bytes) return fail(gl.INVALID_OPERATION);
-    const uploaded = uploadTexture(format, w, h, bytes);
+    const uploaded = webgl2 ? webgl2.unpack(format, type, w, h, bytes, unpackAlignment, unpackFlipY, unpackPremultiply)
+      : uploadTexture(format, w, h, bytes);
     if (!uploaded) return;
     if (texture.resident) {
       if (!targets.patch(texture, x, y, w, h, uploaded)) fail(gl.INVALID_OPERATION);
@@ -1010,17 +1069,17 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   gl.stencilMask = function() {};
   gl.enableVertexAttribArray = function(index) {
     if ((index | 0) < 0 || (index | 0) >= 16) { fail(gl.INVALID_VALUE); return; }
-    attribs[index | 0].enabled = true;
+    vao.attribs[index | 0].enabled = true;
   };
   gl.disableVertexAttribArray = function(index) {
     if ((index | 0) < 0 || (index | 0) >= 16) { fail(gl.INVALID_VALUE); return; }
-    attribs[index | 0].enabled = false;
+    vao.attribs[index | 0].enabled = false;
   };
   gl.vertexAttribPointer = function(index, size, type, normalized, stride, offset) {
     if ((index | 0) < 0 || (index | 0) >= 16 || (size | 0) < 1 || (size | 0) > 4 || (stride | 0) < 0 || (stride | 0) > 255 || (offset | 0) < 0) { fail(gl.INVALID_VALUE); return; }
     if (type !== gl.FLOAT && type !== gl.UNSIGNED_BYTE && type !== gl.UNSIGNED_SHORT && type !== gl.BYTE) { fail(gl.INVALID_ENUM); return; }
     if (!arrayBuffer) { fail(gl.INVALID_OPERATION); return; }
-    const attrib = attribs[index | 0];
+    const attrib = vao.attribs[index | 0];
     attrib.size = size | 0;
     attrib.type = type;
     attrib.normalized = !!normalized;
@@ -1030,7 +1089,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   };
   function attribValue(index, values) {
     if ((index | 0) < 0 || (index | 0) >= 16) { fail(gl.INVALID_VALUE); return; }
-    const current = attribs[index | 0].value;
+    const current = vao.attribs[index | 0].value;
     for (let channel = 0; channel < values.length && channel < 4; channel += 1) current[channel] = finite(values[channel]);
   }
   gl.vertexAttrib1f = function(index, x) { attribValue(index, [x, 0, 0, 1]); };
@@ -1075,13 +1134,12 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   };
   function elements(mode, count, type, offset, instances) {
     if ((count | 0) < 0 || (offset | 0) < 0) { fail(gl.INVALID_VALUE); return; }
-    if (type !== gl.UNSIGNED_SHORT && type !== gl.UNSIGNED_BYTE && !(version2 && type === 5125 && gl.__webgl2UintIndices)) { fail(gl.INVALID_ENUM); return; }
-    if (!elementBuffer || !elementBuffer.data) { fail(gl.INVALID_OPERATION); return; }
+    if (type !== gl.UNSIGNED_SHORT && type !== gl.UNSIGNED_BYTE && !(version2 && type === gl.UNSIGNED_INT)) { fail(gl.INVALID_ENUM); return; }
+    const elementBuffer = vao.elementBuffer;
+    if (!elementBuffer?.data || (offset | 0) % (type === gl.UNSIGNED_INT ? 4 : type === gl.UNSIGNED_SHORT ? 2 : 1)) return fail(gl.INVALID_OPERATION);
     paint(mode, 0, count | 0, { buffer: elementBuffer, data: elementBuffer.data, type: type, offset: offset | 0 }, instances);
   }
-  gl.drawElements = function(mode, count, type, offset) {
-    elements(mode, count, type, offset);
-  };
+  gl.drawElements = (mode, count, type, offset) => elements(mode, count, type, offset);
   gl.finish = function() { if (native) native.finish(); };
   gl.flush = function() { if (native) native.flush(); };
   if (!native) gl.checkFramebufferStatus = function(target) {
@@ -1091,18 +1149,20 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   };
   gl.deleteBuffer = function(handle) {
     const value = lookup(handle);
-    if (!native || !handle) return;
+    if (!handles || !handle) return;
     if (value?.__kind !== 'buffer') return fail(gl.INVALID_OPERATION);
+    if (value.deleted) return;
     if (arrayBuffer === value) arrayBuffer = null;
-    if (elementBuffer === value) elementBuffer = null;
-    for (let i = 0; i < attribs.length; i++) if (attribs[i].buffer === value) attribs[i].buffer = null;
-    native.deleteBuffer(value.id);
+    if (vao.elementBuffer === value) vao.elementBuffer = null;
+    for (let i = 0; i < vao.attribs.length; i++) if (vao.attribs[i].buffer === value) vao.attribs[i].buffer = null;
+    if (webgl2) webgl2.unbindUniform(value);
+    if (native) native.deleteBuffer(value.id);
     value.deleted = true;
     value.data = null;
   };
   gl.deleteTexture = function(handle) {
     const value = lookup(handle);
-    if (!native || !handle) return;
+    if (!handles || !handle) return;
     if (value?.__kind !== 'texture') return fail(gl.INVALID_OPERATION);
     for (let i = 0; i < textureUnits.length; i++) if (textureUnits[i] === value) textureUnits[i] = null;
     if (value.deleted) return;
@@ -1110,18 +1170,23 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       boundFramebuffer.color = null;
       boundFramebuffer.ready = false;
     }
-    native.deleteTexture(value.id);
+    if (native) native.deleteTexture(value.id);
     value.deleted = true;
     value.data = null;
   };
   if (!native) gl.deleteFramebuffer = function(framebuffer) { if (boundFramebuffer === lookup(framebuffer)) boundFramebuffer = null; };
   if (!native) gl.deleteRenderbuffer = function() {};
-  gl.isBuffer = function(value) { const v = lookup(value); return v?.__kind === "buffer" && (!native || !v.deleted); };
-  gl.isTexture = function(value) { const v = lookup(value); return v?.__kind === "texture" && (!native || !v.deleted); };
+  gl.isBuffer = function(value) { const v = lookup(value); return v?.__kind === "buffer" && !v.deleted; };
+  gl.isTexture = function(value) { const v = lookup(value); return v?.__kind === "texture" && !v.deleted; };
   gl.isShader = function(value) { return lookup(value)?.__kind === "shader"; };
-  gl.isProgram = function(value) { const v = lookup(value); return v?.__kind === "program" && (!native || !v.deleteStatus); };
+  gl.isProgram = function(value) { const v = lookup(value); return v?.__kind === "program" && (!handles || !v.deleteStatus); };
   if (!native) gl.isFramebuffer = function(value) { return lookup(value)?.__kind === "framebuffer"; };
   if (!native) gl.isRenderbuffer = function(value) { return lookup(value)?.__kind === "renderbuffer"; };
-  if (!native) Object.defineProperty(gl, "__webgl2Fail", { value: fail });
+  // Private hooks only: the guest must never receive draw state or host records.
+  const webgl2 = version2 && __container_install_webgl2(gl, attributes, {
+    native: !!native, fail, expose, lookup, copyBytes, angle, vertexArray, defaultVAO,
+    currentVAO() { return vao; },
+    bindVAO(next) { vao = next; }
+  });
   return gl;
 }

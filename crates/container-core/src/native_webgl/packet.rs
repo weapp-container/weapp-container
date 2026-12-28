@@ -158,6 +158,13 @@ pub(super) fn slice_max_index(data: &[u8], kind: u32, start: usize, count: usize
             .iter()
             .map(|c| usize::from(u16::from_le_bytes(*c)))
             .max(),
+        glow::UNSIGNED_INT if start.is_multiple_of(4) => data
+            .get(start..start.checked_add(count.checked_mul(4)?)?)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c) as usize)
+            .max(),
         _ => None,
     }
 }
@@ -265,6 +272,7 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
             | "wc_frag_color" | "in" | "out" | "inout" => {
                 return Err("unsupported native GLSL token".into())
             }
+            s @ ("gl_InstanceID" | "gl_VertexID") if vertex => s,
             s if s.starts_with("gl_")
                 && !matches!(
                     s,
@@ -542,6 +550,29 @@ mod tests {
         assert!(draw.validate(uploads, &EmptyLookup).is_ok());
         draw.indices.as_mut().unwrap().buffer.id = 1;
         assert!(draw.validate(uploads, &EmptyLookup).is_err());
+    }
+
+    #[test]
+    fn webgl2_element_ranges_and_shader_stage_are_checked_before_dispatch() {
+        let data = [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0];
+        let mut draw = triangle();
+        draw.indices.as_mut().unwrap().kind = glow::UNSIGNED_INT;
+        let vertices = [0; 24];
+        assert!(draw.validate(&[&vertices, &data], &EmptyLookup).is_ok());
+        assert!(draw
+            .validate(&[&vertices, &data[..11]], &EmptyLookup)
+            .is_err());
+        assert!(draw
+            .validate(&[&vertices, &[255; 12]], &EmptyLookup)
+            .is_err());
+        assert_eq!(slice_max_index(&data, glow::UNSIGNED_INT, 2, 1), None);
+        assert_eq!(
+            slice_max_index(&data, glow::UNSIGNED_INT, 0, usize::MAX),
+            None
+        );
+        let ids = "void main(){int id = gl_VertexID + gl_InstanceID;}";
+        assert!(desktop(ids, true).is_ok());
+        assert!(desktop(ids, false).is_err());
     }
 
     #[test]

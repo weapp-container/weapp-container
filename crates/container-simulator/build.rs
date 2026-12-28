@@ -25,4 +25,21 @@ fn main() {
         .status()
         .expect("Node.js 24 is required to bundle the browser development control module");
     assert!(status.success(), "tsdown failed to bundle browser development control module");
+
+    // tsdown cleans OUT_DIR, so native archives must be produced afterwards.
+    #[cfg(feature = "native-webgl")]
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/metal_window.m");
+        cc::Build::new()
+            .file("src/metal_window.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("weapp_metal_window");
+        println!("cargo:rustc-link-lib=objc");
+        for framework in [
+            "AppKit", "WebKit", "Metal", "QuartzCore", "Foundation", "CoreFoundation", "CoreGraphics",
+        ] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+    }
 }

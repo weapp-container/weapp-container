@@ -1277,6 +1277,99 @@ fn dom_selector_rejects_handles_computed_style_and_live_dom_properties() {
     }
 }
 
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+#[test]
+#[ignore = "requires a macOS accelerated CGL device with IOSurface sharing"]
+fn native_metal_presentation_requires_a_current_webgl_declaration() {
+    use container_runtime::{MetalPresentation, MetalPreview};
+    let window = MetalPreview::enter().unwrap();
+    let page = r#"
+        Page({data:{kind:'webgl'}});
+        exports.query=()=>{
+          wx.createSelectorQuery().select('#stage').fields({node:true,size:true}).exec(([{node}])=>{
+            const gl=node.getContext('webgl2');
+            gl.clearColor(1,0,0,1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            getApp().state=gl.getParameter(gl.RENDERER);
+          });
+          return true;
+        };
+        exports.inspect=()=>getApp().state;
+        exports.replace=()=>{getCurrentPages()[0].setData({kind:'2d'});return true;};
+    "#;
+    let (mut session, render) = fixture_with_browser_modules(
+        EngineKind::Quickjs,
+        false,
+        true,
+        (
+            r#"<canvas id="stage" type="{{kind}}" width="1" height="1"/>"#,
+            "App({});",
+            page,
+        ),
+        BTreeMap::new(),
+        None,
+    );
+    let submission = present_for_query(&mut session, &render);
+    let pending = query_request(&schedule_query(&mut session, json!([])));
+    let occurrence = pending["occurrenceIds"][0].as_str().unwrap();
+    let result = session.dispatch(request(
+        op::VIEW_QUERY_RESULT,
+        fresh_query_result(&pending, &submission),
+    ));
+    assert_ne!(inspect(&mut session), "software-canvas");
+    assert!(!result
+        .messages
+        .iter()
+        .any(|msg| msg.op == op::VIEW_CANVAS_DRAW));
+    let frame =
+        |session: &mut Session, key: &container_ir::PresentationKey, id: &str, last, accept| {
+            session
+                .present_metal_canvas(Some(key), id, last, |surface, _| {
+                    assert_eq!((surface.width(), surface.height()), (1, 1));
+                    accept
+                })
+                .unwrap()
+        };
+    assert!(frame(&mut session, &submission.key, "not-the-node", 0, true).is_none());
+    let Some(MetalPresentation::Composited(revision, None)) =
+        frame(&mut session, &submission.key, occurrence, 0, true)
+    else {
+        panic!("missing shared frame")
+    };
+    assert!(matches!(
+        frame(&mut session, &submission.key, occurrence, revision, true),
+        Some(MetalPresentation::Current)
+    ));
+    let Some(MetalPresentation::PageBitmap(_, event)) =
+        frame(&mut session, &submission.key, occurrence, 0, false)
+    else {
+        panic!("missing fallback")
+    };
+    assert_eq!(event.payload["bitmaps"][0]["rgba"], "/wAA/w==");
+    let retained = present_for_query(&mut session, &render);
+    assert!(frame(&mut session, &submission.key, occurrence, 0, true).is_none());
+    let Some(MetalPresentation::Composited(_, Some(reset))) =
+        frame(&mut session, &retained.key, occurrence, 0, true)
+    else {
+        panic!("retained browser bitmap would leak under the transparent native layer")
+    };
+    assert_eq!(reset.payload["commands"], json!([]));
+    assert_eq!(reset.payload["reserve"], false);
+    assert_eq!(reset.payload["key"], json!(retained.key));
+    assert!(matches!(
+        frame(&mut session, &retained.key, occurrence, 0, true),
+        Some(MetalPresentation::Composited(_, None))
+    ));
+    dispatch(
+        &mut session,
+        op::MODULE_CALL,
+        json!({"moduleId":"module:pages/index/index.js","export":"replace","args":[]}),
+    );
+    let changed = present_for_query(&mut session, &render);
+    assert!(frame(&mut session, &changed.key, occurrence, 0, true).is_none());
+    drop(window);
+}
+
 #[test]
 fn browser_webgl_node_presents_pixels_and_retires_on_type_change() {
     let page = r#"

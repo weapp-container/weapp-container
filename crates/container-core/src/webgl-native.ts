@@ -46,24 +46,17 @@ const __container_open_native_gl = (function() {
       cmdView.setUint32(off + 4, hi, true);
     }
     // Each context maps opaque guest handles to its own private records.
-    const handles = new MapCtor(), records = new MapCtor();
+    const { expose, lookup } = __container_webgl_handles();
     const sources = new MapCtor();
     const uploadedBuffers = new NativeMap();
     const uploadedTextures = new NativeMap();
-    function expose(record) {
-      if (!record) return null;
-      let handle = get(handles, record);
-      if (!handle) {
-        handle = {};
-        set(handles, record, handle);
-        set(records, handle, record);
-      }
-      return handle;
-    }
-    function compile(stage, source) {
+    function compile(stage, source, es300 = false) {
       try {
         const prepared = __webgl_preprocess(source);
         if (prepared.error) return { ok: false, log: prepared.error };
+        if (!es300 && /\bgl_(?:InstanceID|VertexID)\b/.test(prepared.text)) {
+          return { ok: false, log: 'vertex and instance IDs require GLSL ES 3.00' };
+        }
         const compiled = parse(invoke(__receiver_snapshot_json({ op:'compile', vertex:stage==='vertex', source:prepared.text }), []));
         if (compiled.ok) set(sources, compiled, prepared.text);
         return compiled;
@@ -79,7 +72,7 @@ const __container_open_native_gl = (function() {
     function installTargets(gl, fail, bind) {
       let next = 1, current = null, renderbuffer = null;
       function record(handle, kind) {
-        const item = get(records, handle);
+        const item = lookup(handle);
         return item && item.__kind === kind && !item.deleted ? item : null;
       }
       function invalidate(fbo) {
@@ -189,7 +182,7 @@ const __container_open_native_gl = (function() {
       };
       gl.deleteFramebuffer = function(handle) {
         if (handle == null) return;
-        const fbo = get(records, handle);
+        const fbo = lookup(handle);
         if (fbo?.__kind !== 'framebuffer') return fail(gl.INVALID_OPERATION);
         if (fbo.deleted) return;
         if (fbo === current) { current = null; bind(null); }
@@ -199,7 +192,7 @@ const __container_open_native_gl = (function() {
       };
       gl.deleteRenderbuffer = function(handle) {
         if (handle == null) return;
-        const rb = get(records, handle);
+        const rb = lookup(handle);
         if (rb?.__kind !== 'renderbuffer') return fail(gl.INVALID_OPERATION);
         if (rb.deleted) return;
         if (rb === renderbuffer) renderbuffer = null;
@@ -389,15 +382,15 @@ const __container_open_native_gl = (function() {
     }
     return {
       renderer: host.renderer,
+      present: host.present,
       maxVertexTextureImageUnits: host.maxVertexTextureImageUnits | 0,
       maxTextureSize: host.maxTextureSize | 0 || 2048,
-      expose, compile, link, draw, installTargets,
+      expose, lookup, compile, link, draw, installTargets,
       remove(program) { invoke(__receiver_snapshot_json({op:'delete',program}), []); },
       deleteBuffer(id) { mapDelete(uploadedBuffers, id); invoke(__receiver_snapshot_json({op:'deletebuffer',id}), []); },
       deleteTexture(id) { mapDelete(uploadedTextures, id); invoke(__receiver_snapshot_json({op:'deletetexture',id}), []); },
       finish() { invoke('{"op":"finish"}', []); },
       flush() { invoke('{"op":"flush"}', []); },
-      lookup(handle) { return get(records, handle); },
       resize(width, height) { return invoke(__receiver_snapshot_json({ op: 'resize', width, height }), []); },
       clear(mask, color, depth, depthMask, colorMask, scissor, target) {
         let o = 0;

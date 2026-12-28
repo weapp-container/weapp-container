@@ -72,7 +72,14 @@ fn invoke<'js>(
     }
 }
 
-fn create<'js>(ctx: Ctx<'js>, live: &Rc<Cell<usize>>, trace: bool) -> rquickjs::Result<Value<'js>> {
+fn create<'js>(
+    ctx: Ctx<'js>,
+    live: &Rc<Cell<usize>>,
+    trace: bool,
+    registry: Option<&super::metal_preview::Registry>,
+    id: &str,
+    premultiplied: bool,
+) -> rquickjs::Result<Value<'js>> {
     let canvas = match Canvas::open(live, trace) {
         Ok(canvas) => canvas,
         Err(error) => {
@@ -90,8 +97,10 @@ fn create<'js>(ctx: Ctx<'js>, live: &Rc<Cell<usize>>, trace: bool) -> rquickjs::
         canvas.max_vertex_texture_units(),
     )?;
     result.set("maxTextureSize", canvas.max_texture_size())?;
-    result.set("layer", false)?;
     let canvas = Rc::new(RefCell::new(canvas));
+    if let Some(registry) = registry {
+        registry.attach(&ctx, &result, id, &canvas, premultiplied, trace)?;
+    }
     let binary = canvas.clone();
     result.set(
         "invokeBin",
@@ -129,7 +138,10 @@ fn encode(
     encode_rgba_base64(bytes, premultiplied, offset, length).map_err(|_| invalid())
 }
 
-pub(super) fn install<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
+pub(super) fn install<'js>(
+    ctx: &Ctx<'js>,
+    registry: Option<super::metal_preview::Registry>,
+) -> rquickjs::Result<()> {
     if !env_gpu_enabled() {
         return Ok(());
     }
@@ -137,8 +149,8 @@ pub(super) fn install<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
     let live = Rc::new(Cell::new(0));
     let open = Function::new(
         ctx.clone(),
-        move |ctx: Ctx<'js>, _id: String, _layer: bool, _premultiplied: bool| {
-            create(ctx, &live, trace)
+        move |ctx: Ctx<'js>, id: String, _layer: bool, premultiplied: bool| {
+            create(ctx, &live, trace, registry.as_ref(), &id, premultiplied)
         },
     )?;
     ctx.globals().set("__container_host_webgl", open)?;
@@ -158,7 +170,7 @@ mod tests {
         let runtime = Runtime::new().unwrap();
         let context = Context::full(&runtime).unwrap();
         context.with(|ctx| {
-            install(&ctx).unwrap();
+            install(&ctx, None).unwrap();
             let installed: bool = ctx
                 .eval("typeof __container_host_webgl === 'function' && typeof __container_host_encode === 'function'")
                 .unwrap();
@@ -177,7 +189,7 @@ mod tests {
         let runtime = Runtime::new().unwrap();
         let context = Context::full(&runtime).unwrap();
         let result: String = context.with(|ctx| {
-            install(&ctx).unwrap();
+            install(&ctx, None).unwrap();
             ctx.eval(
                 r#"(() => {
                     const gl = __container_host_webgl("1", true, false);

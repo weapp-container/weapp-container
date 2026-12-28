@@ -19,7 +19,7 @@ required-features = ["native-launcher"]
 
 [features]
 default = ["native-webgl", "skia-raster"]
-native-webgl = ["quickjs-native", "container-runtime/native-webgl"]
+native-webgl = ["quickjs-native", "container-runtime/native-webgl", "dep:cc"]
 quickjs-native = ["container-runtime/quickjs-native", "dep:rquickjs"]
 v8-native = ["container-runtime/v8-native"]
 skia-raster = ["container-render-skia/skia-backend", "container-runtime/skia-backend"]
@@ -55,6 +55,9 @@ mio = { version = "1", features = ["net", "os-poll"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["signal", "process"] }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 container-host-desktop = { path = "../container-host-desktop", optional = true, features = ["metal-window"] }

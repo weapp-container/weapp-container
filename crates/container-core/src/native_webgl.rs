@@ -1,10 +1,13 @@
-//! macOS WebGL 1: an unshared, thread-affine CGL context per canvas.
+//! macOS WebGL: an unshared, thread-affine CGL context per canvas.
 //! Each JS canvas retains its own native closure, not an application-controlled
 //! object ID or a shared context.
 mod binary;
 mod draw;
+mod metal;
 mod packet;
 mod surface;
+
+pub use metal::MetalFrame;
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use glow::HasContext;
@@ -75,6 +78,23 @@ impl Canvas {
             bin_cmds: 0,
             reads: 0,
         })
+    }
+
+    /// Opt in before the first guest resize. A successful switch clears the drawing
+    /// buffer; failure leaves the private OpenGL target intact. Repeated calls are inert.
+    pub fn enable_metal_surface(&mut self) -> Result<(), String> {
+        self.surface.enable_metal_surface()
+    }
+
+    /// Check without synchronizing. A resize may fall back to private OpenGL storage.
+    pub fn has_metal_surface(&self) -> bool {
+        self.surface.has_metal_surface()
+    }
+
+    /// Finish outstanding GL writes before handing the default color buffer to Metal.
+    /// The compositor must wait for submitted reads to finish before ending the borrow.
+    pub fn metal_frame(&self) -> Result<MetalFrame<'_>, String> {
+        self.surface.metal_frame()
     }
 
     /// 返回实际硬件渲染器名称。

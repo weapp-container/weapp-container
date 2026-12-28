@@ -580,6 +580,7 @@ name = "container-simulator"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "cc",
  "container-host-common",
  "container-host-desktop",
  "ctrlc",
@@ -2704,6 +2705,7 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "objc2-io-surface",
 ]
 
 [[package]]
@@ -4830,6 +4832,10 @@ dependencies = [
  "getrandom 0.4.4",
  "glow",
  "libc",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-io-surface",
+ "objc2-metal 0.3.2",
  "ryu-js",
  "serde",
  "serde_json",

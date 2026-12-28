@@ -26,10 +26,17 @@ getrandom = { version = "=0.4.4", features = ["wasm_js"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 glow = { version = "0.18", optional = true }
 base64 = { version = "0.23", optional = true }
+objc2 = { version = "0.6.5", optional = true, default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
+objc2-io-surface = { version = "0.3.2", optional = true, default-features = false, features = ["std", "IOSurfaceRef", "IOSurfaceTypes", "objc2", "objc2-core-foundation"] }
+objc2-metal = { version = "0.3.2", optional = true, default-features = false, features = ["std", "MTLAllocation", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes", "objc2-io-surface"] }
 
 [features]
 conformance-observation = []
-native-webgl = ["dep:glow", "dep:base64"]
+native-webgl = [
+    "dep:glow", "dep:base64", "dep:objc2", "dep:objc2-core-foundation",
+    "dep:objc2-io-surface", "dep:objc2-metal",
+]
 # Off by default: no clock reads, TLS sequence, trace calls or diagnostic allocation.
 view-batch-diagnostics = ["dep:libc"]
 # Android markers additionally require the platform tracing service to enable them.

@@ -89,7 +89,7 @@ impl Program {
                 return Err(gl.get_program_info_log(handle));
             }
             let mut attributes = Vec::new();
-            if gl.get_active_attributes(handle) > 16 || gl.get_active_uniforms(handle) > 128 {
+            if gl.get_active_attributes(handle) > 18 || gl.get_active_uniforms(handle) > 128 {
                 return Err("native program layout exceeds limits".into());
             }
             let mut layout = ProgramLayout::default();
@@ -97,6 +97,11 @@ impl Program {
                 let a = gl
                     .get_active_attribute(handle, i)
                     .ok_or("missing attribute")?;
+                // Some macOS drivers list these vertex-stage built-ins as
+                // active but they have no buffer location or guest binding.
+                if matches!(a.name.as_str(), "gl_InstanceID" | "gl_VertexID") {
+                    continue;
+                }
                 let loc = gl
                     .get_attrib_location(handle, &a.name)
                     .ok_or("inactive attribute")?;
