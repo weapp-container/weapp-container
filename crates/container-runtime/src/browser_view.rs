@@ -417,6 +417,5 @@ impl Session {
 }
 
 #[cfg(test)]
-#[cfg(test)]
 #[path = "browser_view_input_lifetime_tests.rs"]
 mod input_lifetime_tests;
