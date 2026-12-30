@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { normalizeHostApiCatalog } from './generate-host-api-catalog.ts'
 import { validateHostApiCatalog } from './verify-host-api-catalog.ts'
 
 const catalog = JSON.parse(await readFile(new URL('../crates/container-runtime/src/host-api-catalog.json', import.meta.url), 'utf8'))
@@ -11,6 +12,12 @@ test('pinned catalog has explicit, valid ownership and execution classifications
   assert.equal(result.ownerCounts.host, 1114)
   assert.equal(result.ownerCounts.runtime, 137)
   assert.equal(result.extensionCount, 5)
+})
+
+test('normalization removes provenance without reclassifying wx or object APIs', () => {
+  const input = catalog.apis.map(api => ({ ...api, since: '3.18.0', documentation: 'external' })).reverse()
+  const normalized = normalizeHostApiCatalog({ ...catalog, apis: input })
+  assert.deepEqual(normalized.apis, catalog.apis)
 })
 
 test('catalog rejects duplicate names, missing classifications, and external version provenance', () => {
