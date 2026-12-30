@@ -1,5 +1,5 @@
 import { copyAnimationRequest, copyAnimationStyles, computedAnimationBaseline, stageAnimationStyles, sameAnimationKey } from './dom-animation-sample.mjs'
-import { DomViewError, fail, unsupported, cancelled, record, nonempty, integer, decimal, freeze, textControls, supportedEvents, touchEvents, buttonInteractions, maxEventBatch, attr, truth, scalar, clone, exact, validateDomViewDocument, validateDomPresentationKey, prepareDomDocument, sameKey, geometryNodes, legacyGeometry, validateDomInputFacts, planDomEvent, declaresCheckboxToggle, DomPointerContacts, candidateReleaseContract, inputGuardContract, releaseOwners, cleanupMessage, cleanupFailure, ownDrain, asyncResourceDrain, disposeOwned, acquisition, settleEntry, releaseDeadline, boundedRelease, aborted } from './dom-presenter-support.mjs'
+import { DomViewError, fail, unsupported, cancelled, record, nonempty, integer, decimal, freeze, textControls, supportedEvents, touchEvents, buttonInteractions, buttonOnPath, maxEventBatch, attr, truth, scalar, clone, exact, validateDomViewDocument, validateDomPresentationKey, prepareDomDocument, sameKey, geometryNodes, legacyGeometry, validateDomInputFacts, planDomEvent, declaresCheckboxToggle, DomPointerContacts, candidateReleaseContract, inputGuardContract, releaseOwners, cleanupMessage, cleanupFailure, ownDrain, asyncResourceDrain, disposeOwned, acquisition, settleEntry, releaseDeadline, boundedRelease, aborted } from './dom-presenter-support.mjs'
 import { createBrowserCandidate } from './dom-browser-candidate.mjs'
 
 export class DomViewPresenter {
@@ -478,7 +478,8 @@ export class DomViewPresenter {
     // Down and terminal touch facts establish and retire runtime gesture
     // ownership even if this target only binds a later touch lifecycle event.
     const formToggle = type === 'tap' && declaresCheckboxToggle(entry.plan.tables, id);
-    if (!event.listeners.length && !touchEvents.has(type) && !formToggle) return;
+    const buttonOpenType = type === 'tap' && Boolean(buttonOnPath(entry.plan.tables, id, node => ['share', 'getPhoneNumber'].includes(attr(node, 'open-type'))));
+    if (!event.listeners.length && !touchEvents.has(type) && !formToggle && !buttonOpenType) return;
     // The browser's handler/path/ownership plan is useful only for immediate
     // native catch policy. The runtime derives dispatch authority independently.
     if (this.eventQueue.length >= maxEventBatch) {

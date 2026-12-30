@@ -27,6 +27,37 @@ pub(super) struct DevBrowserRestoration {
     receiver_snapshot: Option<Value>,
 }
 
+// JSON.stringify emits integral viewport coordinates without `.0`. Match
+// those numbers before f32 rounding, never coerce strings or other inputs.
+fn matches_staged_render(expected: &Value, actual: &Value) -> bool {
+    let (Some(expected), Some(actual)) = (expected.as_object(), actual.as_object()) else {
+        return false;
+    };
+    expected.len() == actual.len()
+        && expected.iter().all(|(key, value)| {
+            let Some(sent) = actual.get(key) else {
+                return false;
+            };
+            if key != "viewport" || sent == value {
+                return sent == value;
+            }
+            let (Some(rect), Some(wire)) = (value.as_object(), sent.as_object()) else {
+                return false;
+            };
+            rect.len() == wire.len()
+                && rect.iter().all(|(name, coordinate)| {
+                    let Some(sent) = wire.get(name) else {
+                        return false;
+                    };
+                    coordinate == sent
+                        || (matches!(name.as_str(), "x" | "y" | "width" | "height")
+                            && coordinate.as_f64().is_some_and(|n| {
+                                n.abs() <= 9_007_199_254_740_991.0 && sent.as_f64() == Some(n)
+                            }))
+                })
+        })
+}
+
 fn scopes(document: &ViewDocument) -> Vec<String> {
     let mut result = BTreeSet::new();
     let mut nodes: Vec<_> = document.nodes.iter().collect();
@@ -231,7 +262,7 @@ impl Session {
             .take()
             .expect("staged development document");
         let first_surface = dev.surface_generation == 0 && self.browser_view.presented.is_none();
-        if payload != &dev.expected_render
+        if !matches_staged_render(&dev.expected_render, payload)
             || (!first_surface && surface_generation != dev.surface_generation)
         {
             self.browser_view.development = Some(dev);
@@ -443,5 +474,36 @@ impl Session {
         result["restoredKey"] = json!(proof.key);
         result["inputEnabled"] = json!(true);
         result["inputLifetimeRevision"] = json!(proof.input_lifetime.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_staged_render;
+    use serde_json::json;
+
+    #[test]
+    fn matches_staged_render_accepts_integral_js_viewport_coordinates_and_rejects_mismatches() {
+        let rust_expected = json!({
+            "viewport": { "x": 0.0, "y": 0.0, "width": 375.0, "height": 667.0 },
+            "useSessionResources": true
+        });
+        let js_actual = json!({
+            "viewport": { "x": 0, "y": 0, "width": 375, "height": 667 },
+            "useSessionResources": true
+        });
+        assert!(matches_staged_render(&rust_expected, &js_actual));
+
+        let mismatched = json!({
+            "viewport": { "x": 0, "y": 0, "width": 376, "height": 667 },
+            "useSessionResources": true
+        });
+        assert!(!matches_staged_render(&rust_expected, &mismatched));
+
+        let string_coerced = json!({
+            "viewport": { "x": "0", "y": 0, "width": 375, "height": 667 },
+            "useSessionResources": true
+        });
+        assert!(!matches_staged_render(&rust_expected, &string_coerced));
     }
 }
