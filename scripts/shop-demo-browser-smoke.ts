@@ -81,6 +81,7 @@ async function runViewport({ viewport, out, chromium, timeoutMs, signal }) {
     report.checks.detail = 'passed'
     await dom().locator('#add-detail').click()
     await waitFor(async () => (await dom().locator('.detail-title').textContent())?.includes('Atlas'), 'detail add', timeoutMs)
+    await waitFor(async () => (await dom().locator('.text-button').textContent())?.includes('Cart (1)'), 'detail cart', timeoutMs)
     await dom().locator('.back-link').click()
     await waitFor(async () => await dom().locator('#open-cart').count() ? true : null, 'catalog after back', timeoutMs)
     await page.reload({ waitUntil: 'domcontentloaded', timeout: timeoutMs })
