@@ -10,7 +10,16 @@ struct Game {
 
 impl Game {
     fn new(source: &str) -> Self {
+        Self::with_capabilities(source, &[])
+    }
+
+    fn with_capabilities(source: &str, extra: &[&str]) -> Self {
         let mut manifest = game_manifest(source);
+        for name in extra {
+            manifest
+                .capabilities
+                .insert((*name).into(), CapabilitySupport::Partial);
+        }
         manifest
             .capabilities
             .insert("wx.createImage".into(), CapabilitySupport::Full);
@@ -55,6 +64,131 @@ fn png_uri(size: u32, rgba: &[u8]) -> String {
         "data:image/png;base64,{}",
         BASE64_STANDARD.encode(compressed)
     )
+}
+
+#[test]
+fn game_images_decode_static_formats_and_retire_pixels_before_error() {
+    let rgba = [91, 42, 213, 117];
+    let mut webp = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut webp)
+        .write_image(&rgba, 1, 1, ExtendedColorType::Rgba8)
+        .unwrap();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .write_image(&[96, 96, 96], 1, 1, ExtendedColorType::Rgb8)
+        .unwrap();
+    let mut bmp = Vec::new();
+    bmp.extend_from_slice(b"BM");
+    bmp.resize(58, 0);
+    bmp[10] = 54;
+    bmp[14] = 40;
+    bmp[18] = 1;
+    bmp[22] = 1;
+    bmp[26] = 1;
+    bmp[28] = 24;
+    bmp[54..57].copy_from_slice(&[3, 2, 1]);
+    let png = png_uri(1, &rgba);
+    let inputs = [
+        png.trim_end_matches('=').to_owned(),
+        format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(jpeg)),
+        format!("data:image/webp;base64,{}", BASE64_STANDARD.encode(webp)),
+        format!("data:image/bmp;base64,{}", BASE64_STANDARD.encode(bmp)),
+        format!(
+            "data:image/rgba8;width=1;height=1;base64,{}",
+            BASE64_STANDARD.encode(rgba)
+        ),
+        "data:image/png;base64,iVBORw0KGgo=".into(),
+        "data:image/png;base64,bad!".into(),
+    ];
+    let source = format!("const inputs={};\n", json!(inputs))
+        + r#"
+        const image = wx.createImage(), events = [], results = [];
+        image.onload = () => events.push('load');
+        image.onerror = () => events.push('error');
+        for (const src of inputs) {
+            image.src = src;
+            results.push([image.complete, image.width, image.height, image.__containerBitmap?.rgba ?? null]);
+        }
+        if (events.length || typeof globalThis.__container_host_decode_sprite !== 'undefined') throw Error('exposed bridge or synchronous event');
+        exports.result = () => ({value: {events, results}});
+    "#;
+    let mut game = Game::new(&source);
+    game.session.poll_timers(u64::MAX);
+    let result = game.call("result");
+    assert_eq!(
+        result["events"],
+        json!(["load", "load", "load", "load", "load", "error", "error"])
+    );
+    for (i, expected) in [rgba, [96, 96, 96, 255], rgba, [1, 2, 3, 255], rgba]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            result["results"][i],
+            json!([true, 1, 1, BASE64_STANDARD.encode(expected)])
+        );
+    }
+    for i in [5, 6] {
+        assert_eq!(result["results"][i], json!([true, 0, 0, null]));
+    }
+}
+
+#[test]
+fn game_file_images_use_sandboxed_bytes_and_cannot_reuse_a_failed_read() {
+    let rgba = [3, 17, 255, 211];
+    let uri = png_uri(1, &rgba);
+    let bytes = BASE64_STANDARD
+        .decode(uri.split_once(',').unwrap().1)
+        .unwrap();
+    let source = format!("const bytes = new Uint8Array({});\n", json!(bytes))
+        + r#"
+        exports.result = () => {
+            const fs = wx.getFileSystemManager();
+            fs.writeFileSync('sprite.png', bytes.buffer);
+            const img = wx.createImage();
+            img.src = 'sprite.png';
+            const pixel = img.__containerBitmap?.rgba;
+            img.src = 'missing.png';
+            return {value: [pixel, img.complete, img.width, !!img.__containerBitmap]};
+        };
+    "#;
+    let mut game = Game::with_capabilities(
+        &source,
+        &[
+            "wx.getFileSystemManager",
+            "wx.fs.readFileSync",
+            "wx.fs.writeFileSync",
+        ],
+    );
+    assert_eq!(
+        game.call("result"),
+        json!([BASE64_STANDARD.encode(rgba), true, 0, false])
+    );
+}
+
+#[test]
+fn game_images_bound_dimensions_and_reject_animated_or_truncated_input() {
+    let mut wide = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut wide)
+        .write_image(&vec![0; 2049 * 4], 2049, 1, ExtendedColorType::Rgba8)
+        .unwrap();
+    let mut animated = BASE64_STANDARD
+        .decode(png_uri(1, &[0; 4]).split_once(',').unwrap().1)
+        .unwrap();
+    animated.splice(33..33, *b"\0\0\0\x08acTL\0\0\0\x02\0\0\0\0\0\0\0\0");
+    let inputs = [wide, animated, b"RIFF\x10\0\0\0WEBPANIM\0\0\0\0".to_vec()]
+        .map(|bytes| format!("data:image/png;base64,{}", BASE64_STANDARD.encode(bytes)));
+    let mut game = Game::new(
+        &(format!("const inputs={};\n", json!(inputs))
+            + r#"
+        exports.result = () => ({value: inputs.map(src => {
+            const img = new Image();
+            img.src = src;
+            return [img.complete, img.width, img.height, !!img.__containerBitmap];
+        })});
+    "#),
+    );
+    assert_eq!(game.call("result"), json!(vec![(true, 0, 0, false); 3]));
 }
 
 // Alternate two asymmetric images. A stale texture, wrong row order, or

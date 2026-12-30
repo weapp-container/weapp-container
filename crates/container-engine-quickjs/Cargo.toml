@@ -17,7 +17,7 @@ default = ["stub"]
 stub = []
 testing = ["quickjs-native"]
 conformance-observation = ["container-core/conformance-observation"]
-quickjs-native = ["dep:rquickjs"]
+quickjs-native = ["dep:rquickjs", "dep:base64", "container-core/static-images"]
 native-webgl = ["quickjs-native", "container-core/native-webgl"]
 # Android triples have no bundled rquickjs-sys bindings. Require the NDK
 # sysroot and bindgen explicitly instead of using a desktop ABI layout.
@@ -35,6 +35,7 @@ view-batch-diagnostics = ["container-core/view-batch-diagnostics"]
 android-view-atrace = ["view-batch-diagnostics", "container-core/android-view-atrace"]
 
 [dependencies]
+base64 = { version = "0.23", optional = true }
 container-core = { path = "../container-core", package = "weapp-container-core", version = "=0.1.0" }
 serde_json = { workspace = true, features = ["unbounded_depth"] }
 rquickjs = { version = "0.15.0", default-features = false, features = ["std", "loader", "macro"], optional = true }

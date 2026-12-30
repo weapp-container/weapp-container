@@ -16,6 +16,8 @@ macro_rules! include_engine_source {
 }
 
 mod execution;
+#[cfg(feature = "quickjs-native")]
+mod sprites;
 #[cfg(all(
     feature = "quickjs-native",
     feature = "native-webgl",

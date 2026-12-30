@@ -4831,6 +4831,7 @@ dependencies = [
  "base64",
  "getrandom 0.4.4",
  "glow",
+ "image",
  "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -4845,6 +4846,7 @@ dependencies = [
 name = "weapp-container-engine-quickjs"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "rquickjs",
  "serde_json",
  "weapp-container-core",

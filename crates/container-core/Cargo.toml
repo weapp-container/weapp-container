@@ -16,6 +16,7 @@ name = "container_core"
 serde = { version = "1.0", features = ["derive"] }
 serde_json.workspace = true
 ryu-js = "=1.0.4"
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp"], optional = true }
 
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
 getrandom = "=0.4.4"
@@ -32,6 +33,7 @@ objc2-io-surface = { version = "0.3.2", optional = true, default-features = fals
 objc2-metal = { version = "0.3.2", optional = true, default-features = false, features = ["std", "MTLAllocation", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes", "objc2-io-surface"] }
 
 [features]
+static-images = ["dep:image"]
 conformance-observation = []
 native-webgl = [
     "dep:glow", "dep:base64", "dep:objc2", "dep:objc2-core-foundation",

@@ -9,6 +9,10 @@ function __container_decode_image_bytes(bytes) {
   if (bytes[0] === 0x42 && bytes[1] === 0x4d) return decodeBmp(bytes);
   return null;
 }
+// The host sees no paths or URLs. Only bytes already read by the sandbox
+// or the base64 body of a data URI cross this private bootstrap boundary.
+const __container_decode_sprite = globalThis.__container_host_decode_sprite;
+delete globalThis.__container_host_decode_sprite;
 function __container_load_image_source(source) {
   const text = String(source || "");
   const marker = ";base64,";
@@ -16,6 +20,12 @@ function __container_load_image_source(source) {
   if (text.indexOf("data:") === 0 && split > 0) {
     const header = text.slice(5, split).toLowerCase();
     const payload = text.slice(split + marker.length).replace(/\s+/g, "");
+    if (__container_decode_sprite && !header.startsWith("image/rgba8")) {
+      // Reject inputs above the 8 MiB encoded budget before the host string copy.
+      if (payload.length > Math.ceil(8 * 1024 * 1024 / 3) * 4) return null;
+      const image = __container_decode_sprite(payload);
+      if (image !== undefined) return image;
+    }
     const raw = decodeBase64(payload);
     if (!raw) return null;
     if (header.indexOf("image/rgba8") === 0) {
@@ -33,6 +43,10 @@ function __container_load_image_source(source) {
     try {
       const file = wx.getFileSystemManager().readFileSync(text);
       const bytes = file instanceof ArrayBuffer ? new Uint8Array(file) : new Uint8Array(file || []);
+      if (__container_decode_sprite) {
+        const image = __container_decode_sprite(bytes);
+        if (image !== undefined) return image;
+      }
       const decoded = __container_decode_image_bytes(bytes);
       if (!decoded) return null;
       return { width: decoded.width, height: decoded.height, rgba: encodeBase64(decoded.rgba) };
