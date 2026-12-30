@@ -1,7 +1,8 @@
 //! Only bootstrap captures these callbacks. Each pair of invoke closures owns
 //! one isolated canvas; no ID supplied by JavaScript can look up another one.
+pub(super) use container_core::native_webgl::Layers;
 use container_core::native_webgl::{
-    encode_rgba_base64, env_gpu_enabled, env_trace_enabled, Canvas, Reply, MAX_UPLOADS,
+    encode_rgba_base64, env_composite_enabled, env_trace_enabled, Canvas, Reply, MAX_UPLOADS,
 };
 use rquickjs::{
     function::MutFn, Array, ArrayBuffer, Ctx, Function, IntoJs, Object, TypedArray, Value,
@@ -10,6 +11,28 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
+
+impl super::QuickJsEngine {
+    /// Only the host can compose a layer after validating the receiver, page and node generation.
+    pub fn compose_webgl(
+        &self,
+        context: u64,
+        size: [u32; 2],
+        background: &[u8],
+        revision: u64,
+        rect: [f32; 6],
+        capture: bool,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let layers = &self.native.as_ref().ok_or("retired WebGL layer")?.webgl;
+        layers.compose_webgl(context, size, background, revision, rect, capture)
+    }
+}
+
+enum Presentation<'a> {
+    Metal(&'a super::metal_preview::Registry, &'a str),
+    Layer(&'a Layers, u64),
+    Bitmap,
+}
 
 enum Command<'js> {
     Binary(ArrayBuffer<'js>, usize),
@@ -76,11 +99,10 @@ fn create<'js>(
     ctx: Ctx<'js>,
     live: &Rc<Cell<usize>>,
     trace: bool,
-    registry: Option<&super::metal_preview::Registry>,
-    id: &str,
+    presentation: Presentation<'_>,
     premultiplied: bool,
 ) -> rquickjs::Result<Value<'js>> {
-    let canvas = match Canvas::open(live, trace) {
+    let canvas = match Canvas::open(live, trace, premultiplied) {
         Ok(canvas) => canvas,
         Err(error) => {
             if trace {
@@ -98,8 +120,13 @@ fn create<'js>(
     )?;
     result.set("maxTextureSize", canvas.max_texture_size())?;
     let canvas = Rc::new(RefCell::new(canvas));
-    if let Some(registry) = registry {
-        registry.attach(&ctx, &result, id, &canvas, premultiplied, trace)?;
+    result.set("layer", matches!(presentation, Presentation::Layer(..)))?;
+    match presentation {
+        Presentation::Metal(registry, id) => {
+            registry.attach(&ctx, &result, id, &canvas, premultiplied, trace)?;
+        }
+        Presentation::Layer(layers, id) => layers.register(id, &canvas),
+        Presentation::Bitmap => {}
     }
     let binary = canvas.clone();
     result.set(
@@ -140,17 +167,31 @@ fn encode(
 
 pub(super) fn install<'js>(
     ctx: &Ctx<'js>,
+    layers: &Layers,
     registry: Option<super::metal_preview::Registry>,
 ) -> rquickjs::Result<()> {
-    if !env_gpu_enabled() {
+    // QuickJS preview opts out; the V8 host still requires an explicit opt-in.
+    if std::env::var_os("WEAPP_CONTAINER_WEBGL_GPU").as_deref() == Some(std::ffi::OsStr::new("0")) {
         return Ok(());
     }
     let trace = env_trace_enabled();
     let live = Rc::new(Cell::new(0));
+    let layers = layers.clone();
+    let composite = env_composite_enabled();
     let open = Function::new(
         ctx.clone(),
-        move |ctx: Ctx<'js>, id: String, _layer: bool, premultiplied: bool| {
-            create(ctx, &live, trace, registry.as_ref(), &id, premultiplied)
+        move |ctx: Ctx<'js>, id: String, layer: bool, premultiplied: bool| {
+            let presentation = if let Some(registry) = &registry {
+                Presentation::Metal(registry, &id)
+            } else if composite && layer {
+                match id.parse::<u64>() {
+                    Ok(id) if id != 0 => Presentation::Layer(&layers, id),
+                    _ => Presentation::Bitmap,
+                }
+            } else {
+                Presentation::Bitmap
+            };
+            create(ctx, &live, trace, presentation, premultiplied)
         },
     )?;
     ctx.globals().set("__container_host_webgl", open)?;
@@ -170,7 +211,7 @@ mod tests {
         let runtime = Runtime::new().unwrap();
         let context = Context::full(&runtime).unwrap();
         context.with(|ctx| {
-            install(&ctx, None).unwrap();
+            install(&ctx, &Layers::default(), None).unwrap();
             let installed: bool = ctx
                 .eval("typeof __container_host_webgl === 'function' && typeof __container_host_encode === 'function'")
                 .unwrap();
@@ -189,11 +230,13 @@ mod tests {
         let runtime = Runtime::new().unwrap();
         let context = Context::full(&runtime).unwrap();
         let result: String = context.with(|ctx| {
-            install(&ctx, None).unwrap();
+            install(&ctx, &Layers::default(), None).unwrap();
+            ctx.globals().set("composite", env_composite_enabled()).unwrap();
             ctx.eval(
                 r#"(() => {
                     const gl = __container_host_webgl("1", true, false);
-                    if (!gl || gl.layer || !gl.renderer) return "no hardware canvas";
+                    if (!gl || !gl.renderer) return "no hardware canvas";
+                    if (gl.layer !== composite || gl.present !== undefined) return "wrong presentation";
                     const control = (op, buffers = []) => gl.invoke(JSON.stringify(op), buffers);
                     if (!control({op:"resize",width:4,height:4})) return "resize";
                     const info = JSON.parse(control({
@@ -265,7 +308,8 @@ mod tests {
                     control({op:"deletetexture",id:1});
                     if (gl.invokeBin(target.buffer,132,[])) return "stale target accepted";
                     const other = __container_host_webgl("1",false,false);
-                    if (!other || other.invokeBin(cmd,128,[])) return "cross-canvas handles";
+                    if (!other || other.layer !== false || other.invokeBin(cmd,128,[]))
+                        return "cross-canvas handles";
                     return "renderer=" + gl.renderer;
                 })()"#,
             )

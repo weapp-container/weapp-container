@@ -299,7 +299,16 @@
 			const { width, height } = size();
 			scheduled = false;
 			if (!frameDirty && !force || !width || !height) return;
-			if (native && available && native.present?.()) {
+			if (native && available && (native.layer || native.present?.())) {
+				if (native.layer) presentation.submit({
+					__proto__: null,
+					canvasId: presentation.id,
+					width,
+					height,
+					reserve: false,
+					commands: [],
+					gpuLayer: true
+				});
 				frameDirty = false;
 				return;
 			}
@@ -1533,6 +1542,10 @@
 		};
 		function imageBytes(source) {
 			if (!source) return null;
+			if (typeof __container_offscreen_image_bytes === "function") {
+				const image = __container_offscreen_image_bytes(source);
+				if (image !== undefined) return image;
+			}
 			if (source.data && source.width > 0 && source.height > 0) {
 				const bytes = copyBytes(source.data);
 				if (!bytes) return null;

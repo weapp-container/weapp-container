@@ -42,6 +42,10 @@ export function createGitHubClient({ token, repository, fetchImpl = fetch }) {
   return {
     repository,
     getPullRequest: number => request(`/pulls/${number}`),
+    listOpenPullRequests: (headRepository, branch) => {
+      const { owner } = repositoryParts(headRepository)
+      return request(`/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`)
+    },
     getPullRequestFiles: async (number) => {
       const files = []
       for (let page = 1; ; page++) {

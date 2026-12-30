@@ -756,7 +756,7 @@ export class DomSessionClient {
     const draw = message.payload
     if (message.kind !== 'event' || message.protocolVersion !== '1.0' || message.sessionId !== this.authority?.sessionId
       || !record(draw) || draw.version !== '1.0' || !record(draw.key) || draw.key.sessionId !== message.sessionId
-      || typeof this.presenter.drawCanvas !== 'function') return false
+      || typeof draw.occurrenceId !== 'string' || !draw.occurrenceId || typeof this.presenter.drawCanvas !== 'function') return false
     const attempt = this.active
     if (attempt) {
       // A native final may include the first draw. SSE delivers the batch
