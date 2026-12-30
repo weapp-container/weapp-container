@@ -1,5 +1,5 @@
 import { computedAnimationBaseline, stageAnimationStyles } from './dom-animation-sample.mjs'
-import { DOM_BASE_CSS, DomPointerContacts, aborted, buttonInteractions, buttonOnPath, cancelled, clone, fail, record, restoreDomTextControlState, scalar, truth, unsupported, attr } from './dom-presenter-support.mjs'
+import { DOM_BASE_CSS, DomPointerContacts, aborted, buttonInteractions, buttonOnPath, cancelled, clone, fail, record, replayCanvas2dCommands, restoreDomTextControlState, scalar, truth, unsupported, attr } from './dom-presenter-support.mjs'
 
 export async function createBrowserCandidate(container, viewport, signal) {
   if (!record(viewport) || !['width', 'height'].every(key => Number.isFinite(viewport[key]) && viewport[key] > 0 && viewport[key] <= 4096)) fail('invalid logical viewport');
@@ -13,7 +13,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
   try { await aborted(loaded, signal); } catch (error) { iframe.remove(); throw error; }
   const document = iframe.contentDocument, window = iframe.contentWindow;
   if (!document?.body || !window?.CSS?.supports) { iframe.remove(); unsupported('same-origin isolated DOM and CSS.supports'); }
-  const elements = new Map(), nativeNodes = new WeakMap(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
+  const elements = new Map(), nativeNodes = new WeakMap(), canvasSurfaces = new Map(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
   const population = new AbortController();
   let root, plan, disposed = false, activated = false, interactive = false, restoringFocus = false, observer, disposalResult;
   const notifyNativeSurface = () => {
@@ -109,6 +109,20 @@ export async function createBrowserCandidate(container, viewport, signal) {
             element.setAttribute('aria-busy', String(node.button.loading));
             if (attr(node,'open-type') != null) element.setAttribute('data-wc-open-type', scalar(attr(node,'open-type'),'open-type'));
           }
+          if (node.canvas) {
+            if (node.canvas.type) element.setAttribute('data-wc-canvas-type', node.canvas.type);
+            if (node.canvas.canvasId) element.setAttribute('data-wc-canvas-id', node.canvas.canvasId);
+            if (node.canvas.disableScroll) element.style.touchAction = 'none';
+            const backing = container.ownerDocument.createElement('canvas');
+            backing.width = node.canvas.width;
+            backing.height = node.canvas.height;
+            const display = document.createElement('img');
+            display.alt = '';
+            display.draggable = false;
+            display.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;border-radius:inherit;';
+            element.append(display);
+            canvasSurfaces.set(node.occurrenceId, { backing, display });
+          }
           if (node.nativeComponent) element.setAttribute('data-wc-native-component', JSON.stringify(node.nativeComponent));
           parent.append(element); append(element, node.children);
         }
@@ -127,14 +141,27 @@ export async function createBrowserCandidate(container, viewport, signal) {
       await aborted(document.fonts.ready, population.signal);
       await nextFrame();
     },
+    drawCanvas(payload) {
+      if (disposed || !record(payload) || typeof payload.occurrenceId !== 'string') return false;
+      const surface = canvasSurfaces.get(payload.occurrenceId);
+      if (!surface) return false;
+      const ok = replayCanvas2dCommands(surface.backing, payload);
+      if (ok && surface.backing.width > 0 && surface.backing.height > 0) {
+        try { surface.display.src = surface.backing.toDataURL('image/webp', 0.92); }
+        catch { surface.display.src = surface.backing.toDataURL('image/png'); }
+      }
+      return ok;
+    },
     snapshot() {
       const state = new Map();
       for (const [id, node] of elements) if (node.nodeType === 1) {
         const input = ['INPUT', 'TEXTAREA'].includes(node.tagName) ? node : null;
         const focusable = input ?? (node.tagName === 'BUTTON' ? node : null);
+        const surface = canvasSurfaces.get(id) ?? null;
         const control = plan.allElements.get(id)?.textControl;
         state.set(id, { scrollTop: node.scrollTop, scrollLeft: node.scrollLeft, value: input?.value, sourceValue: control?.value, controlIdentity: control?.identity,
-          focus: focusable !== null && document.activeElement === focusable, selectionStart: input?.selectionStart, selectionEnd: input?.selectionEnd, selectionDirection: input?.selectionDirection });
+          focus: focusable !== null && document.activeElement === focusable, selectionStart: input?.selectionStart, selectionEnd: input?.selectionEnd, selectionDirection: input?.selectionDirection,
+          canvas: surface ? { source: surface.backing, src: surface.display.getAttribute('src'), width: surface.backing.width, height: surface.backing.height } : null });
       }
       return state;
     },
@@ -147,6 +174,18 @@ export async function createBrowserCandidate(container, viewport, signal) {
           if (restored.selection) element.setSelectionRange(restored.selection.start, restored.selection.end, restored.selection.direction);
           if (restored.focus) candidate.focus = { element, selection: restored.selection };
         } else if (element.tagName === 'BUTTON' && old?.focus && !element.disabled) candidate.focus = { element };
+        else if (node.canvas && old?.canvas?.source) {
+          const surface = canvasSurfaces.get(id);
+          if (surface) {
+            surface.backing.width = old.canvas.width;
+            surface.backing.height = old.canvas.height;
+            if (old.canvas.width > 0 && old.canvas.height > 0) {
+              const ctx = surface.backing.getContext('2d');
+              if (ctx) ctx.drawImage(old.canvas.source, 0, 0);
+            }
+            if (old.canvas.src) surface.display.src = old.canvas.src;
+          }
+        }
         // Restore content before offsets: the browser clamps scroll against
         // the current value. A reused occurrence is not an editing identity.
         const scroll = node.textControl && old?.controlIdentity !== node.textControl.identity ? undefined : old;

@@ -424,22 +424,24 @@ impl Session {
                 .get("operation")
                 .and_then(Value::as_str)
                 .unwrap_or("boundingClientRect");
-            if !matches!(operation, "boundingClientRect" | "scrollOffset" | "fields") {
+            if !matches!(
+                operation,
+                "boundingClientRect" | "scrollOffset" | "fields" | "node"
+            ) {
                 return Err(unsupported(
-                    "DOM query node/context handles are not implemented",
+                    "DOM query context handles are not implemented",
                 ));
             }
             let fields = parse_selector_fields(value.get("fields"))?;
             if fields.as_ref().is_some_and(|fields| {
-                fields.node
-                    || fields.context
+                fields.context
                     || !fields.computed_style.is_empty()
                     || fields
                         .properties
                         .iter()
                         .any(|name| !matches!(name.as_str(), "id" | "class"))
             }) {
-                return Err(unsupported("DOM query supports declaration id/class properties; computedStyle, node, context and live platform properties are not implemented"));
+                return Err(unsupported("DOM query supports declaration id/class properties and canvas 2d node handles; computedStyle, context and live platform properties are not implemented"));
             }
             let all = value.get("all").and_then(Value::as_bool).unwrap_or(false);
             let scope = match value.get("scopeId") {
@@ -582,18 +584,26 @@ impl Session {
             if !self.config.browser_view_enabled {
                 return Err(unsupported("browser presentation is not enabled"));
             }
+            let keep_session_lease = enable.scope == "presentation"
+                && matches!(self.browser_queries.lease, Some(QueryLease::Session));
             let lease = match enable.scope.as_str() {
                 "session" if !self.initialized && enable.key.is_none() => Some(QueryLease::Session),
                 "presentation" => {
                     let (submission, _, _) = self.browser_query_snapshot()?;
                     if enable.key.as_ref() != Some(&submission.key) { return Err(cancelled("query recipient does not own the presented key")); }
-                    Some(QueryLease::Presentation(submission.key.clone()))
+                    if keep_session_lease {
+                        Some(QueryLease::Session)
+                    } else {
+                        Some(QueryLease::Presentation(submission.key.clone()))
+                    }
                 }
                 "disabled" if enable.key.is_none() => None,
                 _ => return Err(BridgeError::invalid("session query negotiation must precede app.init; presentation negotiation requires its exact key")),
             };
-            self.retire_browser_queries("DOM query recipient changed");
-            self.retire_browser_query_waiters("DOM query recipient changed");
+            if !keep_session_lease {
+                self.retire_browser_queries("DOM query recipient changed");
+                self.retire_browser_query_waiters("DOM query recipient changed");
+            }
             self.browser_queries.lease = lease;
             if self.initialized && self.engine_provider_available() {
                 self.sync_engine_capabilities()?;
@@ -670,7 +680,14 @@ impl Session {
                         ));
                     }
                     (
-                        Ok(project_query(pending, topology, &geometry, scroll, extent)?),
+                        Ok(project_query(
+                            pending,
+                            topology,
+                            &geometry,
+                            scroll,
+                            extent,
+                            &|occurrence_id| self.browser_canvas_node_descriptor(occurrence_id),
+                        )?),
                         Some(geometry.epoch),
                     )
                 }
@@ -849,6 +866,7 @@ fn project_query(
     geometry: &BrowserGeometryBatch,
     viewport_scroll: ViewPoint,
     viewport_extent: Option<ViewSize>,
+    canvas_node: &dyn Fn(&str) -> Option<Value>,
 ) -> Result<Value, BridgeError> {
     let nodes = geometry
         .nodes
@@ -882,6 +900,7 @@ fn project_query(
                 geometry,
                 viewport_scroll,
                 viewport_extent,
+                canvas_node,
             )?);
         }
         result.push(if operation.all {
@@ -893,6 +912,26 @@ fn project_query(
     Ok(Value::Array(result))
 }
 
+fn project_node_handle(
+    metadata: Option<&ViewTopologyNode>,
+    id: &str,
+    canvas_node: &dyn Fn(&str) -> Option<Value>,
+) -> Value {
+    let Some(metadata) = metadata else {
+        return Value::Null;
+    };
+    let tag = metadata.tag.as_deref().unwrap_or("unknown");
+    let mut descriptor = Map::new();
+    descriptor.insert("type".into(), json!(tag));
+    descriptor.insert("id".into(), json!(id));
+    if tag == "canvas" {
+        if let Some(canvas2d) = canvas_node(&metadata.occurrence_id) {
+            descriptor.insert("canvas2d".into(), canvas2d);
+        }
+    }
+    Value::Object(descriptor)
+}
+
 fn project_node(
     operation: &QueryOperation,
     metadata: Option<&ViewTopologyNode>,
@@ -900,6 +939,7 @@ fn project_node(
     geometry: &BrowserGeometryBatch,
     viewport_scroll: ViewPoint,
     viewport_extent: Option<ViewSize>,
+    canvas_node: &dyn Fn(&str) -> Option<Value>,
 ) -> Result<Value, BridgeError> {
     let rect = measured.map(|node| node.border_box).unwrap_or(ViewRect {
         x: 0.0,
@@ -928,6 +968,11 @@ fn project_node(
         .unwrap_or("");
     let mut result = Map::new();
     let Some(fields) = &operation.fields else {
+        if operation.operation == "node" {
+            return Ok(json!({
+                "node": project_node_handle(metadata, id, canvas_node),
+            }));
+        }
         if operation.operation == "fields" {
             return Ok(Value::Object(result));
         }
@@ -993,145 +1038,12 @@ fn project_node(
         };
         result.insert(name.clone(), value);
     }
+    if fields.node {
+        result.insert("node".into(), project_node_handle(metadata, id, canvas_node));
+    }
     Ok(Value::Object(result))
 }
 
 #[cfg(test)]
-mod basic_projection_tests {
-    use super::*;
-    #[test]
-    fn dom_basic_results_preserve_public_identity_typed_dataset_and_viewport_boundary() {
-        let node = ViewTopologyNode {
-            occurrence_id: "node:path:0".into(),
-            parent: None,
-            tag: Some("scroll-view".into()),
-            public_id: None,
-            classes: vec![],
-            attrs: BTreeMap::new(),
-            typed_attrs: BTreeMap::new(),
-            dataset: BTreeMap::from([
-                ("n".into(), json!(7)),
-                ("enabled".into(), json!(false)),
-                ("payload".into(), json!({"a":[1,null]})),
-            ]),
-            mark: BTreeMap::new(),
-            ownership: container_ir::ViewOwnership::default(),
-            events: vec![],
-        };
-        let measured = BrowserNodeGeometry {
-            occurrence_id: node.occurrence_id.clone(),
-            border_box: ViewRect {
-                x: -7.0,
-                y: 11.0,
-                width: 40.0,
-                height: 12.0,
-            },
-            scroll_offset: ViewPoint { x: 4.0, y: 9.0 },
-            scroll_extent: container_ir::ViewSize {
-                width: 80.0,
-                height: 100.0,
-            },
-            client_size: container_ir::ViewSize {
-                width: 40.0,
-                height: 12.0,
-            },
-        };
-        let geometry = BrowserGeometryBatch {
-            version: "1.0".into(),
-            key: PresentationKey {
-                session_id: "session".into(),
-                page_id: 1,
-                document_revision: 1,
-                presentation_revision: 1,
-                surface_generation: 1,
-                profile: container_ir::RendererProfile::WebView,
-            },
-            epoch: 1,
-            viewport: container_ir::ViewViewport {
-                width: 320.0,
-                height: 480.0,
-            },
-            nodes: vec![measured.clone()],
-        };
-        let operation = QueryOperation {
-            all: false,
-            operation: "boundingClientRect".into(),
-            fields: None,
-            matches: vec![],
-        };
-        let rect = project_node(
-            &operation,
-            Some(&node),
-            Some(&measured),
-            &geometry,
-            ViewPoint { x: 0.0, y: 0.0 },
-            None,
-        )
-        .unwrap();
-        assert_eq!(rect["id"], json!(""));
-        assert_eq!(rect["dataset"], json!(node.dataset));
-        assert_eq!(rect["left"], json!(-7.0));
-        assert_eq!(rect["right"], json!(33.0));
-        let operation = QueryOperation {
-            operation: "scrollOffset".into(),
-            ..operation
-        };
-        assert_eq!(
-            project_node(
-                &operation,
-                Some(&node),
-                Some(&measured),
-                &geometry,
-                ViewPoint { x: 0.0, y: 0.0 },
-                None,
-            )
-            .unwrap(),
-            json!({"id":"","dataset":node.dataset,"scrollLeft":4.0,"scrollTop":9.0,"scrollWidth":80.0,"scrollHeight":100.0})
-        );
-        assert!(
-            project_node(
-                &operation,
-                None,
-                None,
-                &geometry,
-                ViewPoint { x: 0.0, y: 0.0 },
-                None
-            )
-            .is_err(),
-            "viewport content cannot be inferred from its displayed size"
-        );
-        let bounds = QueryOperation {
-            all: false,
-            operation: "boundingClientRect".into(),
-            fields: None,
-            matches: vec![],
-        };
-        let legacy_bounds = project_node(
-            &bounds,
-            None,
-            None,
-            &geometry,
-            ViewPoint { x: 0.0, y: 0.0 },
-            None,
-        )
-        .unwrap();
-        assert_eq!(legacy_bounds["width"], json!(320.0));
-        assert_eq!(legacy_bounds["id"], json!(""));
-        assert_eq!(legacy_bounds["dataset"], json!({}));
-        assert_eq!(
-            project_node(
-                &operation,
-                None,
-                None,
-                &geometry,
-                ViewPoint { x: 2.0, y: 3.0 },
-                Some(ViewSize {
-                    width: 900.0,
-                    height: 1200.0
-                }),
-            )
-            .unwrap(),
-            json!({"id":"","dataset":{},"scrollLeft":2.0,"scrollTop":3.0,"scrollWidth":900.0,"scrollHeight":1200.0})
-        );
-    }
-}
+#[path = "browser_query_projection_tests.rs"]
+mod basic_projection_tests;
