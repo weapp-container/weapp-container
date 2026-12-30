@@ -16,14 +16,16 @@ macro_rules! include_engine_source {
 }
 
 mod execution;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+mod metal_preview;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+mod native_wasm;
 #[cfg(all(
     feature = "quickjs-native",
     feature = "native-webgl",
     target_os = "macos"
 ))]
 mod native_webgl;
-#[cfg(all(feature = "native-webgl", target_os = "macos"))]
-mod metal_preview;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 pub use metal_preview::MetalPreview;
 mod view;
@@ -103,6 +105,10 @@ struct NativePromiseRejections {
 struct NativeQuickJs {
     #[cfg(all(feature = "native-webgl", target_os = "macos"))]
     metal: Option<metal_preview::Registry>,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    webgl: native_webgl::Layers,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    wasm_assets: native_wasm::Assets,
     #[cfg(feature = "testing")]
     testing: rquickjs::Persistent<rquickjs::Function<'static>>,
     batch_call: rquickjs::Persistent<rquickjs::Function<'static>>,

@@ -77,6 +77,25 @@ test('linked shader plans keep simultaneous swizzles and refresh uniforms betwee
   assert.deepEqual(pixel(gl, 1, 1), [255, 0, 128, 255])
 })
 
+test('a cached shader reselects nested branches and keeps mat2 scalar constructors diagonal', () => {
+  const gl = context(2, 2)
+  const linked = program(gl, vertex, `uniform float mode;
+    void main(){
+      vec2 c = mat2(0.5) * vec2(1., 0.);
+      gl_FragColor = mode < 0. ? vec4(c, 0., 1.) : (mode == 0. ? vec4(0., 1., 0., 1.) : vec4(0., 0., 1., 1.));
+    }`)
+  const mode = gl.getUniformLocation(linked, 'mode')
+  gl.uniform1f(mode, -1)
+  triangle(gl)
+  assert.deepEqual(pixel(gl, 1, 1), [128, 0, 0, 255])
+  gl.uniform1f(mode, 0)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 1, 1), [0, 255, 0, 255])
+  gl.uniform1f(mode, 1)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 1, 1), [0, 0, 255, 255])
+})
+
 test('strips and fans preserve winding and the first fan vertex when the vertex ring wraps', () => {
   const gl = context(8, 8)
   program(gl, vertex, red)
@@ -294,9 +313,57 @@ test('object-like defines, built-ins, and a mismatched varying', () => {
   gl.linkProgram(broken)
   assert.equal(gl.getProgramParameter(broken, gl.LINK_STATUS), false)
   assert.match(gl.getProgramInfoLog(broken), /vec2 in the vertex shader and vec4/)
-  const sine = shader(gl, gl.FRAGMENT_SHADER, 'void main(){ gl_FragColor = vec4(sin(1.0)); }')
-  assert.equal(gl.getShaderParameter(sine, gl.COMPILE_STATUS), false)
-  assert.match(gl.getShaderInfoLog(sine), /sin/)
+  const tangent = shader(gl, gl.FRAGMENT_SHADER, 'void main(){ gl_FragColor = vec4(tan(1.0)); }')
+  assert.equal(gl.getShaderParameter(tangent, gl.COMPILE_STATUS), false)
+  assert.match(gl.getShaderInfoLog(tangent), /tan/)
+})
+
+test('texture upload snapshots the owned offscreen 2D pixels, not public canvas properties', () => {
+  const { createCanvas, createGl } = new Function('globalThis', `
+    const __container_capability = () => "supported";
+    const __container_options = options => options;
+    ${readCoreSource('offscreen-raster.ts')}
+    ${readCoreSource('canvas.ts')}
+    ${raster}
+    ${webgl}
+    return { createCanvas: __container_create_offscreen_canvas, createGl: __container_create_webgl_context };
+  `)({ __container_offscreen_canvas_id: 0 })
+  const canvas = createCanvas({ type: '2d', width: 1, height: 1 })
+  const paint = canvas.getContext('2d')
+  paint.fillStyle = '#336699'
+  paint.fillRect(0, 0, 1, 1)
+  const gl = createGl({ width: 2, height: 2 })
+  program(gl, vertex, 'uniform sampler2D u_tex; void main(){ gl_FragColor = texture2D(u_tex, vec2(0.5, 0.5)); }')
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  const upload = source => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+  upload({ ...canvas })
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+  canvas.getContext = paint.getImageData = () => assert.fail('public readback was called')
+  canvas.data = new Uint8Array([255, 0, 0, 255])
+  upload(canvas)
+  assert.equal(gl.getError(), gl.NO_ERROR)
+  paint.clearRect(0, 0, 1, 1)
+  triangle(gl)
+  assert.deepEqual(pixel(gl, 0, 0), [51, 102, 153, 255])
+  upload(canvas)
+  triangle(gl)
+  assert.deepEqual(pixel(gl, 0, 0), [0, 0, 0, 0])
+  const atlas = createCanvas({ type: '2d', width: 8, height: 8 })
+  const ctx = atlas.getContext('2d')
+  ctx.translate(4, 4)
+  const brush = ctx.createLinearGradient(-4, 0, 4, 0)
+  brush.addColorStop(0, '#ff0000')
+  brush.addColorStop(1, '#0000ff')
+  ctx.fillStyle = brush
+  ctx.beginPath()
+  ctx.arc(0, 0, 3, 0, 2 * Math.PI)
+  ctx.fill()
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  upload(atlas)
+  assert.equal(gl.getError(), gl.NO_ERROR)
+  triangle(gl)
+  assert.deepEqual(pixel(gl, 0, 0), [112, 0, 143, 255])
 })
 
 test('flip-y changes which texel is at the bottom, and a bound framebuffer is not the screen', () => {
@@ -321,4 +388,15 @@ test('flip-y changes which texel is at the bottom, and a bound framebuffer is no
   assert.equal(gl.checkFramebufferStatus(gl.FRAMEBUFFER), gl.FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT)
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   assert.equal(gl.getError(), gl.INVALID_FRAMEBUFFER_OPERATION)
+})
+
+test('software WebGL 1 does not expose OES_texture_float or vertex texture units', () => {
+  const gl = context(2, 2)
+  assert.equal(gl.getExtension('OES_texture_float'), null)
+  assert.equal(gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS), 0)
+  assert.equal(gl.TEXTURE1, gl.TEXTURE0 + 1)
+  const tex = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D, tex)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(4))
+  assert.equal(gl.getError(), gl.INVALID_ENUM)
 })

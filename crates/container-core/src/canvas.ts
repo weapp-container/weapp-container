@@ -25,10 +25,12 @@ function __container_canvas_context(canvasId, component) {
   const id = String(canvasId || "");
   return __container_canvas_context_impl(id, null, __container_owned_canvases.context(id, component));
 }
-function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNode, previewDraw) {
+function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNode, previewDraw, registerReadback) {
   if (__container_capability("wx.createCanvasContext") === "unsupported") {
     throw __container_error("wx.createCanvasContext", "unsupported");
   }
+  const gradients = registerReadback ? new WeakMap() : null;
+  let vectorReadback = false;
   const state = {
     canvasId: String(canvasId || ""), commands: [], commandBytes: 0, admitting: false, recording: false,
     commandItems: 0,
@@ -191,19 +193,32 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     }
     return items;
   }
-  function command(op, args) {
+  function command(op, args, gradientData) {
     if (state.recording) invalid("cannot mutate a canvas while copying command arguments");
-    if (state.commands.length >= 16384) invalid("canvas command budget exceeded", "ERR_RESOURCE_LIMIT");
-    let values;
+    // Offscreen paths may be rasterized locally without crossing the native command bridge.
+    if (state.commands.length >= (registerReadback ? 32768 : 16384)) invalid("canvas command budget exceeded", "ERR_RESOURCE_LIMIT");
+    let values, gradient;
     state.recording = true;
-    try { values = snapshot(args); }
-    finally { state.recording = false; }
+    try {
+      values = snapshot(args);
+      if (gradientData) {
+        const extra = snapshot([gradientData.args, gradientData.stops]);
+        values.bytes += extra.bytes;
+        gradient = { args: extra.values[0], stops: extra.values[1] };
+      }
+    } finally { state.recording = false; }
     const originalLength = values.values.length;
     normalize(op, values.values);
     values.bytes += (values.values.length - originalLength) * 8;
     if (values.bytes + state.commandBytes > 4194304) invalid("canvas pending byte budget exceeded", "ERR_RESOURCE_LIMIT");
     schedule();
     const entry = { __proto__:null, op: op, args: values.values };
+    // Gradient geometry belongs to local replay, never the native command wire.
+    if (gradient) __container_canvas_intrinsics.define(entry, "gradient", { __proto__:null, value:gradient });
+    if (registerReadback && (gradient || op === "fill" || op === "stroke" || op === "clip"
+        || op === "fillText" || op === "strokeText" || (!identity && (op === "fillRect" || op === "clearRect")))) {
+      vectorReadback = true;
+    }
     if (owner) {
       if (typeof op !== "string") invalid("invalid canvas operation");
       state.commandItems += 3 + detachAndCount(entry.args); // record, op, args and values
@@ -282,15 +297,22 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
   };
   function gradient() {
     let color = "#000000";
-    return {
+    const data = gradients ? {args:Array.from(arguments),stops:[]} : null;
+    const brush = {
       addColorStop: function(offset, value) {
         if (typeof offset !== "number" || !Number.isFinite(offset) || typeof value !== "string") {
           throw new TypeError("Canvas gradient color stop is invalid");
+        }
+        if (data) {
+          if (data.stops.length >= 256) invalid("gradient stop budget exceeded", "ERR_RESOURCE_LIMIT");
+          data.stops.push([offset,value]);
         }
         color = value;
       },
       toString: function() { return color; }
     };
+    if (gradients) gradients.set(brush,data);
+    return brush;
   }
   api.measureText = function(value) {
     return { width: String(value == null ? "" : value).length * state.drawing.fontSize * 0.6 };
@@ -324,7 +346,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     }
     return pixels;
   }
-  function parseColor(color) {
+  function parseColor(color, raw) {
     if (typeof color !== "string") return null;
     const text = color.trim();
     const hex = /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.exec(text);
@@ -351,7 +373,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
       blue = Math.max(0, Math.min(255, Number(rgb[3]) | 0));
       alpha = rgb[4] == null ? 255 : Math.max(0, Math.min(255, Math.round(Number(rgb[4]) * 255)));
     }
-    const factor = state.drawing.globalAlpha;
+    const factor = raw ? 1 : state.drawing.globalAlpha;
     const scaled = !isFinite(factor) ? 0 : factor < 0 ? 0 : factor > 1 ? 1 : factor;
     return [red, green, blue, Math.round(alpha * scaled)];
   }
@@ -478,8 +500,8 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     api.setShadow = function() { return api; };
   }
   __container_canvas_intrinsics.defineProperties(api, {
-    fillStyle: { get: function() { return state.drawing.fillStyle; }, set: function(value) { command("setFillStyle", [String(value)]); } },
-    strokeStyle: { get: function() { return state.drawing.strokeStyle; }, set: function(value) { command("setStrokeStyle", [String(value)]); } },
+    fillStyle: { get: function() { return state.drawing.fillStyle; }, set: function(value) { command("setFillStyle", [String(value)], gradients && gradients.get(value)); } },
+    strokeStyle: { get: function() { return state.drawing.strokeStyle; }, set: function(value) { command("setStrokeStyle", [String(value)], gradients && gradients.get(value)); } },
     lineWidth: { get: function() { return state.drawing.lineWidth; }, set: function(value) { command("setLineWidth", [Number(value)]); } },
     globalAlpha: { get: function() { return state.drawing.globalAlpha; }, set: function(value) { command("setGlobalAlpha", [Number(value)]); } },
     globalCompositeOperation: {
@@ -518,6 +540,7 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     state.admitting = true;
     try {
       const count = state.commands.length, bytes = state.commandBytes;
+      if (count > 16384) invalid("canvas command budget exceeded", "ERR_RESOURCE_LIMIT");
       const commands = owner ? __container_canvas_intrinsics.detach([], null) : [];
       for (let index = 0; index < count; index += 1) {
         if (owner) commands[index] = state.commands[index];
@@ -596,6 +619,10 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     value: function() {
       if (state.recording || state.admitting) invalid("cannot resize a canvas during draw admission");
       schedule();
+      vectorReadback = false;
+      pixels = null;
+      identity = true;
+      identityStack.length = 0;
       state.commands = [];
       state.commandBytes = 0;
       state.commandItems = 0;
@@ -607,6 +634,11 @@ function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNo
     configurable: false,
     enumerable: false,
     writable: false
+  });
+  if (registerReadback) registerReadback(function(width, height) {
+    if (!vectorReadback) return pixelBuffer();
+    if (typeof __container_offscreen_rasterize !== "function") return null;
+    return __container_offscreen_rasterize(width,height,state.commands,function(value){return parseColor(value,true);});
   });
   return api;
 }
@@ -633,6 +665,16 @@ function __container_canvas_context_for(canvas, kind, attributes, context2d, web
     if (!existing) setKind(created ? normalized : null);
   }
 }
+// Keep the original 2D reader private. Neither a copied canvas id nor a
+// replacement getContext/getImageData can grant access to another surface.
+const __container_offscreen_readers = (function() {
+  const readers = new WeakMap();
+  return { get: readers.get.bind(readers), set: readers.set.bind(readers) };
+})();
+function __container_offscreen_image_bytes(source) {
+  const read = __container_offscreen_readers.get(source);
+  return read ? read() : undefined;
+}
 function __container_create_offscreen_canvas(options) {
   const name = "wx.createOffscreenCanvas";
   if (__container_capability(name) === "unsupported") throw __container_error(name, "unsupported");
@@ -655,8 +697,11 @@ function __container_create_offscreen_canvas(options) {
   let context = null;
   let contextKind = null;
   let webgl = null;
+  let readPixels = null;
   function context2d() {
-    if (!context) context = __container_canvas_context_impl(canvasId, state, null);
+    if (!context) {
+      context = __container_canvas_context_impl(canvasId, state, null, null, null, function(reader) {readPixels = reader;});
+    }
     return context;
   }
   const canvas = {
@@ -690,6 +735,13 @@ function __container_create_offscreen_canvas(options) {
       return Promise.reject(error);
     }
   };
+  __container_offscreen_readers.set(canvas, function() {
+    const w = state.width;
+    const h = state.height;
+    if (contextKind !== "2d" || !w || !h || w > 2048 || h > 2048) return null;
+    const bytes = readPixels(w,h);
+    return bytes ? { width: w, height: h, bytes: bytes } : null;
+  });
   return canvas;
 }
 // GL readback starts at the lower left. Flip once during replay, not in
