@@ -13,6 +13,7 @@ mod desktop_chrome;
 #[cfg(any(feature = "desktop-window", all(test, feature = "quickjs-native")))]
 mod desktop_mouse;
 mod device_dev;
+mod macos_qos;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 mod metal_window;
 use container_runtime::engine_provider_compiled;

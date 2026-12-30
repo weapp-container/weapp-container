@@ -16,15 +16,18 @@ pub(super) fn validate_selection(
         }
     }
     Err(unsupported(
-        "DOM node handles require an owned Canvas 2D declaration",
+        "DOM node handles require an owned Canvas 2D or WebGL declaration",
     ))
 }
 
-pub(super) fn project_handle(session: &Session, metadata: Option<&ViewTopologyNode>) -> Value {
+pub(super) fn project_handle(
+    metadata: Option<&ViewTopologyNode>,
+    canvas_node: impl FnOnce(&str) -> Option<Value>,
+) -> Value {
     let Some(node) = metadata else {
         return Value::Null;
     };
-    let Some(canvas) = session.canvas_descriptor_for_identity(&node.occurrence_id) else {
+    let Some(canvas) = canvas_node(&node.occurrence_id) else {
         return Value::Null;
     };
     let mut handle = json!({"type":"canvas", "id":node.public_id.as_deref().unwrap_or("")});

@@ -139,26 +139,43 @@ async function prepareEntry(client, pullRequest, files) {
   }
 }
 
-export async function processPullRequest(client, number, { expectedHeadSha } = {}) {
-  const pullRequest = await client.getPullRequest(number)
-  if (expectedHeadSha && pullRequest.head.sha !== expectedHeadSha) {
-    throw new Error('PR head changed before release intent preparation; approve the latest run.')
+export async function processPullRequest(client, run) {
+  const { head_repository: head, head_branch: branch, head_sha: headSha, pull_requests: links } = run
+  if (run.repository?.full_name !== client.repository || !head?.id || !branch || !headSha) {
+    throw new Error('Missing or mismatched release intent workflow source.')
+  }
+
+  // GitHub omits PR associations for forks. A branch name or shared commit alone
+  // is not enough to identify the PR, especially after a force-push or re-run.
+  const candidates = links.length === 1
+    ? [await client.getPullRequest(links[0].number)]
+    : await client.listOpenPullRequests(head.full_name, branch)
+  const matches = candidates.filter(pr => pr.state === 'open'
+    && pr.base.repo.id === run.repository.id && pr.base.repo.full_name === client.repository
+    && pr.head.repo?.id === head.id && pr.head.ref === branch && pr.head.sha === headSha
+    && (!links.length || links.some(link => link.number === pr.number)))
+  if (matches.length !== 1) {
+    return { action: 'skipped', reason: 'No unique open PR matching the workflow head.' }
+  }
+  const [pullRequest] = matches
+  const { number } = pullRequest
+  if (head.id === run.repository.id && branch === pullRequest.base.repo.default_branch) {
+    return { action: 'skipped', number }
   }
   const files = await client.getPullRequestFiles(number)
   const entry = await prepareEntry(client, pullRequest, files)
   if (!entry) {
     return { action: 'skipped', number }
   }
-  const repository = pullRequest.base.repo.full_name
-  if (pullRequest.head.repo.full_name !== repository) {
+  if (head.id !== run.repository.id) {
     await commentFork(client, number)
     return { action: 'commented', number }
   }
-  const ref = await client.getRef(`heads/${pullRequest.head.ref}`)
-  if (ref.object.sha !== pullRequest.head.sha) {
+  const ref = await client.getRef(`heads/${branch}`)
+  if (ref.object.sha !== headSha) {
     throw new Error('PR head changed while preparing its release intent; retry the latest run.')
   }
-  const sha = await commitChangesets(client, pullRequest.head.ref, pullRequest.head.sha, [entry])
+  const sha = await commitChangesets(client, branch, headSha, [entry])
   return { action: 'committed', number, path: entry.path, sha }
 }
 
@@ -223,11 +240,10 @@ async function main() {
     console.log(JSON.stringify(await backfillPullRequests(client, numbers, { runId: process.env.GITHUB_RUN_ID })))
     return
   }
-  const number = event?.pull_request?.number
-  if (!number) {
-    throw new Error('pull_request event payload is required')
+  if (process.env.GITHUB_EVENT_NAME !== 'workflow_run' || event?.workflow_run?.event !== 'pull_request') {
+    throw new Error('A pull_request workflow run is required')
   }
-  console.log(JSON.stringify(await processPullRequest(client, number)))
+  console.log(JSON.stringify(await processPullRequest(client, event.workflow_run)))
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -1603,6 +1603,65 @@ fn browser_canvas_2d_nodes_draw_to_their_own_scoped_occurrences() {
 }
 
 #[test]
+fn browser_canvas_id_replacement_retires_the_old_context_at_the_same_occurrence() {
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_sources(
+            engine,
+            false,
+            true,
+            r#"<canvas canvas-id="{{board}}" width="3" height="2"/>"#,
+            "App({results:[]});",
+            r#"
+                Page({data:{board:'first'}});
+                exports.draw=fresh=>{
+                  const page=getCurrentPages()[0];
+                  if(fresh)page.ctx=wx.createCanvasContext(page.data.board,page);
+                  page.ctx.fillRect(0,0,3,2);
+                  page.ctx.draw(false).then(
+                    result=>getApp().results.push(result.canvasId),
+                    error=>getApp().results.push(error.code));
+                  return true;
+                };
+                exports.rename=()=>{getCurrentPages()[0].setData({board:'second'});return true;};
+                exports.inspect=()=>({board:getCurrentPages()[0].data.board,results:getApp().results});
+            "#,
+        );
+        let draw = |session: &mut Session, fresh: bool| {
+            let batch = session.dispatch(request(
+                op::MODULE_CALL,
+                json!({"moduleId":"module:pages/index/index.js","export":"draw","args":[fresh]}),
+            ));
+            assert_eq!(batch.messages[0].payload["ok"], true, "{batch:?}");
+            batch
+                .messages
+                .into_iter()
+                .find(|message| message.op == op::VIEW_CANVAS_DRAW)
+                .map(|message| message.payload)
+        };
+        let first = present_for_query(&mut session, &render);
+        let original = draw(&mut session, true).unwrap();
+        assert_eq!(original["key"], json!(first.key));
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"rename","args":[]}),
+        );
+        let second = present_for_query(&mut session, &render);
+        assert!(draw(&mut session, false).is_none());
+        let current = draw(&mut session, true).unwrap();
+        assert_eq!(current["key"], json!(second.key));
+        assert_eq!(current["occurrenceId"], original["occurrenceId"]);
+        // The first following engine turn drains the last draw's Promise jobs.
+        assert_eq!(inspect(&mut session)["board"], "second");
+        assert_eq!(
+            inspect(&mut session)["results"],
+            json!(["first", "ERR_CANCELLED", "second"])
+        );
+        assert!(session.renderer_if_initialized().is_none());
+    }
+}
+
+#[test]
 fn worker_dom_selector_onload_waits_without_blocking_timers_then_uses_first_ack() {
     for engine in engines() {
         let (mut session, payload) = fixture_with_query_contract(engine, false, true);
@@ -3064,4 +3123,135 @@ fn live_operations_require_negotiation_and_old_lifetime_requests_cannot_be_relab
         assert_eq!(old.messages[0].payload["error"]["code"], "ERR_CANCELLED");
         assert!(!session.is_browser_view_presented());
     }
+}
+
+#[test]
+fn browser_canvas_2d_selector_query_and_draw_emit_view_canvas_draw(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for engine in engines() {
+        let (mut session, payload) = fixture_with_browser_sources(
+            engine,
+            false,
+            true,
+            "<view><canvas id=\"stageCanvas\" type=\"2d\" disable-scroll=\"true\"/></view>",
+            "App({ state: {} });",
+            r#"
+Page({
+  onReady() {
+    getApp().state.canUse = wx.canIUse('canvas.type.2d');
+  },
+  initCanvas() {
+    const query = wx.createSelectorQuery().in(this);
+    query.select('#stageCanvas').fields({ node: true, size: true, rect: true }).exec((res) => {
+      const item = res && res[0];
+      const node = item && item.node;
+      getApp().state.queryResult = {
+        width: item && item.width,
+        height: item && item.height,
+        left: item && item.left,
+        top: item && item.top,
+        hasGetContext: Boolean(node && typeof node.getContext === 'function'),
+        hasRaf: Boolean(node && typeof node.requestAnimationFrame === 'function'),
+        hasCancelRaf: Boolean(node && typeof node.cancelAnimationFrame === 'function'),
+      };
+      if (!node) return;
+      node.width = 672;
+      node.height = 464;
+      const ctx = node.getContext('2d');
+      ctx.fillStyle = '#fff8eb';
+      ctx.fillRect(0, 0, 672, 464);
+      ctx.font = '900 20px "PingFang SC", sans-serif';
+      ctx.fillStyle = '#2d3142';
+      ctx.fillText('Na+', 120, 180);
+      const rafId = node.requestAnimationFrame(() => {
+        getApp().state.rafFired = true;
+      });
+      getApp().state.rafId = rafId;
+    });
+    return true;
+  },
+});
+exports.init = () => getCurrentPages()[0].initCanvas();
+exports.state = () => getApp().state;
+"#,
+        );
+        let submission = session.prepare_browser_view(&payload, 1)?;
+        let permit = session.prepare_browser_commit(geometry(&submission))?;
+        session.acknowledge_browser_presentation(&permit)?;
+        let triggered = session.dispatch(request(
+            op::MODULE_CALL,
+            json!({"moduleId": "module:pages/index/index.js", "export": "init", "args": []}),
+        ));
+        let query_req = query_request(&triggered);
+        let request_id = query_req["requestId"].as_str().unwrap();
+        let canvas_occ_id = query_req["occurrenceIds"][0].as_str().unwrap();
+
+        // The pre-init session lease covers onReady and the first query.
+        // Confirming this presentation must not cancel that in-flight request.
+        let enable = session.dispatch(request(
+            op::VIEW_QUERY_ENABLE,
+            json!({"version": "1.0", "scope": "presentation", "key": submission.key}),
+        ));
+        assert_eq!(enable.messages[0].payload["ok"], true);
+        assert_eq!(enable.messages[0].payload["enabled"], true);
+
+        let mut measured = geometry(&submission);
+        measured.epoch = 2;
+        for node in &mut measured.nodes {
+            if node.occurrence_id == canvas_occ_id {
+                node.border_box = container_ir::ViewRect {
+                    x: 12.0,
+                    y: 24.0,
+                    width: 336.0,
+                    height: 232.0,
+                };
+            }
+        }
+        let result_batch = session.dispatch(request(
+            op::VIEW_QUERY_RESULT,
+            json!({
+                "version": "1.0",
+                "requestId": request_id,
+                "key": submission.key,
+                "geometry": measured,
+                "viewportScroll": {"x": 0.0, "y": 0.0},
+            }),
+        ));
+        assert_eq!(result_batch.messages[0].payload["ok"], true);
+
+        let draw_event = result_batch
+            .messages
+            .iter()
+            .find(|message| message.op == op::VIEW_CANVAS_DRAW)
+            .expect("expected view.canvas.draw bridge event");
+        assert_eq!(draw_event.payload["version"], "1.0");
+        assert_eq!(draw_event.payload["key"], json!(submission.key));
+        assert_eq!(draw_event.payload["occurrenceId"], canvas_occ_id);
+        assert!(draw_event.payload.get("webgl").is_none());
+        assert_eq!(draw_event.payload["width"], 672);
+        assert_eq!(draw_event.payload["height"], 464);
+        let commands = draw_event.payload["commands"].as_array().unwrap();
+        assert!(commands.iter().any(|cmd| cmd["op"] == "fillRect"));
+        assert!(commands.iter().any(|cmd| cmd["op"] == "fillText" && cmd["args"][0] == "Na+"));
+        assert!(commands
+            .iter()
+            .any(|cmd| cmd["op"] == "setFontSize" && cmd["args"][1] == "900 20px \"PingFang SC\", sans-serif"));
+
+        let state_call = session.dispatch(request(
+            op::MODULE_CALL,
+            json!({"moduleId": "module:pages/index/index.js", "export": "state", "args": []}),
+        ));
+        let state = &state_call.messages[0].payload["result"][0];
+        assert_eq!(state["canUse"], true);
+        assert_eq!(state["queryResult"]["width"], 336.0);
+        assert_eq!(state["queryResult"]["height"], 232.0);
+        assert_eq!(state["queryResult"]["left"], 12.0);
+        assert_eq!(state["queryResult"]["top"], 24.0);
+        assert_eq!(state["queryResult"]["hasGetContext"], true);
+        assert_eq!(state["queryResult"]["hasRaf"], true);
+        assert_eq!(state["queryResult"]["hasCancelRaf"], true);
+        assert!(state["rafId"].as_u64().unwrap_or(0) > 0);
+        assert!(session.renderer_if_initialized().is_none());
+    }
+    Ok(())
 }

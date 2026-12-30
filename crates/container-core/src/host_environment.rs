@@ -45,10 +45,12 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_guest_source!("webgl-glsl300.js"),
         include_guest_source!("webgl-depth.js"),
         include_guest_source!("webgl-raster.js"),
-         include_guest_source!("webgl-native.js"),
+        include_guest_source!("webgl-native.js"),
         include_guest_source!("webgl.js"),
         include_guest_source!("webgl2.js"),
+        include_guest_source!("native-wasm.js"),
         include_guest_bootstrap!("webassembly.js"),
+        include_guest_source!("offscreen-raster.js"),
         include_guest_source!("canvas.js"),
         include_guest_source!("owned-canvas.js"),
         include_guest_source!("dev-console.js"),
@@ -91,6 +93,18 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         "\nconst __host_batch_call = ",
         include_guest_source!("engine-batch-call.js"),
         ";\nreturn { batchCall: __preview_batch(__preview_events_batch(__host_batch_call)), trackPromiseRejection: __container_unhandled_rejections.track, flushUnhandledRejections: __container_unhandled_rejections.flush, installHostEnvironment: __host_install_environment, captureReceiverIncarnations: __receiver_capture, createReceiverEventDispatcher: __receiver_event_dispatcher, bindEventChannel: __container_event_channels.bind, dispatchLifecycleNotification: __container_lifecycle_notifications.dispatch, dispatchRouteNotification: function(name,payload) { return name === 'before' ? __container_routes.before(payload) : name === 'after' ? __preview_after_route(payload) : false; } };\n})()",
+    ]
+    .concat()
+}
+
+/// 独立 Worker 线程的最小 WebAssembly 引导脚本，复用宿主校验后的包内 `.wasm` 资产读取逻辑。
+pub fn worker_webassembly_bootstrap() -> String {
+    [
+        "(function() {\n",
+        include_guest_source!("native-wasm.js"),
+        "\n",
+        include_guest_bootstrap!("webassembly.js"),
+        "\n})();\n",
     ]
     .concat()
 }
