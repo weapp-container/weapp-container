@@ -18,6 +18,11 @@ impl Simulator {
             .lock()
             .map_err(|_| SimulatorError::Config("development location is unavailable".into()))?;
         *current = next;
+        drop(current);
+        let batch = self.deliver_location_update()?;
+        if !batch.messages.is_empty() {
+            self.record_dev_console(&batch);
+        }
         Ok(())
     }
 }

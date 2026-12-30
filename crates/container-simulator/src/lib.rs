@@ -276,11 +276,25 @@ fn hex_query_nibble(byte: u8) -> Option<u8> {
 
 mod host_fixtures;
 pub use host_fixtures::HostFixtures;
+mod memory_pressure;
+pub use memory_pressure::{
+    MemoryWarningProviderMode, MEMORY_WARNING_LEVEL_CRITICAL, MEMORY_WARNING_LEVEL_LOW,
+    MEMORY_WARNING_LEVEL_MODERATE,
+};
+use memory_pressure::{
+    PlatformMemoryPressureSource, SimulatorMemoryWarningHost, SimulatorSandboxProvider,
+    SIMULATOR_MEMORY_WARNING_ACCOUNT_EPOCH,
+};
+mod dev_choose_location;
+mod dev_clipboard;
+mod dev_device;
 mod dev_location;
 mod dev_media;
 mod dev_network;
 mod dev_network_socket;
+mod dev_network_status;
 mod dev_network_transfer;
+mod dev_permission;
 mod dev_scan;
 use dev_network::{DevNetworkProvider, DevNetworkRuntime};
 
@@ -313,6 +327,9 @@ pub struct SimulatorConfig {
     /// Issue real HTTP for `wx.request` during interactive development.
     /// Headless `run` and `dispatch` keep the deterministic sandbox response.
     pub dev_network: bool,
+    /// Control whether ordinary mini-programs attach the real host
+    /// memory-pressure producer (`wx.onMemoryWarning`).
+    pub memory_warning_provider: MemoryWarningProviderMode,
 }
 
 impl Default for SimulatorConfig {
@@ -337,6 +354,7 @@ impl Default for SimulatorConfig {
             view_execution: container_runtime::ViewExecutionPolicy::default(),
             dev_console: false,
             dev_network: false,
+            memory_warning_provider: MemoryWarningProviderMode::Auto,
         }
     }
 }
@@ -635,6 +653,16 @@ pub struct Simulator {
     pending_scan: Option<dev_scan::PendingScan>,
     /// Simulated coordinates returned by development `wx.getLocation`.
     dev_location: Option<dev_location::SharedLocation>,
+    /// Development place choice waiting for a submitted result.
+    pending_choose_location: Option<dev_choose_location::PendingChooseLocation>,
+    /// Last place opened by development `wx.openLocation`.
+    dev_opened_location: Option<dev_choose_location::SharedOpenedLocation>,
+    /// Last location sample delivered while updates are active.
+    last_location_update: Option<Value>,
+    /// Real host memory-pressure producer and active `wx.onMemoryWarning` subscriptions.
+    memory_warning: Option<SimulatorMemoryWarningHost>,
+    /// Non-memory-warning host requests preserved when servicing subscriptions.
+    pending_host_requests: Vec<container_runtime::HostRequest>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -660,6 +688,13 @@ include!("lib_modules/simulator_dispatch.rs");
 include!("lib_modules/simulator_media.rs");
 include!("lib_modules/simulator_scan.rs");
 include!("lib_modules/simulator_location.rs");
+include!("lib_modules/simulator_clipboard.rs");
+include!("lib_modules/simulator_network_status.rs");
+include!("lib_modules/simulator_device.rs");
+include!("lib_modules/simulator_permission.rs");
+include!("lib_modules/simulator_location_updates.rs");
+include!("lib_modules/simulator_choose_location.rs");
+include!("lib_modules/simulator_memory_warning.rs");
 
 /// Read AppService console entries out of a runtime bridge batch.
 pub fn console_entries_from_batch(batch: &BridgeBatch) -> Vec<Value> {
@@ -923,11 +958,29 @@ const fn engine_feature(engine: EngineKind) -> &'static str {
 }
 
 #[cfg(test)]
+#[path = "dev_choose_location_tests.rs"]
+mod dev_choose_location_tests;
+#[cfg(test)]
+#[path = "dev_clipboard_tests.rs"]
+mod dev_clipboard_tests;
+#[cfg(test)]
+#[path = "dev_device_tests.rs"]
+mod dev_device_tests;
+#[cfg(test)]
 #[path = "dev_location_tests.rs"]
 mod dev_location_tests;
 #[cfg(test)]
+#[path = "dev_location_update_tests.rs"]
+mod dev_location_update_tests;
+#[cfg(test)]
+#[path = "dev_network_status_tests.rs"]
+mod dev_network_status_tests;
+#[cfg(test)]
 #[path = "dev_network_tests.rs"]
 mod dev_network_tests;
+#[cfg(test)]
+#[path = "dev_permission_tests.rs"]
+mod dev_permission_tests;
 #[cfg(test)]
 #[path = "dev_scan_tests.rs"]
 mod dev_scan_tests;

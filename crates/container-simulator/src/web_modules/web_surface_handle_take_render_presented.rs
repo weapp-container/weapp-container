@@ -693,6 +693,41 @@ impl WebSurfaceHandle {
             .unwrap_or_default()
     }
 
+    pub fn take_choose_location_requests(&self) -> Vec<Vec<u8>> {
+        self.shared
+            .lock()
+            .map(|mut shared| shared.choose_location_requests.drain(..).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn take_clipboard_requests(&self) -> Vec<Vec<u8>> {
+        self.shared
+            .lock()
+            .map(|mut shared| shared.clipboard_requests.drain(..).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn take_network_status_requests(&self) -> Vec<Vec<u8>> {
+        self.shared
+            .lock()
+            .map(|mut shared| shared.network_status_requests.drain(..).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn take_device_requests(&self) -> Vec<Vec<u8>> {
+        self.shared
+            .lock()
+            .map(|mut shared| shared.device_requests.drain(..).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn take_permission_requests(&self) -> Vec<Vec<u8>> {
+        self.shared
+            .lock()
+            .map(|mut shared| shared.permission_requests.drain(..).collect())
+            .unwrap_or_default()
+    }
+
     pub fn take_bridge_requests(&self) -> Vec<Vec<u8>> {
         self.shared
             .lock()

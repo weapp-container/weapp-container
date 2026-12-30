@@ -76,6 +76,154 @@ Page({
       }
     })
   },
+  onChooseLocation() {
+    wx.chooseLocation({
+      timeout: 120000,
+      success: (res) => {
+        this.setData({ transferStatus: 'Place: ' + res.name + ' ' + res.latitude + ' ' + res.longitude })
+        console.log('chooseLocation', res.name, res.latitude, res.longitude)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'chooseLocation failed' })
+        console.log('chooseLocation failed', error.errMsg || error.message)
+      }
+    })
+  },
+  onOpenLocation() {
+    wx.openLocation({
+      latitude: 31.2304,
+      longitude: 121.4737,
+      name: 'Bund',
+      address: 'Zhongshan East 1st Road',
+      scale: 16,
+      success: (res) => {
+        this.setData({ transferStatus: 'Opened: ' + (res.errMsg || 'openLocation:ok') })
+        console.log('openLocation', res.errMsg)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'openLocation failed' })
+        console.log('openLocation failed', error.errMsg || error.message)
+      }
+    })
+  },
+  onTrackLocation() {
+    if (this.trackingLocation) {
+      wx.stopLocationUpdate({
+        success: () => {
+          this.trackingLocation = false
+          this.setData({ transferStatus: 'Track: stopped' })
+          console.log('stopLocationUpdate')
+        },
+        fail: (error) => {
+          this.setData({ transferStatus: error.errMsg || 'stopLocationUpdate failed' })
+          console.log('stopLocationUpdate failed', error.errMsg || error.message)
+        }
+      })
+      return
+    }
+    wx.onLocationChange((res) => {
+      this.setData({ transferStatus: 'Track: ' + res.latitude + ' ' + res.longitude })
+      console.log('locationChange', res.latitude, res.longitude)
+    })
+    wx.startLocationUpdate({
+      type: 'gcj02',
+      success: () => {
+        this.trackingLocation = true
+        console.log('startLocationUpdate')
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'startLocationUpdate failed' })
+        console.log('startLocationUpdate failed', error.errMsg || error.message)
+      }
+    })
+  },
+  onPermission() {
+    wx.getSetting({
+      success: (setting) => {
+        const granted = setting.authSetting && setting.authSetting['scope.userLocation']
+        wx.getLocation({
+          success: (res) => {
+            this.setData({ transferStatus: 'Permission: ' + granted + ' ' + res.latitude })
+            console.log('permission', granted, res.latitude)
+          },
+          fail: (error) => {
+            this.setData({ transferStatus: 'Permission: ' + granted + ' ' + (error.errMsg || 'denied') })
+            console.log('permission denied', error.errMsg || error.message)
+          }
+        })
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'getSetting failed' })
+      }
+    })
+  },
+  onDevice() {
+    wx.setKeepScreenOn({ keepScreenOn: true })
+    wx.vibrateShort({ type: 'light' })
+    wx.getScreenBrightness({
+      success: (brightness) => {
+        wx.getBatteryInfo({
+          success: (battery) => {
+            this.setData({ transferStatus: 'Device: ' + brightness.value + ' ' + battery.level })
+            console.log('device', brightness.value, battery.level)
+          },
+          fail: (error) => {
+            this.setData({ transferStatus: error.errMsg || 'getBatteryInfo failed' })
+          }
+        })
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'getScreenBrightness failed' })
+        console.log('device failed', error.errMsg || error.message)
+      }
+    })
+  },
+  onNetworkStatus() {
+    if (!this.networkListening) {
+      this.networkListening = true
+      wx.onNetworkStatusChange((res) => {
+        this.setData({ transferStatus: 'Network: ' + res.networkType })
+        console.log('networkStatus', res.networkType)
+      })
+    }
+    wx.getNetworkType({
+      success: (res) => {
+        this.setData({ transferStatus: 'Network: ' + res.networkType })
+        console.log('getNetworkType', res.networkType)
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'getNetworkType failed' })
+        console.log('getNetworkType failed', error.errMsg || error.message)
+      }
+    })
+  },
+  onClipboard() {
+    if (this.clipboardWritten) {
+      wx.getClipboardData({
+        success: (res) => {
+          this.setData({ transferStatus: 'Clipboard: ' + (res.data || '') })
+          console.log('clipboard', res.data)
+        },
+        fail: (error) => {
+          this.setData({ transferStatus: error.errMsg || 'getClipboardData failed' })
+          console.log('getClipboardData failed', error.errMsg || error.message)
+        }
+      })
+      return
+    }
+    wx.setClipboardData({
+      data: 'devtools-clipboard',
+      success: () => {
+        this.clipboardWritten = true
+        this.setData({ transferStatus: 'Clipboard: devtools-clipboard' })
+        console.log('setClipboardData', 'devtools-clipboard')
+      },
+      fail: (error) => {
+        this.setData({ transferStatus: error.errMsg || 'setClipboardData failed' })
+        console.log('setClipboardData failed', error.errMsg || error.message)
+      }
+    })
+  },
   onScanCode() {
     wx.scanCode({
       timeout: 120000,

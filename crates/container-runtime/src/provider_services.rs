@@ -200,6 +200,69 @@ impl SandboxProvider {
         Ok(json!({"errMsg": "stopLocationUpdate:ok"}))
     }
 
+    pub(super) fn choose_location_call(
+        &self,
+        payload: &Map<String, Value>,
+        context: &ProviderContext,
+    ) -> Result<Value, ProviderError> {
+        self.check_operation_context("wx.chooseLocation", payload, context)?;
+        validate_optional_coordinate(payload, "wx.chooseLocation", "latitude", -90.0, 90.0)?;
+        validate_optional_coordinate(payload, "wx.chooseLocation", "longitude", -180.0, 180.0)?;
+        if !self.permitted("location") {
+            return Err(ProviderError::permission("location"));
+        }
+        // The sandbox has no map picker. Return the documented place shape
+        // with an empty name and the zero coordinate.
+        Ok(json!({
+            "name": "",
+            "address": "",
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "errMsg": "chooseLocation:ok",
+        }))
+    }
+
+    pub(super) fn open_location_call(
+        &self,
+        payload: &Map<String, Value>,
+        context: &ProviderContext,
+    ) -> Result<Value, ProviderError> {
+        self.check_operation_context("wx.openLocation", payload, context)?;
+        validate_required_coordinate(payload, "wx.openLocation", "latitude", -90.0, 90.0)?;
+        validate_required_coordinate(payload, "wx.openLocation", "longitude", -180.0, 180.0)?;
+        match payload.get("scale") {
+            None => {}
+            Some(value) => {
+                let scale = value
+                    .as_f64()
+                    .filter(|scale| scale.is_finite())
+                    .ok_or_else(|| {
+                        ProviderError::invalid(
+                            "wx.openLocation scale must be a number between 5 and 18",
+                        )
+                    })?;
+                if !(5.0..=18.0).contains(&scale) {
+                    return Err(ProviderError::invalid(
+                        "wx.openLocation scale must be a number between 5 and 18",
+                    ));
+                }
+            }
+        }
+        for key in ["name", "address"] {
+            if let Some(value) = payload.get(key) {
+                if !value.is_string() {
+                    return Err(ProviderError::invalid(format!(
+                        "wx.openLocation {key} must be a string"
+                    )));
+                }
+            }
+        }
+        if !self.permitted("location") {
+            return Err(ProviderError::permission("location"));
+        }
+        Ok(json!({"errMsg": "openLocation:ok"}))
+    }
+
     pub(super) fn scan_code_call(
         &self,
         payload: &Map<String, Value>,
@@ -984,4 +1047,41 @@ impl SandboxProvider {
             }),
         }
     }
+}
+
+fn validate_optional_coordinate(
+    payload: &Map<String, Value>,
+    api: &str,
+    key: &str,
+    min: f64,
+    max: f64,
+) -> Result<(), ProviderError> {
+    if payload.get(key).is_none() {
+        return Ok(());
+    }
+    validate_required_coordinate(payload, api, key, min, max)
+}
+
+fn validate_required_coordinate(
+    payload: &Map<String, Value>,
+    api: &str,
+    key: &str,
+    min: f64,
+    max: f64,
+) -> Result<(), ProviderError> {
+    let number = payload
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|number| number.is_finite())
+        .ok_or_else(|| {
+            ProviderError::invalid(format!(
+                "{api} {key} must be a number between {min} and {max}"
+            ))
+        })?;
+    if !(min..=max).contains(&number) {
+        return Err(ProviderError::invalid(format!(
+            "{api} {key} must be a number between {min} and {max}"
+        )));
+    }
+    Ok(())
 }
