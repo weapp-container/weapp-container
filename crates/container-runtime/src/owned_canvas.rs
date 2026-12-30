@@ -16,6 +16,8 @@ pub(super) struct OwnedCanvasState {
     declarations: BTreeMap<(u64, String), Declaration>,
     pending: VecDeque<PendingDraw>,
     pending_bytes: usize,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    gpu_layer: Option<GpuLayer>,
 }
 
 #[derive(Clone)]
@@ -31,7 +33,7 @@ struct Context {
 struct Declaration {
     key: CanvasOwnerKey,
     canvas_id: Option<String>,
-    node_2d: bool,
+    node_kind: Option<&'static str>,
     width: u32,
     height: u32,
 }
@@ -117,6 +119,15 @@ fn token(proof: &Value, scope: Option<&str>) -> Result<u64, BridgeError> {
     number(value, "receiver incarnation")
 }
 
+fn canvas_node_kind(node: &RenderNode) -> Option<&'static str> {
+    match node.attributes.get("type").map(String::as_str) {
+        Some("2d") => Some("2d"),
+        Some("webgl") => Some("webgl"),
+        Some("webgl2") => Some("webgl2"),
+        _ => None,
+    }
+}
+
 fn declaration_nodes<'a>(node: &'a RenderNode, nodes: &mut Vec<&'a RenderNode>) {
     if node.tag.as_deref() == Some("canvas") {
         nodes.push(node);
@@ -125,6 +136,12 @@ fn declaration_nodes<'a>(node: &'a RenderNode, nodes: &mut Vec<&'a RenderNode>) 
         declaration_nodes(child, nodes);
     }
 }
+
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+#[path = "owned_gpu_layer.rs"]
+mod gpu_layer;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+use gpu_layer::GpuLayer;
 
 impl Session {
     pub(super) fn prepare_owned_canvas_bindings(
@@ -142,7 +159,7 @@ impl Session {
                 let mut nodes = Vec::new();
                 declaration_nodes(&frame.root, &mut nodes);
                 nodes.retain(|node| {
-                    node.attributes.get("type").is_some_and(|kind| kind == "2d")
+                    canvas_node_kind(node).is_some()
                         || node
                             .attributes
                             .get("canvas-id")
@@ -162,7 +179,7 @@ impl Session {
                     for node in nodes {
                         let canvas_id =
                             node.attributes.get("canvas-id").filter(|id| !id.is_empty());
-                        let node_2d = node.attributes.get("type").is_some_and(|kind| kind == "2d");
+                        let node_kind = canvas_node_kind(node);
                         let identity = node.event_identity.as_ref().ok_or_else(|| {
                             BridgeError::invalid("owned Canvas needs an evaluated node identity")
                         })?;
@@ -191,7 +208,7 @@ impl Session {
                             .get(&(page, identity.clone()));
                         let unchanged = previous.filter(|entry| {
                             entry.canvas_id.as_ref() == canvas_id
-                                && entry.node_2d == node_2d
+                                && entry.node_kind == node_kind
                                 && entry.width == width
                                 && entry.height == height
                                 && entry.key.page_incarnation == page_incarnation
@@ -219,7 +236,7 @@ impl Session {
                                 Declaration {
                                     key: key.clone(),
                                     canvas_id: canvas_id.cloned(),
-                                    node_2d,
+                                    node_kind,
                                     width,
                                     height,
                                 },
@@ -502,8 +519,17 @@ impl Session {
             .owned_canvases
             .declarations
             .get(&(page, identity.clone()))?;
-        declaration.node_2d.then(|| {
+        declaration.node_kind.map(|kind| {
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            let layer = kind == "webgl"
+                && std::env::var_os("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref()
+                    == Some(std::ffi::OsStr::new("1"))
+                && self.gpu_layer_rect(&declaration.key).is_some();
+            #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
+            let layer = false;
             json!({
+                "gpuLayer":layer,
+                "kind": kind,
                 "generation": declaration.key.node_generation.to_string(),
                 "scopeId": declaration.key.scope_id,
                 "width": declaration.width,
@@ -548,10 +574,10 @@ impl Session {
                     && entry.key.scope_id == context.owner.scope_id
                     && match context.node_generation {
                         Some(generation) => {
-                            entry.node_2d && entry.key.node_generation == generation
+                            entry.node_kind.is_some() && entry.key.node_generation == generation
                         }
                         None => {
-                            !entry.node_2d
+                            entry.node_kind.is_none()
                                 && entry.canvas_id.as_deref() == Some(context.canvas_id.as_str())
                         }
                     }
@@ -619,7 +645,7 @@ impl Session {
             .get(&context_id)
             .expect("context bound");
         let canvas_id = context.canvas_id.clone();
-        let node_2d = context.node_generation.is_some();
+        let typed_node = context.node_generation.is_some();
         let key = context.binding.clone().expect("binding exists");
         let declaration = self
             .owned_canvases
@@ -640,7 +666,7 @@ impl Session {
                 "wx.canvas.draw is unsupported",
             ));
         }
-        if !node_2d {
+        if !typed_node {
             payload.insert("width".into(), json!(declaration.width));
             payload.insert("height".into(), json!(declaration.height));
         }
@@ -649,8 +675,6 @@ impl Session {
             .max(self.view.last_frame_id.unwrap_or_default())
             .checked_add(1)
             .ok_or_else(|| BridgeError::invalid("owned Canvas frame sequence exhausted"))?;
-        let frame =
-            CanvasFrame::from_payload(&payload, frame_id, None).map_err(render_bridge_error)?;
         let authority = self.current_skia_frame_authority().cloned();
         if !self.has_current_skia_scene()
             || (self.skia_frame_authority_required() && authority.is_none())
@@ -669,18 +693,56 @@ impl Session {
             .frame_id;
         // Receiver proof has just been rechecked. No guest code or checkpoint
         // runs between this validation, native preparation and joint accept.
-        let renderer = self.skia_backend.renderer.ensure_mut();
-        let prepared = if node_2d {
-            renderer.prepare_owned_canvas_node_draw(&key, frame)
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        let gpu = payload.get("gpuLayer") == Some(&Value::Bool(true));
+        #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
+        let gpu = false;
+        let (width, height, stride, format, retired_page) = if gpu {
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            {
+                if !typed_node || declaration.node_kind != Some("webgl") {
+                    return Err(BridgeError::invalid("not a GPU canvas"));
+                }
+                let dimension = |field: &str| {
+                    payload
+                        .get(field)
+                        .and_then(Value::as_u64)
+                        .filter(|v| (1..=2048).contains(v))
+                        .map(|v| v as u32)
+                        .ok_or_else(|| BridgeError::invalid("invalid GPU extent"))
+                };
+                let width = dimension("width")?;
+                let height = dimension("height")?;
+                let stride = width * 4;
+                let format = String::from("rgba8-premultiplied");
+                self.submit_gpu_layer(context_id, key)?;
+                (width, height, stride, format, None)
+            }
+            #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
+            unreachable!()
         } else {
-            renderer.prepare_owned_canvas_draw(&key, frame)
-        }
-        .map_err(render_bridge_error)?;
-        let snapshot = prepared
-            .owned_canvas_snapshot()
-            .ok_or_else(|| BridgeError::invalid("owned Canvas candidate omitted its snapshot"))?
-            .clone();
-        let retired_page = prepared.accept();
+            let frame =
+                CanvasFrame::from_payload(&payload, frame_id, None).map_err(render_bridge_error)?;
+            let renderer = self.skia_backend.renderer.ensure_mut();
+            let prepared = if matches!(declaration.node_kind, Some("webgl" | "webgl2")) {
+                renderer.prepare_owned_canvas_webgl_draw(&key, frame)
+            } else if typed_node {
+                renderer.prepare_owned_canvas_node_draw(&key, frame)
+            } else {
+                renderer.prepare_owned_canvas_draw(&key, frame)
+            }
+            .map_err(render_bridge_error)?;
+            let snapshot = prepared.owned_canvas_snapshot().ok_or_else(|| {
+                BridgeError::invalid("owned Canvas candidate omitted its snapshot")
+            })?;
+            (
+                snapshot.width,
+                snapshot.height,
+                snapshot.stride,
+                snapshot.format.clone(),
+                Some(prepared.accept()),
+            )
+        };
         self.canvas_frame_sequence = frame_id;
         self.record_last_frame_input(provenance);
         self.carry_canvas_repaint_authority(authority, previous_target);
@@ -702,10 +764,9 @@ impl Session {
         // authority and presentation state have all published together.
         drop(retired_page);
         Ok(Some(
-            json!({"frameId":frame_id,"canvasId":canvas_id,"width":snapshot.width,"height":snapshot.height,"stride":snapshot.stride,"format":snapshot.format}),
+            json!({"frameId":frame_id,"canvasId":canvas_id,"width":width,"height":height,"stride":stride,"format":format}),
         ))
     }
-
     pub(super) fn drain_private_owned_canvases(&mut self) -> Result<bool, BridgeError> {
         if !self.engine_provider_available() {
             return Ok(false);

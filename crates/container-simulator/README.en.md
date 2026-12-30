@@ -32,6 +32,22 @@ software Raster HTTP/SSE/ACK/input on one original runtime. The experimental
 normal CLI, attach legacy HTML to binary frame v2, or provide browser/GPU
 acceptance. See the [strict wire, limits and lifecycle](../../docs/dev-raster-http.en.md).
 
+## Native WebGL 1 on macOS (experimental)
+
+Use only with trusted local packs. Shaders are compiled by the system driver in an accelerated OpenGL 4.1 context. Both build and runtime opt-in are required:
+
+```bash
+cargo build --locked -p container-simulator --no-default-features --features native-webgl
+WEAPP_CONTAINER_WEBGL_GPU=1 WEAPP_CONTAINER_WEBGL_TRACE=1 target/debug/weapp-simulator run --pack <pack> --route <page> --script <clock.jsonl>
+```
+
+The optional trace reports the device, first draw and final counters. `gl.getParameter(gl.RENDERER)` distinguishes hardware from `software-canvas`; the page `renderer` is not the WebGL device. Use `native-webgl` for QuickJS or `v8-native-webgl` with `--engine v8`. Set `WEAPP_CONTAINER_WEBGL_COMPOSITE=1` to composite a single unobstructed canvas directly, including uniform rounded corners on the canvas itself. Other layouts retain bitmap presentation. `readbacks` counts canvas reads separately from final `snapshot_reads`.
+
+The page WebGL 1 subset supports triangles, instancing, indices, depth, blending, scissor and restricted GLSL ES 1.00 translation. Attach a level-zero RGBA / UNSIGNED_BYTE `TEXTURE_2D` at `COLOR_ATTACHMENT0`, optionally with a matching `DEPTH_COMPONENT16` renderbuffer. Check completeness and set the viewport to the target size. Offscreen writes remain on the GPU for subsequent passes, without publishing a page frame. Sampling the active attachment in a draw is invalid. `readPixels` reads the bound target. Bind `null` to return to the canvas.
+
+Limits: four live native contexts per realm, 32 programs, 256 textures and 256 offscreen framebuffers per context, 2048×2048 drawing and depth buffers, 16 MiB per color texture. No floating-point color attachments, multiple color outputs, stencil test or arbitrary shader control flow. Unset `WEAPP_CONTAINER_WEBGL_GPU` to disable. Unavailable hardware, context exhaustion and stencil requests select software at creation. Draw errors never switch backing stores. Games, WebGL 2 and other platforms retain their existing paths.
+
+Hardware check: `WEAPP_CONTAINER_WEBGL_GPU=1 cargo test --locked -p weapp-container-runtime --features native-webgl --test canvas_owned_page native_webgl_hardware -- --ignored --nocapture`.
 <a id="浏览器运行时嵌入准备"></a>
 ## Browser runtime preparation for embedding
 

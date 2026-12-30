@@ -24,6 +24,13 @@ use skia_safe as skia;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[derive(PartialEq, Eq)]
+enum OwnedDraw {
+    Legacy,
+    Node,
+    WebGl,
+}
+
 /// One owned Canvas state, independent of page layout and GPU contexts.
 #[cfg_attr(not(feature = "skia-backend"), derive(Default))]
 pub struct CanvasService {
@@ -116,6 +123,38 @@ impl CanvasService {
         if frame.canvas_id.trim().is_empty() {
             return Err(RenderError::InvalidCanvas("canvasId is required".into()));
         }
+        // A WebGL swap replaces the whole display. Its strip IDs are local to
+        // this frame, never retained as sprite IDs or replayed by reserve.
+        if !frame.reserve
+            && frame.canvas_id == "game"
+            && frame.commands.iter().any(|cmd| {
+                cmd.op == "drawImage" && cmd.args.first().is_some_and(|kind| kind == "frameBitmap")
+            })
+        {
+            for cmd in &mut frame.commands {
+                if cmd.op == "drawImage" {
+                    if !cmd.args.first().is_some_and(|kind| kind == "frameBitmap") {
+                        return Err(RenderError::InvalidCanvas(
+                            "mixed game bitmap sources".into(),
+                        ));
+                    }
+                    cmd.args[0] = "bitmap".into();
+                }
+            }
+            let prepared = PreparedCanvasBatch::prepare_batches(
+                &frame,
+                &[],
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+            )?;
+            let snapshot = render(self, &prepared)?;
+            #[cfg(feature = "skia-backend")]
+            self.native_fonts.begin_render();
+            self.commands.remove(&frame.canvas_id);
+            self.batch_starts.remove(&frame.canvas_id);
+            self.snapshots.insert(frame.canvas_id, snapshot.clone());
+            return Ok(snapshot);
+        }
         let previous_len = if frame.reserve {
             self.commands.get(&frame.canvas_id).map_or(0, Vec::len)
         } else {
@@ -177,7 +216,7 @@ impl CanvasService {
         owner: &super::CanvasOwnerKey,
         frame: CanvasFrame,
     ) -> Result<super::owned_canvas::PreparedOwnedCanvasUpdate, RenderError> {
-        self.prepare_owned_update_with(owner, frame, false)
+        self.prepare_owned_update_with(owner, frame, OwnedDraw::Legacy)
     }
 
     pub(super) fn prepare_owned_node_update(
@@ -185,15 +224,38 @@ impl CanvasService {
         owner: &super::CanvasOwnerKey,
         frame: CanvasFrame,
     ) -> Result<super::owned_canvas::PreparedOwnedCanvasUpdate, RenderError> {
-        self.prepare_owned_update_with(owner, frame, true)
+        self.prepare_owned_update_with(owner, frame, OwnedDraw::Node)
+    }
+
+    pub(super) fn prepare_owned_webgl_update(
+        &mut self,
+        owner: &super::CanvasOwnerKey,
+        frame: CanvasFrame,
+    ) -> Result<super::owned_canvas::PreparedOwnedCanvasUpdate, RenderError> {
+        if frame.reserve
+            || frame.bitmaps.is_empty()
+            || frame.commands.iter().any(|cmd| match cmd.op.as_str() {
+                "setTransform" | "setImageSmoothing" => false,
+                "drawImage" => {
+                    cmd.args.first().and_then(serde_json::Value::as_str) != Some("bitmap")
+                }
+                _ => true,
+            })
+        {
+            return Err(RenderError::InvalidCanvas(
+                "expected a complete WebGL bitmap frame".into(),
+            ));
+        }
+        self.prepare_owned_update_with(owner, frame, OwnedDraw::WebGl)
     }
 
     fn prepare_owned_update_with(
         &mut self,
         owner: &super::CanvasOwnerKey,
         mut frame: CanvasFrame,
-        preserve_state: bool,
+        mode: OwnedDraw,
     ) -> Result<super::owned_canvas::PreparedOwnedCanvasUpdate, RenderError> {
+        let preserve_state = mode == OwnedDraw::Node;
         use super::owned_canvas::{self, OwnedCanvasSurface, PreparedOwnedCanvasUpdate};
         owner.validate()?;
         if frame.canvas_id.trim().is_empty() {
@@ -264,7 +326,7 @@ impl CanvasService {
             history.append(&mut frame.commands);
             frame.commands = history;
         }
-        let known = (!preserve_state)
+        let known = (mode == OwnedDraw::Legacy)
             .then(|| bitmap_table(&self.bitmaps, &frame))
             .transpose()?;
         let prepared = if let Some(known) = &known {
@@ -277,6 +339,11 @@ impl CanvasService {
                 &BTreeMap::new(),
             )?
         };
+        // GL frames replace the complete surface. Never replay frame-local IDs or
+        // publish them into the legacy bitmap table shared by unrelated canvases.
+        if mode == OwnedDraw::WebGl {
+            frame.commands.clear();
+        }
         let retained_bytes = owned_canvas::retained_bytes(
             owner,
             &frame.commands,
