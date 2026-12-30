@@ -261,6 +261,16 @@ pub trait HostApiProvider: Send {
         false
     }
 
+    /// Read one provider file for a host-owned transfer such as `wx.uploadFile`.
+    fn provider_file(&self, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Store one provider file after a host-owned transfer such as `wx.downloadFile`.
+    fn store_provider_file(&mut self, _path: &str, _bytes: Vec<u8>) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("provider file store is unavailable"))
+    }
+
     /// Mark a queued provider operation as cancelled. Synchronous providers
     /// may return `false`; asynchronous/native providers can override this to
     /// interrupt an in-flight request. The operation remains idempotent.
@@ -274,6 +284,63 @@ pub trait HostApiProvider: Send {
     /// requiring a mutable platform network service.
     fn update_network_type(&mut self, _network_type: NetworkType) -> Result<(), ProviderError> {
         Ok(())
+    }
+
+    /// Current value returned by `wx.getNetworkType`.
+    fn current_network_type(&self) -> NetworkType {
+        NetworkType::Wifi
+    }
+
+    /// Brightness, battery, keep-screen-on, and recent vibrations.
+    fn device_snapshot(&self) -> Value {
+        json!({
+            "brightness": 1.0,
+            "keepScreenOn": false,
+            "batteryLevel": 100,
+            "batteryCharging": false,
+            "vibrations": [],
+        })
+    }
+
+    /// Replace the value returned by `wx.getScreenBrightness`.
+    fn set_screen_brightness(&mut self, _value: f64) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("screen brightness is unavailable"))
+    }
+
+    /// Replace the values returned by `wx.getBatteryInfo`.
+    fn set_battery(&mut self, _level: u8, _charging: bool) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("battery is unavailable"))
+    }
+
+    /// Current grants for location, camera, clipboard, device, and profile.
+    fn permission_snapshot(&self) -> Value {
+        json!({
+            "location": false,
+            "camera": false,
+            "clipboard": true,
+            "device": true,
+            "profile": false,
+        })
+    }
+
+    /// Grant or deny one development permission.
+    fn set_permission(&mut self, _permission: &str, _granted: bool) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("permissions are unavailable"))
+    }
+
+    /// Report whether `wx.startLocationUpdate` is currently active.
+    fn location_updates_active(&self) -> bool {
+        false
+    }
+
+    /// Current text returned by `wx.getClipboardData`.
+    fn clipboard_text(&self) -> String {
+        String::new()
+    }
+
+    /// Replace the text returned by `wx.getClipboardData`.
+    fn replace_clipboard(&mut self, _text: String) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("clipboard is unavailable"))
     }
 
     /// Apply a page navigation-bar title through the host UI boundary.  The

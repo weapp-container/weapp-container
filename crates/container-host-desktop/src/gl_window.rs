@@ -196,14 +196,27 @@ impl GlWindowPresenter {
         &mut self,
         host: &mut HostSession,
     ) -> Result<(), GlWindowPresenterError> {
-        self.draw_session(host)?;
+        self.present_session_with_chrome(host, None)
+    }
+
+    /// Present the retained frame and, when supplied, paint navigation and tab chrome.
+    pub fn present_session_with_chrome(
+        &mut self,
+        host: &mut HostSession,
+        chrome: Option<&container_render_skia::DesktopChromePaint>,
+    ) -> Result<(), GlWindowPresenterError> {
+        self.draw_session(host, chrome)?;
         self.window.pre_present_notify();
         self.surface.swap_buffers(&self.context).map_err(platform)?;
         self.gpu_surface = true;
         Ok(())
     }
 
-    fn draw_session(&mut self, host: &mut HostSession) -> Result<(), GlWindowPresenterError> {
+    fn draw_session(
+        &mut self,
+        host: &mut HostSession,
+        chrome: Option<&container_render_skia::DesktopChromePaint>,
+    ) -> Result<(), GlWindowPresenterError> {
         self.gpu_surface = false;
         if self.size.width == 0 || self.size.height == 0 {
             return Err(GlWindowPresenterError::InvalidDrawableSize);
@@ -221,7 +234,16 @@ impl GlWindowPresenter {
         // Skia owns the draw commands; this owner supplies only its window's
         // default framebuffer and swap. No render_snapshot/readback is used.
         unsafe { self.gl.bind_framebuffer(glow::FRAMEBUFFER, None) };
-        host.render_last_frame_to_gles_framebuffer(0, self.size.width, self.size.height)?;
+        if let Some(chrome) = chrome.filter(|chrome| !chrome.is_empty()) {
+            host.render_last_frame_to_gles_framebuffer_with_chrome(
+                0,
+                self.size.width,
+                self.size.height,
+                chrome,
+            )?;
+        } else {
+            host.render_last_frame_to_gles_framebuffer(0, self.size.width, self.size.height)?;
+        }
         Ok(())
     }
 
@@ -361,7 +383,7 @@ mod tests {
             );
         };
         let drawn_pixel = |presenter: &mut GlWindowPresenter, host: &mut HostSession| {
-            presenter.draw_session(host).unwrap();
+            presenter.draw_session(host, None).unwrap();
             let mut pixel = [0_u8; 4];
             unsafe {
                 // Verify the actual window framebuffer before swap. Front

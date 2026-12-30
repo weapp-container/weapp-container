@@ -2,4 +2,20 @@
   <text class="title">DevTools development loop</text>
   <text id="count" class="count">Count: {{count}}</text>
   <view id="increment" class="button" bindtap="onTap">Increment</view>
+  <view id="request" class="button request" bindtap="onRequest">Request</view>
+  <text id="requestStatus" class="request-status">Request: {{requestStatus}}</text>
+  <view id="upload" class="button upload" bindtap="onUpload">Upload</view>
+  <view id="download" class="button download" bindtap="onDownload">Download</view>
+  <view id="socket" class="button socket" bindtap="onSocket">Socket</view>
+  <view id="chooseImage" class="button choose" bindtap="onChooseImage">Choose image</view>
+  <view id="scanCode" class="button scan" bindtap="onScanCode">Scan code</view>
+  <view id="location" class="button location" bindtap="onLocation">Location</view>
+  <view id="chooseLocation" class="button choose-location" bindtap="onChooseLocation">Choose location</view>
+  <view id="openLocation" class="button open-location" bindtap="onOpenLocation">Open location</view>
+  <view id="trackLocation" class="button track-location" bindtap="onTrackLocation">Track location</view>
+  <view id="clipboard" class="button clipboard" bindtap="onClipboard">Clipboard</view>
+  <view id="networkStatus" class="button network-status" bindtap="onNetworkStatus">Network</view>
+  <view id="device" class="button device" bindtap="onDevice">Device</view>
+  <view id="permission" class="button permission" bindtap="onPermission">Permission</view>
+  <text id="transferStatus" class="transfer-status">{{transferStatus}}</text>
 </view>

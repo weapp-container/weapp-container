@@ -154,6 +154,14 @@ fn route_for_manifest(
     // lookup and reload diagnostics all use one stable route identity.
     let find = |candidate: Option<&str>| {
         let candidate = candidate?.trim().trim_start_matches('/');
+        let candidate = candidate
+            .split_once('#')
+            .map(|(path, _)| path)
+            .unwrap_or(candidate);
+        let candidate = candidate
+            .split_once('?')
+            .map(|(path, _)| path)
+            .unwrap_or(candidate);
         manifest
             .routes
             .iter()
@@ -165,8 +173,121 @@ fn route_for_manifest(
         .or_else(|| manifest.routes.first().map(|route| route.path.clone()))
 }
 
+/// Split a development route into the manifest path and its query object.
+/// Query values stay strings, matching `Page.onLoad` and `wx.navigateTo`.
+pub fn split_launch_route(route: &str) -> Result<(String, Map<String, Value>), SimulatorError> {
+    let route = route.trim().trim_start_matches('/');
+    let route = route.split_once('#').map(|(path, _)| path).unwrap_or(route);
+    let (path, query_text) = route.split_once('?').unwrap_or((route, ""));
+    let path = path.trim();
+    if path.is_empty() {
+        return Err(SimulatorError::Config(
+            "launch route path cannot be empty".into(),
+        ));
+    }
+    let mut query = Map::new();
+    for pair in query_text.split('&').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = decode_launch_query(key)?;
+        if key.is_empty() {
+            return Err(SimulatorError::Config(
+                "launch route query key cannot be empty".into(),
+            ));
+        }
+        query.insert(key, Value::String(decode_launch_query(value)?));
+    }
+    Ok((path.to_owned(), query))
+}
+
+/// Move a `--route` query into `launch_options.query` and keep the canonical path.
+pub fn apply_launch_route_query(config: &mut SimulatorConfig) -> Result<(), SimulatorError> {
+    let Some(route) = config.route.clone() else {
+        return Ok(());
+    };
+    let (path, query) = split_launch_route(&route)?;
+    config.route = Some(path);
+    if query.is_empty() {
+        return Ok(());
+    }
+    if !config.launch_options.is_object() {
+        return Err(SimulatorError::Config(
+            "launch_options must be a JSON object".into(),
+        ));
+    }
+    let options = config
+        .launch_options
+        .as_object_mut()
+        .expect("launch_options object");
+    let existing = options.entry("query").or_insert_with(|| json!({}));
+    let Some(existing) = existing.as_object_mut() else {
+        return Err(SimulatorError::Config(
+            "launch_options.query must be a JSON object".into(),
+        ));
+    };
+    for (key, value) in query {
+        existing.entry(key).or_insert(value);
+    }
+    Ok(())
+}
+
+fn decode_launch_query(value: &str) -> Result<String, SimulatorError> {
+    let bytes = value.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                output.push(b' ');
+                index += 1;
+            }
+            b'%' => {
+                if index + 2 >= bytes.len() {
+                    return Err(SimulatorError::Config(
+                        "launch route query has incomplete percent escape".into(),
+                    ));
+                }
+                let high = hex_query_nibble(bytes[index + 1]).ok_or_else(|| {
+                    SimulatorError::Config("launch route query has invalid percent escape".into())
+                })?;
+                let low = hex_query_nibble(bytes[index + 2]).ok_or_else(|| {
+                    SimulatorError::Config("launch route query has invalid percent escape".into())
+                })?;
+                output.push((high << 4) | low);
+                index += 3;
+            }
+            byte => {
+                output.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(output)
+        .map_err(|_| SimulatorError::Config("launch route query must be valid UTF-8".into()))
+}
+
+fn hex_query_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 mod host_fixtures;
 pub use host_fixtures::HostFixtures;
+mod dev_choose_location;
+mod dev_clipboard;
+mod dev_device;
+mod dev_location;
+mod dev_media;
+mod dev_network;
+mod dev_network_socket;
+mod dev_network_status;
+mod dev_network_transfer;
+mod dev_permission;
+mod dev_scan;
+use dev_network::{DevNetworkProvider, DevNetworkRuntime};
 
 #[derive(Clone, Debug)]
 pub struct SimulatorConfig {
@@ -191,6 +312,12 @@ pub struct SimulatorConfig {
     /// development reloads. Defaults to the runtime's 50 ms batch limit; outer
     /// engine and bridge deadlines can only shorten this allowance.
     pub view_execution: container_runtime::ViewExecutionPolicy,
+    /// Capture AppService `console` output for development surfaces. Off by
+    /// default so headless runs keep their historical trace.
+    pub dev_console: bool,
+    /// Issue real HTTP for `wx.request` during interactive development.
+    /// Headless `run` and `dispatch` keep the deterministic sandbox response.
+    pub dev_network: bool,
 }
 
 impl Default for SimulatorConfig {
@@ -213,6 +340,8 @@ impl Default for SimulatorConfig {
             initial_data: json!({}),
             host_fixtures: HostFixtures::default(),
             view_execution: container_runtime::ViewExecutionPolicy::default(),
+            dev_console: false,
+            dev_network: false,
         }
     }
 }
@@ -501,6 +630,22 @@ pub struct Simulator {
     /// Error events consumed by internal startup/reload dispatches instead
     /// of being returned to a surface through dispatch or pump.
     dev_errors: Vec<BridgeEnvelope>,
+    /// Bounded AppService console history for development surfaces.
+    dev_console: Vec<Value>,
+    /// Live HTTP owner and request history for interactive development.
+    dev_network: Option<DevNetworkRuntime>,
+    /// Development media picker waiting for a local file selection.
+    pending_media: Option<dev_media::PendingMediaPick>,
+    /// Development scan waiting for a submitted result.
+    pending_scan: Option<dev_scan::PendingScan>,
+    /// Simulated coordinates returned by development `wx.getLocation`.
+    dev_location: Option<dev_location::SharedLocation>,
+    /// Development place choice waiting for a submitted result.
+    pending_choose_location: Option<dev_choose_location::PendingChooseLocation>,
+    /// Last place opened by development `wx.openLocation`.
+    dev_opened_location: Option<dev_choose_location::SharedOpenedLocation>,
+    /// Last location sample delivered while updates are active.
+    last_location_update: Option<Value>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -521,7 +666,46 @@ pub struct Simulator {
 }
 
 include!("lib_modules/simulator_setup.rs");
+include!("lib_modules/simulator_page_chrome.rs");
 include!("lib_modules/simulator_dispatch.rs");
+include!("lib_modules/simulator_media.rs");
+include!("lib_modules/simulator_scan.rs");
+include!("lib_modules/simulator_location.rs");
+include!("lib_modules/simulator_clipboard.rs");
+include!("lib_modules/simulator_network_status.rs");
+include!("lib_modules/simulator_device.rs");
+include!("lib_modules/simulator_permission.rs");
+include!("lib_modules/simulator_location_updates.rs");
+include!("lib_modules/simulator_choose_location.rs");
+
+/// Read AppService console entries out of a runtime bridge batch.
+pub fn console_entries_from_batch(batch: &BridgeBatch) -> Vec<Value> {
+    let mut entries = Vec::new();
+    for message in &batch.messages {
+        if message.op != op::EVENT_BATCH {
+            continue;
+        }
+        let Some(effects) = message.payload.get("effects").and_then(Value::as_array) else {
+            continue;
+        };
+        for effect in effects {
+            let Some(items) = effect
+                .get("console")
+                .and_then(|console| console.get("entries"))
+                .and_then(Value::as_array)
+            else {
+                continue;
+            };
+            for entry in items {
+                entries.push(json!({
+                    "level": entry.get("level").and_then(Value::as_str).unwrap_or("log"),
+                    "message": entry.get("message").and_then(Value::as_str).unwrap_or(""),
+                }));
+            }
+        }
+    }
+    entries
+}
 
 fn dev_render_error(batch: &BridgeBatch) -> Option<SimulatorError> {
     if render_commit_published(batch) {
@@ -755,6 +939,36 @@ const fn engine_feature(engine: EngineKind) -> &'static str {
     }
 }
 
+#[cfg(test)]
+#[path = "dev_choose_location_tests.rs"]
+mod dev_choose_location_tests;
+#[cfg(test)]
+#[path = "dev_clipboard_tests.rs"]
+mod dev_clipboard_tests;
+#[cfg(test)]
+#[path = "dev_device_tests.rs"]
+mod dev_device_tests;
+#[cfg(test)]
+#[path = "dev_location_tests.rs"]
+mod dev_location_tests;
+#[cfg(test)]
+#[path = "dev_location_update_tests.rs"]
+mod dev_location_update_tests;
+#[cfg(test)]
+#[path = "dev_network_status_tests.rs"]
+mod dev_network_status_tests;
+#[cfg(test)]
+#[path = "dev_network_tests.rs"]
+mod dev_network_tests;
+#[cfg(test)]
+#[path = "dev_permission_tests.rs"]
+mod dev_permission_tests;
+#[cfg(test)]
+#[path = "dev_scan_tests.rs"]
+mod dev_scan_tests;
+#[cfg(test)]
+#[path = "page_chrome_state_tests.rs"]
+mod page_chrome_state_tests;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;

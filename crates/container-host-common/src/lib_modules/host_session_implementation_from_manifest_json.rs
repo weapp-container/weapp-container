@@ -551,6 +551,29 @@ impl HostSession {
             .map_err(HostSessionError::Session)
     }
 
+    /// Present the last frame into a Metal texture with desktop chrome bands.
+    ///
+    /// # Safety
+    ///
+    /// Same requirements as [`Self::render_last_frame_to_metal_texture`].
+    #[cfg(all(
+        feature = "skia-gpu-metal",
+        any(target_os = "macos", target_os = "ios")
+    ))]
+    pub unsafe fn render_last_frame_to_metal_texture_with_chrome(
+        &mut self,
+        texture: *const c_void,
+        width: u32,
+        height: u32,
+        chrome: &container_render_skia::DesktopChromePaint,
+    ) -> Result<(), HostSessionError> {
+        self.session
+            .as_mut()
+            .ok_or(HostSessionError::NotLoaded)?
+            .render_last_frame_to_metal_texture_with_chrome(texture, width, height, chrome)
+            .map_err(HostSessionError::Session)
+    }
+
     /// Inspect the attachment after session replacement without allocating GPU state.
     #[cfg(feature = "skia-gpu-gles")]
     pub fn has_gles_context(&self) -> Result<bool, HostSessionError> {
@@ -599,6 +622,22 @@ impl HostSession {
             .as_mut()
             .ok_or(HostSessionError::NotLoaded)?
             .render_last_frame_to_gles_framebuffer(framebuffer, width, height)
+            .map_err(HostSessionError::Session)
+    }
+
+    /// Present the last frame into a GLES framebuffer with desktop chrome bands.
+    #[cfg(feature = "skia-gpu-gles")]
+    pub fn render_last_frame_to_gles_framebuffer_with_chrome(
+        &mut self,
+        framebuffer: u32,
+        width: u32,
+        height: u32,
+        chrome: &container_render_skia::DesktopChromePaint,
+    ) -> Result<(), HostSessionError> {
+        self.session
+            .as_mut()
+            .ok_or(HostSessionError::NotLoaded)?
+            .render_last_frame_to_gles_framebuffer_with_chrome(framebuffer, width, height, chrome)
             .map_err(HostSessionError::Session)
     }
 

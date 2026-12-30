@@ -570,11 +570,53 @@ impl HostApiProvider for DelegatingProvider {
     fn supports_sync_filesystem(&self) -> bool {
         self.fallback.supports_sync_filesystem()
     }
+    fn provider_file(&self, path: &str) -> Option<Vec<u8>> {
+        self.fallback.provider_file(path)
+    }
+    fn store_provider_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), ProviderError> {
+        self.fallback.store_provider_file(path, bytes)
+    }
     fn cancel(&mut self, token: &str) -> bool {
         self.fallback.cancel(token)
     }
     fn update_network_type(&mut self, value: NetworkType) -> Result<(), ProviderError> {
         self.fallback.update_network_type(value)
+    }
+
+    fn current_network_type(&self) -> NetworkType {
+        self.fallback.current_network_type()
+    }
+
+    fn device_snapshot(&self) -> Value {
+        self.fallback.device_snapshot()
+    }
+
+    fn set_screen_brightness(&mut self, value: f64) -> Result<(), ProviderError> {
+        self.fallback.set_screen_brightness(value)
+    }
+
+    fn set_battery(&mut self, level: u8, charging: bool) -> Result<(), ProviderError> {
+        self.fallback.set_battery(level, charging)
+    }
+
+    fn permission_snapshot(&self) -> Value {
+        self.fallback.permission_snapshot()
+    }
+
+    fn set_permission(&mut self, permission: &str, granted: bool) -> Result<(), ProviderError> {
+        self.fallback.set_permission(permission, granted)
+    }
+
+    fn location_updates_active(&self) -> bool {
+        self.fallback.location_updates_active()
+    }
+
+    fn clipboard_text(&self) -> String {
+        self.fallback.clipboard_text()
+    }
+
+    fn replace_clipboard(&mut self, text: String) -> Result<(), ProviderError> {
+        self.fallback.replace_clipboard(text)
     }
 
     fn call(

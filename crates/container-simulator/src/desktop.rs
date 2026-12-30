@@ -3,7 +3,7 @@
 
 use container_host_common::{HostSession, HostSessionError};
 use container_host_desktop::{DesktopWindowPresenter, WindowPresenterError};
-use container_render_skia::PageRenderMode;
+use container_render_skia::{composite_snapshot_fitted, DesktopChromePaint, PageRenderMode};
 use thiserror::Error;
 use winit::dpi::PhysicalSize;
 use winit::event_loop::EventLoop;
@@ -119,10 +119,9 @@ impl DesktopPresenter {
         if software {
             // The explicit legacy presenter retains its 1:1 physical-pixel
             // copy/clip semantics. It must not masquerade as GPU scaling.
+            let presenter = DesktopWindowPresenter::new(event_loop, title, width, height)?;
             return Ok(Self::Software {
-                presenter: Box::new(DesktopWindowPresenter::new(
-                    event_loop, title, width, height,
-                )?),
+                presenter: Box::new(presenter),
                 geometry: None,
             });
         }
@@ -223,6 +222,16 @@ impl DesktopPresenter {
         }
     }
 
+    pub fn surface_size(&self) -> PhysicalSize<u32> {
+        match self {
+            Self::Software { presenter, .. } => presenter.surface_size(),
+            #[cfg(target_os = "macos")]
+            Self::Metal { presenter, .. } => presenter.surface_size(),
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            Self::Gl { presenter, .. } => presenter.surface_size(),
+        }
+    }
+
     /// Input uses successful presentation geometry, never a requested DPR.
     /// Resize clears it until a matching new frame has been presented.
     pub fn input_scale(&self) -> Result<(f64, f64), DesktopPresenterError> {
@@ -238,7 +247,11 @@ impl DesktopPresenter {
             .ok_or(DesktopPresenterError::NotPresented)
     }
 
-    pub fn present(&mut self, host: &mut HostSession) -> Result<(), DesktopPresenterError> {
+    pub fn present(
+        &mut self,
+        host: &mut HostSession,
+        chrome: Option<&DesktopChromePaint>,
+    ) -> Result<(), DesktopPresenterError> {
         match self {
             Self::Software { geometry, .. } => *geometry = None,
             #[cfg(target_os = "macos")]
@@ -252,6 +265,7 @@ impl DesktopPresenter {
             .ok_or(DesktopPresenterError::NotPresented)?
             .frame
             .viewport;
+        let chrome = chrome.filter(|chrome| !chrome.is_empty());
         let next = match self {
             Self::Software { presenter, .. } => {
                 let size = presenter.surface_size();
@@ -259,42 +273,60 @@ impl DesktopPresenter {
                     return Err(DesktopPresenterError::NotPresented);
                 }
                 let snapshot = host.capture_render_snapshot()?;
+                let presented = if let Some(chrome) = chrome {
+                    composite_snapshot_fitted(&snapshot, chrome, size.width, size.height)
+                        .map_err(|_| DesktopPresenterError::InvalidGeometry)?
+                } else {
+                    snapshot.clone()
+                };
+                let page_band = size
+                    .height
+                    .saturating_sub(chrome.map(|chrome| chrome.extra_height()).unwrap_or(0))
+                    .max(1);
                 let next = PresentationGeometry::new(
                     f64::from(viewport.width),
                     f64::from(viewport.height),
-                    snapshot.width,
-                    snapshot.height,
+                    size.width,
+                    page_band,
                 )?;
-                presenter.present(&snapshot)?;
+                presenter.present(&presented)?;
                 next
             }
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             Self::Gl { presenter, .. } => {
                 let size = presenter.surface_size();
+                let page_height = chrome
+                    .map(|chrome| size.height.saturating_sub(chrome.extra_height()))
+                    .filter(|height| *height > 0)
+                    .unwrap_or(size.height);
                 let next = PresentationGeometry::new(
                     f64::from(viewport.width),
                     f64::from(viewport.height),
                     size.width,
-                    size.height,
+                    page_height,
                 )?;
-                presenter.present_session(host)?;
+                presenter.present_session_with_chrome(host, chrome)?;
                 next
             }
             #[cfg(target_os = "macos")]
             Self::Metal { presenter, .. } => {
                 let size = presenter.surface_size();
+                let page_height = chrome
+                    .map(|chrome| size.height.saturating_sub(chrome.extra_height()))
+                    .filter(|height| *height > 0)
+                    .unwrap_or(size.height);
                 let next = PresentationGeometry::new(
                     f64::from(viewport.width),
                     f64::from(viewport.height),
                     size.width,
-                    size.height,
+                    page_height,
                 )?;
                 // Hot reload replaces the renderer as well as the JS session.
                 // Inspect the actual new renderer instead of caching session IDs.
                 if !host.has_metal_context()? {
                     presenter.attach_session(host)?;
                 }
-                presenter.present_session(host)?;
+                presenter.present_session_with_chrome(host, chrome)?;
                 next
             }
         };

@@ -109,6 +109,12 @@ include!("skia_renderer_types.rs");
 
 include!("lib_modules/renderer_setup.rs");
 include!("lib_modules/renderer_surfaces.rs");
+#[cfg(feature = "skia-backend")]
+mod desktop_chrome;
+#[cfg(feature = "skia-backend")]
+pub use desktop_chrome::{
+    composite_snapshot_fitted, composite_snapshot_with_chrome, DesktopChromePaint, DesktopChromeTab,
+};
 
 fn fallback_glyph(character: char) -> [u8; 7] {
     // The fallback deliberately covers the ASCII alphabet/digits commonly

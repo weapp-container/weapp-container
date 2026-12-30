@@ -656,6 +656,14 @@ struct Shared {
     event_bytes: usize,
     next_event_id: u64,
     bridge_requests: VecDeque<QueuedWebBridgeRequest>,
+    media_requests: VecDeque<Vec<u8>>,
+    scan_requests: VecDeque<Vec<u8>>,
+    location_requests: VecDeque<Vec<u8>>,
+    choose_location_requests: VecDeque<Vec<u8>>,
+    clipboard_requests: VecDeque<Vec<u8>>,
+    network_status_requests: VecDeque<Vec<u8>>,
+    device_requests: VecDeque<Vec<u8>>,
+    permission_requests: VecDeque<Vec<u8>>,
 }
 
 impl Default for Shared {
@@ -691,6 +699,14 @@ impl Default for Shared {
             event_bytes: 0,
             next_event_id: 1,
             bridge_requests: VecDeque::new(),
+            media_requests: VecDeque::new(),
+            scan_requests: VecDeque::new(),
+            location_requests: VecDeque::new(),
+            choose_location_requests: VecDeque::new(),
+            clipboard_requests: VecDeque::new(),
+            network_status_requests: VecDeque::new(),
+            device_requests: VecDeque::new(),
+            permission_requests: VecDeque::new(),
         }
     }
 }

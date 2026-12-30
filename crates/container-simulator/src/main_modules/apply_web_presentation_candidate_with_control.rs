@@ -64,7 +64,30 @@ fn runtime_error_diagnostics(batch: &BridgeBatch) -> Vec<(String, String)> {
                 .and_then(serde_json::Value::as_bool)
                 == Some(false)
             {
-                errors.extend(message.payload.get("error"));
+                // Network API failures are delivered to the page fail callback
+                // and recorded in the development network log. They are not
+                // player faults.
+                let request_failure = message.op == container_bridge::op::API_RESULT
+                    && matches!(
+                        message.payload.get("name").and_then(serde_json::Value::as_str),
+                        Some(
+                            "wx.request"
+                                | "wx.uploadFile"
+                                | "wx.downloadFile"
+                                | "wx.connectSocket"
+                                | "wx.socketTask.send"
+                                | "wx.socketTask.close"
+                                | "wx.chooseImage"
+                                | "wx.chooseMedia"
+                                | "wx.scanCode"
+                                | "wx.getLocation"
+                                | "wx.chooseLocation"
+                                | "wx.openLocation"
+                        )
+                    );
+                if !request_failure {
+                    errors.extend(message.payload.get("error"));
+                }
             }
             // Timer callbacks and other asynchronous JS failures are emitted
             // as error events after the batched engine effects are drained.
@@ -405,6 +428,56 @@ fn publish_web_diagnostic(
     }
 }
 
+fn interaction_call_id(state: Option<Value>) -> Option<String> {
+    state.and_then(|value| {
+        value
+            .get("callId")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    })
+}
+
+fn simulator_interaction_ids(
+    simulator: &Simulator,
+) -> (Option<String>, Option<String>, Option<String>) {
+    (
+        interaction_call_id(simulator.media_picker_state()),
+        interaction_call_id(simulator.scan_code_state()),
+        interaction_call_id(simulator.choose_location_state()),
+    )
+}
+
+/// Pending media, scan, and place-choice calls are held during the host pump,
+/// after the bridge turn has already published `/api/state`. Holding either
+/// call produces an empty pump batch, so the player and launcher would keep
+/// the previous snapshot until another input arrived. Republish when that
+/// pending identity changes, including when the call completes or cancels.
+fn publish_changed_simulator_interaction(
+    handle: &container_simulator::web::WebSurfaceHandle,
+    simulator: &Simulator,
+    revision: u64,
+    published: &mut (Option<String>, Option<String>, Option<String>),
+) {
+    let current = simulator_interaction_ids(simulator);
+    if current == *published {
+        return;
+    }
+    *published = current;
+    let report = simulator.report("ready");
+    publish_simulator_report_with_runtime(handle, Some(simulator), revision, &report, "ready");
+}
+
+fn publish_changed_supervisor_interaction(
+    handle: &container_simulator::web::WebSurfaceHandle,
+    supervisor: &DevSupervisor,
+    published: &mut (Option<String>, Option<String>, Option<String>),
+) {
+    let Some(simulator) = supervisor.simulator() else {
+        return;
+    };
+    publish_changed_simulator_interaction(handle, simulator, supervisor.revision(), published);
+}
+
 fn publish_simulator_state(
     handle: &container_simulator::web::WebSurfaceHandle,
     supervisor: &DevSupervisor,
@@ -449,6 +522,74 @@ fn publish_simulator_report_with_runtime(
             .and_then(|session| session.app_service().pages().current())
             .map(|page| page.id.0.to_string());
         object.insert("currentPageId".into(), json!(page_id));
+        object.insert(
+            "console".into(),
+            json!(simulator
+                .map(|simulator| simulator.console_entries())
+                .unwrap_or(&[])),
+        );
+        object.insert(
+            "pageData".into(),
+            json!(simulator.and_then(|simulator| simulator.current_page_state())),
+        );
+        object.insert(
+            "storage".into(),
+            json!(simulator.and_then(|simulator| simulator.storage_state())),
+        );
+        object.insert(
+            "pageStack".into(),
+            json!(simulator.and_then(|simulator| simulator.page_stack_state())),
+        );
+        object.insert(
+            "pageChrome".into(),
+            json!(simulator.and_then(|simulator| simulator.page_chrome_state())),
+        );
+        object.insert(
+            "network".into(),
+            json!(simulator
+                .map(|simulator| simulator.network_entries())
+                .unwrap_or(&[])),
+        );
+        object.insert(
+            "mediaPicker".into(),
+            json!(simulator.and_then(|simulator| simulator.media_picker_state())),
+        );
+        object.insert(
+            "scanCode".into(),
+            json!(simulator.and_then(|simulator| simulator.scan_code_state())),
+        );
+        object.insert(
+            "location".into(),
+            json!(simulator.and_then(|simulator| simulator.location_state())),
+        );
+        object.insert(
+            "chooseLocation".into(),
+            json!(simulator.and_then(|simulator| simulator.choose_location_state())),
+        );
+        object.insert(
+            "openedLocation".into(),
+            json!(simulator.and_then(|simulator| simulator.opened_location_state())),
+        );
+        object.insert(
+            "locationUpdates".into(),
+            json!(simulator.is_some_and(|simulator| simulator.location_updates_active())),
+        );
+        object.insert(
+            "clipboard".into(),
+            json!(simulator.map(|simulator| simulator.clipboard_state())),
+        );
+        object.insert(
+            "networkStatus".into(),
+            json!(simulator.map(|simulator| simulator.network_status_state())),
+        );
+        object.insert(
+            "device".into(),
+            json!(simulator.map(|simulator| simulator.device_state())),
+        );
+        object.insert(
+            "permissions".into(),
+            json!(simulator.map(|simulator| simulator.permission_state())),
+        );
     }
     if let Some(simulator) = simulator {
         let publication = handle
@@ -629,4 +770,3 @@ fn browser_open_command(platform: &str, url: &str) -> io::Result<std::process::C
     command.arg(url);
     Ok(command)
 }
-

@@ -9,6 +9,7 @@ fn run_web_dev(
     handle.set_presentation(serde_json::to_value(&presentation)?);
     let mut cadence = FrameCadence::new(presentation.fps);
     let mut shutdown_reason = "error";
+    let mut published_interaction = (None, None, None);
     // Keep all `?` exits inside this scope so cleanup order does not depend
     // on the reverse Drop order of function parameters.
     let result: Result<(), Box<dyn std::error::Error>> = (|| {
@@ -26,6 +27,7 @@ fn run_web_dev(
             if let Some(event) = supervisor.pump_runtime_with_render(now_ns(), redraw)? {
                 publish_dev_event(&handle, &mut supervisor, event);
             }
+            publish_changed_supervisor_interaction(&handle, &supervisor, &mut published_interaction);
             if let Some(event) = supervisor.poll()? {
                 let exited = matches!(event, DevEvent::Exited(_));
                 publish_dev_event(&handle, &mut supervisor, event);
@@ -100,6 +102,7 @@ fn run_game_web(
     let shutdown = install_shutdown_handler()?;
     let mut cadence = FrameCadence::new(presentation.fps);
     let mut shutdown_reason = "error";
+    let mut published_interaction = (None, None, None);
     let result: Result<(), Box<dyn std::error::Error>> = (|| {
         loop {
             if shutdown.load(Ordering::SeqCst) {
@@ -108,6 +111,14 @@ fn run_game_web(
             }
             surface.poll()?;
             apply_game_web_presentation(&handle, &mut presentation);
+            apply_web_media_requests(&mut simulator, &handle);
+            apply_web_scan_requests(&mut simulator, &handle);
+            apply_web_choose_location_requests(&mut simulator, &handle);
+            let location_applied = apply_web_location_requests(&mut simulator, &handle)
+                | apply_web_clipboard_requests(&mut simulator, &handle)
+                | apply_web_network_status_requests(&mut simulator, &handle)
+                | apply_web_device_requests(&mut simulator, &handle)
+                | apply_web_permission_requests(&mut simulator, &handle);
             let mut handled_bridge = false;
             for request in handle.take_fenced_bridge_requests() {
                 handled_bridge = true;
@@ -148,7 +159,7 @@ fn run_game_web(
                     serde_json::to_value(&batch).unwrap_or_else(|_| json!({"messages": []})),
                 );
             }
-            if handled_bridge {
+            if handled_bridge || location_applied {
                 let report = simulator.report("ready");
                 publish_simulator_report_with_runtime(
                     &handle,
@@ -158,6 +169,12 @@ fn run_game_web(
                     "ready",
                 );
             }
+            publish_changed_simulator_interaction(
+                &handle,
+                &simulator,
+                0,
+                &mut published_interaction,
+            );
             if redraw {
                 publish_game_frame(&handle, &simulator, &presentation);
             }
@@ -330,14 +347,146 @@ fn apply_web_presented(
     }
 }
 
+fn apply_web_media_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) {
+    for body in handle.take_media_requests() {
+        if let Err(error) = simulator.apply_media_request(&body) {
+            publish_diagnostic(handle, 0, "media", "MEDIA_PICKER_FAILED", error.to_string());
+        }
+    }
+}
+
+fn apply_web_scan_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) {
+    for body in handle.take_scan_requests() {
+        if let Err(error) = simulator.apply_scan_request(&body) {
+            publish_diagnostic(handle, 0, "scan", "SCAN_CODE_FAILED", error.to_string());
+        }
+    }
+}
+
+fn apply_web_choose_location_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) {
+    for body in handle.take_choose_location_requests() {
+        if let Err(error) = simulator.apply_choose_location_request(&body) {
+            publish_diagnostic(
+                handle,
+                0,
+                "choose-location",
+                "CHOOSE_LOCATION_FAILED",
+                error.to_string(),
+            );
+        }
+    }
+}
+
+fn apply_web_device_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) -> bool {
+    let mut applied = false;
+    for body in handle.take_device_requests() {
+        applied = true;
+        if let Err(error) = simulator.apply_device_request(&body) {
+            publish_diagnostic(handle, 0, "device", "DEVICE_FAILED", error.to_string());
+        }
+    }
+    applied
+}
+
+fn apply_web_permission_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) -> bool {
+    let mut applied = false;
+    for body in handle.take_permission_requests() {
+        applied = true;
+        if let Err(error) = simulator.apply_permission_request(&body) {
+            publish_diagnostic(
+                handle,
+                0,
+                "permission",
+                "PERMISSION_FAILED",
+                error.to_string(),
+            );
+        }
+    }
+    applied
+}
+
+fn apply_web_network_status_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) -> bool {
+    let mut applied = false;
+    for body in handle.take_network_status_requests() {
+        applied = true;
+        if let Err(error) = simulator.apply_network_status_request(&body) {
+            publish_diagnostic(
+                handle,
+                0,
+                "network-status",
+                "NETWORK_STATUS_FAILED",
+                error.to_string(),
+            );
+        }
+    }
+    applied
+}
+
+fn apply_web_clipboard_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) -> bool {
+    let mut applied = false;
+    for body in handle.take_clipboard_requests() {
+        applied = true;
+        if let Err(error) = simulator.apply_clipboard_request(&body) {
+            publish_diagnostic(handle, 0, "clipboard", "CLIPBOARD_FAILED", error.to_string());
+        }
+    }
+    applied
+}
+
+fn apply_web_location_requests(
+    simulator: &mut Simulator,
+    handle: &container_simulator::web::WebSurfaceHandle,
+) -> bool {
+    let mut applied = false;
+    for body in handle.take_location_requests() {
+        applied = true;
+        if let Err(error) = simulator.apply_location_request(&body) {
+            publish_diagnostic(handle, 0, "location", "LOCATION_FAILED", error.to_string());
+        }
+    }
+    applied
+}
+
 fn dispatch_web_requests(
     supervisor: &mut DevSupervisor,
     handle: &container_simulator::web::WebSurfaceHandle,
 ) -> bool {
     apply_web_presented(supervisor, handle);
+    let mut location_applied = false;
+    if let Some(simulator) = supervisor.simulator_mut() {
+        apply_web_media_requests(simulator, handle);
+        apply_web_scan_requests(simulator, handle);
+        apply_web_choose_location_requests(simulator, handle);
+        location_applied = apply_web_location_requests(simulator, handle)
+            | apply_web_clipboard_requests(simulator, handle)
+            | apply_web_network_status_requests(simulator, handle)
+            | apply_web_device_requests(simulator, handle)
+            | apply_web_permission_requests(simulator, handle);
+    }
     let mut has_errors = false;
     let requests = handle.take_fenced_bridge_requests();
-    let handled_requests = !requests.is_empty();
+    let handled_requests = !requests.is_empty() || location_applied;
     for request in requests {
         let mut diagnostics = Vec::new();
         let result = dispatch_web_bridge(&request.body, &handle.presentation(), |envelope| {

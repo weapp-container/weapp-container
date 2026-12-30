@@ -1,7 +1,7 @@
 .screen {
   position: relative;
   width: 327px;
-  height: 619px;
+  height: 640px;
   padding: 24px;
   background: #ffffff;
 }
@@ -25,11 +25,86 @@
 .button {
   position: absolute;
   left: 24px;
-  top: 120px;
+  top: 96px;
   width: 220px;
-  height: 56px;
-  line-height: 56px;
+  height: 32px;
+  line-height: 32px;
   text-align: center;
   color: #ffffff;
   background: #2463b8;
+}
+
+.request {
+  top: 130px;
+}
+
+.request-status {
+  position: absolute;
+  left: 24px;
+  top: 164px;
+  display: block;
+  color: #17324d;
+  font-size: 18px;
+}
+
+.upload {
+  top: 186px;
+}
+
+.download {
+  top: 218px;
+}
+
+.socket {
+  top: 250px;
+}
+
+.choose {
+  top: 282px;
+}
+
+.scan {
+  top: 314px;
+}
+
+.location {
+  top: 346px;
+}
+
+.choose-location {
+  top: 378px;
+}
+
+.open-location {
+  top: 410px;
+}
+
+.track-location {
+  top: 442px;
+}
+
+.clipboard {
+  top: 474px;
+}
+
+.network-status {
+  top: 506px;
+}
+
+.device {
+  top: 538px;
+}
+
+.permission {
+  top: 570px;
+}
+
+.transfer-status {
+  position: absolute;
+  left: 24px;
+  top: 602px;
+  display: block;
+  width: 280px;
+  color: #17324d;
+  font-size: 16px;
 }

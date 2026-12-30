@@ -186,6 +186,15 @@ impl MetalWindowPresenter {
         &mut self,
         host: &mut HostSession,
     ) -> Result<(), MetalWindowPresenterError> {
+        self.present_session_with_chrome(host, None)
+    }
+
+    /// Present the retained frame and, when supplied, paint navigation and tab chrome.
+    pub fn present_session_with_chrome(
+        &mut self,
+        host: &mut HostSession,
+        chrome: Option<&container_render_skia::DesktopChromePaint>,
+    ) -> Result<(), MetalWindowPresenterError> {
         // A capability bit describes the drawable submitted by the most
         // recent call. Clear it before acquiring a new drawable so a failed
         // frame (or a runtime frame that has not been committed yet) cannot
@@ -207,7 +216,16 @@ impl MetalWindowPresenter {
         // commits the command buffer; the runtime only borrows the texture for
         // one synchronous Skia recording.
         unsafe {
-            host.render_last_frame_to_metal_texture(texture_ptr, width as u32, height as u32)?;
+            if let Some(chrome) = chrome.filter(|chrome| !chrome.is_empty()) {
+                host.render_last_frame_to_metal_texture_with_chrome(
+                    texture_ptr,
+                    width as u32,
+                    height as u32,
+                    chrome,
+                )?;
+            } else {
+                host.render_last_frame_to_metal_texture(texture_ptr, width as u32, height as u32)?;
+            }
         }
         let command_buffer = self
             .command_queue

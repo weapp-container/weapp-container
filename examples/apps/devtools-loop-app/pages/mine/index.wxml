@@ -1,0 +1,4 @@
+<view class="screen">
+  <text class="title">{{title}}</text>
+  <text class="visits">Visits: {{visits}}</text>
+</view>

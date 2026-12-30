@@ -326,6 +326,8 @@ pub(super) fn is_provider_api(name: &str) -> bool {
             | "wx.cameraContext"
             | "wx.videoContext"
             | "wx.getLocation"
+            | "wx.chooseLocation"
+            | "wx.openLocation"
             | "wx.createIntersectionObserver"
             | "wx.createMediaQueryObserver"
             | "wx.startLocationUpdate"

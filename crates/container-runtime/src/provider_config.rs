@@ -33,6 +33,12 @@ impl SandboxProvider {
         &self.clipboard
     }
 
+    /// Set the development location-update flag without the sandbox permission.
+    /// Interactive development treats the launcher mock as consent.
+    pub fn set_location_updates(&mut self, active: bool) {
+        self.device.location_updates = active;
+    }
+
     /// Configure the deterministic network snapshot used by
     /// `wx.getNetworkType`. The same closed set is accepted by native host
     /// adapters, so fixtures cannot accidentally depend on a browser-only
@@ -51,6 +57,35 @@ impl SandboxProvider {
 
     pub fn device_state(&self) -> &DeviceState {
         &self.device
+    }
+
+    /// Whether a development permission is currently granted.
+    pub fn permission_allowed(&self, permission: &str) -> bool {
+        match permission {
+            "location" | "profile" => self.permitted(permission),
+            "camera" | "photos/camera" => self.permitted("photos/camera"),
+            "clipboard" | "device" => self.permissions.get(permission).copied().unwrap_or(true),
+            _ => false,
+        }
+    }
+
+    /// Grant or deny a development permission used by the launcher and player.
+    pub fn set_named_permission(
+        &mut self,
+        permission: &str,
+        granted: bool,
+    ) -> Result<(), ProviderError> {
+        let key = match permission {
+            "location" | "profile" | "clipboard" | "device" => permission,
+            "camera" | "photos/camera" => "photos/camera",
+            _ => {
+                return Err(ProviderError::invalid(
+                    "permission must be location, camera, clipboard, device, or profile",
+                ))
+            }
+        };
+        self.permissions.insert(key.to_owned(), granted);
+        Ok(())
     }
 
     /// Return the last validated cross-mini-program handoff accepted by the

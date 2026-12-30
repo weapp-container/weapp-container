@@ -55,8 +55,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "README.md"
       },
-      "reviewedChineseSummary": "原生 SDK、DevTools 与核心运行库仍无稳定版；DevTools 启动器会记住最近项目，可安装依赖、重启 Player，并显示 Web Player 路由和诊断。",
-      "reviewedChineseSha256": "cf07c30bb78999e70141e0e63c215a60002e79708984de339a658cd31c5e3b98",
+      "reviewedChineseSummary": "开发会话默认授予定位和相机权限，启动器和 Player 可以查看并拒绝定位、相机、剪贴板、设备和用户信息。",
+      "reviewedChineseSha256": "cd9c4139d7471123cea5e407d354a2c10deecc4f61cc67f0e8c81b72a2921521",
       "legacyHeadingIds": []
     },
     {
@@ -276,8 +276,8 @@
         "repository": "weapp-container/weapp-container",
         "path": "crates/container-simulator/README.md"
       },
-      "reviewedChineseSummary": "container-simulator",
-      "reviewedChineseSha256": "24e5c4dd5805b9ee188a48d9e121f2edef80b86457b388c7ff615e5f448359c0",
+      "reviewedChineseSummary": "开发会话发布权限状态，并接受授予或拒绝定位、相机、剪贴板、设备和用户信息。",
+      "reviewedChineseSha256": "7c7073cf955ea10198e9f77d68a9f5e6a1c22a45c893549e063d5d14b8f02a6a",
       "legacyHeadingIds": []
     },
     {
@@ -513,6 +513,19 @@
       "reviewedChineseSummary": "字体固定装置",
       "reviewedChineseSha256": "f5e46755cc195e0424f0c7e79397fcb57c0beeab877aa988856b181728ecbffc",
       "legacyHeadingIds": []
+    },
+    {
+      "id": "examples/apps/xing-tang-xiao/README",
+      "zh": "examples/apps/xing-tang-xiao/README.md",
+      "en": "examples/apps/xing-tang-xiao/README.en.md",
+      "section": "examples",
+      "source": {
+        "repository": "weapp-container/weapp-container",
+        "path": "examples/apps/xing-tang-xiao/README.md"
+      },
+      "legacyHeadingIds": [],
+      "reviewedChineseSha256": "7dc92d8ab57adab526d1369636869f49aa5aefacbd86bb1802b8c0e9ab6b7520",
+      "reviewedChineseSummary": "星糖消三消示例：双端构建、滑动交换、特殊糖、连消关卡与存档。"
     },
     {
       "id": "packages/node/README",

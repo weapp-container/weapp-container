@@ -160,6 +160,173 @@ impl WebSurface {
                 .unwrap_or_else(|_| json!({"schemaVersion": 1, "status": "unavailable"}));
             let bytes = serde_json::to_vec(&state).unwrap_or_else(|_| b"{}".to_vec());
             self.queue_response(stream, 200, "application/json", &bytes)?;
+        } else if method == "POST" && path == "/api/media" {
+            let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                if shared.media_requests.len() >= 4 {
+                    return false;
+                }
+                shared.media_requests.push_back(body.to_vec());
+                true
+            });
+            let (status, response) = if queued {
+                (202, br#"{"ok":true,"queued":true}"#.as_slice())
+            } else {
+                (409, br#"{"ok":false,"error":"media request queue is full"}"#.as_slice())
+            };
+            self.queue_response(stream, status, "application/json", response)?;
+        } else if method == "POST" && path == "/api/location" {
+            if let Err(error) = crate::dev_location::parse_location_update(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"invalid location"}"#.to_vec());
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.location_requests.len() >= 4 {
+                        return false;
+                    }
+                    shared.location_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (409, br#"{"ok":false,"error":"location request queue is full"}"#.as_slice())
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
+        } else if method == "POST" && path == "/api/network-status" {
+            if let Err(error) = crate::dev_network_status::parse_network_status_update(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| {
+                        br#"{"ok":false,"error":"invalid network status"}"#.to_vec()
+                    });
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.network_status_requests.len() >= 4 {
+                        return false;
+                    }
+                    shared.network_status_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (
+                        409,
+                        br#"{"ok":false,"error":"network status request queue is full"}"#.as_slice(),
+                    )
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
+        } else if method == "POST" && path == "/api/permission" {
+            if let Err(error) = crate::dev_permission::parse_permission_update(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"invalid permission"}"#.to_vec());
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.permission_requests.len() >= 8 {
+                        return false;
+                    }
+                    shared.permission_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (
+                        409,
+                        br#"{"ok":false,"error":"permission request queue is full"}"#.as_slice(),
+                    )
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
+        } else if method == "POST" && path == "/api/device" {
+            if let Err(error) = crate::dev_device::parse_device_update(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"invalid device"}"#.to_vec());
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.device_requests.len() >= 4 {
+                        return false;
+                    }
+                    shared.device_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (
+                        409,
+                        br#"{"ok":false,"error":"device request queue is full"}"#.as_slice(),
+                    )
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
+        } else if method == "POST" && path == "/api/clipboard" {
+            if let Err(error) = crate::dev_clipboard::parse_clipboard_update(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"invalid clipboard"}"#.to_vec());
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.clipboard_requests.len() >= 4 {
+                        return false;
+                    }
+                    shared.clipboard_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (
+                        409,
+                        br#"{"ok":false,"error":"clipboard request queue is full"}"#.as_slice(),
+                    )
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
+        } else if method == "POST" && path == "/api/choose-location" {
+            if let Err(error) = crate::dev_choose_location::parse_choose_location_request(body) {
+                let response = serde_json::to_vec(&json!({"ok": false, "error": error.message}))
+                    .unwrap_or_else(|_| {
+                        br#"{"ok":false,"error":"invalid choose location"}"#.to_vec()
+                    });
+                self.queue_response(stream, 400, "application/json", &response)?;
+            } else {
+                let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                    if shared.choose_location_requests.len() >= 4 {
+                        return false;
+                    }
+                    shared.choose_location_requests.push_back(body.to_vec());
+                    true
+                });
+                let (status, response) = if queued {
+                    (202, br#"{"ok":true,"queued":true}"#.as_slice())
+                } else {
+                    (
+                        409,
+                        br#"{"ok":false,"error":"choose location request queue is full"}"#.as_slice(),
+                    )
+                };
+                self.queue_response(stream, status, "application/json", response)?;
+            }
+        } else if method == "POST" && path == "/api/scan" {
+            let queued = self.shared.lock().ok().is_some_and(|mut shared| {
+                if shared.scan_requests.len() >= 4 {
+                    return false;
+                }
+                shared.scan_requests.push_back(body.to_vec());
+                true
+            });
+            let (status, response) = if queued {
+                (202, br#"{"ok":true,"queued":true}"#.as_slice())
+            } else {
+                (409, br#"{"ok":false,"error":"scan request queue is full"}"#.as_slice())
+            };
+            self.queue_response(stream, status, "application/json", response)?;
         } else if method == "GET" && path == "/api/presentation" {
             let value = self.handle().presentation();
             let bytes = serde_json::to_vec(&value).unwrap_or_else(|_| b"{}".to_vec());

@@ -549,6 +549,72 @@ export async function runCompilerWatch({ createCompilerContext, project, outputR
   }
 }
 
+function readJsonFile(path) {
+  try { return JSON.parse(readFileSync(path, 'utf8')) }
+  catch (error) {
+    if (error?.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+function gameSourceRoot(project) {
+  const config = readJsonFile(resolve(project, 'project.config.json')) ?? {}
+  const configured = config.srcMiniprogramRoot || config.miniprogramRoot || '.'
+  const root = resolve(project, typeof configured === 'string' && configured.trim() ? configured.trim() : '.')
+  if (!inside(project, root)) throw new Error('小游戏源目录不能越过项目目录')
+  return { config, root }
+}
+
+export function isMiniGameProject(project) {
+  const { config, root } = gameSourceRoot(project)
+  if (config.compileType === 'game') return true
+  return existsSync(resolve(root, 'game.json')) && !existsSync(resolve(root, 'app.json'))
+}
+
+function copyGameSource(source, outputRoot) {
+  const ignoredNames = new Set(['.git', '.weapp-container', '.weapp-vite', 'node_modules'])
+  const visit = (directory, destination) => {
+    mkdirSync(destination, { recursive: true })
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (ignoredNames.has(entry.name)) continue
+      const from = resolve(directory, entry.name)
+      const to = resolve(destination, entry.name)
+      if (entry.isSymbolicLink()) throw new Error(`小游戏源码不能包含符号链接：${from}`)
+      if (entry.isDirectory()) visit(from, to)
+      else if (entry.isFile()) cpSync(from, to)
+      else throw new Error(`小游戏源码包含不支持的文件：${from}`)
+    }
+  }
+  rmSync(outputRoot, { recursive: true, force: true })
+  visit(source, outputRoot)
+}
+
+export function publishGameSnapshot(project, outputRoot) {
+  const { root } = gameSourceRoot(project)
+  const gameJson = resolve(root, 'game.json')
+  if (!existsSync(gameJson)) throw new Error('小游戏入口不存在：game.json')
+  const config = readJsonFile(gameJson)
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('game.json 必须是对象')
+  const entry = ['game.js', 'game.mjs', 'game.cjs', 'game.ts', 'game.mts', 'game.cts'].map(name => resolve(root, name)).find(path => existsSync(path))
+  if (!entry) throw new Error('小游戏入口不存在：game.js')
+  copyGameSource(root, outputRoot)
+}
+
+/** Mini-games skip the mini-program compiler and republish a frozen source snapshot. */
+export async function runGameWatch({ project, outputRoot, publisher, signal, waitForChange = waitForSourceChange }) {
+  const ignoredRoots = [outputRoot, publisher.root].filter(Boolean).map(path => resolve(path))
+  while (!signal.aborted) {
+    publisher.emit('building')
+    try {
+      publishGameSnapshot(project, outputRoot)
+      publisher.success(outputRoot)
+    } catch (error) {
+      publisher.emit('error', { message: messageOf(error) })
+    }
+    await waitForChange(project, ignoredRoots, signal)
+  }
+}
+
 /** Custom builders own the receipt protocol and stay in their parent's process group. */
 export async function runCustomBuilder({ binary, project, signal, env = process.env, stdio = 'inherit' }) {
   const nodeScript = /\.(?:mjs|cjs|js)$/i.test(binary)
@@ -599,7 +665,11 @@ export function parseOptions(args, env = process.env) {
 
 export async function main(args = process.argv.slice(2), env = process.env) {
   const options = parseOptions(args, env)
-  const api = discoverWeappVite(options.binary)
+  const game = isMiniGameProject(options.project)
+  if (game && options.sourceCreditRoot !== undefined) {
+    throw new Error('小游戏开发暂不支持受管浏览器源码信用模式')
+  }
+  const api = game ? undefined : discoverWeappVite(options.binary)
   if (options.sourceCreditRoot !== undefined && !api) {
     throw new Error('source-credit mode requires the pinned public weapp-vite compiler API; custom builders are unsupported')
   }
@@ -613,6 +683,11 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   process.on('SIGINT', stop)
   process.on('SIGTERM', stop)
   try {
+    if (game) {
+      if (publisher.fatalError) throw publisher.fatalError
+      await runGameWatch({ ...options, publisher, signal: abort.signal })
+      return 0
+    }
     if (!api) {
       const result = await runCustomBuilder({ ...options, signal: abort.signal, env })
       return abort.signal.aborted ? 0 : (result.code ?? 1)

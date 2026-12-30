@@ -420,6 +420,14 @@ fn portable_pack_report(
 fn portable_route_warning(report: &PortablePackReport) -> Option<DevDiagnostic> {
     let requested = report.requested_route.as_deref()?;
     let normalized = requested.trim().trim_start_matches('/');
+    let normalized = normalized
+        .split_once('#')
+        .map(|(path, _)| path)
+        .unwrap_or(normalized);
+    let normalized = normalized
+        .split_once('?')
+        .map(|(path, _)| path)
+        .unwrap_or(normalized);
     if report.routes.iter().any(|route| route == normalized) {
         return None;
     }

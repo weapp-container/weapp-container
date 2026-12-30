@@ -8,7 +8,9 @@
     :root { color-scheme: light; font: 14px/1.5 "Inter", "Segoe UI", sans-serif; color: #1f2933; background: #f4f6f8; }
     * { box-sizing: border-box; }
     body { margin: 0; min-width: 360px; }
-    main { width: min(760px, calc(100% - 40px)); margin: 48px auto; }
+    main { width: min(1180px, calc(100% - 40px)); margin: 32px auto; }
+    .workspace { display: grid; grid-template-columns: 1fr; gap: 24px; align-items: start; }
+    .workspace.previewing { grid-template-columns: minmax(360px, 1fr) minmax(360px, 480px); }
     header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 1px solid #d7dde2; padding-bottom: 18px; }
     h1 { margin: 0; font-size: 20px; font-weight: 650; }
     #status, #version { color: #53616c; font-size: 13px; }
@@ -20,20 +22,34 @@
     button, select { height: 40px; border: 1px solid #9aa7b1; border-radius: 4px; padding: 0 12px; background: white; color: inherit; font: inherit; }
     button { cursor: pointer; }
     button:disabled { cursor: default; opacity: .55; }
-    .options { display: flex; align-items: end; gap: 16px; margin-top: 18px; }
-    .options > div { flex: 1; }
+    .options { display: flex; align-items: end; gap: 16px; margin-top: 18px; flex-wrap: wrap; }
+    .options > div { flex: 1; min-width: 140px; }
     .actions, .log-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .options > .actions { flex: 1 1 100%; }
     .log-actions { margin: 8px 0; }
     .check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: 500; }
     #start { border-color: #177245; background: #177245; color: white; }
     #restart { border-color: #1d4f91; background: #1d4f91; color: white; }
     #stop { border-color: #b84545; background: #b84545; color: white; }
     #preview { display: none; color: #075d8b; font-weight: 600; text-decoration: none; }
+    #previewPanel[hidden] { display: none; }
+    #previewFrame { width: 100%; height: 720px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; }
     #message { min-height: 24px; margin-top: 12px; color: #a12d2d; }
     #compatibility, #update, #console { margin-top: 12px; padding: 10px 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #53616c; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
     #compatibility:empty, #update:empty, #console:empty { display: none; }
     h2 { margin: 22px 0 8px; font-size: 14px; }
     pre { height: 260px; overflow: auto; margin: 0; padding: 12px; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; color: #36434d; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #runtimeConsole { height: 140px; }
+    #pageData, #storageState, #networkState { height: 220px; }
+    #networkState { height: 220px; overflow: auto; margin: 0; padding: 0; border: 1px solid #cbd3d9; border-radius: 4px; background: #fff; }
+    #networkDetail { height: 300px; margin-top: 8px; }
+    #networkDetail[hidden] { display: none; }
+    .network-row { display: block; width: 100%; height: auto; border: 0; border-bottom: 1px solid #e4e9ed; border-radius: 0; padding: 8px 12px; text-align: left; font: 12px/1.55 "IBM Plex Mono", ui-monospace, monospace; }
+    .network-row.selected { background: #eef4fb; }
+    .storage-edit, .data-edit { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+    .storage-edit input, .data-edit input { flex: 1; min-width: 120px; height: 36px; border: 1px solid #aab5be; border-radius: 4px; padding: 0 10px; }
+    #pageStack { height: 420px; }
+    @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } #previewFrame { height: 640px; } }
     @media (max-width: 540px) { main { margin: 24px auto; } header { align-items: start; flex-direction: column; gap: 4px; } .path-row, .recent-row, .options { align-items: stretch; flex-direction: column; } .actions { justify-content: flex-end; } }
   </style>
 </head>
@@ -43,8 +59,10 @@
       <div><h1>Weapp Container DevTools</h1><div id="version">development</div></div>
       <div id="status">已停止</div>
     </header>
+    <div class="workspace">
+    <div>
     <form id="form">
-      <label for="project">小程序项目目录</label>
+        <label for="project">项目目录</label>
       <div class="path-row">
         <input id="project" name="project" type="text" autocomplete="off" placeholder="输入项目路径" required>
         <button id="browse" type="button">选择目录</button><button id="inspect" type="button">检查项目</button>
@@ -55,25 +73,136 @@
       </div>
       <div class="options">
         <div><label for="surface">运行方式</label><select id="surface" name="surface"><option value="desktop" selected>Desktop Player</option><option value="web">Web Player</option><option value="both">Desktop + Web Player</option></select></div>
-        <div class="actions"><button id="start" type="submit">启动</button><button id="restart" type="button">重启</button><button id="stop" type="button" disabled>停止</button></div>
+        <div><label for="route">初始页面</label><select id="route" name="route"><option value="">首页</option></select></div>
+        <div><label for="query">页面参数</label><input id="query" name="query" type="text" autocomplete="off" placeholder="id=1&from=devtools"></div>
+        <div><label for="viewport">视口</label><select id="viewport" name="viewport"><option value="375x667" selected>375×667</option><option value="390x844">390×844</option><option value="414x896">414×896</option><option value="430x932">430×932</option><option value="768x1024">768×1024</option></select></div>
+        <div class="actions"><button id="start" type="submit">启动</button><button id="restart" type="button">重启</button><button id="openPage" type="button" disabled>打开页面</button><button id="pushPage" type="button" disabled>压入页面</button><button id="redirectPage" type="button" disabled>重定向</button><button id="switchTab" type="button" disabled>切换 Tab</button><button id="navigateBack" type="button" disabled>返回</button><button id="stop" type="button" disabled>停止</button></div>
       </div>
-      <label class="check"><input id="autoOpen" type="checkbox" checked> Web Player 就绪后自动打开预览</label>
+      <label class="check"><input id="autoOpen" type="checkbox"> 预览就绪后同时在新窗口打开</label>
       <div id="message" role="status"></div>
       <div id="compatibility" role="status"></div>
       <div id="update" role="status"></div>
-      <a id="preview" target="_blank" rel="noopener">打开 Web Player</a>
+      <a id="preview" target="_blank" rel="noopener">打开预览</a>
     </form>
     <h2>运行诊断</h2>
     <div id="console" role="status"></div>
+    <h2>控制台</h2>
+    <pre id="runtimeConsole" aria-live="polite"></pre>
+    <h2>页面栈</h2>
+    <pre id="pageStack" aria-live="polite"></pre>
+    <h2>页面数据</h2>
+    <div class="data-edit">
+      <input id="pageDataPath" type="text" autocomplete="off" placeholder="数据路径，例如 count" disabled>
+      <input id="pageDataValue" type="text" autocomplete="off" placeholder="JSON 值，例如 1 或 &quot;text&quot;" disabled>
+      <button id="setPageData" type="button" disabled>写入</button>
+      <button id="deletePageData" type="button" disabled>删除</button>
+    </div>
+    <pre id="pageData" aria-live="polite"></pre>
+    <h2>本地存储</h2>
+    <div class="storage-edit">
+      <input id="storageKey" type="text" autocomplete="off" placeholder="存储键" disabled>
+      <input id="storageValue" type="text" autocomplete="off" placeholder="JSON 值，例如 1 或 &quot;text&quot;" disabled>
+      <button id="setStorage" type="button" disabled>写入</button>
+      <button id="removeStorage" type="button" disabled>删除</button>
+      <button id="clearStorage" type="button" disabled>清空</button>
+    </div>
+    <pre id="storageState" aria-live="polite"></pre>
+    <h2>媒体选择</h2>
+    <div id="mediaPicker" hidden>
+      <p id="mediaPickerLabel"></p>
+      <input id="mediaFiles" type="file" multiple>
+      <button id="mediaCancel" type="button">取消</button>
+    </div>
+    <h2>扫码</h2>
+    <div id="scanCode" hidden>
+      <p id="scanCodeLabel"></p>
+      <input id="scanResult" type="text" placeholder="扫码结果">
+      <select id="scanType">
+        <option value="QR_CODE">QR_CODE</option>
+        <option value="WX_CODE">WX_CODE</option>
+        <option value="CODE_128">CODE_128</option>
+        <option value="DATA_MATRIX">DATA_MATRIX</option>
+        <option value="PDF_417">PDF_417</option>
+      </select>
+      <button id="scanSubmit" type="button">提交</button>
+      <button id="scanCancel" type="button">取消</button>
+    </div>
+    <h2>位置</h2>
+    <div id="locationPanel" hidden>
+      <input id="locationLatitude" type="number" step="any" placeholder="纬度">
+      <input id="locationLongitude" type="number" step="any" placeholder="经度">
+      <button id="locationSubmit" type="button">设置位置</button>
+    </div>
+    <div id="chooseLocation" hidden>
+      <p id="chooseLocationLabel"></p>
+      <input id="chooseLocationName" type="text" placeholder="名称">
+      <input id="chooseLocationAddress" type="text" placeholder="地址">
+      <input id="chooseLocationLatitude" type="number" step="any" placeholder="纬度">
+      <input id="chooseLocationLongitude" type="number" step="any" placeholder="经度">
+      <button id="chooseLocationSubmit" type="button">提交位置</button>
+      <button id="chooseLocationCancel" type="button">取消</button>
+    </div>
+    <p id="openedLocation" hidden></p>
+    <p id="locationUpdates" hidden>定位更新中</p>
+    <h2>剪贴板</h2>
+    <div id="clipboardPanel" hidden>
+      <textarea id="clipboardData" rows="3" placeholder="剪贴板文本"></textarea>
+      <button id="clipboardSubmit" type="button">写入剪贴板</button>
+    </div>
+    <h2>网络状态</h2>
+    <div id="networkStatusPanel" hidden>
+      <select id="networkType">
+        <option value="wifi">wifi</option>
+        <option value="5g">5g</option>
+        <option value="4g">4g</option>
+        <option value="3g">3g</option>
+        <option value="2g">2g</option>
+        <option value="unknown">unknown</option>
+        <option value="none">none</option>
+      </select>
+      <button id="networkStatusSubmit" type="button">设置网络</button>
+    </div>
+    <h2>设备</h2>
+    <div id="devicePanel" hidden>
+      <input id="deviceBrightness" type="number" min="0" max="1" step="0.1" placeholder="亮度">
+      <input id="deviceBattery" type="number" min="0" max="100" step="1" placeholder="电量">
+      <label><input id="deviceCharging" type="checkbox"> 充电中</label>
+      <button id="deviceSubmit" type="button">设置设备</button>
+      <p id="deviceState"></p>
+    </div>
+    <h2>权限</h2>
+    <div id="permissionPanel" hidden>
+      <label><input id="permissionLocation" type="checkbox"> 定位</label>
+      <label><input id="permissionCamera" type="checkbox"> 相机</label>
+      <label><input id="permissionClipboard" type="checkbox"> 剪贴板</label>
+      <label><input id="permissionDevice" type="checkbox"> 设备</label>
+      <label><input id="permissionProfile" type="checkbox"> 用户信息</label>
+      <button id="permissionSubmit" type="button">设置权限</button>
+    </div>
+    <h2>网络</h2>
+    <div id="networkState" aria-live="polite"></div>
+    <pre id="networkDetail" hidden></pre>
     <h2>运行日志</h2>
     <div class="log-actions"><button id="copyLogs" type="button">复制日志</button><button id="clearLogs" type="button">清空日志</button></div>
     <pre id="logs" aria-live="polite"></pre>
+    </div>
+    <section id="previewPanel" hidden>
+      <h2>运行预览</h2>
+      <iframe id="previewFrame" title="运行预览"></iframe>
+    </section>
+    </div>
   </main>
   <script>
     const token = new URLSearchParams(location.hash.slice(1)).get('session') ?? ''
     const project = document.querySelector('#project')
     const surface = document.querySelector('#surface')
+    const route = document.querySelector('#route')
+    const query = document.querySelector('#query')
+    const viewport = document.querySelector('#viewport')
     const recent = document.querySelector('#recent')
+    const previewFrame = document.querySelector('#previewFrame')
+    const previewPanel = document.querySelector('#previewPanel')
+    const workspace = document.querySelector('.workspace')
     const message = document.querySelector('#message')
     const compatibility = document.querySelector('#compatibility')
     const update = document.querySelector('#update')
@@ -83,17 +212,103 @@
     const start = document.querySelector('#start')
     const restart = document.querySelector('#restart')
     const stop = document.querySelector('#stop')
+    const openPage = document.querySelector('#openPage')
+    const pushPage = document.querySelector('#pushPage')
+    const redirectPage = document.querySelector('#redirectPage')
+    const switchTab = document.querySelector('#switchTab')
+    const navigateBack = document.querySelector('#navigateBack')
     const install = document.querySelector('#install')
     const preview = document.querySelector('#preview')
     const autoOpen = document.querySelector('#autoOpen')
     const runtimeConsole = document.querySelector('#console')
+    const runtimeLogs = document.querySelector('#runtimeConsole')
+    const pageData = document.querySelector('#pageData')
+    const pageDataPath = document.querySelector('#pageDataPath')
+    const pageDataValue = document.querySelector('#pageDataValue')
+    const setPageData = document.querySelector('#setPageData')
+    const deletePageData = document.querySelector('#deletePageData')
+    const storageState = document.querySelector('#storageState')
+    const storageKey = document.querySelector('#storageKey')
+    const storageValue = document.querySelector('#storageValue')
+    const setStorage = document.querySelector('#setStorage')
+    const removeStorage = document.querySelector('#removeStorage')
+    const clearStorage = document.querySelector('#clearStorage')
+    const pageStack = document.querySelector('#pageStack')
+    const networkState = document.querySelector('#networkState')
+    const networkDetail = document.querySelector('#networkDetail')
+    const mediaPicker = document.querySelector('#mediaPicker')
+    const mediaPickerLabel = document.querySelector('#mediaPickerLabel')
+    const mediaFiles = document.querySelector('#mediaFiles')
+    const mediaCancel = document.querySelector('#mediaCancel')
+    const scanCode = document.querySelector('#scanCode')
+    const scanCodeLabel = document.querySelector('#scanCodeLabel')
+    const scanResult = document.querySelector('#scanResult')
+    const scanType = document.querySelector('#scanType')
+    const scanSubmit = document.querySelector('#scanSubmit')
+    const scanCancel = document.querySelector('#scanCancel')
+    const locationPanel = document.querySelector('#locationPanel')
+    const locationLatitude = document.querySelector('#locationLatitude')
+    const locationLongitude = document.querySelector('#locationLongitude')
+    const locationSubmit = document.querySelector('#locationSubmit')
+    const chooseLocation = document.querySelector('#chooseLocation')
+    const chooseLocationLabel = document.querySelector('#chooseLocationLabel')
+    const chooseLocationName = document.querySelector('#chooseLocationName')
+    const chooseLocationAddress = document.querySelector('#chooseLocationAddress')
+    const chooseLocationLatitude = document.querySelector('#chooseLocationLatitude')
+    const chooseLocationLongitude = document.querySelector('#chooseLocationLongitude')
+    const chooseLocationSubmit = document.querySelector('#chooseLocationSubmit')
+    const chooseLocationCancel = document.querySelector('#chooseLocationCancel')
+    const openedLocation = document.querySelector('#openedLocation')
+    const locationUpdates = document.querySelector('#locationUpdates')
+    const clipboardPanel = document.querySelector('#clipboardPanel')
+    const clipboardData = document.querySelector('#clipboardData')
+    const clipboardSubmit = document.querySelector('#clipboardSubmit')
+    const networkStatusPanel = document.querySelector('#networkStatusPanel')
+    const networkType = document.querySelector('#networkType')
+    const networkStatusSubmit = document.querySelector('#networkStatusSubmit')
+    const devicePanel = document.querySelector('#devicePanel')
+    const deviceBrightness = document.querySelector('#deviceBrightness')
+    const deviceBattery = document.querySelector('#deviceBattery')
+    const deviceCharging = document.querySelector('#deviceCharging')
+    const deviceSubmit = document.querySelector('#deviceSubmit')
+    const deviceState = document.querySelector('#deviceState')
+    const permissionPanel = document.querySelector('#permissionPanel')
+    const permissionLocation = document.querySelector('#permissionLocation')
+    const permissionCamera = document.querySelector('#permissionCamera')
+    const permissionClipboard = document.querySelector('#permissionClipboard')
+    const permissionDevice = document.querySelector('#permissionDevice')
+    const permissionProfile = document.querySelector('#permissionProfile')
+    const permissionSubmit = document.querySelector('#permissionSubmit')
+    let selectedNetwork = ''
+    let permissionDirty = false
+    let pendingPermissions = null
+    let deviceDirty = false
+    let pendingDevice = null
+    let networkStatusDirty = false
+    let pendingNetworkType = null
+    let locationDirty = false
+    let clipboardDirty = false
+    let pendingClipboard = null
+    let pendingLocation = null
+    let chooseLocationDirty = false
+    let chooseLocationCall = ''
     let restored = false
     let openedPreview = ''
+    let tabBarPages = []
+    let refreshSequence = 0
     async function api(path, body) {
       const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? `HTTP ${response.status}`)
       return result
+    }
+    function renderRoutes(pages, selected, tabs = tabBarPages) {
+      const current = selected || route.value
+      tabBarPages = tabs ?? []
+      route.replaceChildren(new Option('首页', ''))
+      for (const page of pages ?? []) route.append(new Option(tabBarPages.includes(page) ? `${page} · Tab` : page, page))
+      if (current && ![...route.options].some(option => option.value === current)) route.append(new Option(current, current))
+      route.value = [...route.options].some(option => option.value === current) ? current : ''
     }
     function renderRecent(paths, selected) {
       const current = recent.value
@@ -102,59 +317,441 @@
       recent.value = [...recent.options].some(option => option.value === (selected || current)) ? (selected || current) : ''
     }
     async function refresh() {
+      const sequence = ++refreshSequence
       try {
         const state = await api('/api/status')
+        if (sequence !== refreshSequence) return
         version.textContent = state.metadata?.version ? `版本 ${state.metadata.version}` : 'development'
         status.textContent = state.stopping ? '正在停止' : state.installing ? '正在安装依赖' : state.running ? '运行中' : state.exitCode === undefined ? '已停止' : `已退出 (${state.exitCode})`
+        project.title = project.value
         if (!restored) {
           if (!project.value && state.lastProject) project.value = state.lastProject
           if (state.lastSurface) surface.value = state.lastSurface
+          if (state.lastViewport) viewport.value = state.lastViewport
+          if (state.lastQuery) query.value = state.lastQuery
+          renderRoutes(state.preflight?.pages, state.lastRoute || '', state.preflight?.tabBarPages)
           restored = true
         } else if ((state.running || state.installing) && state.project) {
           project.value = state.project
         }
         if ((state.running || state.installing) && state.surface) surface.value = state.surface
+        if ((state.running || state.installing) && state.viewport) viewport.value = state.viewport
+        if (state.running || state.installing) renderRoutes(state.preflight?.pages, route.value || state.route || '', state.preflight?.tabBarPages)
         renderRecent(state.recentProjects, state.lastProject)
         const busy = state.running || state.installing || state.stopping
         start.disabled = busy
         restart.disabled = busy || !project.value
         stop.disabled = !(state.running || state.installing) || state.stopping
         install.disabled = busy
+        const game = state.preflight?.compileType === 'game'
+        route.disabled = game
+        query.disabled = game
+        const canNavigate = state.running && state.previewUrl && !state.stopping && !game
+        openPage.disabled = !canNavigate
+        pushPage.disabled = !canNavigate
+        redirectPage.disabled = !canNavigate
+        switchTab.disabled = !canNavigate
+        navigateBack.disabled = !canNavigate
+        const canEditPageData = state.running && state.previewUrl && !state.stopping && !game
+        pageDataPath.disabled = !canEditPageData
+        pageDataValue.disabled = !canEditPageData
+        setPageData.disabled = !canEditPageData
+        deletePageData.disabled = !canEditPageData
+        const canEditStorage = state.running && state.previewUrl && !state.stopping
+        storageKey.disabled = !canEditStorage
+        storageValue.disabled = !canEditStorage
+        setStorage.disabled = !canEditStorage
+        removeStorage.disabled = !canEditStorage
+        clearStorage.disabled = !canEditStorage
         logs.textContent = state.logs.join('\n')
         logs.scrollTop = logs.scrollHeight
-        if (state.previewUrl) {
+        if (state.running && state.previewUrl && /^http:\/\/127\.0\.0\.1:\d+$/.test(state.previewUrl)) {
           preview.href = state.previewUrl
           preview.style.display = 'inline-block'
+          if (previewFrame.getAttribute('src') !== state.previewUrl) previewFrame.src = state.previewUrl
+          previewPanel.hidden = false
+          workspace.classList.add('previewing')
           if (autoOpen.checked && openedPreview !== state.previewUrl) {
             openedPreview = state.previewUrl
             window.open(state.previewUrl, '_blank', 'noopener')
           }
-        } else preview.style.display = 'none'
-        if (state.preflight) renderPreflight(state.preflight)
-        if (state.previewUrl) {
+        } else {
+          preview.style.display = 'none'
+          previewFrame.removeAttribute('src')
+          previewPanel.hidden = true
+          workspace.classList.remove('previewing')
+        }
+        if (state.preflight) {
+          renderPreflight(state.preflight)
+          if (!state.running && !state.installing) renderRoutes(state.preflight.pages, route.value || state.lastRoute || '', state.preflight.tabBarPages)
+        }
+        if (state.running && state.previewUrl) {
           const previewState = await api('/api/preview/state')
+          if (sequence !== refreshSequence) return
           runtimeConsole.textContent = previewState.available ? [
             `状态：${previewState.status ?? '—'}`,
-            `路由：${previewState.route ?? '—'} · ${previewState.lifecycleState ?? '—'}`,
+            (previewState.gameSurface || state.preflight?.compileType === 'game') ? '类型：小游戏' : `路由：${previewState.route ?? '—'} · ${previewState.lifecycleState ?? '—'}`,
+            previewState.pageChrome?.title ? `标题：${previewState.pageChrome.title}${previewState.pageChrome.tabBar?.visible ? ` · Tab ${previewState.pageChrome.tabBar.list?.[previewState.pageChrome.tabBar.selectedIndex]?.text ?? ''}` : ''}` : '',
             `引擎：${previewState.engine ?? '—'} · rev ${previewState.revision ?? 0}`,
             ...(previewState.diagnostics ?? []).map(item => `[${item.severity ?? 'info'}] ${item.code ?? 'diagnostic'}: ${item.message ?? ''}`),
           ].join('\n') : (previewState.error ? `预览诊断暂不可用：${previewState.error}` : '')
-        } else runtimeConsole.textContent = ''
-      } catch (error) { message.textContent = error.message }
+          runtimeLogs.textContent = previewState.available
+            ? (previewState.console ?? []).map(item => `[${item.level ?? 'log'}] ${item.message ?? ''}`).join('\n')
+            : ''
+          pageStack.textContent = previewState.available && previewState.pageStack
+            ? JSON.stringify(previewState.pageStack, null, 2)
+            : ''
+          pageData.textContent = previewState.available && previewState.pageData
+            ? JSON.stringify(previewState.pageData, null, 2)
+            : ''
+          storageState.textContent = previewState.available && previewState.storage
+            ? JSON.stringify(previewState.storage, null, 2)
+            : ''
+          renderNetwork(previewState.available ? (previewState.network ?? []) : [])
+          renderMediaPicker(previewState.available ? previewState.mediaPicker : null)
+          renderScanCode(previewState.available ? previewState.scanCode : null)
+          renderLocation(previewState.available ? previewState.location : null)
+          renderChooseLocation(previewState.available ? previewState.chooseLocation : null)
+          renderOpenedLocation(previewState.available ? previewState.openedLocation : null)
+          locationUpdates.hidden = !(previewState.available && previewState.locationUpdates)
+          renderClipboard(previewState.available ? previewState.clipboard : null)
+          renderNetworkStatus(previewState.available ? previewState.networkStatus : null)
+          renderDevice(previewState.available ? previewState.device : null)
+          renderPermissions(previewState.available ? previewState.permissions : null)
+        } else {
+          runtimeConsole.textContent = ''
+          runtimeLogs.textContent = ''
+          pageStack.textContent = ''
+          pageData.textContent = ''
+          storageState.textContent = ''
+          renderNetwork([])
+          renderMediaPicker(null)
+          renderScanCode(null)
+          renderLocation(null)
+          renderChooseLocation(null)
+          renderOpenedLocation(null)
+          renderClipboard(null)
+          renderNetworkStatus(null)
+          renderDevice(null)
+          renderPermissions(null)
+        }
+      } catch (error) { if (sequence === refreshSequence) message.textContent = error.message }
+    }
+    function networkLine(item) {
+      const status = item.statusCode ?? item.state ?? 'pending'
+      const detail = item.error ? ` · ${item.error}` : ''
+      const duration = item.durationMs == null ? '' : ` · ${item.durationMs}ms`
+      return `${item.method ?? 'GET'} ${item.url ?? ''} · ${status}${duration}${detail}`
+    }
+    function networkText(value) {
+      if (value == null || value === '') return '—'
+      return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+    }
+    function showNetworkDetail(item) {
+      selectedNetwork = item.id ?? ''
+      networkDetail.hidden = false
+      const headerLines = value => value && typeof value === 'object'
+        ? Object.entries(value).map(([name, text]) => `${name}: ${text}`).join('\n') || '—'
+        : '—'
+      networkDetail.textContent = [
+        networkLine(item),
+        '请求头',
+        headerLines(item.requestHeaders),
+        '请求体',
+        networkText(item.requestBody),
+        '响应头',
+        headerLines(item.responseHeaders),
+        '响应',
+        networkText(item.response),
+        ...(item.error ? ['错误', String(item.error)] : []),
+      ].join('\n')
+    }
+    function renderNetwork(entries) {
+      const selected = entries.find(item => item.id === selectedNetwork)
+      networkState.replaceChildren()
+      if (!entries.length) {
+        selectedNetwork = ''
+        networkDetail.hidden = true
+        networkDetail.textContent = ''
+        return
+      }
+      for (const item of entries) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = item.id === selectedNetwork ? 'network-row selected' : 'network-row'
+        button.textContent = networkLine(item)
+        button.addEventListener('click', () => showNetworkDetail(item))
+        networkState.append(button)
+      }
+      if (selected) showNetworkDetail(selected)
+      else if (selectedNetwork) {
+        selectedNetwork = ''
+        networkDetail.hidden = true
+        networkDetail.textContent = ''
+      }
+    }
+    function renderMediaPicker(picker) {
+      mediaPicker.hidden = !picker
+      mediaPicker.dataset.callId = picker?.callId ?? ''
+      if (!picker) return
+      mediaPickerLabel.textContent = `${picker.name ?? 'wx.chooseImage'} · 最多 ${picker.count ?? 1} 个文件`
+      const types = picker.mediaType ?? []
+      mediaFiles.accept = types.includes('video') && !types.includes('image') && !types.includes('mix') ? 'video/*' : 'image/*'
+      mediaFiles.multiple = (picker.count ?? 1) > 1
+    }
+    async function submitMedia(cancel) {
+      const pickerCall = mediaPicker.dataset.callId
+      if (!pickerCall) return
+      const body = { callId: pickerCall }
+      if (cancel) body.cancel = true
+      else {
+        const files = [...(mediaFiles.files ?? [])]
+        if (!files.length) return
+        body.files = await Promise.all(files.map(file => new Promise((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve({ name: file.name, data: String(reader.result ?? '').split(',')[1] ?? '' })
+          reader.onerror = () => reject(reader.error ?? new Error('读取文件失败'))
+          reader.readAsDataURL(file)
+        })))
+      }
+      await api('/api/preview/media', body)
+      mediaFiles.value = ''
+      await refresh()
+    }
+    function renderScanCode(scan) {
+      scanCode.hidden = !scan
+      scanCode.dataset.callId = scan?.callId ?? ''
+      if (!scan) return
+      const types = (scan.scanType ?? []).join(', ') || 'qrCode'
+      scanCodeLabel.textContent = `wx.scanCode · ${types}`
+    }
+    async function submitScan(cancel) {
+      const callId = scanCode.dataset.callId
+      if (!callId) return
+      const body = { callId }
+      if (cancel) body.cancel = true
+      else {
+        const result = scanResult.value.trim()
+        if (!result) return
+        body.result = result
+        body.scanType = scanType.value
+      }
+      await api('/api/preview/scan', body)
+      scanResult.value = ''
+      await refresh()
+    }
+    function renderLocation(location) {
+      locationPanel.hidden = !location
+      if (!location) return
+      if (pendingLocation) {
+        if (Number(location.latitude) === pendingLocation.latitude && Number(location.longitude) === pendingLocation.longitude) {
+          pendingLocation = null
+          locationDirty = false
+        } else {
+          return
+        }
+      } else if (locationDirty) {
+        return
+      }
+      if (document.activeElement !== locationLatitude) locationLatitude.value = String(location.latitude ?? 0)
+      if (document.activeElement !== locationLongitude) locationLongitude.value = String(location.longitude ?? 0)
+    }
+    function renderClipboard(clipboard) {
+      clipboardPanel.hidden = !clipboard
+      if (!clipboard) return
+      const data = typeof clipboard.data === 'string' ? clipboard.data : ''
+      if (pendingClipboard !== null) {
+        if (data === pendingClipboard) {
+          pendingClipboard = null
+          clipboardDirty = false
+        } else {
+          return
+        }
+      } else if (clipboardDirty) {
+        return
+      }
+      if (document.activeElement !== clipboardData) clipboardData.value = data
+    }
+    function renderNetworkStatus(status) {
+      networkStatusPanel.hidden = !status
+      if (!status) return
+      const value = typeof status.networkType === 'string' ? status.networkType : 'wifi'
+      if (pendingNetworkType !== null) {
+        if (value === pendingNetworkType) {
+          pendingNetworkType = null
+          networkStatusDirty = false
+        } else {
+          return
+        }
+      } else if (networkStatusDirty) {
+        return
+      }
+      if (document.activeElement !== networkType) networkType.value = value
+    }
+    function renderDevice(device) {
+      devicePanel.hidden = !device
+      if (!device) return
+      const brightness = typeof device.brightness === 'number' ? device.brightness : 1
+      const battery = typeof device.batteryLevel === 'number' ? device.batteryLevel : 100
+      const charging = device.batteryCharging === true
+      const vibrations = Array.isArray(device.vibrations) ? device.vibrations : []
+      const last = vibrations.length ? vibrations[vibrations.length - 1] : null
+      deviceState.textContent = `屏幕常亮：${device.keepScreenOn ? '开' : '关'}` + (last ? ` · 震动：${last.kind} ${last.durationMs}ms` : '')
+      if (pendingDevice) {
+        if (brightness === pendingDevice.brightness && battery === pendingDevice.batteryLevel && charging === pendingDevice.batteryCharging) {
+          pendingDevice = null
+          deviceDirty = false
+        } else {
+          return
+        }
+      } else if (deviceDirty) {
+        return
+      }
+      if (document.activeElement !== deviceBrightness) deviceBrightness.value = String(brightness)
+      if (document.activeElement !== deviceBattery) deviceBattery.value = String(battery)
+      if (document.activeElement !== deviceCharging) deviceCharging.checked = charging
+    }
+    function permissionInputs() {
+      return {
+        location: permissionLocation.checked,
+        camera: permissionCamera.checked,
+        clipboard: permissionClipboard.checked,
+        device: permissionDevice.checked,
+        profile: permissionProfile.checked,
+      }
+    }
+    function renderPermissions(permissions) {
+      permissionPanel.hidden = !permissions
+      if (!permissions) return
+      if (pendingPermissions) {
+        if (permissions.location === pendingPermissions.location && permissions.camera === pendingPermissions.camera && permissions.clipboard === pendingPermissions.clipboard && permissions.device === pendingPermissions.device && permissions.profile === pendingPermissions.profile) {
+          pendingPermissions = null
+          permissionDirty = false
+        } else {
+          return
+        }
+      } else if (permissionDirty) {
+        return
+      }
+      permissionLocation.checked = permissions.location === true
+      permissionCamera.checked = permissions.camera === true
+      permissionClipboard.checked = permissions.clipboard === true
+      permissionDevice.checked = permissions.device === true
+      permissionProfile.checked = permissions.profile === true
+    }
+    async function submitPermissions() {
+      const next = permissionInputs()
+      pendingPermissions = next
+      for (const permission of ['location', 'camera', 'clipboard', 'device', 'profile']) {
+        await api('/api/preview/permission', { permission, granted: next[permission] })
+      }
+      message.textContent = ''
+      await refresh()
+    }
+    async function submitDevice() {
+      const brightness = Number(deviceBrightness.value)
+      const batteryLevel = Number(deviceBattery.value)
+      pendingDevice = { brightness, batteryLevel, batteryCharging: deviceCharging.checked }
+      await api('/api/preview/device', pendingDevice)
+      message.textContent = ''
+      await refresh()
+    }
+    async function submitNetworkStatus() {
+      pendingNetworkType = networkType.value
+      await api('/api/preview/network-status', { networkType: networkType.value })
+      message.textContent = ''
+      await refresh()
+    }
+    async function submitClipboard() {
+      pendingClipboard = clipboardData.value
+      await api('/api/preview/clipboard', { data: clipboardData.value })
+      message.textContent = ''
+      await refresh()
+    }
+    async function submitLocation() {
+      const latitude = Number(locationLatitude.value)
+      const longitude = Number(locationLongitude.value)
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return
+      pendingLocation = { latitude, longitude }
+      try {
+        await api('/api/preview/location', { latitude, longitude })
+      } catch (error) {
+        pendingLocation = null
+        throw error
+      }
+      await refresh()
+    }
+    function renderChooseLocation(choice) {
+      chooseLocation.hidden = !choice
+      if (!choice) {
+        chooseLocationCall = ''
+        chooseLocationDirty = false
+        return
+      }
+      chooseLocation.dataset.callId = choice.callId ?? ''
+      chooseLocationLabel.textContent = 'wx.chooseLocation'
+      if (chooseLocationCall !== choice.callId) {
+        chooseLocationCall = choice.callId ?? ''
+        chooseLocationDirty = false
+        chooseLocationName.value = ''
+        chooseLocationAddress.value = ''
+      }
+      if (chooseLocationDirty) return
+      if (document.activeElement !== chooseLocationLatitude) {
+        chooseLocationLatitude.value = choice.latitude == null ? '' : String(choice.latitude)
+      }
+      if (document.activeElement !== chooseLocationLongitude) {
+        chooseLocationLongitude.value = choice.longitude == null ? '' : String(choice.longitude)
+      }
+    }
+    async function submitChooseLocation(cancel) {
+      const callId = chooseLocation.dataset.callId
+      if (!callId) return
+      const body = { callId }
+      if (cancel) body.cancel = true
+      else {
+        const latitude = Number(chooseLocationLatitude.value)
+        const longitude = Number(chooseLocationLongitude.value)
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return
+        body.name = chooseLocationName.value
+        body.address = chooseLocationAddress.value
+        body.latitude = latitude
+        body.longitude = longitude
+      }
+      await api('/api/preview/choose-location', body)
+      chooseLocationDirty = false
+      message.textContent = ''
+      await refresh()
+    }
+    function renderOpenedLocation(place) {
+      openedLocation.hidden = !place
+      if (!place) return
+      const name = place.name ? `${place.name} · ` : ''
+      openedLocation.textContent = `已打开 ${name}${place.latitude}, ${place.longitude}`
     }
     function renderPreflight(value) {
       compatibility.textContent = [
         `项目：${value.packageName ?? '未声明 package.json'}`,
+        `类型：${value.compileType === 'game' ? '小游戏' : '小程序'}`,
         `入口：${value.appPath}`,
         `源目录：${value.sourceRoot}`,
-        `页面：${(value.pages ?? []).join(', ') || '未声明'}`,
+        ...(value.compileType === 'game' ? [] : [
+          `页面：${(value.pages ?? []).join(', ') || '未声明'}`,
+          `Tab 页面：${(value.tabBarPages ?? []).join(', ') || '未声明'}`,
+        ]),
         `编译器：${value.compatibility.compiler.version} (${value.compatibility.compiler.expected})`,
         `依赖：${value.dependenciesInstalled ? '已准备' : `缺少 ${value.compatibility.missingDependencies.join(', ')}，可点击“安装依赖”或使用随包 pnpm`}`,
       ].join('\n')
     }
     async function inspect() {
       message.textContent = ''
-      try { renderPreflight(await api('/api/preflight', { project: project.value })) }
+      try {
+        const result = await api('/api/preflight', { project: project.value })
+        renderPreflight(result)
+        renderRoutes(result.pages, route.value, result.tabBarPages)
+        route.disabled = result.compileType === 'game'
+        query.disabled = result.compileType === 'game'
+      }
       catch (error) { compatibility.textContent = ''; message.textContent = error.message }
     }
     document.querySelector('#browse').addEventListener('click', async () => {
@@ -168,13 +765,13 @@
       event.preventDefault()
       message.textContent = ''
       openedPreview = ''
-      try { await inspect(); await api('/api/start', { project: project.value, surface: surface.value }); await refresh() }
+      try { await inspect(); await api('/api/start', { project: project.value, surface: surface.value, route: route.value, query: query.value, viewport: viewport.value }); await refresh() }
       catch (error) { message.textContent = error.message }
     })
     restart.addEventListener('click', async () => {
       message.textContent = ''
       openedPreview = ''
-      try { await inspect(); await api('/api/restart', { project: project.value, surface: surface.value }); await refresh() }
+      try { await inspect(); await api('/api/restart', { project: project.value, surface: surface.value, route: route.value, query: query.value, viewport: viewport.value }); await refresh() }
       catch (error) { message.textContent = error.message }
     })
     install.addEventListener('click', async () => {
@@ -187,6 +784,62 @@
       try { await api('/api/stop', {}); await refresh() }
       catch (error) { message.textContent = error.message }
     })
+    async function navigatePreview(body) {
+      message.textContent = ''
+      try {
+        const result = await api('/api/preview/navigate', body)
+        if (result.route) route.value = [...route.options].some(option => option.value === result.route) ? result.route : route.value
+        await refresh()
+      } catch (error) { message.textContent = error.message }
+    }
+    mediaFiles.addEventListener('change', () => submitMedia(false).catch(error => { message.textContent = error.message }))
+    mediaCancel.addEventListener('click', () => submitMedia(true).catch(error => { message.textContent = error.message }))
+    scanSubmit.addEventListener('click', () => submitScan(false).catch(error => { message.textContent = error.message }))
+    scanCancel.addEventListener('click', () => submitScan(true).catch(error => { message.textContent = error.message }))
+    locationLatitude.addEventListener('input', () => { locationDirty = true })
+    locationLongitude.addEventListener('input', () => { locationDirty = true })
+    locationSubmit.addEventListener('click', () => submitLocation().catch(error => { message.textContent = error.message }))
+    clipboardData.addEventListener('input', () => { clipboardDirty = true })
+    clipboardSubmit.addEventListener('click', () => submitClipboard().catch(error => { message.textContent = error.message }))
+    networkType.addEventListener('change', () => { networkStatusDirty = true })
+    networkStatusSubmit.addEventListener('click', () => submitNetworkStatus().catch(error => { message.textContent = error.message }))
+    deviceBrightness.addEventListener('input', () => { deviceDirty = true })
+    deviceBattery.addEventListener('input', () => { deviceDirty = true })
+    deviceCharging.addEventListener('change', () => { deviceDirty = true })
+    deviceSubmit.addEventListener('click', () => submitDevice().catch(error => { message.textContent = error.message }))
+    for (const input of [permissionLocation, permissionCamera, permissionClipboard, permissionDevice, permissionProfile]) {
+      input.addEventListener('change', () => { permissionDirty = true })
+    }
+    permissionSubmit.addEventListener('click', () => submitPermissions().catch(error => { message.textContent = error.message }))
+    for (const input of [chooseLocationName, chooseLocationAddress, chooseLocationLatitude, chooseLocationLongitude]) {
+      input.addEventListener('input', () => { chooseLocationDirty = true })
+    }
+    chooseLocationSubmit.addEventListener('click', () => submitChooseLocation(false).catch(error => { message.textContent = error.message }))
+    chooseLocationCancel.addEventListener('click', () => submitChooseLocation(true).catch(error => { message.textContent = error.message }))
+    openPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'reLaunch' }))
+    pushPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'navigateTo' }))
+    redirectPage.addEventListener('click', () => navigatePreview({ route: route.value, query: query.value, action: 'redirectTo' }))
+    switchTab.addEventListener('click', () => navigatePreview({ route: route.value, action: 'switchTab' }))
+    navigateBack.addEventListener('click', () => navigatePreview({ action: 'navigateBack' }))
+    async function editStorage(body) {
+      message.textContent = ''
+      try {
+        await api('/api/preview/storage', body)
+        await refresh()
+      } catch (error) { message.textContent = error.message }
+    }
+    async function editPageData(body) {
+      message.textContent = ''
+      try {
+        await api('/api/preview/page-data', body)
+        await refresh()
+      } catch (error) { message.textContent = error.message }
+    }
+    setPageData.addEventListener('click', () => editPageData({ action: 'set', path: pageDataPath.value, value: pageDataValue.value }))
+    deletePageData.addEventListener('click', () => editPageData({ action: 'delete', path: pageDataPath.value }))
+    setStorage.addEventListener('click', () => editStorage({ action: 'set', key: storageKey.value, value: storageValue.value }))
+    removeStorage.addEventListener('click', () => editStorage({ action: 'remove', key: storageKey.value }))
+    clearStorage.addEventListener('click', () => editStorage({ action: 'clear' }))
     document.querySelector('#copyLogs').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(logs.textContent) }
       catch (error) { message.textContent = error.message }

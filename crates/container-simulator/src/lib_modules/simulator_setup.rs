@@ -19,9 +19,10 @@ impl Simulator {
 
     fn from_pack_dir_with_raster_policy(
         path: impl AsRef<Path>,
-        config: SimulatorConfig,
+        mut config: SimulatorConfig,
         policy: RasterPresentationPolicy,
     ) -> Result<Self, SimulatorError> {
+        crate::apply_launch_route_query(&mut config)?;
         let root = path.as_ref().to_path_buf();
         if !root.is_dir() {
             return Err(SimulatorError::InvalidPack(root));
@@ -63,6 +64,16 @@ impl Simulator {
                 .set_host_methods(config.host_fixtures.methods())
                 .map_err(HostSessionError::from)?;
         }
+        let mut dev_location = None;
+        let mut dev_opened_location = None;
+        if config.dev_network {
+            let provider = DevNetworkProvider::new();
+            dev_location = Some(provider.location_handle());
+            dev_opened_location = Some(provider.opened_location_handle());
+            host.session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .set_provider(Box::new(provider));
+        }
         match policy {
             RasterPresentationPolicy::Synchronous => {}
             RasterPresentationPolicy::ExplicitDev => host
@@ -93,6 +104,14 @@ impl Simulator {
             next_request: 1,
             trace: TraceHistory::default(),
             dev_errors: Vec::new(),
+            dev_console: Vec::new(),
+            dev_network: None,
+            pending_media: None,
+            pending_scan: None,
+            dev_location,
+            pending_choose_location: None,
+            dev_opened_location,
+            last_location_update: None,
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
@@ -423,6 +442,17 @@ impl Simulator {
             self.trace
                 .append(next.trace, previous_next_request.saturating_sub(1));
             self.dev_errors = next.dev_errors;
+            self.dev_console.extend(next.dev_console);
+            self.trim_dev_console();
+            if let Some(network) = self.dev_network.as_mut() {
+                network.cancel_all();
+            }
+            self.pending_media = None;
+            self.pending_scan = None;
+            self.pending_choose_location = None;
+            self.dev_location = next.dev_location;
+            self.dev_opened_location = next.dev_opened_location;
+            self.last_location_update = None;
             self.root = next.root;
             self.manifest = next.manifest;
             self.blobs = next.blobs;
@@ -475,6 +505,7 @@ impl Simulator {
             let batch = self
                 .host
                 .replace_browser_dev_presentation(&mut next.host, &payload)?;
+            self.record_dev_console(&batch);
             self.dev_errors = batch
                 .messages
                 .into_iter()
@@ -566,6 +597,7 @@ impl Simulator {
         // transaction. Its response batch acknowledges this exact render
         // payload, so recording it against view.reload loses operation identity.
         self.trace.push(&render_request, &render_batch);
+        self.record_dev_console(&render_batch);
         self.dev_errors = render_batch
             .messages
             .into_iter()
@@ -605,6 +637,64 @@ impl Simulator {
         BridgeBatch::new(std::mem::take(&mut self.dev_errors))
     }
 
+    /// Console entries retained for the current development session.
+    pub fn console_entries(&self) -> &[Value] {
+        &self.dev_console
+    }
+
+    /// Current page path, query, and AppData for development surfaces.
+    pub fn current_page_state(&self) -> Option<Value> {
+        let page = self.host.session()?.app_service().pages().current()?;
+        Some(json!({
+            "id": page.id.0.to_string(),
+            "path": page.path,
+            "query": page.query,
+            "data": page.data,
+        }))
+    }
+
+    /// Current storage snapshot for development surfaces.
+    pub fn storage_state(&self) -> Option<Value> {
+        serde_json::to_value(self.host.session()?.storage_snapshot()).ok()
+    }
+
+    /// Recent `wx.request` records for development surfaces.
+    pub fn network_entries(&self) -> &[Value] {
+        self.dev_network
+            .as_ref()
+            .map(DevNetworkRuntime::entries)
+            .unwrap_or(&[])
+    }
+
+    /// Page stack identities for development surfaces.
+    pub fn page_stack_state(&self) -> Option<Value> {
+        let pages = self.host.session()?.app_service().pages();
+        Some(json!(pages
+            .iter()
+            .map(|page| json!({
+                "id": page.id.0.to_string(),
+                "path": page.path,
+                "query": page.query,
+            }))
+            .collect::<Vec<_>>()))
+    }
+
+    fn record_dev_console(&mut self, batch: &BridgeBatch) {
+        if !self.config.dev_console {
+            return;
+        }
+        self.dev_console.extend(console_entries_from_batch(batch));
+        self.trim_dev_console();
+    }
+
+    fn trim_dev_console(&mut self) {
+        const MAX_CONSOLE_ENTRIES: usize = 200;
+        if self.dev_console.len() > MAX_CONSOLE_ENTRIES {
+            let drain = self.dev_console.len() - MAX_CONSOLE_ENTRIES;
+            self.dev_console.drain(..drain);
+        }
+    }
+
     /// Configure retained history without changing app, timer or bridge
     /// state. Lowering the budget immediately evicts older records. Any loss
     /// remains visible after switching back to full retention.
@@ -628,6 +718,13 @@ impl Simulator {
             return Ok(self.report("passed"));
         }
         let started = Instant::now();
+        if self.config.dev_console {
+            self.host
+                .session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .set_dev_console_enabled(true)
+                .map_err(HostSessionError::from)?;
+        }
         let route = (!self.manifest.is_game())
             .then(|| self.selected_route())
             .transpose()?;

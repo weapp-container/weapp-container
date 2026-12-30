@@ -12,7 +12,9 @@ impl Simulator {
             return Ok(BridgeBatch::new(Vec::new()));
         }
         let mut batch = self.host.poll_timers(now_ns)?;
-        if !self.config.host_fixtures.is_empty() {
+        if self.config.dev_network {
+            self.service_dev_network(now_ns, &mut batch)?;
+        } else if !self.config.host_fixtures.is_empty() {
             let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
             for request in session.take_host_requests() {
                 if let container_runtime::HostRequest::Call {
@@ -46,6 +48,12 @@ impl Simulator {
                 &batch,
             );
         }
+        self.record_dev_console(&batch);
+        let location_batch = self.deliver_location_update()?;
+        if !location_batch.messages.is_empty() {
+            self.record_dev_console(&location_batch);
+            batch.messages.extend(location_batch.messages);
+        }
         if self.manifest.is_game() {
             return Ok(batch);
         }
@@ -65,6 +73,277 @@ impl Simulator {
             batch.messages.extend(self.render_current_page()?.messages);
         }
         Ok(batch)
+    }
+
+    fn service_dev_network(
+        &mut self,
+        now_ns: u64,
+        batch: &mut BridgeBatch,
+    ) -> Result<(), SimulatorError> {
+        if self.dev_network.is_none() {
+            self.dev_network = Some(
+                DevNetworkRuntime::new().map_err(SimulatorError::Config)?,
+            );
+        }
+        let completions = self
+            .dev_network
+            .as_mut()
+            .expect("development network runtime")
+            .take_results();
+        {
+            let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+            for mut completion in completions {
+                let mut store_error = None;
+                if let Ok(value) = &mut completion.result {
+                    if let Some(body) = value.get("body").and_then(Value::as_array) {
+                        let bytes = body
+                            .iter()
+                            .filter_map(Value::as_u64)
+                            .map(|byte| byte as u8)
+                            .collect::<Vec<_>>();
+                        let path = value
+                            .get("tempFilePath")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        if let Err(error) = session.store_provider_file(&path, bytes) {
+                            store_error = Some(error);
+                        } else if let Some(object) = value.as_object_mut() {
+                            object.remove("body");
+                        }
+                    }
+                    if store_error.is_none() {
+                        if let Some(object) = value.as_object_mut() {
+                            let message = object
+                                .get("errMsg")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            if message.starts_with("uploadFile:")
+                                || message.starts_with("downloadFile:")
+                            {
+                                object.remove("header");
+                            }
+                        }
+                    }
+                }
+                if let Some(error) = store_error {
+                    completion.result = Err(error);
+                }
+                batch.messages.extend(
+                    session
+                        .complete_host_call(&completion.call_id, completion.result)
+                        .map_err(HostSessionError::from)?
+                        .messages,
+                );
+            }
+            let notices = self
+                .dev_network
+                .as_mut()
+                .expect("development network runtime")
+                .take_socket_notices();
+            for notice in notices {
+                match notice {
+                    crate::dev_network_socket::SocketNotice::Completion {
+                        call_id, result, ..
+                    } => {
+                        batch.messages.extend(
+                            session
+                                .complete_host_call(&call_id, result)
+                                .map_err(HostSessionError::from)?
+                                .messages,
+                        );
+                    }
+                    crate::dev_network_socket::SocketNotice::Event {
+                        socket_id,
+                        kind,
+                        value,
+                        ..
+                    } => {
+                        batch.messages.extend(
+                            session
+                                .deliver_socket_event(json!({
+                                    "socketId": socket_id,
+                                    "kind": kind,
+                                    "value": value,
+                                }))
+                                .map_err(HostSessionError::from)?
+                                .messages,
+                        );
+                    }
+                }
+            }
+            batch.messages.extend(
+                session
+                    .poll_host_timeouts(now_ns)
+                    .map_err(HostSessionError::from)?
+                    .messages,
+            );
+            if session.pending_host_call_count() == 0 {
+                self.pending_media = None;
+                self.pending_scan = None;
+                self.pending_choose_location = None;
+            }
+        }
+        let requests = self
+            .host
+            .session_mut()
+            .ok_or(HostSessionError::NotLoaded)?
+            .take_host_requests();
+        for request in requests {
+            match request {
+                container_runtime::HostRequest::Call {
+                    call_id,
+                    method,
+                    context: None,
+                    ..
+                } if !self.config.host_fixtures.is_empty()
+                    && self.config.host_fixtures.response(&method).is_some() =>
+                {
+                    let result = self
+                        .config
+                        .host_fixtures
+                        .response(&method)
+                        .expect("fixture response");
+                    let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+                    batch.messages.extend(
+                        session
+                            .complete_host_call(&call_id, result)
+                            .map_err(HostSessionError::from)?
+                            .messages,
+                    );
+                }
+                container_runtime::HostRequest::Call {
+                    call_id,
+                    method,
+                    payload,
+                    deadline_ns,
+                    ..
+                } if matches!(
+                    method.as_str(),
+                    "wx.request"
+                        | "wx.uploadFile"
+                        | "wx.downloadFile"
+                        | "wx.connectSocket"
+                        | "wx.socketTask.send"
+                        | "wx.socketTask.close"
+                        | "wx.chooseImage"
+                        | "wx.chooseMedia"
+                        | "wx.scanCode"
+                        | "wx.chooseLocation"
+                ) =>
+                {
+                    let start = if method == "wx.connectSocket" {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start_socket_connect(call_id.clone(), payload, deadline_ns)
+                    } else if method == "wx.socketTask.send" {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start_socket_send(call_id.clone(), payload)
+                    } else if method == "wx.socketTask.close" {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start_socket_close(call_id.clone(), payload)
+                    } else if method == "wx.uploadFile" {
+                        let path = payload
+                            .get("filePath")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let file = self
+                            .host
+                            .session()
+                            .and_then(|session| session.provider_file(path));
+                        match file {
+                            Some(file) => self
+                                .dev_network
+                                .as_mut()
+                                .expect("development network runtime")
+                                .start_upload(call_id.clone(), payload, deadline_ns, file),
+                            None => Err(container_runtime::ProviderError::invalid(format!(
+                                "wx.uploadFile file not found: {path}"
+                            ))),
+                        }
+                    } else if method == "wx.downloadFile" {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start_download(call_id.clone(), payload, deadline_ns)
+                    } else if matches!(method.as_str(), "wx.chooseImage" | "wx.chooseMedia") {
+                        payload.as_object().map_or_else(
+                            || {
+                                Err(container_runtime::ProviderError::invalid(
+                                    "media picker payload must be an object",
+                                ))
+                            },
+                            |payload| self.hold_media_picker(call_id.clone(), &method, payload),
+                        )
+                    } else if method == "wx.scanCode" {
+                        payload.as_object().map_or_else(
+                            || {
+                                Err(container_runtime::ProviderError::invalid(
+                                    "scan payload must be an object",
+                                ))
+                            },
+                            |payload| self.hold_scan_code(call_id.clone(), payload),
+                        )
+                    } else if method == "wx.chooseLocation" {
+                        payload.as_object().map_or_else(
+                            || {
+                                Err(container_runtime::ProviderError::invalid(
+                                    "choose location payload must be an object",
+                                ))
+                            },
+                            |payload| self.hold_choose_location(call_id.clone(), payload),
+                        )
+                    } else {
+                        self.dev_network
+                            .as_mut()
+                            .expect("development network runtime")
+                            .start(call_id.clone(), payload, deadline_ns)
+                    };
+                    if let Err(error) = start {
+                        let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+                        batch.messages.extend(
+                            session
+                                .complete_host_call(&call_id, Err(error))
+                                .map_err(HostSessionError::from)?
+                                .messages,
+                        );
+                    }
+                }
+                container_runtime::HostRequest::Cancel { call_id } => {
+                    if let Some(network) = self.dev_network.as_mut() {
+                        network.cancel(&call_id);
+                    }
+                    if self
+                        .pending_media
+                        .as_ref()
+                        .is_some_and(|pending| pending.call_id == call_id)
+                    {
+                        self.pending_media = None;
+                    }
+                    if self
+                        .pending_scan
+                        .as_ref()
+                        .is_some_and(|pending| pending.call_id == call_id)
+                    {
+                        self.pending_scan = None;
+                    }
+                    if self
+                        .pending_choose_location
+                        .as_ref()
+                        .is_some_and(|pending| pending.call_id == call_id)
+                    {
+                        self.pending_choose_location = None;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn render_current_page(&mut self) -> Result<BridgeBatch, SimulatorError> {
@@ -284,6 +563,7 @@ impl Simulator {
             }
         }
         self.trace.push(&request, &response);
+        self.record_dev_console(&response);
         self.reconcile_browser_dev_pack();
         if self.started
             && !was_active

@@ -25,7 +25,12 @@ test('DevTools counter follows unsaved edits to both documents and restores the 
   assert.ok(definitionProvider && referencesProvider && diagnosticProvider)
 
   const binding = location(uri(root, 'pages/index/index.wxml'), 3, 47, 'onTap')
-  const method = location(uri(root, 'pages/index/index.js'), 5, 2, 'onTap')
+  const script = await readFile(new URL(uri(root, 'pages/index/index.js')), 'utf8')
+  const scriptLines = script.split('\n')
+  const methodLine = scriptLines.findIndex(line => line.includes('onTap('))
+  const methodText = scriptLines[methodLine]
+  assert.ok(methodText)
+  const method = location(uri(root, 'pages/index/index.js'), methodLine, methodText.indexOf('onTap'), 'onTap')
   await client.open(binding.uri, 'wxml', await readFile(new URL(binding.uri), 'utf8'))
   assert.deepEqual(await client.definition(binding), method)
   assert.deepEqual(await client.references(method), [binding])
@@ -37,9 +42,9 @@ test('DevTools counter follows unsaved edits to both documents and restores the 
   assert.equal(await client.definition(typo), null)
   assert.deepEqual(await client.references(method), [])
 
-  await client.open(method.uri, 'javascript', await readFile(new URL(method.uri), 'utf8'))
-  await client.change(method.uri, 2, { text: 'Page({ onTapp() {} })' })
-  const renamed = location(method.uri, 0, 7, 'onTapp')
+  await client.open(method.uri, 'javascript', script)
+  await client.change(method.uri, 2, { range: method.range, text: 'onTapp' })
+  const renamed = location(method.uri, methodLine, method.range.start.character, 'onTapp')
   assert.deepEqual(await client.definition(typo), renamed)
   assert.deepEqual(await client.references(renamed), [typo])
   assert.deepEqual(await client.diagnostics(binding.uri), [])

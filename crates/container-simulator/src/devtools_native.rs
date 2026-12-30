@@ -111,7 +111,7 @@ fn run() -> Result<(), String> {
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
         .with_title("Weapp Container DevTools")
-        .with_inner_size(tao::dpi::LogicalSize::new(900_u32, 720_u32))
+        .with_inner_size(tao::dpi::LogicalSize::new(1280_u32, 860_u32))
         .build(&event_loop)
         .map_err(|error| format!("创建 DevTools 窗口失败：{error}"))?;
 

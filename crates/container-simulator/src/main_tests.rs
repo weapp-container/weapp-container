@@ -1299,6 +1299,39 @@ fn runtime_errors_are_projected_into_dev_diagnostics() {
 }
 
 #[test]
+fn failed_network_transfer_completions_stay_out_of_player_diagnostics() {
+    let batch = BridgeBatch::new(vec![BridgeEnvelope::event(
+        "session-1",
+        op::API_RESULT,
+        json!({
+            "callId": "call-1",
+            "name": "wx.connectSocket",
+            "ok": false,
+            "error": {
+                "code": "ERR_INVALID_REQUEST",
+                "message": "request failed: connection refused"
+            }
+        }),
+    )]);
+
+    assert!(runtime_error_diagnostics(&batch).is_empty());
+}
+
+#[test]
+fn development_console_entries_are_read_from_runtime_batches() {
+    let batch = BridgeBatch::new(vec![BridgeEnvelope::event(
+        "session-1",
+        op::EVENT_BATCH,
+        json!({"effects":[{"console":{"entries":[{"level":"warn","message":"slow setData"}]}}]}),
+    )]);
+    let entries = container_simulator::console_entries_from_batch(&batch);
+    assert_eq!(
+        entries,
+        vec![json!({"level":"warn","message":"slow setData"})]
+    );
+}
+
+#[test]
 fn runtime_diagnostic_falls_back_to_error_code_when_message_is_missing() {
     let batch = BridgeBatch::new(vec![BridgeEnvelope::request(
         "session-1",
