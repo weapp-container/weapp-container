@@ -276,6 +276,15 @@ fn hex_query_nibble(byte: u8) -> Option<u8> {
 
 mod host_fixtures;
 pub use host_fixtures::HostFixtures;
+mod memory_pressure;
+pub use memory_pressure::{
+    MemoryWarningProviderMode, MEMORY_WARNING_LEVEL_CRITICAL, MEMORY_WARNING_LEVEL_LOW,
+    MEMORY_WARNING_LEVEL_MODERATE,
+};
+use memory_pressure::{
+    PlatformMemoryPressureSource, SimulatorMemoryWarningHost, SimulatorSandboxProvider,
+    SIMULATOR_MEMORY_WARNING_ACCOUNT_EPOCH,
+};
 mod dev_choose_location;
 mod dev_clipboard;
 mod dev_device;
@@ -318,6 +327,9 @@ pub struct SimulatorConfig {
     /// Issue real HTTP for `wx.request` during interactive development.
     /// Headless `run` and `dispatch` keep the deterministic sandbox response.
     pub dev_network: bool,
+    /// Control whether ordinary mini-programs attach the real host
+    /// memory-pressure producer (`wx.onMemoryWarning`).
+    pub memory_warning_provider: MemoryWarningProviderMode,
 }
 
 impl Default for SimulatorConfig {
@@ -342,6 +354,7 @@ impl Default for SimulatorConfig {
             view_execution: container_runtime::ViewExecutionPolicy::default(),
             dev_console: false,
             dev_network: false,
+            memory_warning_provider: MemoryWarningProviderMode::Auto,
         }
     }
 }
@@ -646,6 +659,10 @@ pub struct Simulator {
     dev_opened_location: Option<dev_choose_location::SharedOpenedLocation>,
     /// Last location sample delivered while updates are active.
     last_location_update: Option<Value>,
+    /// Real host memory-pressure producer and active `wx.onMemoryWarning` subscriptions.
+    memory_warning: Option<SimulatorMemoryWarningHost>,
+    /// Non-memory-warning host requests preserved when servicing subscriptions.
+    pending_host_requests: Vec<container_runtime::HostRequest>,
     started: bool,
     elapsed_ms: u128,
     /// Unix time of the last host-clock pump. Headless scripts advance this
@@ -677,6 +694,7 @@ include!("lib_modules/simulator_device.rs");
 include!("lib_modules/simulator_permission.rs");
 include!("lib_modules/simulator_location_updates.rs");
 include!("lib_modules/simulator_choose_location.rs");
+include!("lib_modules/simulator_memory_warning.rs");
 
 /// Read AppService console entries out of a runtime bridge batch.
 pub fn console_entries_from_batch(batch: &BridgeBatch) -> Vec<Value> {

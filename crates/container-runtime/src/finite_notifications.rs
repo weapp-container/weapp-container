@@ -232,20 +232,26 @@ impl Session {
             // a runtime-owned off without that old declaration gains nothing.
             return self.registered_host_capability(name, provider);
         }
+        if !self.manifest.is_game() && is_producer(name) && !self.host_service_registered(name) {
+            return Some(CapabilitySupport::Unsupported);
+        }
         // Ordinary producer authorization keeps the existing registered-host
         // resolver, including Full support and its manifest/host defaults.
         if !has_partial_producer_ceiling(name) && !OFF_APIS.contains(&name) {
             return None;
         }
-        if has_partial_producer_ceiling(name) && !self.host_service_registered(name) {
-            return Some(CapabilitySupport::Unsupported);
-        }
+        let default_manifest =
+            if name == "wx.offMemoryWarning" && self.host_service_registered("wx.onMemoryWarning") {
+                CapabilitySupport::Partial
+            } else {
+                CapabilitySupport::Unsupported
+            };
         let manifest = self
             .manifest
             .capabilities
             .get(name)
             .copied()
-            .unwrap_or(CapabilitySupport::Unsupported);
+            .unwrap_or(default_manifest);
         let host = self
             .config
             .capabilities
