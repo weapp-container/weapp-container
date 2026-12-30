@@ -201,6 +201,10 @@ impl Session {
         self.prepare_engine_environment()?;
         #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
         self.install_host_services_bridge()?;
+        #[cfg(any(feature = "v8-native", all(feature = "native-webgl", target_os = "macos")))]
+        self.install_package_wasm_assets()?;
+        #[cfg(feature = "v8-native")]
+        self.install_package_worker_assets()?;
         if self.manifest.is_game() && self.engine_provider_available() {
             self.call_engine(
                 CallTarget::Global {
@@ -977,5 +981,170 @@ impl Session {
         cleanup_result?;
         notification_result?;
         Ok(values.into_iter().next().unwrap_or(Value::Null))
+    }
+
+    /// 仅在 App 初始化阶段把经过大小与摘要校验的包内 `.wasm` 资产注入原生引擎。
+    #[cfg(any(
+        feature = "v8-native",
+        all(feature = "native-webgl", target_os = "macos")
+    ))]
+    fn install_package_wasm_assets(&self) -> Result<(), BridgeError> {
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        let quickjs = self.quickjs_engine.as_ref().filter(|_| {
+            std::env::var_os("WEAPP_CONTAINER_NATIVE_WASM").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        });
+        #[cfg(feature = "v8-native")]
+        let v8 = self.v8_engine.as_ref();
+
+        let needs_assets = {
+            #[allow(unused_mut)]
+            let mut active = false;
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            {
+                active |= quickjs.is_some();
+            }
+            #[cfg(feature = "v8-native")]
+            {
+                active |= v8.is_some();
+            }
+            active
+        };
+        if !needs_assets {
+            return Ok(());
+        }
+
+        let mut modules = BTreeMap::new();
+        let mut total = 0usize;
+        for asset in self
+            .manifest
+            .assets
+            .iter()
+            .filter(|a| a.path.ends_with(".wasm"))
+        {
+            let bytes =
+                lookup_render_blob(&self.render_blobs, &format!("sha256:{}", asset.sha256))?;
+            total += bytes.len();
+            if bytes.len() > 4 * 1024 * 1024
+                || total > 16 * 1024 * 1024
+                || bytes.len() as u64 != asset.size
+                || container_ir::hex_digest(bytes) != asset.sha256
+            {
+                return Err(BridgeError::invalid("invalid package WASM size or digest"));
+            }
+            modules.insert(asset.path.clone(), bytes.to_vec());
+        }
+
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if let Some(engine) = quickjs {
+            engine.set_wasm_assets(modules.clone());
+        }
+        #[cfg(feature = "v8-native")]
+        if let Some(engine) = v8 {
+            engine.set_wasm_assets(modules);
+        }
+        Ok(())
+    }
+
+    /// 解析 `app.json` 中声明的 `workers` 相对目录（未声明返回 `Ok(None)`）。
+    pub(super) fn declared_workers_dir(&self) -> Result<Option<String>, BridgeError> {
+        let app_json_id = format!("module:{}", self.manifest.app.app_json);
+        let Some(app_json_mod) = self.manifest.modules.iter().find(|m| m.id == app_json_id) else {
+            return Ok(None);
+        };
+        let Ok(app_json_bytes) =
+            lookup_render_blob(&self.render_blobs, &format!("sha256:{}", app_json_mod.sha256))
+        else {
+            return Ok(None);
+        };
+        if container_ir::hex_digest(app_json_bytes) != app_json_mod.sha256 {
+            return Err(BridgeError::invalid("invalid app.json digest"));
+        }
+        let Ok(app_json) = serde_json::from_slice::<Value>(app_json_bytes) else {
+            return Ok(None);
+        };
+        let raw_dir = match app_json.get("workers") {
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(Value::Object(obj)) => obj.get("path").and_then(Value::as_str),
+            _ => None,
+        };
+        let Some(raw_dir) = raw_dir else {
+            return Ok(None);
+        };
+        let workers_dir = raw_dir.trim().trim_end_matches('/');
+        if workers_dir.is_empty()
+            || workers_dir.starts_with('/')
+            || workers_dir.contains("..")
+            || workers_dir.contains('\\')
+            || workers_dir.contains('\0')
+            || workers_dir.contains("://")
+        {
+            return Err(BridgeError::invalid("invalid app.json workers directory"));
+        }
+        Ok(Some(workers_dir.to_owned()))
+    }
+
+    /// 仅在 App 初始化阶段解析 `app.json` 中声明的 `workers` 目录，并将经过路径与摘要校验的脚本注入 V8 引擎。
+    #[cfg(feature = "v8-native")]
+    fn install_package_worker_assets(&self) -> Result<(), BridgeError> {
+        let Some(engine) = self.v8_engine.as_ref() else {
+            return Ok(());
+        };
+        let Some(workers_dir) = self.declared_workers_dir()? else {
+            engine.set_worker_scripts(None, BTreeMap::new());
+            return Ok(());
+        };
+        let prefix = format!("{workers_dir}/");
+        let mut scripts = BTreeMap::new();
+        let mut total = 0usize;
+        for module in &self.manifest.modules {
+            let Some(path) = module.id.strip_prefix("module:") else {
+                continue;
+            };
+            if !path.starts_with(&prefix) || !path.ends_with(".js") || path.contains("..") {
+                continue;
+            }
+            let bytes =
+                lookup_render_blob(&self.render_blobs, &format!("sha256:{}", module.sha256))?;
+            total += bytes.len();
+            if bytes.len() > 4 * 1024 * 1024
+                || total > 16 * 1024 * 1024
+                || container_ir::hex_digest(bytes) != module.sha256
+            {
+                return Err(BridgeError::invalid(
+                    "invalid package worker script size or digest",
+                ));
+            }
+            let source = std::str::from_utf8(bytes)
+                .map_err(|_| BridgeError::invalid("worker script must be valid UTF-8"))?;
+            scripts.insert(path.to_owned(), source.to_owned());
+        }
+        for asset in &self.manifest.assets {
+            let path = asset.path.as_str();
+            if !path.starts_with(&prefix)
+                || !path.ends_with(".js")
+                || path.contains("..")
+                || scripts.contains_key(path)
+            {
+                continue;
+            }
+            let bytes =
+                lookup_render_blob(&self.render_blobs, &format!("sha256:{}", asset.sha256))?;
+            total += bytes.len();
+            if bytes.len() > 4 * 1024 * 1024
+                || total > 16 * 1024 * 1024
+                || bytes.len() as u64 != asset.size
+                || container_ir::hex_digest(bytes) != asset.sha256
+            {
+                return Err(BridgeError::invalid(
+                    "invalid package worker asset size or digest",
+                ));
+            }
+            let source = std::str::from_utf8(bytes)
+                .map_err(|_| BridgeError::invalid("worker script must be valid UTF-8"))?;
+            scripts.insert(path.to_owned(), source.to_owned());
+        }
+        engine.set_worker_scripts(Some(workers_dir.to_owned()), scripts);
+        Ok(())
     }
 }

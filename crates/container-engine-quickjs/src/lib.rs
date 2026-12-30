@@ -16,6 +16,10 @@ macro_rules! include_engine_source {
 }
 
 mod execution;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+mod native_webgl;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+mod native_wasm;
 mod view;
 use execution::ExecutionControl;
 #[cfg(all(feature = "quickjs-native", not(target_arch = "wasm32")))]
@@ -91,6 +95,10 @@ struct NativePromiseRejections {
 
 #[cfg(feature = "quickjs-native")]
 struct NativeQuickJs {
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    webgl: native_webgl::Layers,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    wasm_assets: native_wasm::Assets,
     #[cfg(feature = "testing")]
     testing: rquickjs::Persistent<rquickjs::Function<'static>>,
     batch_call: rquickjs::Persistent<rquickjs::Function<'static>>,

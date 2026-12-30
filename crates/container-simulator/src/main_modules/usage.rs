@@ -93,15 +93,30 @@ fn run_cli() -> Result<(), Box<dyn std::error::Error>> {
     let pack = pack.ok_or("--pack is required")?;
     container_simulator::apply_launch_route_query(&mut config).map_err(|error| error.to_string())?;
     let mut simulator = Simulator::from_pack_dir(pack, config)?;
-    if command == "run" {
-        let result = simulator.run()?;
-        println!("{}", serde_json::to_string_pretty(&result)?);
-        // A run may be followed by a deterministic JSONL bridge fixture. This
-        // keeps the canonical startup lifecycle in one place while allowing
-        // engine/host conformance to exercise API calls against the live
-        // session. Each line remains one complete envelope or batch, so no
-        // per-node boundary is introduced.
-        if let Some(script) = script {
+    {
+        let _qos_guard = macos_qos::ForegroundQosGuard::from_env();
+        if command == "run" {
+            let result = simulator.run()?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            // A run may be followed by a deterministic JSONL bridge fixture. This
+            // keeps the canonical startup lifecycle in one place while allowing
+            // engine/host conformance to exercise API calls against the live
+            // session. Each line remains one complete envelope or batch, so no
+            // per-node boundary is introduced.
+            if let Some(script) = script {
+                let source = if script == "-" {
+                    let mut source = String::new();
+                    io::stdin().read_to_string(&mut source)?;
+                    source
+                } else {
+                    fs::read_to_string(script)?
+                };
+                for value in simulator.execute_headless_script(&source)? {
+                    println!("{}", serde_json::to_string(&value)?);
+                }
+            }
+        } else {
+            let script = script.ok_or("dispatch requires --script <file|->")?;
             let source = if script == "-" {
                 let mut source = String::new();
                 io::stdin().read_to_string(&mut source)?;
@@ -109,21 +124,9 @@ fn run_cli() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 fs::read_to_string(script)?
             };
-            for value in simulator.execute_headless_script(&source)? {
-                println!("{}", serde_json::to_string(&value)?);
+            for batch in simulator.dispatch_jsonl(&source)? {
+                println!("{}", serde_json::to_string(&batch)?);
             }
-        }
-    } else {
-        let script = script.ok_or("dispatch requires --script <file|->")?;
-        let source = if script == "-" {
-            let mut source = String::new();
-            io::stdin().read_to_string(&mut source)?;
-            source
-        } else {
-            fs::read_to_string(script)?
-        };
-        for batch in simulator.dispatch_jsonl(&source)? {
-            println!("{}", serde_json::to_string(&batch)?);
         }
     }
     if let Some(path) = trace {

@@ -33,6 +33,8 @@ pub use engine_terminal_resources::EngineTerminalResources;
 mod engine_execution;
 pub use engine_execution::{EngineExecutionBudget, EngineTurnGuard};
 mod buffer_urls;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+pub mod native_webgl;
 #[cfg(feature = "conformance-observation")]
 mod conformance_observation;
 mod host_environment;
@@ -44,7 +46,9 @@ pub use conformance_observation::{
     ConformanceReceiverBinding, ConformanceThrownValue,
 };
 
-pub use host_environment::{app_service_environment_bootstrap, HostEnvironmentSnapshot};
+pub use host_environment::{
+    app_service_environment_bootstrap, worker_webassembly_bootstrap, HostEnvironmentSnapshot,
+};
 mod route_transaction;
 pub use route_transaction::{
     RouteRewriteError, RouteRewriteLease, RouteRewriteSlot, RouteRewriteValidator,
