@@ -343,6 +343,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       state.depthFunc = depthAvailable() && depthEnabled ? depthFunc : null;
       state.depthMask = depthAvailable() && depthMask;
       state.depthRange = depthRange;
+      if (boundFramebuffer) boundFramebuffer.color.sprite = 0;
       if ((!boundFramebuffer && !available) || !native.draw(state, draws)) return fail(gl.INVALID_OPERATION);
       if (!boundFramebuffer) markDirty();
       return;
@@ -508,6 +509,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       mask &= gl.COLOR_BUFFER_BIT | (depthAvailable() ? gl.DEPTH_BUFFER_BIT : 0);
       const extent = extentOfTarget();
       if (!mask || !extent.width || !extent.height) return;
+      if (boundFramebuffer && (mask & gl.COLOR_BUFFER_BIT)) boundFramebuffer.color.sprite = 0;
       if ((!boundFramebuffer && !available) || !native.clear(mask, clear, depthClear, depthMask, colorMask, scissorEnabled ? scissor : null, boundFramebuffer)) return fail(gl.INVALID_OPERATION);
       if (!boundFramebuffer && (mask & gl.COLOR_BUFFER_BIT)) markDirty();
       return;
@@ -731,7 +733,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   };
   gl.createBuffer = function() { return expose({ __kind: "buffer", id: nextBufferId++, version: 0, data: null, deleted: false }); };
   gl.createTexture = function() {
-    return expose({ __kind: "texture", id: nextTextureId++, allocVersion: 0, dataVersion: 0, deleted: false, resident: false, format: 0, type: gl.UNSIGNED_BYTE, width: 0, height: 0, data: null, minFilter: gl.NEAREST_MIPMAP_LINEAR, magFilter: gl.LINEAR, wrapS: gl.REPEAT, wrapT: gl.REPEAT, mipmap: false });
+    return expose({ __kind: "texture", id: nextTextureId++, allocVersion: 0, dataVersion: 0, sprite: 0, deleted: false, resident: false, format: 0, type: gl.UNSIGNED_BYTE, width: 0, height: 0, data: null, minFilter: gl.NEAREST_MIPMAP_LINEAR, magFilter: gl.LINEAR, wrapS: gl.REPEAT, wrapT: gl.REPEAT, mipmap: false });
   };
   if (!native) gl.createFramebuffer = () => expose({ __kind: "framebuffer" });
   if (!native) gl.createRenderbuffer = () => expose({ __kind: "renderbuffer" });
@@ -853,13 +855,18 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     let sourceType = type;
     let sourceWidth = width | 0;
     let sourceHeight = height | 0;
-    let source = pixels;
+    let source = pixels, sprite = 0;
     if (arguments.length <= 6) {
       sourceFormat = width;
       sourceType = height;
-      source = border;
-      const image = imageBytes(source);
+      const reusable = native && internalFormat === gl.RGBA && width === gl.RGBA && height === gl.UNSIGNED_BYTE &&
+        unpackAlignment === 4 && !unpackFlipY && !unpackPremultiply && (!webgl2 || webgl2.defaultRows());
+      const image = imageBytes(border, reusable ? texture : null);
       if (!image) { fail(gl.INVALID_OPERATION); return; }
+      if (reusable && image.id) {
+        sprite = image.id;
+        if (sprite === texture.sprite) { texture.mipmap = false; return; }
+      }
       sourceWidth = image.width;
       sourceHeight = image.height;
       source = image.bytes;
@@ -869,6 +876,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     if (!webgl2 && internalFormat !== sourceFormat) { fail(gl.INVALID_OPERATION); return; }
     if (webgl2 && !webgl2.validFormat(internalFormat, sourceFormat, sourceType)) return fail(gl.INVALID_OPERATION);
     const maxTex = native ? native.maxTextureSize : 2048;
+    texture.sprite = 0;
     if (native && floatTextureEnabled && sourceType === gl.FLOAT) {
       if (arguments.length <= 6 || sourceFormat !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
       if (sourceWidth < 0 || sourceHeight < 0 || sourceWidth > maxTex || sourceHeight > maxTex || sourceWidth * sourceHeight * 16 > 16777216) { fail(gl.INVALID_VALUE); return; }
@@ -913,27 +921,21 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     texture.resident = false;
     texture.format = webgl2 ? gl.RGBA : sourceFormat;
     texture.data = uploaded;
+    texture.sprite = sprite;
     texture.mipmap = false;
     if (!same) texture.allocVersion += 1;
     texture.dataVersion += 1;
   };
-  function imageBytes(source) {
+  function imageBytes(source, previous = null) {
     if (!source) return null;
     if (source.data && source.width > 0 && source.height > 0) {
       const bytes = copyBytes(source.data);
       if (!bytes) return null;
-      return { width: source.width | 0, height: source.height | 0, bytes: bytes };
+      return { width: source.width | 0, height: source.height | 0, bytes, id: 0 };
     }
     const bitmap = source.__containerBitmap;
-    if (!bitmap || typeof decodeBase64 !== 'function') return null;
-    const snapshot = __container_sprite_snapshot(bitmap);
-    if (snapshot) return snapshot;
-    const width = bitmap.width | 0, height = bitmap.height | 0, encoded = bitmap.rgba;
-    if (width < 1 || width > 2048 || height < 1 || height > 2048 ||
-        typeof encoded !== 'string' || encoded.length > Math.ceil(width * height * 4 / 3) * 4) return null;
-    const bytes = copyBytes(decodeBase64(encoded));
-    if (!bytes || bytes.length !== width * height * 4) return null;
-    return { width, height, bytes };
+    return bitmap && typeof __container_sprite_snapshot === 'function'
+      ? __container_sprite_snapshot(bitmap, previous, copyBytes) : null;
   }
   gl.texSubImage2D = function(target, level, xoffset, yoffset, width, height, format, type, pixels) {
     if (!native && !webgl2) { fail(gl.INVALID_OPERATION); return; }
@@ -966,6 +968,7 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     const uploaded = webgl2 ? webgl2.unpack(format, type, w, h, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, arguments.length === 7)
       : uploadTexture(format, w, h, bytes);
     if (!uploaded) return;
+    texture.sprite = 0;
     if (texture.resident) {
       if (!targets.patch(texture, x, y, w, h, uploaded)) fail(gl.INVALID_OPERATION);
       return;

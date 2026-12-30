@@ -657,6 +657,7 @@
 			extraUsage,
 			prepareDraw,
 			hiddenUniform,
+			defaultRows: () => !unpackRowLength && !unpackSkipPixels && !unpackSkipRows,
 			validFormat,
 			viewBytes,
 			unpack,

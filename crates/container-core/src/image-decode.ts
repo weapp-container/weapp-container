@@ -32,14 +32,24 @@ function __container_sprite_bitmap(id, decoded) {
       __host_define(bitmap, "rgba", { __proto__: null, value, writable: true, enumerable: true, configurable: true });
     }
   });
-  __receiver_set(__sprite_pixels, bitmap, { width, height, pixels, get });
+  __receiver_set(__sprite_pixels, bitmap, { id, width, height, pixels, get });
   return bitmap;
 }
-function __container_sprite_snapshot(bitmap) {
+function __container_sprite_snapshot(bitmap, previous, copyBytes) {
   const record = __sprite_pixels && __receiver_get(__sprite_pixels, bitmap);
-  if (!record || bitmap.width !== record.width || bitmap.height !== record.height ||
-      __host_get_own(bitmap, "rgba")?.get !== record.get) return null;
-  return { width: record.width, height: record.height, bytes: new __sprite_bytes(record.pixels) };
+  if (record && bitmap.width === record.width && bitmap.height === record.height &&
+      __host_get_own(bitmap, "rgba")?.get === record.get) {
+    // Only the private identity assigned on successful src replacement is
+    // stable. A public bitmap.id, URL or mutable BufferSource is not a key.
+    if (previous && previous.sprite === record.id) return record;
+    return { width: record.width, height: record.height, bytes: new __sprite_bytes(record.pixels), id: record.id };
+  }
+  const width = bitmap.width | 0, height = bitmap.height | 0, encoded = bitmap.rgba;
+  if (width < 1 || width > 2048 || height < 1 || height > 2048 ||
+      typeof encoded !== "string" || encoded.length > Math.ceil(width * height * 4 / 3) * 4) return null;
+  const bytes = copyBytes(decodeBase64(encoded));
+  if (!bytes || bytes.length !== width * height * 4) return null;
+  return { width, height, bytes, id: 0 };
 }
 function __container_load_image_source(source) {
   const text = String(source || "");

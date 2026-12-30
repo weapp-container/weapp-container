@@ -486,6 +486,7 @@ function __container_install_webgl2(gl, options, core) {
   });
   const hooks = {
     uniformTarget: null, unbindUniform, extraUsage, prepareDraw, hiddenUniform,
+    defaultRows: () => !unpackRowLength && !unpackSkipPixels && !unpackSkipRows,
     validFormat, viewBytes, unpack, softwareTargets, clearSoftwareTargets
   };
   return hooks;
