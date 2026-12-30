@@ -3,7 +3,14 @@ impl Simulator {
         path: impl AsRef<Path>,
         config: SimulatorConfig,
     ) -> Result<Self, SimulatorError> {
-        Self::from_pack_dir_with_raster_policy(path, config, RasterPresentationPolicy::Synchronous)
+        Self::load_pack(path, config, RasterPresentationPolicy::Synchronous, false)
+    }
+
+    pub(crate) fn from_preview_pack_dir(
+        path: impl AsRef<Path>,
+        config: SimulatorConfig,
+    ) -> Result<Self, SimulatorError> {
+        Self::load_pack(path, config, RasterPresentationPolicy::Synchronous, true)
     }
 
     /// Load a developer Raster session whose ready/input authority requires
@@ -14,13 +21,14 @@ impl Simulator {
         path: impl AsRef<Path>,
         config: SimulatorConfig,
     ) -> Result<Self, SimulatorError> {
-        Self::from_pack_dir_with_raster_policy(path, config, RasterPresentationPolicy::ExplicitDev)
+        Self::load_pack(path, config, RasterPresentationPolicy::ExplicitDev, false)
     }
 
-    fn from_pack_dir_with_raster_policy(
+    fn load_pack(
         path: impl AsRef<Path>,
         mut config: SimulatorConfig,
         policy: RasterPresentationPolicy,
+        preview: bool,
     ) -> Result<Self, SimulatorError> {
         crate::apply_launch_route_query(&mut config)?;
         let root = path.as_ref().to_path_buf();
@@ -74,11 +82,27 @@ impl Simulator {
                 .ok_or(HostSessionError::NotLoaded)?
                 .set_provider(Box::new(provider));
         }
+        // Preview admission requires a pristine session. Install it before
+        // macOS registers the real memory-pressure producer as a host service.
+        let preview_wx = preview && config.browser_view_enabled && !manifest.is_game();
+        if preview_wx {
+            host.session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .enable_preview_wx(&config.host_fixtures.wx)?;
+        }
         let mut memory_warning = None;
         if !manifest.is_game()
             && config.memory_warning_provider == MemoryWarningProviderMode::Auto
         {
             if let Some(source) = PlatformMemoryPressureSource::try_start() {
+                if preview_wx && ["wx.onMemoryWarning", "wx.offMemoryWarning"]
+                    .iter()
+                    .any(|name| config.host_fixtures.wx.contains_key(*name))
+                {
+                    return Err(SimulatorError::Config(
+                        "preview fixture conflicts with the native memory warning provider".into(),
+                    ));
+                }
                 let session = host.session_mut().ok_or(HostSessionError::NotLoaded)?;
                 if !config.dev_network {
                     session.set_provider(Box::new(SimulatorSandboxProvider::new()));
@@ -394,8 +418,7 @@ impl Simulator {
         let previously_active = self.started
             || previous_session.initialized()
             || !previous_session.app_service().pages().is_empty();
-        let mut next =
-            Self::from_pack_dir_with_raster_policy(&path, self.config.clone(), raster_policy)?;
+        let mut next = Self::load_pack(&path, self.config.clone(), raster_policy, true)?;
         next.set_trace_retention(self.trace.retention);
         let game_transition = self.manifest.is_game() || next.manifest.is_game();
         let reload = if !game_transition
@@ -453,8 +476,7 @@ impl Simulator {
         };
         if previously_active && reload == DevReloadKind::Restart {
             next.config.session_id = format!("{}-reload-{}", self.session_base_id, next_generation);
-            next =
-                Self::from_pack_dir_with_raster_policy(path, next.config.clone(), raster_policy)?;
+            next = Self::load_pack(path, next.config.clone(), raster_policy, true)?;
             next.set_trace_retention(self.trace.retention);
             next.config.route = selected_route;
         }
@@ -763,24 +785,20 @@ impl Simulator {
     /// The development Web surface owns a query recipient for the whole session.
     /// Queue startup queries until the first ACK instead of measuring stale pixels.
     pub(crate) fn run_dev(&mut self) -> Result<SimulatorReport, SimulatorError> {
-        if !self.manifest.is_game() && self.config.browser_view_enabled {
-            let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
-            session.enable_preview_wx(&self.config.host_fixtures.wx)?;
-            #[cfg(feature = "quickjs-native")]
-            if self.config.engine == EngineKind::Quickjs && self.config.dev_network
-                && self.config.renderer_override != Some(RendererProfile::Skia)
-            {
-                self.dev_workers = dev_worker::DevWorkers::from_pack(&self.manifest, &self.blobs)
-                    .map_err(SimulatorError::Config)?;
-                if self.dev_workers.available() {
-                    session.enable_preview_worker(self.dev_workers.total_source_bytes())?;
-                }
-            }
-        }
         if self.config.browser_view_enabled
             && self.config.renderer_override != Some(RendererProfile::Skia)
             && !self.manifest.is_game()
         {
+            #[cfg(feature = "quickjs-native")]
+            if self.config.engine == EngineKind::Quickjs && self.config.dev_network {
+                self.dev_workers = dev_worker::DevWorkers::from_pack(&self.manifest, &self.blobs)
+                    .map_err(SimulatorError::Config)?;
+                if self.dev_workers.available() {
+                    self.host.session_mut()
+                        .ok_or(HostSessionError::NotLoaded)?
+                        .enable_preview_worker(self.dev_workers.total_source_bytes())?;
+                }
+            }
             self.dispatch_startup(
                 op::VIEW_QUERY_ENABLE,
                 json!({"version":"1.0","scope":"session"}),
