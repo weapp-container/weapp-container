@@ -413,15 +413,7 @@ impl NetworkType {
     }
 }
 
-impl TryFrom<&str> for NetworkType {
-    type Error = ProviderError;
-
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        value.parse()
-    }
-}
-
-impl std::str::FromStr for NetworkType {
+impl core::str::FromStr for NetworkType {
     type Err = ProviderError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
@@ -438,6 +430,14 @@ impl std::str::FromStr for NetworkType {
                     .to_string(),
             )),
         }
+    }
+}
+
+impl TryFrom<&str> for NetworkType {
+    type Error = ProviderError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 
