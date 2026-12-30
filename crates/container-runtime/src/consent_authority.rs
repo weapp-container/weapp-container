@@ -6,6 +6,7 @@ use crate::{HostAccount, Instant, TrustedApplication};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    str::FromStr,
     sync::{Arc, Mutex, MutexGuard, Weak},
     time::Duration,
 };

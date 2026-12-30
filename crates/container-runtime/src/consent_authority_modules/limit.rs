@@ -17,9 +17,9 @@ impl From<u64> for StrictU64 {
         Self(value)
     }
 }
-impl TryFrom<&str> for StrictU64 {
-    type Error = ConsentAuthorityError;
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+impl FromStr for StrictU64 {
+    type Err = ConsentAuthorityError;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value.is_empty()
             || (value.len() > 1 && value.starts_with('0'))
             || !value.bytes().all(|byte| byte.is_ascii_digit())
@@ -40,7 +40,7 @@ impl Serialize for StrictU64 {
 impl<'de> Deserialize<'de> for StrictU64 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::try_from(value.as_str()).map_err(serde::de::Error::custom)
+        Self::from_str(value.as_str()).map_err(serde::de::Error::custom)
     }
 }
 
