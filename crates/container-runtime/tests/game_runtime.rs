@@ -11,6 +11,9 @@ use container_ir::{
 use container_runtime::{Session, SessionConfig};
 use serde_json::{json, Value};
 
+#[path = "game_runtime/sprites.rs"]
+mod sprites;
+
 const GAME_JSON: &str = r#"{"deviceOrientation":"portrait"}"#;
 const GAME_JS: &str = r#"
 GameGlobal.gameLoaded = true;

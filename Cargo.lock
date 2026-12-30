@@ -4892,6 +4892,7 @@ dependencies = [
 name = "weapp-container-runtime"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "getrandom 0.4.4",
  "image",
  "md-5",
