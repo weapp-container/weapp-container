@@ -782,27 +782,22 @@ impl Simulator {
         self.blobs.get(pointer).map(Vec::as_slice)
     }
 
-    /// The development Web surface owns a query recipient for the whole session.
-    /// Queue startup queries until the first ACK instead of measuring stale pixels.
-    pub(crate) fn run_dev(&mut self) -> Result<SimulatorReport, SimulatorError> {
-        if self.config.browser_view_enabled
+    fn uses_browser_queries(&self) -> bool {
+        self.config.browser_view_enabled
             && self.config.renderer_override != Some(RendererProfile::Skia)
             && !self.manifest.is_game()
-        {
-            #[cfg(feature = "quickjs-native")]
-            if self.config.engine == EngineKind::Quickjs && self.config.dev_network {
-                self.dev_workers = dev_worker::DevWorkers::from_pack(&self.manifest, &self.blobs)
-                    .map_err(SimulatorError::Config)?;
-                if self.dev_workers.available() {
-                    self.host.session_mut()
-                        .ok_or(HostSessionError::NotLoaded)?
-                        .enable_preview_worker(self.dev_workers.total_source_bytes())?;
-                }
+    }
+
+    pub(crate) fn run_dev(&mut self) -> Result<SimulatorReport, SimulatorError> {
+        #[cfg(feature = "quickjs-native")]
+        if self.uses_browser_queries() && self.config.engine == EngineKind::Quickjs && self.config.dev_network {
+            self.dev_workers = dev_worker::DevWorkers::from_pack(&self.manifest, &self.blobs)
+                .map_err(SimulatorError::Config)?;
+            if self.dev_workers.available() {
+                self.host.session_mut()
+                    .ok_or(HostSessionError::NotLoaded)?
+                    .enable_preview_worker(self.dev_workers.total_source_bytes())?;
             }
-            self.dispatch_startup(
-                op::VIEW_QUERY_ENABLE,
-                json!({"version":"1.0","scope":"session"}),
-            )?;
         }
         self.run()
     }
@@ -840,6 +835,13 @@ impl Simulator {
         let modules = self.module_payload()?;
         if !modules.is_empty() {
             init.insert("modules".into(), Value::Array(modules));
+        }
+        // Both startup paths queue queries until the first browser ACK.
+        if self.uses_browser_queries() {
+            self.dispatch_startup(
+                op::VIEW_QUERY_ENABLE,
+                json!({"version": "1.0", "scope": "session"}),
+            )?;
         }
         self.dispatch_startup(op::APP_INIT, Value::Object(init))?;
         self.dispatch_startup(
