@@ -133,7 +133,7 @@ pub(super) fn draw_fallback_text(
             y += 16.0;
             continue;
         }
-        if character != ' ' {
+        if !character.is_whitespace() {
             let rows = fallback_glyph(character);
             for (row, bits) in rows.iter().enumerate() {
                 for column in 0..5 {

@@ -271,6 +271,19 @@ importers:
 
   packages/runtime/win32-x64: {}
 
+  packages/test:
+    dependencies:
+      '@weapp-container/vite':
+        specifier: workspace:*
+        version: link:../vite
+    devDependencies:
+      tsd:
+        specifier: 0.33.0
+        version: 0.33.0
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   packages/vite:
     dependencies:
       '@weapp-container/node':

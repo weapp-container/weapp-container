@@ -17,8 +17,9 @@ impl From<u64> for StrictU64 {
         Self(value)
     }
 }
-impl FromStr for StrictU64 {
+impl core::str::FromStr for StrictU64 {
     type Err = ConsentAuthorityError;
+
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         if value.is_empty()
             || (value.len() > 1 && value.starts_with('0'))
@@ -32,6 +33,12 @@ impl FromStr for StrictU64 {
             .map_err(|_| ConsentAuthorityError::InvalidInput)
     }
 }
+impl TryFrom<&str> for StrictU64 {
+    type Error = ConsentAuthorityError;
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
 impl Serialize for StrictU64 {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.0.to_string())
@@ -40,7 +47,7 @@ impl Serialize for StrictU64 {
 impl<'de> Deserialize<'de> for StrictU64 {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::from_str(value.as_str()).map_err(serde::de::Error::custom)
+        Self::try_from(value.as_str()).map_err(serde::de::Error::custom)
     }
 }
 

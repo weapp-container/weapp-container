@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeMap, BTreeSet};
-use std::str::FromStr;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -414,7 +413,7 @@ impl NetworkType {
     }
 }
 
-impl FromStr for NetworkType {
+impl core::str::FromStr for NetworkType {
     type Err = ProviderError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
@@ -431,6 +430,14 @@ impl FromStr for NetworkType {
                     .to_string(),
             )),
         }
+    }
+}
+
+impl TryFrom<&str> for NetworkType {
+    type Error = ProviderError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 
