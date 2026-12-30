@@ -113,9 +113,9 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     const { width, height } = size();
     scheduled = false;
     if ((!frameDirty && !force) || !width || !height) return;
-    // The owner samples the shared attachment after it verifies the live
-    // canvas binding. Only bitmap hosts and explicit readPixels need a read.
-    if (native && available && native.present?.()) {
+    // Both compositor paths verify the live owner before sampling the attachment.
+    if (native && available && (native.layer || native.present?.())) {
+      if (native.layer) presentation.submit({ __proto__: null, canvasId: presentation.id, width, height, reserve: false, commands: [], gpuLayer: true });
       frameDirty = false;
       return;
     }
@@ -919,6 +919,10 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   };
   function imageBytes(source) {
     if (!source) return null;
+    if (typeof __container_offscreen_image_bytes === "function") {
+      const image = __container_offscreen_image_bytes(source);
+      if (image !== undefined) return image;
+    }
     if (source.data && source.width > 0 && source.height > 0) {
       const bytes = copyBytes(source.data);
       if (!bytes) return null;

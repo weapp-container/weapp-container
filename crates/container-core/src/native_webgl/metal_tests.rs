@@ -68,7 +68,7 @@ fn point(canvas: &mut Canvas, program: u32, x: u32, y: u32) {
 #[ignore = "requires accelerated CGL and a Metal device"]
 fn default_draws_alias_metal_across_fbo_switches_and_explicit_reads() {
     let live = Rc::new(Cell::new(0));
-    let mut canvas = Canvas::open(&live, false).unwrap();
+    let mut canvas = Canvas::open(&live, false, true).unwrap();
     assert!(!canvas.has_metal_surface());
     assert!(canvas.metal_frame().is_err());
     canvas.enable_metal_surface().unwrap();
@@ -177,7 +177,7 @@ fn default_draws_alias_metal_across_fbo_switches_and_explicit_reads() {
 #[test]
 #[ignore = "requires accelerated CGL and a Metal device"]
 fn failed_shared_install_preserves_private_pixels_and_resize_can_downgrade() {
-    let mut canvas = Canvas::open(&Rc::default(), false).unwrap();
+    let mut canvas = Canvas::open(&Rc::default(), false, true).unwrap();
     {
         let _guard = canvas.surface.current().unwrap();
         let gl = &canvas.surface.gl;

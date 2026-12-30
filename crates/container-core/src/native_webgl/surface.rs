@@ -4,6 +4,8 @@ use objc2_io_surface::IOSurfaceRef;
 use std::ffi::{c_char, c_void};
 use std::ptr::null_mut;
 
+#[path = "composite.rs"]
+mod composite;
 #[cfg(test)]
 #[path = "metal_tests.rs"]
 mod metal_tests;
@@ -143,14 +145,62 @@ fn check(gl: &glow::Context) -> Result<(), String> {
     }
 }
 
+// Only the unattached CGL context may cross from the prewarm thread. The host
+// creates the framebuffer and its attachments, including any IOSurface.
+pub(super) struct PrewarmedContext {
+    context: Context,
+    gl: glow::Context,
+    composite: Option<composite::Composite>,
+}
+
+// SAFETY: new() creates an unshared context, restores the prewarm thread's
+// binding and checks detachment before returning. Only into_surface() binds it
+// again, consuming the handle on the receiving thread.
+unsafe impl Send for PrewarmedContext {}
+
+impl PrewarmedContext {
+    pub(super) fn new(prewarm_composite: bool) -> Result<Self, String> {
+        let context = Context::new()?;
+        let guard = context.current()?;
+        let gl = load_gl()?;
+        let composite = if prewarm_composite {
+            let page = composite::Composite::new(&gl)?;
+            unsafe {
+                gl.use_program(None);
+                gl.flush();
+            }
+            check(&gl)?;
+            Some(page)
+        } else {
+            None
+        };
+        drop(guard);
+        if unsafe { CGLGetCurrentContext() } == context.0 {
+            return Err("Failed to detach prewarmed CGL context".into());
+        }
+        Ok(Self {
+            context,
+            gl,
+            composite,
+        })
+    }
+
+    pub(super) fn into_surface(self) -> Result<Surface, String> {
+        let _guard = self.context.current()?;
+        Surface::from_current(self.context, self.gl, self.composite)
+    }
+}
+
 pub(super) struct Surface {
     pub(super) gl: glow::Context,
     pub(super) renderer: String,
     pub(super) max_vertex_texture_units: u32,
     pub(super) max_texture_size: u32,
     context: Context,
+    vao: glow::VertexArray,
     framebuffer: glow::Framebuffer,
     attachments: Attachments,
+    composite: Option<composite::Composite>,
 }
 
 // Keep the complete old pair until the replacement is attached, validated and cleared.
@@ -165,7 +215,14 @@ impl Surface {
     pub(super) fn new() -> Result<Self, String> {
         let context = Context::new()?;
         let _guard = context.current()?;
-        let gl = load_gl()?;
+        Self::from_current(context, load_gl()?, None)
+    }
+
+    fn from_current(
+        context: Context,
+        gl: glow::Context,
+        composite: Option<composite::Composite>,
+    ) -> Result<Self, String> {
         unsafe {
             let renderer = gl.get_parameter_string(glow::RENDERER);
             if renderer.is_empty() || renderer.to_ascii_lowercase().contains("software") {
@@ -190,8 +247,10 @@ impl Surface {
                 max_vertex_texture_units,
                 max_texture_size,
                 context,
+                vao,
                 framebuffer,
                 attachments,
+                composite,
             })
         }
     }
@@ -335,6 +394,37 @@ fn rgba_len(width: i32, height: i32) -> Result<usize, String> {
         .ok_or_else(|| "Invalid RGBA extent".into())
 }
 
+fn texture_parameters(gl: &glow::Context, target: u32) {
+    unsafe {
+        for (key, value) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(target, key, value as i32);
+        }
+    }
+}
+
+// The private context uses default UNPACK state and tightly packed RGBA8 rows.
+fn rgba_texture(gl: &glow::Context, width: i32, height: i32, pixels: Option<&[u8]>) {
+    texture_parameters(gl, glow::TEXTURE_2D);
+    unsafe {
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            width,
+            height,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(pixels),
+        );
+    }
+}
+
 impl Attachments {
     fn new(
         gl: &glow::Context,
@@ -407,15 +497,8 @@ impl Attachments {
         let (width, height) = self.size;
         let target = self.color_target();
         unsafe {
-            for (key, value) in [
-                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-            ] {
-                gl.tex_parameter_i32(target, key, value as i32);
-            }
             if let Some(metal) = &self.metal {
+                texture_parameters(gl, target);
                 // CGLIOSurface.h: rectangle plane 0, four bytes per pixel, no conversion.
                 let code = CGLTexImageIOSurface2D(
                     context.0,
@@ -433,17 +516,7 @@ impl Attachments {
                     return Err(format!("CGLTexImageIOSurface2D failed ({code})"));
                 }
             } else {
-                gl.tex_image_2d(
-                    target,
-                    0,
-                    glow::RGBA8 as i32,
-                    width,
-                    height,
-                    0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(None),
-                );
+                rgba_texture(gl, width, height, None);
                 check(gl)?;
             }
         }
