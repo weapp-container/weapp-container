@@ -1,4 +1,5 @@
 use super::*;
+use std::str::FromStr;
 
 impl SandboxProvider {
     pub fn new() -> Self {
@@ -44,7 +45,7 @@ impl SandboxProvider {
     /// adapters, so fixtures cannot accidentally depend on a browser-only
     /// network label.
     pub fn network_type(mut self, value: &str) -> Result<Self, ProviderError> {
-        self.device.network_type = NetworkType::try_from(value)?;
+        self.device.network_type = NetworkType::from_str(value)?;
         Ok(self)
     }
 
