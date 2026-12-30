@@ -1,4 +1,41 @@
 impl V8Engine {
+    /// 只由已经验证接收者、页面与结点代次的宿主调用。画布纹理不会跨运行域共享。
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    pub fn compose_webgl(
+        &self,
+        context: u64,
+        size: [u32; 2],
+        background: &[u8],
+        revision: u64,
+        rect: [f32; 6],
+        capture: bool,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let layers = &self.native.as_ref().ok_or("retired WebGL layer")?.webgl.layers;
+        layers.compose_webgl(context, size, background, revision, rect, capture)
+    }
+
+    /// 仅在 App 初始化阶段安装宿主已验证的包内 WASM，不映射用户文件系统。
+    #[cfg(feature = "v8-native")]
+    pub fn set_wasm_assets(&self, assets: std::collections::BTreeMap<String, Vec<u8>>) {
+        if let Some(native) = self.native.as_ref() {
+            let shared = std::sync::Arc::new(assets);
+            *native.wasm_assets.borrow_mut() = shared.clone();
+            native.workers.set_wasm_assets(shared);
+        }
+    }
+
+    /// 仅在 App 初始化阶段安装经过目录与摘要校验的包内 Worker 脚本。
+    #[cfg(feature = "v8-native")]
+    pub fn set_worker_scripts(
+        &self,
+        workers_dir: Option<String>,
+        scripts: std::collections::BTreeMap<String, String>,
+    ) {
+        if let Some(native) = self.native.as_ref() {
+            native.workers.set_worker_scripts(workers_dir, scripts);
+        }
+    }
+
     pub fn buffer_url_store(&self) -> Option<std::sync::Arc<container_core::BufferUrlStore>> {
         #[cfg(feature = "v8-native")]
         {
@@ -413,6 +450,11 @@ impl V8Engine {
     /// native V8 tests and production event loops alike.
     #[cfg(feature = "v8-native")]
     pub fn drain_timers(&mut self, now_ms: u64) -> Result<container_core::ValueBatch, EngineError> {
+        if let Some(native) = self.native.as_mut() {
+            if native.drain_worker_messages() {
+                container_core::JsEngine::drain_microtasks(self).map_err(EngineError::Execution)?;
+            }
+        }
         container_core::JsEngine::call(
             self,
             container_core::CallTarget::Global {

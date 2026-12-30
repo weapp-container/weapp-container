@@ -1262,3 +1262,34 @@ test('strict final disposal validates exact versioned shutdown outcome and still
   await assert.rejects(closing, failure => failure.cleanupErrors.some(value => value.code === 'ERR_PROTOCOL_VERSION'))
   assert.equal(h.transport.disposed, true)
 })
+
+test('view.canvas.draw bridge events route to the active DOM presenter for the matching session', async t => {
+  const h = harness(t)
+  await h.client.present({ revision: 1 })
+  const drawn = []
+  h.presenter.drawCanvas = payload => { drawn.push(payload); return true }
+  const admitted = h.client.receiveQueryBatch({
+    messages: [{
+      protocolVersion: '1.0',
+      sessionId: 'session',
+      kind: 'event',
+      op: 'view.canvas.draw',
+      payload: {
+        version: '1.0',
+        key: h.client.accepted.key,
+        occurrenceId: 'node:stageCanvas',
+        frameId: '1',
+        width: 672,
+        height: 464,
+        reserve: false,
+        commands: [{ op: 'fillRect', args: [0, 0, 10, 10] }],
+        bitmaps: [],
+      },
+    }],
+  })
+  assert.equal(admitted, 1)
+  assert.equal(drawn.length, 1)
+  assert.equal(drawn[0].occurrenceId, 'node:stageCanvas')
+  assert.equal(drawn[0].width, 672)
+  assert.equal(drawn[0].height, 464)
+})

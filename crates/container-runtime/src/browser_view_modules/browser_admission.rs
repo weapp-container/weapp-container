@@ -613,6 +613,13 @@ impl Session {
         Ok(BridgeBatch::new(messages))
     }
 
+    pub(super) fn presented_browser_key(&self) -> Option<&PresentationKey> {
+        self.browser_view
+            .presented
+            .as_ref()
+            .map(|presented| &presented.submission.key)
+    }
+
     pub(super) fn browser_route_active(&self) -> bool {
         let profile = self
             .app_service

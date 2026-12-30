@@ -1,8 +1,9 @@
 name: Automatic Release Intent
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  workflow_run:
+    workflows: [Release Intent Check]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_numbers:
@@ -15,19 +16,26 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: false
 
 jobs:
   generate:
     name: Generate release intent
+    # A missing changeset makes the read-only check fail. That is when we need to generate one.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.path == '.github/workflows/release-intent-check.yml' &&
+       (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure'))
     runs-on: ubuntu-latest
     steps:
       - name: Check out workflow source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          # workflow_run resolves this to the default branch, never the PR or its stack base.
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup Node.js environment
@@ -36,7 +44,7 @@ jobs:
           node-version: 24.22.1
 
       - name: Validate GitHub App configuration
-        if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+        if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_repository.id == github.event.repository.id }}
         env:
           APP_CLIENT_ID: ${{ vars.REPOCTL_APP_CLIENT_ID }}
           APP_PRIVATE_KEY_CONFIGURED: ${{ secrets.REPOCTL_APP_PRIVATE_KEY != '' }}
@@ -48,7 +56,7 @@ jobs:
           fi
 
       - name: Create GitHub App token
-        if: ${{ vars.REPOCTL_APP_CLIENT_ID != '' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ vars.REPOCTL_APP_CLIENT_ID != '' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_repository.id == github.event.repository.id) }}
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:

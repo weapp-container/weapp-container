@@ -18,7 +18,8 @@ const __container_owned_canvases = (function() {
   const nodes = new WeakMap();
   const nodeCacheLimit = 256;
   const delivered = __host_create(null), deliveredOrder = setPrototype([], null);
-  let session = false, retired = false, sequence = 0n, contextSequence = 0n;
+  const rafHandles = __host_create(null);
+  let session = false, retired = false, sequence = 0n, contextSequence = 0n, rafSequence = 0;
   let bytes = 0, items = 0, count = 0;
   const MAX_PENDING = 256, MAX_BYTES = 16 * 1024 * 1024, MAX_ITEMS = 1000000;
   const envelopeMeasurements = setPrototype([], null);
@@ -140,6 +141,11 @@ const __container_owned_canvases = (function() {
     const canvasId = '__page_canvas_' + details.generation;
     const size = {width:details.width,height:details.height};
     let ctx;
+    let selected;
+    function schedule(flush) {
+      if (dirty.length >= MAX_PENDING) throw fail('dirty Canvas budget exceeded','ERR_RESOURCE_LIMIT');
+      push(dirty,{owner:captured,flush:flush});
+    }
     function resize(axis,value) {
       const number = Number(value);
       if (!Number.isInteger(number) || number < 0 || number > 16384) throw new RangeError('invalid Canvas ' + axis);
@@ -151,17 +157,57 @@ const __container_owned_canvases = (function() {
       set width(value) {resize('width',value);},
       get height() {return size.height;},
       set height(value) {resize('height',value);},
-      getContext:function(kind) {
-        if (kind !== '2d' || !live(captured)) return null;
-        if (!ctx) {
-          const registration = context(canvasId,receiver,details.generation);
-          ctx = __container_canvas_context_impl(canvasId,size,registration,function(flush) {
-            if (dirty.length >= MAX_PENDING) throw fail('dirty Canvas budget exceeded','ERR_RESOURCE_LIMIT');
-            push(dirty,{owner:captured,flush:flush});
-          });
+      getContext:function(kind, attributes) {
+        if (!live(captured)) return null;
+        if (kind === 'experimental-webgl') kind = 'webgl';
+        if (kind === 'experimental-webgl2') kind = 'webgl2';
+        const declared = details.kind || '2d';
+        if (kind !== declared && !(declared === 'webgl' && kind === 'webgl2')) return null;
+        if (ctx) return selected === kind ? ctx : null;
+        if (kind !== '2d' && attributes && attributes.failIfMajorPerformanceCaveat) return null;
+        const registration = context(canvasId,receiver,details.generation);
+        if (kind === '2d') {
+          ctx = __container_canvas_context_impl(canvasId,size,registration,schedule);
           __host_define(ctx,'canvas',{__proto__:null,value:canvas,enumerable:true});
+        } else {
+          // Retain the page receiver and node generation, never submit via the game's global canvas ID.
+          const presentation = {id:canvasId,context:registration.id,layer:details.gpuLayer===true,size:size,schedule:schedule,submit:function(frame) {
+            draw(registration,frame);
+          }};
+          ctx = kind === 'webgl2' ? __container_create_webgl2_context(canvas,attributes,presentation)
+            : __container_create_webgl_context(canvas,presentation,false,attributes);
         }
+        selected = kind;
         return ctx;
+      },
+      requestAnimationFrame:function(callback) {
+        if (typeof callback !== 'function') throw new TypeError('requestAnimationFrame requires a function');
+        if (retired || !live(captured)) return 0;
+        const scheduleTimer = globalThis.setTimeout;
+        if (typeof scheduleTimer !== 'function') return 0;
+        const handleId = ++rafSequence;
+        const key = __host_string(handleId);
+        const timerId = scheduleTimer(function() {
+          delete rafHandles[key];
+          if (retired || !live(captured)) return;
+          try {
+            __container_turn_scheduler.withOwner(captured.receiver, function() {
+              apply(callback, undefined, [Date.now()]);
+            });
+          } catch (error) {
+            try { __container_report_error(error); } catch (_) {}
+          }
+        }, 16);
+        put(rafHandles, key, timerId);
+        return handleId;
+      },
+      cancelAnimationFrame:function(handleId) {
+        const key = __host_string(handleId);
+        const timerId = __receiver_value(rafHandles, key);
+        if (timerId === undefined) return;
+        delete rafHandles[key];
+        const clearTimer = globalThis.clearTimeout;
+        if (typeof clearTimer === 'function') clearTimer(timerId);
       },
     };
     if (!stored) {
@@ -185,6 +231,7 @@ const __container_owned_canvases = (function() {
     if (context.generation !== undefined) {
       put(request.options,'width',options.width);
       put(request.options,'height',options.height);
+      if (__receiver_value(options,'gpuLayer') === true) put(request.options,'gpuLayer',true);
       if (options.bitmaps) put(request.options,'bitmaps',options.bitmaps);
     }
     if (count >= MAX_PENDING) throw fail('owned canvas callback budget exceeded','ERR_RESOURCE_LIMIT');
@@ -196,7 +243,7 @@ const __container_owned_canvases = (function() {
     // Both constructors are intrinsic: the own undefined constructor also
     // excludes mutable Promise species from the retained then operation.
     then(promise,undefined,function(){});
-    put(pending,ticket,{__proto__:null,resolve:resolve,reject:reject,callback:callback,owner:context.owner,settle:settle});count += 1;
+    put(pending,ticket,{__proto__:null,resolve:resolve,reject:reject,callback:callback,owner:context.owner,node:context.generation!==undefined,settle:settle});count += 1;
     commitAppend(prepared);
     return promise;
   }
@@ -238,7 +285,7 @@ const __container_owned_canvases = (function() {
     if(error!=null) {
       const failure=parse(__receiver_snapshot_json(error));
       record.reject(failure);
-      if(record.settle && alive && failure.code!=='ERR_CANCELLED') __container_report_error(failure);
+      if(record.node && alive && failure.code!=='ERR_CANCELLED') __container_report_error(failure);
     }
     else if(!alive)record.reject(fail('owned canvas receiver was retired before delivery'));
     else {
@@ -258,6 +305,13 @@ const __container_owned_canvases = (function() {
     const receipts=__host_keys(delivered);
     for(let i=0;i<receipts.length;i++)delete delivered[receipts[i]];
     splice(deliveredOrder,0,deliveredOrder.length);
+    const rafKeys=__host_keys(rafHandles);
+    const clearTimer=globalThis.clearTimeout;
+    for(let i=0;i<rafKeys.length;i++){
+      const timerId=__receiver_value(rafHandles,rafKeys[i]);
+      delete rafHandles[rafKeys[i]];
+      if(typeof clearTimer==='function')clearTimer(timerId);
+    }
   }
   return {context:context,node:node,draw:draw,capture:capture,deliver:deliver,retire:retire,enable:function(){session=true;}};
 })();

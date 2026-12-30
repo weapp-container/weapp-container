@@ -237,12 +237,15 @@ impl Session {
         if let Some(animations) = pending.animations.as_ref() {
             self.validate_prepared_animations(animations)?;
         }
+        let document = pending.submission.document.clone();
         let component_indexes = self.prepare_dev_browser_publication()?;
+        let canvas_bindings = self.prepare_browser_owned_canvas_bindings(&document)?;
         let pending = self
             .browser_view
             .pending
             .take()
             .expect("validated candidate");
+        self.accept_owned_canvas_bindings(canvas_bindings);
         if let Some(development) = pending.development {
             self.publish_dev_browser_presentation(development);
         }
