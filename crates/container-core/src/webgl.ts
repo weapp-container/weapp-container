@@ -113,9 +113,9 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     const { width, height } = size();
     scheduled = false;
     if ((!frameDirty && !force) || !width || !height) return;
-    // The owner samples the shared attachment after it verifies the live
-    // canvas binding. Only bitmap hosts and explicit readPixels need a read.
-    if (native && available && native.present?.()) {
+    // Both compositor paths verify the live owner before sampling the attachment.
+    if (native && available && (native.layer || native.present?.())) {
+      if (native.layer) presentation.submit({ __proto__: null, canvasId: presentation.id, width, height, reserve: false, commands: [], gpuLayer: true });
       frameDirty = false;
       return;
     }
@@ -851,15 +851,12 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
     const texture = textureUnits[activeUnit];
     if (!texture) { fail(gl.INVALID_OPERATION); return; }
     if ((level | 0) !== 0) { fail(gl.INVALID_VALUE); return; }
-    let sourceFormat = format;
-    let sourceType = type;
-    let sourceWidth = width | 0;
-    let sourceHeight = height | 0;
+    const fromImage = arguments.length <= 6;
+    const sourceFormat = fromImage ? width : format, sourceType = fromImage ? height : type;
+    let sourceWidth = width | 0, sourceHeight = height | 0;
     let source = pixels, sprite = 0;
-    if (arguments.length <= 6) {
-      sourceFormat = width;
-      sourceType = height;
-      const reusable = native && internalFormat === gl.RGBA && width === gl.RGBA && height === gl.UNSIGNED_BYTE &&
+    if (fromImage) {
+      const reusable = native && internalFormat === gl.RGBA && sourceFormat === gl.RGBA && sourceType === gl.UNSIGNED_BYTE &&
         unpackAlignment === 4 && !unpackFlipY && !unpackPremultiply && (!webgl2 || webgl2.defaultRows());
       const image = imageBytes(border, reusable ? texture : null);
       if (!image) { fail(gl.INVALID_OPERATION); return; }
@@ -872,13 +869,13 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       source = image.bytes;
       if (sourceFormat !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
     }
-    if (arguments.length > 6 && (border | 0) !== 0) { fail(gl.INVALID_VALUE); return; }
+    if (!fromImage && (border | 0) !== 0) { fail(gl.INVALID_VALUE); return; }
     if (!webgl2 && internalFormat !== sourceFormat) { fail(gl.INVALID_OPERATION); return; }
     if (webgl2 && !webgl2.validFormat(internalFormat, sourceFormat, sourceType)) return fail(gl.INVALID_OPERATION);
     const maxTex = native ? native.maxTextureSize : 2048;
     texture.sprite = 0;
     if (native && floatTextureEnabled && sourceType === gl.FLOAT) {
-      if (arguments.length <= 6 || sourceFormat !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
+      if (fromImage || sourceFormat !== gl.RGBA) { fail(gl.INVALID_ENUM); return; }
       if (sourceWidth < 0 || sourceHeight < 0 || sourceWidth > maxTex || sourceHeight > maxTex || sourceWidth * sourceHeight * 16 > 16777216) { fail(gl.INVALID_VALUE); return; }
       if (!sourceWidth || !sourceHeight) {
         texture.width = 0; texture.height = 0; texture.resident = false; texture.type = gl.FLOAT; texture.data = null; texture.mipmap = false;
@@ -908,10 +905,10 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
       texture.dataVersion += 1;
       return;
     }
-    const bytes = source == null ? null : arguments.length <= 6 ? source : webgl2 ? webgl2.viewBytes(source) : copyBytes(source);
+    const bytes = source == null ? null : fromImage ? source : webgl2 ? webgl2.viewBytes(source) : copyBytes(source);
     if (source != null && !bytes) return fail(gl.INVALID_OPERATION);
     const uploaded = webgl2
-      ? webgl2.unpack(sourceFormat, sourceType, sourceWidth, sourceHeight, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, arguments.length <= 6)
+      ? webgl2.unpack(sourceFormat, sourceType, sourceWidth, sourceHeight, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, fromImage)
       : uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
     if (!uploaded) return;
     const same = texture.type === gl.UNSIGNED_BYTE && texture.width === sourceWidth && texture.height === sourceHeight && texture.data?.byteLength === uploaded.byteLength;
@@ -928,6 +925,10 @@ function __container_create_webgl_context(canvas, presentation, version2, attrib
   };
   function imageBytes(source, previous = null) {
     if (!source) return null;
+    if (typeof __container_offscreen_image_bytes === "function") {
+      const image = __container_offscreen_image_bytes(source);
+      if (image !== undefined) return image;
+    }
     if (source.data && source.width > 0 && source.height > 0) {
       const bytes = copyBytes(source.data);
       if (!bytes) return null;

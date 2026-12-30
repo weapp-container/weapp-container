@@ -281,6 +281,10 @@
     if (typeof path !== "string" || !path) throw new TypeError("WXWebAssembly.instantiate path must be a string");
     if (/\.wasm\.br$/i.test(path)) throw new api.CompileError("brotli-compressed wasm (.wasm.br) is not supported");
     if (/^[a-z]+:\/\//i.test(path)) throw new api.LinkError("WXWebAssembly.instantiate only reads a mini-game package path");
+    if (typeof __container_wasm_asset === 'function') {
+      const asset = __container_wasm_asset(path);
+      if (asset) return asset;
+    }
     const wx = globalThis.wx;
     if (!wx || !wx.getFileSystemManager) throw new api.LinkError("mini-game file system is unavailable");
     let data;
@@ -307,8 +311,25 @@
       },
       instantiate: function(source, importObject) {
         return Promise.resolve().then(function() {
-          if (typeof source === "string") return api.instantiate(readPackage(source, api), importObject);
-          return api.instantiate(source, importObject);
+          const bytes = typeof source === "string" ? readPackage(source, api) : source;
+          if (typeof __container_try_native_wasm === "function") {
+            const native = __container_try_native_wasm(api, bytes, importObject);
+            if (native) return native;
+          }
+          // 原生 WebAssembly 宿主优先在微任务内同步完成 Module/Instance 构造，避免后台编译错过当前微任务轮次；
+          // 仅对 new api.Module 的同步编译体积限制（RangeError）回退到异步 api.instantiate，
+          // 避免 imports getter 或 start 回调抛出的 RangeError 触发重试导致用户副作用执行两次。
+          if (bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)) {
+            let module;
+            try {
+              module = new api.Module(bytes);
+            } catch (error) {
+              if (!(error instanceof RangeError)) throw error;
+              return api.instantiate(bytes, importObject);
+            }
+            return { module: module, instance: new api.Instance(module, importObject) };
+          }
+          return api.instantiate(bytes, importObject);
         });
       },
     };
@@ -318,7 +339,10 @@
     const force = !!(options && options.force);
     const existing = root.WebAssembly;
     const keep = !force && existing && typeof existing.Module === "function" && typeof existing.Instance === "function";
-    if (keep) return existing;
+    if (keep) {
+      if (!root.WXWebAssembly) root.WXWebAssembly = createWx(existing);
+      return existing;
+    }
     const api = createApi();
     root.WebAssembly = api;
     root.WXWebAssembly = createWx(api);

@@ -60,21 +60,26 @@ const clone = value => {
 function exact(value, allowed, name) {
   if (!record(value) || Object.keys(value).some(key => !allowed.includes(key))) fail(`invalid ${name} fields`);
 }
-function canvasIdentity(node, attributes) {
+// Preflight before acquiring a candidate or leases. Only preparation needs
+// the browser attributes and the identity used to retain an accepted bitmap.
+function validateCanvasDeclaration(node, attributes) {
   const type = scalar(attr(node, 'type'), 'type'), id = scalar(attr(node, 'canvas-id'), 'canvas-id');
   if (type && type !== '2d' && type !== 'webgl') unsupported(`canvas type ${type}`);
   if (id.length > 256) fail('invalid canvas-id');
-  if (id) attributes['canvas-id'] = id;
-  if (type) attributes['data-wc-canvas-type'] = type;
+  const disableScroll = attr(node, 'disable-scroll');
+  scalar(disableScroll, 'canvas disable-scroll');
   for (const name of ['width', 'height']) {
     const value = attr(node, name);
     if (value == null) continue;
     if (!/^\d+$/.test(scalar(value, name)) || Number(value) < 1 || Number(value) > 4096) fail(`invalid canvas ${name}`);
-    attributes[name] = String(Number(value));
+    if (attributes) attributes[name] = String(Number(value));
   }
+  if (!attributes) return;
   const owner = node.ownership;
+  if (id) attributes['canvas-id'] = id;
+  if (type) attributes['data-wc-canvas-type'] = type;
   if (owner.eventOwner != null) attributes['data-wc-canvas-scope'] = owner.eventOwner;
-  if (truth(attr(node, 'disable-scroll'))) attributes['data-wc-disable-scroll'] = '';
+  if (truth(disableScroll)) attributes['data-wc-disable-scroll'] = '';
   return JSON.stringify([id, type, node.key ?? null, owner.documentId, owner.eventOwner ?? null, owner.componentScope ?? null, owner.slotOwner ?? null,
     ...(type ? [scalar(attr(node, 'id'), 'id'), attributes.width ?? '300', attributes.height ?? '150'] : [])]);
 }
@@ -386,6 +391,7 @@ export function validateDomViewDocument(document) {
     if (buttonAncestor && (['button', 'input', 'textarea'].includes(node.tag) || attr(node, 'tabindex') != null)) unsupported(`interactive descendant of button ${buttonAncestor}`);
     if (node.tag === 'button') buttonState(node);
     if (node.tag === 'icon') iconState(node);
+    if (node.tag === 'canvas') validateCanvasDeclaration(node);
     if (textControls.has(node.tag)) domTextControlState(node);
     const bindings = new Set();
     for (const binding of node.events) {
@@ -783,7 +789,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       if (node.tag === 'button') planned.button = buttonState(node);
       if (node.tag === 'icon') planned.icon = iconState(node);
       if (node.tag === 'canvas') {
-        planned.canvasIdentity = canvasIdentity(node, domAttributes);
+        planned.canvasIdentity = validateCanvasDeclaration(node, domAttributes);
         if (domAttributes['data-wc-canvas-type']) {
           // A node's pixel ratio changes the backing size, not its WXML box.
           planned.inlineStyle += `--wc-canvas-width:${domAttributes.width ?? 300}px;--wc-canvas-height:${domAttributes.height ?? 150}px;`;
