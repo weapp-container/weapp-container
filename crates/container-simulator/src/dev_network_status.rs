@@ -6,6 +6,7 @@
 
 use container_runtime::{NetworkType, ProviderError};
 use serde_json::Value;
+use std::str::FromStr;
 
 pub(crate) fn parse_network_status_update(body: &[u8]) -> Result<NetworkType, ProviderError> {
     let value: Value = serde_json::from_slice(body)
@@ -14,5 +15,5 @@ pub(crate) fn parse_network_status_update(body: &[u8]) -> Result<NetworkType, Pr
         .get("networkType")
         .and_then(Value::as_str)
         .ok_or_else(|| ProviderError::invalid("network status request requires networkType"))?;
-    NetworkType::try_from(network_type)
+    NetworkType::from_str(network_type)
 }
