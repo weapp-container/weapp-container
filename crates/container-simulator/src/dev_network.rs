@@ -31,18 +31,36 @@ const MAX_LOG: usize = 100;
 pub struct DevNetworkProvider {
     sandbox: SandboxProvider,
     location: crate::dev_location::SharedLocation,
+    opened_location: crate::dev_choose_location::SharedOpenedLocation,
 }
 
 impl DevNetworkProvider {
     pub fn new() -> Self {
         Self {
-            sandbox: SandboxProvider::new(),
+            sandbox: SandboxProvider::new()
+                .grant("location")
+                .grant("photos/camera"),
             location: crate::dev_location::shared_location(),
+            opened_location: crate::dev_choose_location::shared_opened_location(),
+        }
+    }
+
+    fn require_permission(&self, permission: &str) -> Result<(), ProviderError> {
+        if self.sandbox.permission_allowed(permission) {
+            Ok(())
+        } else {
+            Err(ProviderError::permission(permission))
         }
     }
 
     pub(super) fn location_handle(&self) -> crate::dev_location::SharedLocation {
         std::sync::Arc::clone(&self.location)
+    }
+
+    pub(super) fn opened_location_handle(
+        &self,
+    ) -> crate::dev_choose_location::SharedOpenedLocation {
+        std::sync::Arc::clone(&self.opened_location)
     }
 }
 
@@ -52,7 +70,11 @@ impl HostApiProvider for DevNetworkProvider {
     }
 
     fn capabilities(&self) -> BTreeMap<String, CapabilitySupport> {
-        self.sandbox.capabilities()
+        let mut capabilities = self.sandbox.capabilities();
+        capabilities
+            .entry("wx.createCanvasContext".to_owned())
+            .or_insert(CapabilitySupport::Full);
+        capabilities
     }
 
     fn sync_file_snapshot(&self) -> BTreeMap<String, Vec<u8>> {
@@ -79,6 +101,42 @@ impl HostApiProvider for DevNetworkProvider {
         self.sandbox.update_network_type(network_type)
     }
 
+    fn current_network_type(&self) -> NetworkType {
+        self.sandbox.current_network_type()
+    }
+
+    fn device_snapshot(&self) -> serde_json::Value {
+        self.sandbox.device_snapshot()
+    }
+
+    fn set_screen_brightness(&mut self, value: f64) -> Result<(), ProviderError> {
+        self.sandbox.set_screen_brightness(value)
+    }
+
+    fn set_battery(&mut self, level: u8, charging: bool) -> Result<(), ProviderError> {
+        self.sandbox.set_battery(level, charging)
+    }
+
+    fn permission_snapshot(&self) -> serde_json::Value {
+        self.sandbox.permission_snapshot()
+    }
+
+    fn set_permission(&mut self, permission: &str, granted: bool) -> Result<(), ProviderError> {
+        self.sandbox.set_permission(permission, granted)
+    }
+
+    fn location_updates_active(&self) -> bool {
+        self.sandbox.location_updates_active()
+    }
+
+    fn clipboard_text(&self) -> String {
+        self.sandbox.clipboard_text()
+    }
+
+    fn replace_clipboard(&mut self, text: String) -> Result<(), ProviderError> {
+        self.sandbox.replace_clipboard(text)
+    }
+
     fn start_call(
         &mut self,
         name: &str,
@@ -99,19 +157,55 @@ impl HostApiProvider for DevNetworkProvider {
             }
             ProviderStart::Pending
         } else if matches!(name, "wx.chooseImage" | "wx.chooseMedia") {
+            if let Err(error) = self.require_permission("camera") {
+                return ProviderStart::Ready(Err(error));
+            }
             if let Err(error) = crate::dev_media::validate_media_picker(name, payload) {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
         } else if name == "wx.scanCode" {
+            if let Err(error) = self.require_permission("camera") {
+                return ProviderStart::Ready(Err(error));
+            }
             if let Err(error) = crate::dev_scan::validate_scan_code(payload) {
                 return ProviderStart::Ready(Err(error));
             }
             ProviderStart::Pending
         } else if name == "wx.getLocation" {
+            if let Err(error) = self.require_permission("location") {
+                return ProviderStart::Ready(Err(error));
+            }
             ProviderStart::Ready(crate::dev_location::location_result(
                 payload,
                 &self.location,
+            ))
+        } else if name == "wx.chooseLocation" {
+            if let Err(error) = self.require_permission("location") {
+                return ProviderStart::Ready(Err(error));
+            }
+            if let Err(error) = crate::dev_choose_location::validate_choose_location(payload) {
+                return ProviderStart::Ready(Err(error));
+            }
+            ProviderStart::Pending
+        } else if name == "wx.openLocation" {
+            if let Err(error) = self.require_permission("location") {
+                return ProviderStart::Ready(Err(error));
+            }
+            ProviderStart::Ready(crate::dev_choose_location::open_location_result(
+                payload,
+                &self.opened_location,
+            ))
+        } else if matches!(name, "wx.startLocationUpdate" | "wx.stopLocationUpdate") {
+            if name == "wx.startLocationUpdate" {
+                if let Err(error) = self.require_permission("location") {
+                    return ProviderStart::Ready(Err(error));
+                }
+            }
+            ProviderStart::Ready(crate::dev_location::location_update_result(
+                name,
+                payload,
+                &mut self.sandbox,
             ))
         } else {
             self.sandbox.start_call(name, payload, context)

@@ -12,11 +12,14 @@ impl Simulator {
             return Ok(BridgeBatch::new(Vec::new()));
         }
         let mut batch = self.host.poll_timers(now_ns)?;
+        self.service_memory_warning(&mut batch)?;
         if self.config.dev_network {
             self.service_dev_network(now_ns, &mut batch)?;
         } else if !self.config.host_fixtures.is_empty() {
+            let mut requests = std::mem::take(&mut self.pending_host_requests);
             let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
-            for request in session.take_host_requests() {
+            requests.extend(session.take_host_requests());
+            for request in requests {
                 if let container_runtime::HostRequest::Call {
                     call_id,
                     method,
@@ -49,6 +52,11 @@ impl Simulator {
             );
         }
         self.record_dev_console(&batch);
+        let location_batch = self.deliver_location_update()?;
+        if !location_batch.messages.is_empty() {
+            self.record_dev_console(&location_batch);
+            batch.messages.extend(location_batch.messages);
+        }
         if self.manifest.is_game() {
             return Ok(batch);
         }
@@ -176,13 +184,16 @@ impl Simulator {
             if session.pending_host_call_count() == 0 {
                 self.pending_media = None;
                 self.pending_scan = None;
+                self.pending_choose_location = None;
             }
         }
-        let requests = self
-            .host
-            .session_mut()
-            .ok_or(HostSessionError::NotLoaded)?
-            .take_host_requests();
+        let mut requests = std::mem::take(&mut self.pending_host_requests);
+        requests.extend(
+            self.host
+                .session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .take_host_requests(),
+        );
         for request in requests {
             match request {
                 container_runtime::HostRequest::Call {
@@ -223,6 +234,7 @@ impl Simulator {
                         | "wx.chooseImage"
                         | "wx.chooseMedia"
                         | "wx.scanCode"
+                        | "wx.chooseLocation"
                 ) =>
                 {
                     let start = if method == "wx.connectSocket" {
@@ -282,6 +294,15 @@ impl Simulator {
                             },
                             |payload| self.hold_scan_code(call_id.clone(), payload),
                         )
+                    } else if method == "wx.chooseLocation" {
+                        payload.as_object().map_or_else(
+                            || {
+                                Err(container_runtime::ProviderError::invalid(
+                                    "choose location payload must be an object",
+                                ))
+                            },
+                            |payload| self.hold_choose_location(call_id.clone(), payload),
+                        )
                     } else {
                         self.dev_network
                             .as_mut()
@@ -315,6 +336,13 @@ impl Simulator {
                         .is_some_and(|pending| pending.call_id == call_id)
                     {
                         self.pending_scan = None;
+                    }
+                    if self
+                        .pending_choose_location
+                        .as_ref()
+                        .is_some_and(|pending| pending.call_id == call_id)
+                    {
+                        self.pending_choose_location = None;
                     }
                 }
                 _ => {}
@@ -481,7 +509,8 @@ impl Simulator {
         ) && request.session_id == self.session_id()
             && self.current_renderer_profile() == RendererProfile::WebView)
             .then(|| self.current_render_state());
-        let response = self.host.dispatch(request.clone())?;
+        let mut response = self.host.dispatch(request.clone())?;
+        self.service_memory_warning(&mut response)?;
         let success = response.messages.iter().find(|message| {
             message.request_id == request.request_id
                 && message.op == request.op

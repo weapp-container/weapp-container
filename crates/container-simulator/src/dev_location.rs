@@ -90,6 +90,37 @@ pub(super) fn location_result(
     Ok(result)
 }
 
+pub(super) fn location_update_result(
+    name: &str,
+    payload: &Map<String, Value>,
+    sandbox: &mut container_runtime::SandboxProvider,
+) -> Result<Value, ProviderError> {
+    if name == "wx.startLocationUpdate" {
+        match payload.get("type") {
+            None => {}
+            Some(Value::String(value)) if matches!(value.as_str(), "wgs84" | "gcj02") => {}
+            Some(Value::String(value)) => {
+                return Err(ProviderError::invalid(format!(
+                    "wx.startLocationUpdate type must be wgs84 or gcj02, got {value}"
+                )))
+            }
+            Some(_) => {
+                return Err(ProviderError::invalid(
+                    "wx.startLocationUpdate type must be a string",
+                ))
+            }
+        }
+        sandbox.set_location_updates(true);
+        return Ok(json!({"errMsg": "startLocationUpdate:ok"}));
+    }
+    sandbox.set_location_updates(false);
+    Ok(json!({"errMsg": "stopLocationUpdate:ok"}))
+}
+
+pub(super) fn headless_location_sample() -> Value {
+    location_state(&SimulatedLocation::default())
+}
+
 pub(crate) fn parse_location_update(body: &[u8]) -> Result<SimulatedLocation, ProviderError> {
     let value: Value = serde_json::from_slice(body)
         .map_err(|_| ProviderError::invalid("location request must be JSON"))?;

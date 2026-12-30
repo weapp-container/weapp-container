@@ -101,6 +101,8 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
   'wx.offError': 'partial',
   'wx.onPageNotFound': 'partial',
   'wx.onNetworkStatusChange': 'partial',
+  'wx.onMemoryWarning': 'partial',
+  'wx.offMemoryWarning': 'partial',
   'getCurrentPages': 'partial',
   // Session-owned component references; selector/export/host parity stays partial.
   'Page.selectComponent': 'partial',
@@ -190,8 +192,12 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
   'wx.chooseImage': 'partial',
   'wx.chooseMedia': 'partial',
   'wx.getLocation': 'partial',
+  'wx.chooseLocation': 'partial',
+  'wx.openLocation': 'partial',
   'wx.startLocationUpdate': 'partial',
   'wx.stopLocationUpdate': 'partial',
+  'wx.onLocationChange': 'partial',
+  'wx.offLocationChange': 'partial',
   'wx.scanCode': 'partial',
   'wx.login': 'partial',
   'wx.checkSession': 'partial',
@@ -228,7 +234,11 @@ export const DEFAULT_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = 
 
 const DEFAULT_PERMISSIONS: Readonly<Record<string, string>> = Object.freeze({
   'wx.getLocation': 'location',
+  'wx.chooseLocation': 'location',
+  'wx.openLocation': 'location',
   'wx.startLocationUpdate': 'location',
+  'wx.onLocationChange': 'location',
+  'wx.offLocationChange': 'location',
   'wx.chooseImage': 'photos',
   'wx.chooseMedia': 'photos/camera',
   'wx.createCameraContext': 'photos/camera',

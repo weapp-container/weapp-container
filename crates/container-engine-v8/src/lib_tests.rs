@@ -956,6 +956,87 @@ fn network_status_listener_registers_dispatches_and_unsubscribes() {
 
 #[cfg(feature = "v8-native")]
 #[test]
+fn location_change_listener_registers_dispatches_and_unsubscribes() {
+    let mut engine = V8Engine::default();
+    engine
+        .set_capabilities(&std::collections::BTreeMap::from([(
+            "wx.onLocationChange".to_owned(),
+            "partial".to_owned(),
+        )]))
+        .expect("location change capability installs");
+    let module = container_core::JsEngine::load_module(
+            &mut engine,
+            br#"exports.register = function() {
+              globalThis.__location_changes = [];
+              globalThis.__location_handler = function(location) { globalThis.__location_changes.push(location); };
+              wx.onLocationChange(globalThis.__location_handler);
+              return { canUse: wx.canIUse('wx.onLocationChange'), type: typeof wx.onLocationChange };
+            };
+            exports.changes = function() { return globalThis.__location_changes || []; };
+            exports.unregister = function() { wx.offLocationChange(globalThis.__location_handler); };"#,
+        )
+        .expect("location change facade loads");
+    let result = container_core::JsEngine::call(
+        &mut engine,
+        container_core::CallTarget::Module {
+            id: module,
+            export: "register".into(),
+        },
+        Vec::new(),
+    )
+    .expect("location change listener registers");
+    assert_eq!(result[0]["canUse"], true);
+    assert_eq!(result[0]["type"], "function");
+    container_core::JsEngine::call(
+        &mut engine,
+        container_core::CallTarget::Global {
+            name: "__container_dispatch_location_change".into(),
+        },
+        vec![serde_json::json!({"latitude":31.2304, "longitude":121.4737})],
+    )
+    .expect("location change dispatches");
+    container_core::JsEngine::drain_microtasks(&mut engine).expect("location callback drains");
+    let changes = container_core::JsEngine::call(
+        &mut engine,
+        container_core::CallTarget::Module {
+            id: module,
+            export: "changes".into(),
+        },
+        Vec::new(),
+    )
+    .expect("location change reads");
+    assert_eq!(changes[0]["latitude"], 31.2304);
+    container_core::JsEngine::call(
+        &mut engine,
+        container_core::CallTarget::Module {
+            id: module,
+            export: "unregister".into(),
+        },
+        Vec::new(),
+    )
+    .expect("location change listener unregisters");
+    container_core::JsEngine::call(
+        &mut engine,
+        container_core::CallTarget::Global {
+            name: "__container_dispatch_location_change".into(),
+        },
+        vec![serde_json::json!({"latitude":0, "longitude":0})],
+    )
+    .expect("location change second dispatches");
+    let changes = container_core::JsEngine::call(
+        &mut engine,
+        container_core::CallTarget::Module {
+            id: module,
+            export: "changes".into(),
+        },
+        Vec::new(),
+    )
+    .expect("location change reads after unsubscribe");
+    assert_eq!(changes.len(), 1);
+}
+
+#[cfg(feature = "v8-native")]
+#[test]
 fn battery_sync_facade_reads_provider_snapshot_without_bridge_event() {
     let mut engine = V8Engine::default();
     engine

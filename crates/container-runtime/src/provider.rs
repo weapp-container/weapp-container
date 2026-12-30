@@ -286,6 +286,63 @@ pub trait HostApiProvider: Send {
         Ok(())
     }
 
+    /// Current value returned by `wx.getNetworkType`.
+    fn current_network_type(&self) -> NetworkType {
+        NetworkType::Wifi
+    }
+
+    /// Brightness, battery, keep-screen-on, and recent vibrations.
+    fn device_snapshot(&self) -> Value {
+        json!({
+            "brightness": 1.0,
+            "keepScreenOn": false,
+            "batteryLevel": 100,
+            "batteryCharging": false,
+            "vibrations": [],
+        })
+    }
+
+    /// Replace the value returned by `wx.getScreenBrightness`.
+    fn set_screen_brightness(&mut self, _value: f64) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("screen brightness is unavailable"))
+    }
+
+    /// Replace the values returned by `wx.getBatteryInfo`.
+    fn set_battery(&mut self, _level: u8, _charging: bool) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("battery is unavailable"))
+    }
+
+    /// Current grants for location, camera, clipboard, device, and profile.
+    fn permission_snapshot(&self) -> Value {
+        json!({
+            "location": false,
+            "camera": false,
+            "clipboard": true,
+            "device": true,
+            "profile": false,
+        })
+    }
+
+    /// Grant or deny one development permission.
+    fn set_permission(&mut self, _permission: &str, _granted: bool) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("permissions are unavailable"))
+    }
+
+    /// Report whether `wx.startLocationUpdate` is currently active.
+    fn location_updates_active(&self) -> bool {
+        false
+    }
+
+    /// Current text returned by `wx.getClipboardData`.
+    fn clipboard_text(&self) -> String {
+        String::new()
+    }
+
+    /// Replace the text returned by `wx.getClipboardData`.
+    fn replace_clipboard(&mut self, _text: String) -> Result<(), ProviderError> {
+        Err(ProviderError::invalid("clipboard is unavailable"))
+    }
+
     /// Apply a page navigation-bar title through the host UI boundary.  The
     /// session owns the page instance and persists the title in its page
     /// stack; providers own native presentation and permission/deadline
@@ -356,10 +413,10 @@ impl NetworkType {
     }
 }
 
-impl TryFrom<&str> for NetworkType {
-    type Error = ProviderError;
+impl core::str::FromStr for NetworkType {
+    type Err = ProviderError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_lowercase().as_str() {
             "wifi" => Ok(Self::Wifi),
             "5g" => Ok(Self::FiveG),
@@ -373,6 +430,14 @@ impl TryFrom<&str> for NetworkType {
                     .to_string(),
             )),
         }
+    }
+}
+
+impl TryFrom<&str> for NetworkType {
+    type Error = ProviderError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
     }
 }
 

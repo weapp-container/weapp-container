@@ -9,7 +9,7 @@ import { basename, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { buildDebRoot, createDmg, debianPackageVersion, msiProductCode, msiProductVersion, renderDebControl, renderMsiSource, validateInstallerSigningEnvironment } from './lib/devtools-installers.ts'
-import { collectLicenses, copyCompiler, createArchive, extractArchive, packageDevtools } from './package-devtools-release.ts'
+import { collectLicenses, copyCompiler, createArchive, extractArchive, fetchBytes, packageDevtools } from './package-devtools-release.ts'
 import { createLauncher, normalizeLaunchQuery, normalizeNavigateAction, normalizePageDataAction, normalizePageDataPath, normalizeStorageAction, normalizeStorageKey, parseStorageValue, readPageDataPath, simulatorArguments } from './devtools-launcher.ts'
 import { canonicalUpdatePayload, checkForUpdate, verifyUpdateManifest } from './lib/devtools-update.ts'
 import { emptyLauncherState, loadLauncherState, rememberProject, saveLauncherState } from './lib/devtools-launcher-state.ts'
@@ -356,7 +356,7 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   await writeFile(join(project, 'project.config.json'), JSON.stringify({ compileType: 'miniprogram', miniprogramRoot: '.', srcMiniprogramRoot: '.' }))
   await writeFile(join(project, 'app.json'), JSON.stringify({ pages: ['pages/index/index'] }))
 
-  const preview = createServer((request, response) => {
+  const preview = createServer(async (request, response) => {
     if (request.method === 'POST' && request.url === '/api/media') {
       response.writeHead(202, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ ok: true, queued: true }))
@@ -367,7 +367,72 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
       response.end(JSON.stringify({ ok: true, queued: true }))
       return
     }
+    if (request.method === 'POST' && request.url === '/api/permission') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (body.permission === 'network') {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ ok: false, error: 'permission must be location, camera, clipboard, device, or profile' }))
+        return
+      }
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
+    if (request.method === 'POST' && request.url === '/api/device') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (body.brightness === 1.5) {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ ok: false, error: 'device brightness must be a number between 0 and 1' }))
+        return
+      }
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
+    if (request.method === 'POST' && request.url === '/api/network-status') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (body.networkType === 'ethernet') {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ ok: false, error: 'wx.getNetworkType networkType must be wifi, 5g, 4g, 3g, 2g, unknown, or none' }))
+        return
+      }
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
+    if (request.method === 'POST' && request.url === '/api/clipboard') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (typeof body.data !== 'string') {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ ok: false, error: 'clipboard request requires data' }))
+        return
+      }
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
     if (request.method === 'POST' && request.url === '/api/location') {
+      response.writeHead(202, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ ok: true, queued: true }))
+      return
+    }
+    if (request.method === 'POST' && request.url === '/api/choose-location') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (body.latitude === 91) {
+        response.writeHead(400, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ ok: false, error: 'choose location latitude must be between -90 and 90' }))
+        return
+      }
       response.writeHead(202, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ ok: true, queued: true }))
       return
@@ -387,6 +452,13 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
         mediaPicker: { callId: 'media-1', name: 'wx.chooseImage', count: 1, mediaType: ['image'] },
         scanCode: { callId: 'scan-1', name: 'wx.scanCode', onlyFromCamera: false, scanType: ['qrCode'] },
         location: { latitude: 31.2304, longitude: 121.4737, speed: 0, accuracy: 12, altitude: 0, verticalAccuracy: 0, horizontalAccuracy: 12 },
+        chooseLocation: { callId: 'choice-1', name: 'wx.chooseLocation', latitude: 31.2304, longitude: 121.4737 },
+        openedLocation: { latitude: 31.2304, longitude: 121.4737, scale: 16, name: 'Bund', address: 'Zhongshan East 1st Road' },
+        locationUpdates: true,
+        clipboard: { data: 'devtools-clipboard' },
+        networkStatus: { networkType: 'wifi', isConnected: true },
+        device: { brightness: 1, keepScreenOn: false, batteryLevel: 100, batteryCharging: false, vibrations: [] },
+        permissions: { location: true, camera: true, clipboard: true, device: true, profile: false },
         sessionId: 'session-fixture',
       }))
       return
@@ -447,6 +519,15 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   assert.equal(diagnostics.scanCode.name, 'wx.scanCode')
   assert.equal(diagnostics.location.latitude, 31.2304)
   assert.equal(diagnostics.location.longitude, 121.4737)
+  assert.equal(diagnostics.chooseLocation.callId, 'choice-1')
+  assert.equal(diagnostics.openedLocation.name, 'Bund')
+  assert.equal(diagnostics.locationUpdates, true)
+  assert.equal(diagnostics.clipboard.data, 'devtools-clipboard')
+  assert.equal(diagnostics.networkStatus.networkType, 'wifi')
+  assert.equal(diagnostics.device.brightness, 1)
+  assert.equal(diagnostics.device.batteryLevel, 100)
+  assert.equal(diagnostics.permissions.location, true)
+  assert.equal(diagnostics.permissions.profile, false)
   assert.equal(diagnostics.sessionId, 'session-fixture')
   const media = await api('/api/preview/media', { callId: 'media-1', cancel: true })
   assert.equal(media.status, 200)
@@ -454,9 +535,39 @@ test('launcher proxies Web Player runtime diagnostics from the preview origin', 
   const scan = await api('/api/preview/scan', { callId: 'scan-1', cancel: true })
   assert.equal(scan.status, 200)
   assert.equal((await scan.json()).ok, true)
+  const permission = await api('/api/preview/permission', { permission: 'location', granted: false })
+  assert.equal(permission.status, 200)
+  assert.equal((await permission.json()).ok, true)
+  const invalidPermission = await api('/api/preview/permission', { permission: 'network', granted: false })
+  assert.equal(invalidPermission.status, 400)
+  assert.equal((await invalidPermission.json()).error, 'permission must be location, camera, clipboard, device, or profile')
+  const device = await api('/api/preview/device', { brightness: 0.4, batteryLevel: 15, batteryCharging: true })
+  assert.equal(device.status, 200)
+  assert.equal((await device.json()).ok, true)
+  const invalidDevice = await api('/api/preview/device', { brightness: 1.5 })
+  assert.equal(invalidDevice.status, 400)
+  assert.equal((await invalidDevice.json()).error, 'device brightness must be a number between 0 and 1')
+  const networkStatus = await api('/api/preview/network-status', { networkType: 'none' })
+  assert.equal(networkStatus.status, 200)
+  assert.equal((await networkStatus.json()).ok, true)
+  const invalidNetwork = await api('/api/preview/network-status', { networkType: 'ethernet' })
+  assert.equal(invalidNetwork.status, 400)
+  assert.equal((await invalidNetwork.json()).error, 'wx.getNetworkType networkType must be wifi, 5g, 4g, 3g, 2g, unknown, or none')
+  const clipboard = await api('/api/preview/clipboard', { data: 'from-launcher' })
+  assert.equal(clipboard.status, 200)
+  assert.equal((await clipboard.json()).ok, true)
+  const invalidClipboard = await api('/api/preview/clipboard', { data: 1 })
+  assert.equal(invalidClipboard.status, 400)
+  assert.equal((await invalidClipboard.json()).error, 'clipboard request requires data')
   const location = await api('/api/preview/location', { latitude: 31.2304, longitude: 121.4737 })
   assert.equal(location.status, 200)
   assert.equal((await location.json()).ok, true)
+  const choice = await api('/api/preview/choose-location', { callId: 'choice-1', cancel: true })
+  assert.equal(choice.status, 200)
+  assert.equal((await choice.json()).ok, true)
+  const invalidChoice = await api('/api/preview/choose-location', { callId: 'choice-1', latitude: 91, longitude: 121.4737 })
+  assert.equal(invalidChoice.status, 400)
+  assert.equal((await invalidChoice.json()).error, 'choose location latitude must be between -90 and 90')
   await api('/api/stop', {})
 })
 
@@ -1077,4 +1188,30 @@ test('package refuses unknown targets before touching the output directory', asy
   const directory = await temporaryDirectory(t)
   const output = join(directory, 'must-not-exist')
   await assert.rejects(packageDevtools({ target: 'freebsd-x86_64', output }), /Unsupported target/)
+})
+
+test('release downloads retry rate limits and fail immediately on missing files', async t => {
+  let attempts = 0
+  const server = createServer((request, response) => {
+    if (request.url === '/missing') {
+      response.writeHead(404)
+      response.end('missing')
+      return
+    }
+    attempts += 1
+    if (attempts < 3) {
+      response.writeHead(429, { 'retry-after': '0' })
+      response.end('slow down')
+      return
+    }
+    response.writeHead(200)
+    response.end('font-license')
+  })
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => new Promise(resolveClose => server.close(resolveClose)))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  assert.equal((await fetchBytes(`${origin}/ofl`)).toString(), 'font-license')
+  assert.equal(attempts, 3)
+  await assert.rejects(fetchBytes(`${origin}/missing`), /Download failed 404/)
+  assert.equal(attempts, 3)
 })

@@ -76,8 +76,12 @@ impl HostApiProvider for SandboxProvider {
             "wx.createCameraContext",
             "wx.cameraContext",
             "wx.getLocation",
+            "wx.chooseLocation",
+            "wx.openLocation",
             "wx.startLocationUpdate",
             "wx.stopLocationUpdate",
+            "wx.onLocationChange",
+            "wx.offLocationChange",
             "wx.scanCode",
             "wx.showToast",
             "wx.hideToast",
@@ -138,6 +142,87 @@ impl HostApiProvider for SandboxProvider {
 
     fn update_network_type(&mut self, network_type: NetworkType) -> Result<(), ProviderError> {
         self.device.network_type = network_type;
+        Ok(())
+    }
+
+    fn current_network_type(&self) -> NetworkType {
+        self.device.network_type
+    }
+
+    fn device_snapshot(&self) -> Value {
+        let vibrations = self
+            .device
+            .vibrations
+            .iter()
+            .rev()
+            .take(8)
+            .rev()
+            .map(|record| {
+                json!({
+                    "kind": record.kind,
+                    "durationMs": record.duration_ms,
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({
+            "brightness": self.screen_brightness,
+            "keepScreenOn": self.device.keep_screen_on,
+            "batteryLevel": self.battery_level,
+            "batteryCharging": self.battery_charging,
+            "vibrations": vibrations,
+        })
+    }
+
+    fn set_screen_brightness(&mut self, value: f64) -> Result<(), ProviderError> {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            return Err(ProviderError::invalid(
+                "screen brightness must be a finite number between 0 and 1",
+            ));
+        }
+        self.screen_brightness = value;
+        Ok(())
+    }
+
+    fn set_battery(&mut self, level: u8, charging: bool) -> Result<(), ProviderError> {
+        if level > 100 {
+            return Err(ProviderError::invalid(
+                "battery level must be between 0 and 100",
+            ));
+        }
+        self.battery_level = level;
+        self.battery_charging = charging;
+        Ok(())
+    }
+
+    fn permission_snapshot(&self) -> Value {
+        json!({
+            "location": self.permission_allowed("location"),
+            "camera": self.permission_allowed("camera"),
+            "clipboard": self.permission_allowed("clipboard"),
+            "device": self.permission_allowed("device"),
+            "profile": self.permission_allowed("profile"),
+        })
+    }
+
+    fn set_permission(&mut self, permission: &str, granted: bool) -> Result<(), ProviderError> {
+        self.set_named_permission(permission, granted)
+    }
+
+    fn location_updates_active(&self) -> bool {
+        self.device.location_updates
+    }
+
+    fn clipboard_text(&self) -> String {
+        self.clipboard.clone()
+    }
+
+    fn replace_clipboard(&mut self, text: String) -> Result<(), ProviderError> {
+        if text.len() > 8192 {
+            return Err(ProviderError::invalid(
+                "clipboard data must be at most 8192 bytes",
+            ));
+        }
+        self.clipboard = text;
         Ok(())
     }
 
@@ -453,6 +538,8 @@ impl HostApiProvider for SandboxProvider {
             }
             "wx.videoContext" => self.video_context_call(payload, context),
             "wx.getLocation" => self.location_call(payload, context),
+            "wx.chooseLocation" => self.choose_location_call(payload, context),
+            "wx.openLocation" => self.open_location_call(payload, context),
             "wx.startLocationUpdate" | "wx.stopLocationUpdate" => {
                 self.location_updates_call(name, payload, context)
             }
