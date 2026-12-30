@@ -496,8 +496,10 @@ export class DomViewPresenter {
     // Down and terminal touch facts establish and retire runtime gesture
     // ownership even if this target only binds a later touch lifecycle event.
     if (!event.listeners.length && !touchEvents.has(type)) {
-      if (type !== 'tap' || (!buttonOnPath(entry.plan.tables, id, node => attr(node, 'open-type') === 'share')
-        && !declaresCheckboxToggle(entry.plan.tables, id))) return;
+      if (type !== 'tap') return;
+      const button = buttonOnPath(entry.plan.tables, id);
+      const openType = button && attr(button, 'open-type');
+      if (openType !== 'share' && openType !== 'getPhoneNumber' && !declaresCheckboxToggle(entry.plan.tables, id)) return;
     }
     // The browser's handler/path/ownership plan is useful only for immediate
     // native catch policy. The runtime derives dispatch authority independently.
