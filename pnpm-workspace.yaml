@@ -11,7 +11,7 @@ allowBuilds:
 overrides:
   katex@<0.18.2: 0.18.2
   glob@<14.0.2: 14.0.6
-  minimatch@<11.0.10: 11.0.18
+  minimatch@<11.0.25: 11.0.25
   cross-spawn@<7.1.1: 7.1.1
   tar@<8.0.2: 8.1.9
   tinypool@<2.1.2: 2.2.0
@@ -21,5 +21,5 @@ minimumReleaseAgeExclude:
   - repoctl@6.6.12
   - vite@8.4.4
   - '@isaacs/nonrecursive-glob-match@1.1.8'
-  - minimatch@11.0.18
+  - minimatch@11.0.25
   - '@wevu/pixijs@0.1.1-dev.20261219.1'
