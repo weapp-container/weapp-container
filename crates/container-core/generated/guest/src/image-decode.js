@@ -252,14 +252,13 @@
 			const output = inflateBlocks(bytes, 2);
 			if (!output) return null;
 			if (output.next + 4 > bytes.length) return null;
-			let adler = 1;
 			let s1 = 1;
 			let s2 = 0;
 			for (let index = 0; index < output.bytes.length; index += 1) {
 				s1 = (s1 + output.bytes[index]) % 65521;
 				s2 = (s2 + s1) % 65521;
 			}
-			adler = s2 << 16 | s1;
+			const adler = (s2 << 16 | s1) >>> 0;
 			const expected = u32(bytes, output.next);
 			if (adler !== expected) return null;
 			return output.bytes;
