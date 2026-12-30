@@ -47,14 +47,27 @@ fn decode<'js>(ctx: Ctx<'js>, input: Value<'js>) -> rquickjs::Result<Value<'js>>
     let Ok(pixels) = static_image::decode(bytes, MAX_SIDE, MAX_RGBA, MAX_RGBA) else {
         return Ok(invalid());
     };
-    let image = Object::new_proto(ctx, None)?;
+    let image = Object::new_proto(ctx.clone(), None)?;
     image.set("width", pixels.width())?;
     image.set("height", pixels.height())?;
-    image.set("rgba", BASE64_STANDARD.encode(pixels.as_raw()))?;
+    // Charge retained bytes to the QuickJS heap rather than keeping an
+    // unaccounted external Vec alive for every game image.
+    image.set("pixels", TypedArray::<u8>::new_copy(ctx, pixels.as_raw())?)?;
     Ok(image.into_value())
 }
 
+fn encode(pixels: TypedArray<'_, u8>) -> rquickjs::Result<String> {
+    // SAFETY: no JS runs while the view is borrowed; encode returns owned data.
+    let bytes = unsafe { pixels.as_bytes() }
+        .ok_or_else(|| rquickjs::Error::new_from_js("detached sprite", "RGBA"))?;
+    Ok(BASE64_STANDARD.encode(bytes))
+}
+
 pub(super) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+    ctx.globals().set(
+        "__container_host_encode_sprite",
+        Function::new(ctx.clone(), encode)?,
+    )?;
     ctx.globals().set(
         "__container_host_decode_sprite",
         Function::new(ctx.clone(), decode)?,

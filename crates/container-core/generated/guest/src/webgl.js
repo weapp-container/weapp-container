@@ -1518,7 +1518,7 @@
 			}
 			const bytes = source == null ? null : arguments.length <= 6 ? source : webgl2 ? webgl2.viewBytes(source) : copyBytes(source);
 			if (source != null && !bytes) return fail(gl.INVALID_OPERATION);
-			const uploaded = webgl2 ? webgl2.unpack(sourceFormat, sourceType, sourceWidth, sourceHeight, bytes, unpackAlignment, unpackFlipY, unpackPremultiply) : uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
+			const uploaded = webgl2 ? webgl2.unpack(sourceFormat, sourceType, sourceWidth, sourceHeight, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, arguments.length <= 6) : uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
 			if (!uploaded) return;
 			const same = texture.type === gl.UNSIGNED_BYTE && texture.width === sourceWidth && texture.height === sourceHeight && texture.data?.byteLength === uploaded.byteLength;
 			texture.width = sourceWidth;
@@ -1544,6 +1544,8 @@
 			}
 			const bitmap = source.__containerBitmap;
 			if (!bitmap || typeof decodeBase64 !== "function") return null;
+			const snapshot = __container_sprite_snapshot(bitmap);
+			if (snapshot) return snapshot;
 			const width = bitmap.width | 0, height = bitmap.height | 0, encoded = bitmap.rgba;
 			if (width < 1 || width > 2048 || height < 1 || height > 2048 || typeof encoded !== "string" || encoded.length > Math.ceil(width * height * 4 / 3) * 4) return null;
 			const bytes = copyBytes(decodeBase64(encoded));
@@ -1613,7 +1615,7 @@
 			if (!w || !h) return;
 			const bytes = webgl2 ? webgl2.viewBytes(pixels) : copyBytes(pixels);
 			if (!bytes) return fail(gl.INVALID_OPERATION);
-			const uploaded = webgl2 ? webgl2.unpack(format, type, w, h, bytes, unpackAlignment, unpackFlipY, unpackPremultiply) : uploadTexture(format, w, h, bytes);
+			const uploaded = webgl2 ? webgl2.unpack(format, type, w, h, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, arguments.length === 7) : uploadTexture(format, w, h, bytes);
 			if (!uploaded) return;
 			if (texture.resident) {
 				if (!targets.patch(texture, x, y, w, h, uploaded)) fail(gl.INVALID_OPERATION);
