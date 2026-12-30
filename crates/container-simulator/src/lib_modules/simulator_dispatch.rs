@@ -26,11 +26,14 @@ impl Simulator {
         };
         #[cfg(not(target_os = "macos"))]
         let mut batch = self.host.poll_timers(now_ns)?;
+        self.service_memory_warning(&mut batch)?;
         if self.config.dev_network {
             self.service_dev_network(now_ns, &mut batch)?;
         } else if !self.config.host_fixtures.is_empty() {
+            let mut requests = std::mem::take(&mut self.pending_host_requests);
             let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
-            for request in session.take_host_requests() {
+            requests.extend(session.take_host_requests());
+            for request in requests {
                 if let container_runtime::HostRequest::Call {
                     call_id,
                     method,
@@ -198,11 +201,13 @@ impl Simulator {
                 self.pending_choose_location = None;
             }
         }
-        let requests = self
-            .host
-            .session_mut()
-            .ok_or(HostSessionError::NotLoaded)?
-            .take_host_requests();
+        let mut requests = std::mem::take(&mut self.pending_host_requests);
+        requests.extend(
+            self.host
+                .session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .take_host_requests(),
+        );
         for request in requests {
             match request {
                 #[cfg(feature = "quickjs-native")]
@@ -545,7 +550,8 @@ impl Simulator {
         ) && request.session_id == self.session_id()
             && self.current_renderer_profile() == RendererProfile::WebView)
             .then(|| self.current_render_state());
-        let response = self.host.dispatch(request.clone())?;
+        let mut response = self.host.dispatch(request.clone())?;
+        self.service_memory_warning(&mut response)?;
         let success = response.messages.iter().find(|message| {
             message.request_id == request.request_id
                 && message.op == request.op

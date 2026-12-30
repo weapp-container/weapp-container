@@ -19,7 +19,6 @@ export const GAME_CAPABILITIES = Object.freeze([
   'wx.onHide', 'wx.offHide',
   'wx.onAudioInterruptionBegin', 'wx.offAudioInterruptionBegin',
   'wx.onAudioInterruptionEnd', 'wx.offAudioInterruptionEnd',
-  'wx.onMemoryWarning', 'wx.offMemoryWarning',
   'wx.onDeviceMotionChange', 'wx.offDeviceMotionChange',
   'wx.onAccelerometerChange', 'wx.offAccelerometerChange',
   'wx.onKeyboardHeightChange', 'wx.offKeyboardHeightChange',
@@ -77,6 +76,8 @@ export const SHARED_CAPABILITIES: Readonly<Record<string, CapabilityStatus>> = O
   'wx.offError': 'partial',
   'wx.onPageNotFound': 'partial',
   'wx.onNetworkStatusChange': 'partial',
+  'wx.onMemoryWarning': 'partial',
+  'wx.offMemoryWarning': 'partial',
   'getCurrentPages': 'partial',
   // Session-owned component references; selector/export/host parity stays partial.
   'Page.selectComponent': 'partial',
