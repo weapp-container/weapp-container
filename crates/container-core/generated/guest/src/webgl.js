@@ -1531,7 +1531,7 @@
 			if (source != null && !bytes) return fail(gl.INVALID_OPERATION);
 			const uploaded = webgl2 ? webgl2.unpack(sourceFormat, sourceType, sourceWidth, sourceHeight, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, arguments.length <= 6) : uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
 			if (!uploaded) return;
-			const same = texture.type === gl.UNSIGNED_BYTE && texture.width === sourceWidth && texture.height === sourceHeight && texture.data?.byteLength === uploaded.byteLength;
+			const same = texture.type === gl.UNSIGNED_BYTE && texture.width === sourceWidth && texture.height === sourceHeight && (texture.resident || texture.data?.byteLength === uploaded.byteLength);
 			texture.width = sourceWidth;
 			texture.height = sourceHeight;
 			texture.type = gl.UNSIGNED_BYTE;
@@ -1620,7 +1620,7 @@
 			const uploaded = webgl2 ? webgl2.unpack(format, type, w, h, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, arguments.length === 7) : uploadTexture(format, w, h, bytes);
 			if (!uploaded) return;
 			texture.sprite = 0;
-			if (texture.resident) {
+			if (targets && targets.uploaded(texture)) {
 				if (!targets.patch(texture, x, y, w, h, uploaded)) fail(gl.INVALID_OPERATION);
 				return;
 			}

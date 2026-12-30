@@ -28,11 +28,6 @@ pub(super) enum Command {
     DeleteDepth {
         id: u32,
     },
-    PatchTexture {
-        id: u32,
-        version: u64,
-        rect: [i32; 4],
-    },
     Compile {
         vertex: bool,
         source: String,

@@ -50,6 +50,10 @@ const __container_open_native_gl = (function() {
     const sources = new MapCtor();
     const uploadedBuffers = new NativeMap();
     const uploadedTextures = new NativeMap();
+    function uploaded(texture) {
+      const cached = mapGet(uploadedTextures, texture.id);
+      return cached && cached.allocVersion === texture.allocVersion && cached.dataVersion === texture.dataVersion;
+    }
     function compile(stage, source, es300 = false) {
       try {
         const prepared = __webgl_preprocess(source);
@@ -88,8 +92,7 @@ const __container_open_native_gl = (function() {
         if (depth && (color.width !== depth.width || color.height !== depth.height)) return gl.FRAMEBUFFER_INCOMPLETE_DIMENSIONS;
         const depthVersion = depth ? depth.version : 0;
         if (current.ready && current.allocation === color.allocVersion && current.depthVersion === depthVersion && color.resident) return gl.FRAMEBUFFER_COMPLETE;
-        const cached = mapGet(uploadedTextures, color.id);
-        const upload = !cached || cached.allocVersion !== color.allocVersion || cached.dataVersion !== color.dataVersion;
+        const upload = !uploaded(color);
         const spec = {op:'target', id:current.id, depth:depth ? depth.id : null, color:{
           id:color.id, unit:0, allocVersion:color.allocVersion, dataVersion:color.dataVersion,
           width:color.width, height:color.height, min:gl.NEAREST, mag:gl.NEAREST,
@@ -205,11 +208,24 @@ const __container_open_native_gl = (function() {
       return {
         status,
         depth() { return expose(renderbuffer); },
+        uploaded,
         patch(texture, x, y, w, h, data) {
           const version = texture.dataVersion + 1;
-          if (!invoke(__receiver_snapshot_json({op:'patchtexture', id:texture.id, version, rect:[x,y,w,h]}), [data.buffer])) return false;
+          cmdView.setUint32(0, 0x00030157, true); // W, version 1, patch, no FBO
+          cmdView.setUint32(4, texture.id, true);
+          writeU64(8, texture.allocVersion);
+          writeU64(16, version);
+          cmdView.setInt32(24, x, true);
+          cmdView.setInt32(28, y, true);
+          cmdView.setInt32(32, w, true);
+          cmdView.setInt32(36, h, true);
+          if (!invokeBin(cmdBuf, 40, [data.buffer])) return false;
+          // The confirmed GPU image now owns the untouched texels. A stale
+          // CPU image must never overwrite them on the next draw or attach.
+          texture.data = null;
+          texture.resident = true;
           texture.dataVersion = version;
-          mapSet(uploadedTextures, texture.id, {allocVersion:texture.allocVersion, dataVersion:version});
+          mapGet(uploadedTextures, texture.id).dataVersion = version;
           return true;
         }
       };
@@ -256,10 +272,8 @@ const __container_open_native_gl = (function() {
           : __webgl_texture_complete(bound) && (!isFloat || (bound.minFilter === 9728 && bound.magFilter === 9728));
         const texture = complete ? bound : black;
         const floatTex = texture.type === 5126;
-        const cached = mapGet(uploadedTextures, texture.id);
-        const ready = cached && cached.allocVersion === texture.allocVersion && cached.dataVersion === texture.dataVersion;
         let uploadSlot = -1;
-        if (!ready) {
+        if (!uploaded(texture)) {
           if (!texture.data) return false;
           uploadSlot = upload(texture.data);
           push(pendingTextures, [texture.id, texture.allocVersion, texture.dataVersion]);

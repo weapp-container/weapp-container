@@ -224,6 +224,8 @@ pub(super) struct PipelineStats {
     pub tex_uploads: u64,
     pub tex_sub_uploads: u64,
     pub tex_reuses: u64,
+    pub tex_bytes: u64,
+    pub patch_bytes: u64,
 }
 
 #[derive(Default)]
@@ -569,6 +571,7 @@ impl Pipeline {
                         tex.is_float = t.float;
                         self.stats.tex_uploads += 1;
                     }
+                    self.stats.tex_bytes += pixels.len() as u64;
                 } else {
                     self.stats.tex_reuses += 1;
                 }

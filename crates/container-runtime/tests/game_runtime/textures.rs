@@ -169,6 +169,54 @@ fn sprite_reuse_requires_unchanged_pixels_and_unpack_state() {
     );
 }
 
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+#[test]
+#[ignore = "requires accelerated macOS WebGL 2"]
+fn atlas_patches_survive_sampling_redefinition_and_framebuffer_handoff() {
+    let mut game = Game::new(
+        &("const screenTarget=true, side=128, inputs=[];\n".to_owned()
+            + SCENE
+            + r#"
+        exports.update = () => {
+            if (gl.getParameter(gl.RENDERER) === 'software-canvas') throw Error('hardware required');
+            const color = (x, y, red) => gl.texSubImage2D(t,0,x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([red,0,0,255]));
+            const defineBlank = () => gl.texImage2D(t,0,gl.RGBA8,side,side,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+            defineBlank();
+            color(7,11,17); // no driver allocation yet
+            const samples = [sample(7,11)];
+            color(7,11,33);
+            color(6,11,77);
+            color(7,11,99);
+            samples.push(sample(7,11), sample(6,11));
+            color(128,11,45);
+            samples.push(gl.getError() === gl.INVALID_VALUE);
+            const texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+            gl.bindFramebuffer(gl.FRAMEBUFFER,gl.createFramebuffer());
+            gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,t,texture,0);
+            gl.readPixels(6,11,1,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+            samples.push(Array.from(rgba));
+            gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+            defineBlank();
+            color(6,11,55); // old GPU allocation must not override the new blank
+            samples.push(sample(7,11), sample(6,11));
+            return {value: samples};
+        };
+    "#),
+    );
+    assert_eq!(
+        game.call("update"),
+        json!([
+            [17, 0, 0, 255],
+            [99, 0, 0, 255],
+            [77, 0, 0, 255],
+            true,
+            [77, 0, 0, 255],
+            [0, 0, 0, 0],
+            [55, 0, 0, 255]
+        ])
+    );
+}
+
 #[test]
 #[ignore = "benchmark: identical software and hardware sampling workload"]
 fn benchmark_texture_stream() {
