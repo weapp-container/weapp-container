@@ -411,6 +411,9 @@ struct DelegatingProvider {
     registered: BTreeSet<String>,
     sync_values: Arc<Mutex<BTreeMap<String, Value>>>,
     host_app_id: String,
+    /// The simulator's memory producer supplements an existing preview; it
+    /// is not an exclusive native implementation of the entire API catalog.
+    preview_memory_source: bool,
     /// Test hosts keep the development sandbox for APIs the test did not mock.
     /// Production embeddings leave this false so host-owned APIs stay native.
     sandbox_fallback: bool,
@@ -455,6 +458,11 @@ impl DelegatingProvider {
         // broad compiler inventory describes that API as partially supported.
         for descriptor in host_api_catalog() {
             if descriptor.owner == "runtime" || runtime_owned(&descriptor.name) {
+                continue;
+            }
+            if self.preview_memory_source && !self.registered.contains(&descriptor.name) {
+                // Preserve the underlying provider's explicit denials, but don't
+                // manufacture a denial for an API negotiated by the preview.
                 continue;
             }
             let support = if snapshots.contains_key(&descriptor.name) {

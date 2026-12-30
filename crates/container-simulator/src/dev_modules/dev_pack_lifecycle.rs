@@ -541,7 +541,7 @@ impl DevSupervisor {
                 }
             } else {
                 let result =
-                    Simulator::from_pack_dir(&pending.generation, self.config.simulator.clone())
+                    Simulator::from_preview_pack_dir(&pending.generation, self.config.simulator.clone())
                         .and_then(|mut simulator| {
                             simulator.set_trace_retention(self.config.trace_retention);
                             let report = simulator.run_dev()?;

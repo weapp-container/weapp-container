@@ -40,6 +40,9 @@ impl Session {
                 "trusted application packRoot does not match loaded manifest",
             ));
         }
+        let preview_memory_source = self.preview_wx.is_some()
+            && config.apis == ["wx.onMemoryWarning"]
+            && config.sync_values.is_empty();
         let NormalizedHostServices {
             config,
             registered,
@@ -89,6 +92,7 @@ impl Session {
                 registered: registered.clone(),
                 sync_values: self.host_services.snapshots.clone(),
                 host_app_id: config.application.host_app_id.clone(),
+                preview_memory_source,
                 sandbox_fallback: self.host_services.sandbox_fallback,
             })
         });
