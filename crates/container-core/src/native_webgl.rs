@@ -1,4 +1,4 @@
-//! macOS WebGL: an unshared, thread-affine CGL context per canvas.
+//! macOS WebGL for QuickJS and V8: an unshared, thread-affine CGL context per canvas.
 //! Each JS canvas retains its own native closure, not an application-controlled
 //! object ID or a shared context.
 mod binary;
@@ -12,13 +12,69 @@ pub use metal::MetalFrame;
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use glow::HasContext;
 use packet::{Clear, Command, Draw};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    rc::{Rc, Weak},
+};
 
 /// 最多允许同一运行域同时存活的原生 WebGL 上下文数量。
-const MAX_LIVE_CONTEXTS: usize = 4;
+pub const MAX_LIVE_CONTEXTS: usize = 4;
 
 /// Up to sixteen vertex buffers, an index buffer and eight textures.
 pub const MAX_UPLOADS: usize = 16 + 1 + 8;
+
+/// 同一运行域内的原生 WebGL 图层弱引用注册表，仅用于已验证页面的本地合成。
+#[derive(Clone, Default)]
+pub struct Layers(Rc<RefCell<BTreeMap<u64, Weak<RefCell<Canvas>>>>>);
+
+impl Layers {
+    /// 注册一个页面级 GPU 合成画布图层。
+    pub fn register(&self, id: u64, canvas: &Rc<RefCell<Canvas>>) {
+        let mut registry = self.0.borrow_mut();
+        registry.retain(|_, weak| weak.strong_count() > 0);
+        registry.insert(id, Rc::downgrade(canvas));
+    }
+
+    /// 合成指定上下文的 WebGL 图层到页面背景上，按需返回 RGBA 像素快照。
+    pub fn compose_webgl(
+        &self,
+        context: u64,
+        size: [u32; 2],
+        background: &[u8],
+        revision: u64,
+        rect: [f32; 6],
+        capture: bool,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let layer = self
+            .0
+            .borrow()
+            .get(&context)
+            .and_then(Weak::upgrade)
+            .ok_or("retired WebGL layer")?;
+        let mut c = layer.try_borrow_mut().map_err(|_| "WebGL layer busy")?;
+        // IOSurface uses TEXTURE_RECTANGLE, not the page shader's sampler2D.
+        if c.has_metal_surface() {
+            return Err("Metal preview cannot be a page layer".into());
+        }
+        let _guard = c.surface.current()?;
+        if !capture || c.background != Some(revision) {
+            let premultiplied = c.premultiplied;
+            c.background = None;
+            c.surface
+                .compose(size[0], size[1], background, revision, rect, premultiplied)?;
+            c.background = Some(revision);
+            c.composites += 1;
+        }
+        if capture {
+            let pixels = c.surface.read_composite()?;
+            c.captures += 1;
+            Ok(Some(pixels))
+        } else {
+            Ok(None)
+        }
+    }
+}
 
 /// 单个画布私有的原生 OpenGL 4.1 上下文与绘制管线状态。
 pub struct Canvas {
@@ -29,6 +85,10 @@ pub struct Canvas {
     draws: u64,
     bin_cmds: u64,
     reads: u64,
+    composites: u64,
+    captures: u64,
+    background: Option<u64>,
+    premultiplied: bool,
 }
 
 impl Drop for Canvas {
@@ -40,10 +100,12 @@ impl Drop for Canvas {
         if self.trace {
             let s = &self.pipeline.stats;
             eprintln!(
-                "native-webgl: draws={} bin_cmds={} readbacks={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={} tex_bytes={} patch_bytes={}",
+                "native-webgl: draws={} bin_cmds={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={} tex_bytes={} patch_bytes={}",
                 self.draws,
                 self.bin_cmds,
                 self.reads,
+                self.composites,
+                self.captures,
                 s.vbo_uploads,
                 s.vbo_reuses,
                 s.tex_uploads,
@@ -63,13 +125,58 @@ pub enum Reply {
     Shader(Result<serde_json::Value, String>),
 }
 
+/// 归属于单个运行域的一次性后台 CGL 上下文预热句柄。
+pub struct PrewarmedSurface {
+    handle: Option<std::thread::JoinHandle<Result<surface::PrewarmedContext, String>>>,
+}
+
+impl PrewarmedSurface {
+    /// 在后台预热 CGL 上下文、OpenGL 函数表与可选页面合成着色器。
+    pub fn spawn(prewarm_composite: bool) -> Self {
+        let handle = std::thread::Builder::new()
+            .name("weapp-webgl-prewarm".into())
+            .spawn(move || surface::PrewarmedContext::new(prewarm_composite))
+            .ok();
+        Self { handle }
+    }
+
+    fn take(&mut self) -> Option<Result<surface::Surface, String>> {
+        let handle = self.handle.take()?;
+        Some(match handle.join() {
+            Ok(result) => result.and_then(surface::PrewarmedContext::into_surface),
+            Err(_) => Err("WebGL prewarm thread panicked".into()),
+        })
+    }
+}
+
+impl Drop for PrewarmedSurface {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
 impl Canvas {
-    /// Context quota is shared only by canvases opened in the same QuickJS realm.
-    pub fn open(live: &Rc<Cell<usize>>, trace: bool) -> Result<Self, String> {
+    /// 创建一个新的原生 WebGL 画布实例，受运行域并发上下文配额约束。
+    pub fn open(live: &Rc<Cell<usize>>, trace: bool, premultiplied: bool) -> Result<Self, String> {
+        Self::open_with_prewarm(live, trace, premultiplied, None)
+    }
+
+    /// 创建一个新的原生 WebGL 画布实例，优先复用同运行域预热完成的未绑定 CGL 上下文。
+    pub fn open_with_prewarm(
+        live: &Rc<Cell<usize>>,
+        trace: bool,
+        premultiplied: bool,
+        prewarm: Option<&mut PrewarmedSurface>,
+    ) -> Result<Self, String> {
         if live.get() >= MAX_LIVE_CONTEXTS {
             return Err("live native WebGL context limit reached".into());
         }
-        let surface = surface::Surface::new()?;
+        let surface = match prewarm.and_then(PrewarmedSurface::take) {
+            Some(result) => result?,
+            None => surface::Surface::new()?,
+        };
         live.set(live.get() + 1);
         Ok(Self {
             surface,
@@ -79,6 +186,10 @@ impl Canvas {
             draws: 0,
             bin_cmds: 0,
             reads: 0,
+            composites: 0,
+            captures: 0,
+            background: None,
+            premultiplied,
         })
     }
 
@@ -293,12 +404,18 @@ pub fn encode_rgba_base64(
     Ok(BASE64_STANDARD.encode(bytes))
 }
 
-/// The macOS native-webgl build opts in unless the host explicitly opts out.
+/// 检查宿主是否显式启用原生 WebGL。
 pub fn env_gpu_enabled() -> bool {
-    std::env::var_os("WEAPP_CONTAINER_WEBGL_GPU").as_deref() != Some(std::ffi::OsStr::new("0"))
+    std::env::var_os("WEAPP_CONTAINER_WEBGL_GPU").as_deref() == Some(std::ffi::OsStr::new("1"))
 }
 
 /// 检查是否启用原生 WebGL 诊断日志输出。
 pub fn env_trace_enabled() -> bool {
     std::env::var_os("WEAPP_CONTAINER_WEBGL_TRACE").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+/// 检查是否启用原生 WebGL 页面 GPU 图层合成。
+pub fn env_composite_enabled() -> bool {
+    std::env::var_os("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
 }

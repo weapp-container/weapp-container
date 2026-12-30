@@ -201,10 +201,11 @@
 		throw new Error("software GLSL subset: " + message);
 	}
 	function __webgl_type_size(type) {
-		if (type === "float" || type === "int") return 1;
+		if (type === "float" || type === "int" || type === "bool") return 1;
 		if (type === "vec2") return 2;
 		if (type === "vec3") return 3;
 		if (type === "vec4") return 4;
+		if (type === "mat2") return 4;
 		if (type === "mat4") return 16;
 		return 0;
 	}
@@ -504,7 +505,7 @@
 			if (!accept(value)) __webgl_fail("expected '" + value + "' near '" + (tokens[pos] ? tokens[pos].v : "eof") + "'");
 		}
 		function isType(name) {
-			return name === "float" || name === "int" || name === "vec2" || name === "vec3" || name === "vec4" || name === "mat4" || name === "sampler2D";
+			return __webgl_is_scalar(name) || __webgl_is_vec(name) || name === "mat2" || name === "mat4" || name === "sampler2D";
 		}
 		function declare(name, type, kind) {
 			if (!name || tokens[pos - 1].t !== "id") __webgl_fail("expected a name");
@@ -612,7 +613,7 @@
 				if (args.length === 1 && __webgl_is_vec(types[0])) return name === "length" ? "float" : types[0];
 				__webgl_fail("invalid " + name);
 			}
-			if (name === "abs" || name === "floor" || name === "fract") {
+			if (name === "abs" || name === "floor" || name === "fract" || name === "sin" || name === "cos") {
 				if (args.length === 1 && (__webgl_is_scalar(types[0]) || __webgl_is_vec(types[0]))) return __webgl_is_scalar(types[0]) ? "float" : types[0];
 				__webgl_fail("invalid " + name);
 			}
@@ -640,7 +641,7 @@
 		}
 		function maybeSwizzle(node) {
 			if (!accept(".")) return node;
-			if (node.t === "sampler2D" || node.t === "mat4") __webgl_fail("cannot swizzle " + node.t);
+			if (!__webgl_is_vec(node.t) && !__webgl_is_scalar(node.t)) __webgl_fail("cannot swizzle " + node.t);
 			const text = peek() && peek().t === "id" ? next().v : "";
 			const mask = swizzleMask(text, __webgl_type_size(node.t));
 			return {
@@ -675,7 +676,7 @@
 					while (accept(",")) args.push(parseExpr());
 					expect(")");
 				}
-				if (name === "vec2" || name === "vec3" || name === "vec4" || name === "mat4" || name === "float" || name === "int") {
+				if (isType(name) && name !== "sampler2D") {
 					return maybeSwizzle({
 						k: "ctor",
 						typeName: name,
@@ -703,7 +704,7 @@
 			if (accept("+")) return parseUnary();
 			if (accept("-")) {
 				const expr = parseUnary();
-				if (expr.t === "sampler2D" || expr.t === "mat4") __webgl_fail("cannot negate " + expr.t);
+				if (!__webgl_is_vec(expr.t) && !__webgl_is_scalar(expr.t)) __webgl_fail("cannot negate " + expr.t);
 				return {
 					k: "un",
 					op: "-",
@@ -729,7 +730,7 @@
 			}
 			return left;
 		}
-		function parseExpr() {
+		function parseAdd() {
 			let left = parseMul();
 			while (peek() && (peek().v === "+" || peek().v === "-")) {
 				const op = next().v;
@@ -743,6 +744,35 @@
 				};
 			}
 			return left;
+		}
+		function parseExpr() {
+			let condition = parseAdd();
+			const op = peek().v;
+			if (op === "<" || op === ">" || op === "<=" || op === ">=" || op === "==" || op === "!=") {
+				next();
+				const right = parseAdd();
+				if (!__webgl_is_scalar(condition.t) || !__webgl_is_scalar(right.t)) __webgl_fail("comparison requires scalars");
+				condition = {
+					k: "compare",
+					op,
+					l: condition,
+					r: right,
+					t: "bool"
+				};
+			}
+			if (!accept("?")) return condition;
+			if (condition.t !== "bool") __webgl_fail("conditional requires a boolean");
+			const yes = parseExpr();
+			expect(":");
+			const no = parseExpr();
+			if (yes.t !== no.t || yes.t === "sampler2D") __webgl_fail("invalid conditional operands");
+			return {
+				k: "select",
+				condition,
+				yes,
+				no,
+				t: yes.t
+			};
 		}
 		function parseInitializer(type) {
 			const expr = parseExpr();
@@ -763,19 +793,20 @@
 				if (peek().t === "id" && isType(peek().v)) {
 					const type = next().v;
 					if (type === "sampler2D") __webgl_fail("local samplers are not supported");
-					if (!peek() || peek().t !== "id") __webgl_fail("expected a name");
-					const name = next().v;
-					declare(name, type, "local");
-					let init = null;
-					if (accept("=")) init = parseInitializer(type);
-					else if (isConst) __webgl_fail(name + " requires an initializer");
+					do {
+						const name = next().v;
+						declare(name, type, isConst ? "const" : "local");
+						let init = null;
+						if (accept("=")) init = parseInitializer(type);
+						else if (isConst) __webgl_fail(name + " requires an initializer");
+						list.push({
+							k: "decl",
+							name,
+							type,
+							init
+						});
+					} while (accept(","));
 					expect(";");
-					list.push({
-						k: "decl",
-						name,
-						type,
-						init
-					});
 					continue;
 				}
 				if (!peek() || peek().t !== "id") __webgl_fail("expected a statement");
@@ -786,6 +817,7 @@
 				if (!symbol) __webgl_fail("unknown identifier " + name);
 				if (accept(".")) {
 					const text = peek() && peek().t === "id" ? next().v : "";
+					if (!__webgl_is_vec(symbol.type)) __webgl_fail("cannot swizzle " + symbol.type);
 					mask = swizzleMask(text, __webgl_type_size(symbol.type));
 				}
 				if (peek() && (peek().v === "+=" || peek().v === "-=" || peek().v === "*=" || peek().v === "/=" || peek().v === "++" || peek().v === "--")) {
@@ -836,52 +868,30 @@
 			if (peek().v === "lowp" || peek().v === "mediump" || peek().v === "highp") next();
 			if (!peek() || !isType(peek().v)) __webgl_fail("unsupported declaration '" + (peek() ? peek().v : "eof") + "'");
 			const type = next().v;
-			if (!peek() || peek().t !== "id") __webgl_fail("expected a name");
-			const name = next().v;
-			let init = null;
-			if (storage === "attribute") {
-				if (stage !== "vertex") __webgl_fail("attributes belong in the vertex shader");
-				if (type === "sampler2D" || type === "mat4") __webgl_fail("unsupported attribute type " + type);
-				declare(name, type, "attribute");
-				expect(";");
-				attributes.push({
+			if (storage === "attribute" && stage !== "vertex") __webgl_fail("attributes belong in the vertex shader");
+			if (storage && (type === "mat2" || storage !== "uniform" && (type === "sampler2D" || type === "mat4"))) {
+				__webgl_fail("unsupported " + storage + " type " + type);
+			}
+			const target = storage === "attribute" ? attributes : storage === "uniform" ? uniforms : varyings;
+			do {
+				const name = next().v;
+				declare(name, type, storage || (isConst ? "const" : "local"));
+				if (storage) target.push({
 					name,
 					type,
-					kind: "attribute"
+					kind: storage
 				});
-				continue;
-			}
-			if (storage === "uniform") {
-				declare(name, type, "uniform");
-				expect(";");
-				uniforms.push({
-					name,
-					type,
-					kind: "uniform"
-				});
-				continue;
-			}
-			if (storage === "varying") {
-				if (type === "sampler2D" || type === "mat4") __webgl_fail("unsupported varying type " + type);
-				declare(name, type, "varying");
-				expect(";");
-				varyings.push({
-					name,
-					type,
-					kind: "varying"
-				});
-				continue;
-			}
-			declare(name, type, "local");
-			if (accept("=")) init = parseInitializer(type);
-			else __webgl_fail(name + " requires an initializer");
+				else {
+					if (!accept("=")) __webgl_fail(name + " requires an initializer");
+					prelude.push({
+						k: "decl",
+						name,
+						type,
+						init: parseInitializer(type)
+					});
+				}
+			} while (accept(","));
 			expect(";");
-			prelude.push({
-				k: "decl",
-				name,
-				type,
-				init
-			});
 		}
 		__webgl_fail("missing void main");
 		return {
@@ -895,6 +905,7 @@
 		};
 	}
 	function __webgl_bin_type(op, left, right) {
+		if (op === "*" && left === "mat2" && right === "vec2") return "vec2";
 		if (op === "*" && left === "mat4" && right === "vec4") return "vec4";
 		if (op === "*" && left === "mat4" && right === "mat4") return "mat4";
 		if (op === "*" && left === "vec4" && right === "mat4") return "vec4";
@@ -977,11 +988,23 @@
 	}
 	function __webgl_stage(statements, variables) {
 		const ops = [];
+		function branch(expr) {
+			const start = ops.length;
+			const value = expression(expr);
+			const body = ops.splice(start);
+			return (draw) => {
+				for (let i = 0; i < body.length; i++) body[i](draw);
+				return value;
+			};
+		}
 		function expression(expr) {
 			if (expr.k === "num") return [expr.v];
 			if (expr.k === "var") return variables[expr.name] || new Float64Array(__webgl_type_size(expr.t));
 			const out = new Float64Array(__webgl_type_size(expr.t));
-			if (expr.k === "swiz") {
+			if (expr.k === "select") {
+				const condition = expression(expr.condition), yes = branch(expr.yes), no = branch(expr.no);
+				ops.push((draw) => out.set(condition[0] ? yes(draw) : no(draw)));
+			} else if (expr.k === "swiz") {
 				const src = expression(expr.x), mask = expr.mask;
 				ops.push(() => {
 					for (let i = 0; i < mask.length; i++) out[i] = src[mask[i]];
@@ -994,7 +1017,7 @@
 			} else if (expr.k === "ctor") {
 				const args = expr.args.map(expression);
 				if (args.length === 1 && args[0].length === 1) {
-					const scalar = args[0], step = expr.t === "mat4" ? 5 : 1;
+					const scalar = args[0], step = expr.t === "mat4" ? 5 : expr.t === "mat2" ? 3 : 1;
 					ops.push(() => {
 						for (let i = 0; i < out.length; i += step) out[i] = scalar[0];
 					});
@@ -1027,13 +1050,14 @@
 				} else ops.push(__webgl_vector_op(fn, out, a, b, c));
 			} else {
 				const a = expression(expr.l), b = expression(expr.r);
-				if (expr.l.t === "mat4" || expr.r.t === "mat4") {
-					const rows = expr.l.t === "mat4" ? 4 : 1, columns = expr.r.t === "mat4" ? 4 : 1;
+				if (expr.l.t === "mat2" || expr.l.t === "mat4" || expr.r.t === "mat4") {
+					const size = expr.l.t === "mat2" ? 2 : 4;
+					const rows = expr.l.t === "vec4" ? 1 : size, columns = expr.r.t === "mat4" ? size : 1;
 					ops.push(() => {
 						for (let col = 0; col < columns; col++) {
 							for (let row = 0; row < rows; row++) {
 								let sum = 0;
-								for (let k = 0; k < 4; k++) sum += a[k * rows + row] * b[col * 4 + k];
+								for (let k = 0; k < size; k++) sum += a[k * rows + row] * b[col * size + k];
 								out[col * rows + row] = sum;
 							}
 						}
@@ -1076,6 +1100,30 @@
 						break;
 					case "/":
 						out[i] = y === 0 ? 0 : x / y;
+						break;
+					case "<":
+						out[i] = x < y;
+						break;
+					case ">":
+						out[i] = x > y;
+						break;
+					case "<=":
+						out[i] = x <= y;
+						break;
+					case ">=":
+						out[i] = x >= y;
+						break;
+					case "==":
+						out[i] = x === y;
+						break;
+					case "!=":
+						out[i] = x !== y;
+						break;
+					case "sin":
+						out[i] = Math.sin(x);
+						break;
+					case "cos":
+						out[i] = Math.cos(x);
 						break;
 					case "abs":
 						out[i] = Math.abs(x);

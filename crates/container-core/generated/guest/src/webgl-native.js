@@ -35,7 +35,7 @@
 		};
 		return function(presentation, premultiplied) {
 			if (typeof __container_native_webgl !== "function") return null;
-			const host = __container_native_webgl(presentation.context, false, premultiplied);
+			const host = __container_native_webgl(presentation.context, presentation.layer === true, premultiplied);
 			if (!host || typeof host.invoke !== "function" || typeof host.invokeBin !== "function") return null;
 			const invoke = host.invoke;
 			const invokeBin = host.invokeBin;
@@ -542,6 +542,7 @@
 			}
 			return {
 				renderer: host.renderer,
+				layer: host.layer === true,
 				present: host.present,
 				maxVertexTextureImageUnits: host.maxVertexTextureImageUnits | 0,
 				maxTextureSize: host.maxTextureSize | 0 || 2048,

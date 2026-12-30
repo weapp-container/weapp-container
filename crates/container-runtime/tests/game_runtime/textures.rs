@@ -148,6 +148,17 @@ fn sprite_reuse_requires_unchanged_pixels_and_unpack_state() {
             image.__containerBitmap.rgba = 'broken';
             upload();
             result.push(gl.getError() === gl.INVALID_OPERATION);
+            const canvas = wx.createOffscreenCanvas({type:'2d', width:2, height:2});
+            const paint = canvas.getContext('2d');
+            Object.defineProperty(Object.prototype, 'id', {value:99, writable:true, configurable:true});
+            try {
+                for (const color of ['#ff0000', '#00ff00']) {
+                    paint.fillStyle = color;
+                    paint.fillRect(0,0,2,2);
+                    gl.texImage2D(t,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+                    result.push(read());
+                }
+            } finally { delete Object.prototype.id; }
             return {value: result};
         };
     "#),
@@ -164,7 +175,9 @@ fn sprite_reuse_requires_unchanged_pixels_and_unpack_state() {
             true,
             [123, 123, 123, 123],
             [123, 123, 123, 123],
-            true
+            true,
+            red,
+            [0, 255, 0, 255]
         ])
     );
 }

@@ -326,6 +326,7 @@ test('canvas draws delivered with the ACK wait for confirmation but precede late
   })
   hooks.set('view.presented', ({ payload, respond }) => {
     const frame = event('1', 'stage', payload.key)
+    assert.equal(client.receiveQueryBatch(event('1', '', payload.key)), 0)
     assert.equal(client.receiveQueryBatch(frame), 1)
     frame.payload.occurrenceId = 'component'
     assert.deepEqual(drawn, [])
@@ -1377,4 +1378,19 @@ test('strict final disposal validates exact versioned shutdown outcome and still
   const closing = h.client.dispose(); assert.equal(h.client.dispose(), closing)
   await assert.rejects(closing, failure => failure.cleanupErrors.some(value => value.code === 'ERR_PROTOCOL_VERSION'))
   assert.equal(h.transport.disposed, true)
+})
+
+test('view.canvas.draw bridge events route to the active DOM presenter for the matching session', async t => {
+  const { client, candidates, event } = canvasHarness(t)
+  await client.present({ revision: 1 })
+  const drawn = []
+  candidates[0].drawCanvas = payload => { drawn.push(payload); return true }
+  const frame = event('1')
+  assert.equal(client.receiveQueryBatch({ messages: [{ ...frame, sessionId: 'other' }] }), 0)
+  assert.equal(client.receiveQueryBatch({ messages: [frame] }), 1)
+  assert.equal(drawn.length, 1)
+  assert.equal(drawn[0].occurrenceId, 'stage')
+  assert.equal(drawn[0].width, 672)
+  assert.equal(drawn[0].height, 464)
+  assert.deepEqual(drawn[0].commands, [{ op: 'fillRect', args: [0, 0, 336, 232] }])
 })
