@@ -33,8 +33,9 @@ function page() {
   })
 }
 
-function preview() {
+function preview(loaded = false) {
   const document = page(), child = page(), window = new EventTarget(), messages = [], queue = new Map()
+  document.readyState = loaded ? 'complete' : 'loading'
   window.top = window
   const port = element(document, null, 104, 80, 185, 122, '8px')
   Object.assign(port, { clientLeft: 1, clientTop: 1, clientWidth: 183, clientHeight: 120 })
@@ -84,7 +85,7 @@ function preview() {
   vm.runInContext(source, context)
   const state = vm.runInContext(`const state = { sessionId: 'session', currentPageId: '123', lifecycleState: 'Active', webRenderer: 'webview' };
     let eventStreamOnline = true, terminalShutdown = false; state`, context)
-  document.dispatchEvent(new Event('DOMContentLoaded'))
+  if (!loaded) document.dispatchEvent(new Event('DOMContentLoaded'))
   function flush() {
     assert.equal(queue.size, 1)
     const [callback] = queue.values()
@@ -157,6 +158,25 @@ test('rejects mirrors, stale keys, inactive frames and offline clients, and reti
   h.frame.isConnected = false
   assert.deepEqual(h.changed(), clear)
   assert.equal(h.child.notify, undefined)
+})
+
+test('embedded late binding follows shell coverage and drops old geometry observers on detach', () => {
+  const h = preview(true)
+  const initial = h.flush()
+  let covered = true
+  h.document.documentElement = { hasAttribute: name => name === 'data-wc-metal-obscured' && covered }
+  assert.equal(h.changed().items[0].eligible, false)
+  covered = false
+  assert.deepEqual(h.changed(), initial)
+  h.child.dispatchEvent(new Event('scroll'))
+  h.context.__weappMetalDetach()
+  h.document.dispatchEvent(new Event('weapp-native-surface'))
+  assert.equal(h.queue.size, 0)
+  assert.equal(h.child.notify, undefined)
+  assert.equal(h.document.notify, undefined)
+  vm.runInContext(source, h.context)
+  assert.deepEqual(h.flush(), initial)
+  assert.equal(h.messages.length, 4)
 })
 
 test('window occlusion freezes the last drawable, but navigation retires it even while hidden', () => {

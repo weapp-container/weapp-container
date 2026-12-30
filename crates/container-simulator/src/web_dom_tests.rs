@@ -521,6 +521,36 @@
     }
 
     #[test]
+    fn queued_geometry_cannot_cross_a_logical_resize_on_the_same_lease() {
+        let (_surface, handle) = setup();
+        connect(&handle, "owner");
+        let queued = prepare(&handle, "owner");
+        let (first, doc) = submission(&handle, 1, b"asset");
+        handle.publish_view_submission(doc, |_| Ok(b"asset")).unwrap();
+        handle.confirm_view_presented(&first, true).unwrap();
+        let mut geometry = container_bridge::BridgeEnvelope::request(
+            "session",
+            "resize",
+            container_bridge::op::VIEW_GEOMETRY,
+            json!({"key":first,"epoch":"2"}),
+        );
+        handle.validate_preview_envelope(&queued, &geometry).unwrap();
+        handle.set_browser_input_enabled(false);
+        assert!(handle
+            .validate_preview_envelope(&queued, &geometry)
+            .unwrap_err()
+            .starts_with("ERR_CANCELLED:"));
+        let (next, doc) = submission(&handle, 2, b"asset");
+        handle.publish_view_submission(doc, |_| Ok(b"asset")).unwrap();
+        handle.confirm_view_presented(&next, true).unwrap();
+        assert!(handle
+            .validate_preview_envelope(&queued, &geometry)
+            .unwrap_err()
+            .starts_with("ERR_CANCELLED:"));
+        geometry.payload["key"] = json!(next);
+        handle.validate_preview_envelope(&queued, &geometry).unwrap();
+    }
+    #[test]
     fn revision_update_retains_runtime_candidate_and_session_change_retires_resources() {
         let (_surface, handle) = setup();
         connect(&handle, "owner");

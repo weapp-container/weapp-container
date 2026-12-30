@@ -4,10 +4,10 @@ fn run_web_dev(
     first_event: DevEvent,
     shutdown: Arc<AtomicBool>,
     mut presentation: PresentationSettings,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    mut metal: Option<metal_window::Window>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let handle = surface.handle();
-    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-    let mut metal = metal_window::Window::open(&surface.url())?;
     handle.set_presentation(serde_json::to_value(&presentation)?);
     let mut cadence = FrameCadence::new(presentation.fps);
     let mut shutdown_reason = "error";
@@ -79,6 +79,8 @@ fn run_game_web(
     port: u16,
     open: bool,
     mut config: SimulatorConfig,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    metal_target: Option<metal_window::Target>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     config.page_render_mode = PageRenderMode::Raster;
     config.renderer_override = Some(RendererProfile::Skia);
@@ -89,6 +91,9 @@ fn run_game_web(
     {
         return Err("game Web viewport must have positive integer dimensions up to 4096".into());
     }
+    let mut surface = WebSurface::bind(host, port)?;
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    let mut metal = metal_window::Window::open(&surface.url(), metal_target)?;
     let mut simulator = Simulator::from_pack_dir(pack, config)?;
     if !simulator.manifest().is_game() {
         return Err(
@@ -98,7 +103,6 @@ fn run_game_web(
     #[cfg(target_os = "macos")]
     simulator.enable_web_display_clock();
     let report = simulator.run()?;
-    let mut surface = WebSurface::bind(host, port)?;
     let handle = surface.handle();
     let mut presentation = PresentationSettings {
         logical_width: viewport.width as u32,
@@ -112,8 +116,6 @@ fn run_game_web(
     handle.publish("ready", json!({"revision": 0, "report": report}));
     let url = surface.url();
     eprintln!("weapp-simulator: game Web surface {url}");
-    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-    let mut metal = metal_window::Window::open(&url)?;
     if open {
         open_browser(&url);
     }

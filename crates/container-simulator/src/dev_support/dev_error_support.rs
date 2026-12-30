@@ -553,6 +553,7 @@ fn spawn_pack_output(
     }
     let mut command = Command::new(node_bin);
     command
+        .env_remove("WEAPP_CONTAINER_METAL_HOST")
         .arg(packer)
         .arg(input)
         .arg("--out")
@@ -789,6 +790,7 @@ fn watch_adapter_command(
 ) -> Command {
     let mut command = Command::new(command_path(node_bin));
     command
+        .env_remove("WEAPP_CONTAINER_METAL_HOST")
         .arg(
             toolchain
                 .map(|value| command_path(&value.watch_adapter))

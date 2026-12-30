@@ -53,6 +53,29 @@ for(const engine of ['quickjs','v8']) {
     advance(2000);
     assert.deepEqual(r.json('trace'),[[true,true]]);
   });
+  test(`${engine}: delayed WebGL bitmap delivery retains only the latest draw across resize`,async()=>{
+    const r=fixture(engine);
+    r.transports.installHostEnvironment({kind:'dom-query',enabled:true});
+    r.run(`globalThis.request=wx.createSelectorQuery().in(second).select('#stage').fields({node:true}).exec()`);
+    const {requests:[query]}=JSON.parse(r.transports.captureReceiverIncarnations({kind:'selector-query-requests',after:'0'}));
+    const descriptor={type:'canvas',id:'stage',canvas2d:{kind:'webgl',generation:'3',scopeId:null,width:2,height:2}};
+    r.transports.dispatchLifecycleNotification('selectorQuery',{ticket:query.ticket,result:[{node:descriptor}]});
+    const [{node}]=await r.run('request');
+    r.context.stage=node;
+    r.run(`const gl=stage.getContext('webgl');gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT)`);
+    const [,first]=r.capture();
+    r.run(`gl.clearColor(0,1,0,1);gl.clear(gl.COLOR_BUFFER_BIT)`);
+    assert.deepEqual(r.capture(first.sequence),[]);
+    r.run(`stage.width=1;gl.clearColor(0,0,1,1);gl.clear(gl.COLOR_BUFFER_BIT)`);
+    assert.deepEqual(r.capture(first.sequence),[]);
+    r.deliver(first.ticket);
+    const [latest]=r.capture(first.sequence);
+    assert.equal(latest.context,first.context);
+    assert.equal(latest.options.width,1);
+    assert.deepEqual([...Buffer.from(latest.options.bitmaps[0].rgba,'base64')],[0,0,255,255,0,0,255,255]);
+    r.deliver(latest.ticket);
+    assert.deepEqual(r.capture(latest.sequence),[]);
+  });
   test(`${engine}: Canvas captures real receivers and exact private incarnation proof`,()=>{
     const r=fixture(engine);
     r.run(`globalThis.a=wx.createCanvasContext('shared',component);globalThis.b=wx.createCanvasContext('shared');

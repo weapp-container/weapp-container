@@ -1281,7 +1281,7 @@ fn dom_selector_rejects_handles_computed_style_and_live_dom_properties() {
 #[test]
 #[ignore = "requires a macOS accelerated CGL device with IOSurface sharing"]
 fn native_metal_presentation_requires_a_current_webgl_declaration() {
-    use container_runtime::{MetalPresentation, MetalPreview};
+    use container_runtime::{MetalDisposition, MetalPresentation, MetalPreview};
     let window = MetalPreview::enter().unwrap();
     let page = r#"
         Page({data:{kind:'webgl'}});
@@ -1326,11 +1326,27 @@ fn native_metal_presentation_requires_a_current_webgl_declaration() {
             session
                 .present_metal_canvas(Some(key), id, last, |surface, _| {
                     assert_eq!((surface.width(), surface.height()), (1, 1));
-                    accept
+                    Ok(if accept {
+                        MetalDisposition::Presented
+                    } else {
+                        MetalDisposition::Bitmap
+                    })
                 })
                 .unwrap()
         };
     assert!(frame(&mut session, &submission.key, "not-the-node", 0, true).is_none());
+    assert!(matches!(
+        session
+            .present_metal_canvas(Some(&submission.key), occurrence, 0, |_, _| {
+                Ok(MetalDisposition::Cancelled)
+            })
+            .unwrap(),
+        Some(MetalPresentation::Current)
+    ));
+    let lost = session.present_metal_canvas(Some(&submission.key), occurrence, 0, |_, _| {
+        Err("lost GPU completion".into())
+    });
+    assert!(matches!(lost, Err(message) if message == "lost GPU completion"));
     let Some(MetalPresentation::Composited(revision, None)) =
         frame(&mut session, &submission.key, occurrence, 0, true)
     else {

@@ -226,14 +226,26 @@
 							enumerable: true
 						});
 					} else {
+						let inFlight = false, deferred;
+						function settled() {
+							inFlight = false;
+							if (deferred) {
+								schedule(deferred);
+								deferred = undefined;
+							}
+						}
 						const presentation = {
 							id: canvasId,
 							context: registration.id,
 							layer: false,
 							size,
-							schedule,
+							schedule(flush) {
+								if (inFlight) deferred = flush;
+								else schedule(flush);
+							},
 							submit(frame) {
-								draw(registration, frame);
+								draw(registration, frame, undefined, settled);
+								inFlight = true;
 							}
 						};
 						ctx = kind === "webgl2" ? __container_create_webgl2_context(canvas, attributes, presentation) : __container_create_webgl_context(canvas, presentation, false, attributes);

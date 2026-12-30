@@ -161,7 +161,7 @@ mod owned_canvas;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 pub use container_engine_quickjs::MetalPreview;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-pub use owned_canvas::metal::MetalPresentation;
+pub use owned_canvas::metal::{MetalDisposition, MetalPresentation};
 pub mod provider;
 mod render_backend;
 mod scrolling;

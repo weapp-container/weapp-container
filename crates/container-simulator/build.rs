@@ -29,13 +29,17 @@ fn main() {
     // tsdown cleans OUT_DIR, so native archives must be produced afterwards.
     #[cfg(feature = "native-webgl")]
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        println!("cargo:rerun-if-changed=src/metal_window.m");
+        for source in ["metal_window.m", "metal_overlay.h", "metal_overlay.m", "metal_transport.h", "metal_sender.m"] {
+            println!("cargo:rerun-if-changed=src/{source}");
+        }
         cc::Build::new()
-            .file("src/metal_window.m")
+            .files(["src/metal_window.m", "src/metal_overlay.m", "src/metal_sender.m"])
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .compile("weapp_metal_window");
         println!("cargo:rustc-link-lib=objc");
+        println!("cargo:rustc-link-lib=bsm");
+        println!("cargo:rustc-link-lib=framework=IOSurface");
         for framework in [
             "AppKit", "WebKit", "Metal", "QuartzCore", "Foundation", "CoreFoundation", "CoreGraphics",
         ] {

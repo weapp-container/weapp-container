@@ -166,9 +166,23 @@ const __container_owned_canvases = (function() {
           ctx = __container_canvas_context_impl(canvasId,size,registration,schedule);
           __host_define(ctx,'canvas',{__proto__:null,value:canvas,enumerable:true});
         } else {
-          // The bitmap belongs to this exact page node, not a global game surface.
-          const presentation = {id:canvasId,context:registration.id,layer:false,size,schedule,
-            submit(frame) {draw(registration,frame);}};
+          // A bitmap is a full replacement. While its node is awaiting a new
+          // DOM permit, keep subsequent draws in GL instead of reading back
+          // and queuing another full bitmap on every animation frame.
+          let inFlight = false, deferred;
+          function settled() {
+            inFlight = false;
+            if (deferred) { schedule(deferred); deferred = undefined; }
+          }
+          const presentation = {id:canvasId,context:registration.id,layer:false,size,
+            schedule(flush) {
+              if (inFlight) deferred = flush;
+              else schedule(flush);
+            },
+            submit(frame) {
+              draw(registration,frame,undefined,settled);
+              inFlight = true;
+            }};
           ctx = kind === 'webgl2' ? __container_create_webgl2_context(canvas,attributes,presentation)
             : __container_create_webgl_context(canvas,presentation,false,attributes);
         }

@@ -339,7 +339,16 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         }
     }
     #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-    let _metal_owner = metal_window.then(container_runtime::MetalPreview::enter).transpose()?;
+    let metal_target = if metal_window {
+        Some(metal_window::Target::Standalone)
+    } else if !open && host == std::net::Ipv4Addr::LOCALHOST
+        && web_runtime == "remote" && surface == "web" && config.engine == EngineKind::Quickjs
+        && !software && (pack.is_some() || renderer == "webview")
+    {
+        env::var("WEAPP_CONTAINER_METAL_HOST").ok().map(metal_window::Target::Embedded)
+    } else {
+        None
+    };
     if let Some(pack) = pack {
         if surface != "web"
             || config.engine != EngineKind::Quickjs
@@ -355,7 +364,11 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         {
             return Err("ERR_UNSUPPORTED_CAPABILITY: dev --pack currently requires the QuickJS Web surface with automatic software presentation".into());
         }
-        return run_game_web(pack, host, port, open, config);
+        return run_game_web(
+            pack, host, port, open, config,
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            metal_target,
+        );
     }
     let project = project.ok_or("dev requires --project <path>")?;
     if let Some(path) = host_fixtures {
@@ -584,6 +597,11 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             web.configure_canvaskit_assets(&asset_path)?;
         }
     }
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    let metal = match web_surface.as_ref() {
+        Some(web) => metal_window::Window::open(&web.url(), metal_target)?,
+        None => None,
+    };
     let mut dev = DevConfig::new(project, config);
     dev.toolchain = toolchain.clone();
     if let Some(path) = wv_bin {
@@ -610,7 +628,11 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             if open {
                 open_browser(&url);
             }
-            run_web_dev(supervisor, web, first_event, shutdown, presentation)
+            run_web_dev(
+                supervisor, web, first_event, shutdown, presentation,
+                #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                metal,
+            )
         }
         "desktop" => {
             #[cfg(feature = "desktop-window")]

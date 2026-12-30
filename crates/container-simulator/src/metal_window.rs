@@ -1,7 +1,7 @@
-//! AppKit and the QuickJS owner share the main thread. Only geometry crosses
-//! WebKit IPC. The texture is synchronously sampled before guest draws resume.
+//! Both the standalone window and a paired native host borrow the same
+//! IOSurface until Metal completes. No texture handle passes through WebKit.
 use super::{PresentationKey, PresentationSettings, Simulator};
-use container_runtime::{MetalPresentation, MetalPreview};
+use container_runtime::{MetalDisposition, MetalPresentation, MetalPreview};
 use container_simulator::web::WebSurfaceHandle;
 use serde::Deserialize;
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -27,9 +27,30 @@ unsafe extern "C" {
         clip_width: f64,
         clip_height: f64,
         radius: f64,
-    ) -> bool;
+    ) -> i32;
     fn wc_metal_hide(window: *mut c_void, slot: u32);
     fn wc_metal_close(window: *mut c_void);
+    fn wc_embed_open(endpoint: *const c_char, url: *const c_char) -> *mut c_void;
+    fn wc_embed_pump(peer: *mut c_void) -> bool;
+    fn wc_embed_geometry(peer: *mut c_void) -> *const c_char;
+    fn wc_embed_geometry_generation(peer: *mut c_void) -> u64;
+    fn wc_embed_present(
+        peer: *mut c_void,
+        slot: u32,
+        texture: *const c_void,
+        premultiplied: bool,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        clip_x: f64,
+        clip_y: f64,
+        clip_width: f64,
+        clip_height: f64,
+        radius: f64,
+    ) -> i32;
+    fn wc_embed_hide(peer: *mut c_void, slot: u32);
+    fn wc_embed_close(peer: *mut c_void);
 }
 
 #[derive(Default, Deserialize)]
@@ -91,8 +112,16 @@ impl Geometry {
     }
 }
 
+pub(super) enum Target {
+    Standalone,
+    Embedded(String),
+}
+
 pub(super) struct Window {
     raw: NonNull<c_void>,
+    _owner: MetalPreview,
+    embedded: bool,
+    generation: u64,
     last_message: Vec<u8>,
     geometry: Geometry,
     revisions: [u64; MAX_LAYERS],
@@ -103,18 +132,40 @@ pub(super) struct Window {
 }
 
 impl Window {
-    pub(super) fn open(url: &str) -> Result<Option<Self>, String> {
-        if !MetalPreview::active() {
+    pub(super) fn open(url: &str, target: Option<Target>) -> Result<Option<Self>, String> {
+        let Some(target) = target else {
             return Ok(None);
-        }
+        };
         let url = CString::new(url).map_err(|_| "invalid native preview URL")?;
-        let script =
-            CString::new(include_str!("metal_geometry.js")).expect("static geometry adapter");
-        // SAFETY: both strings are live for the call; AppKit copies them at creation.
-        let raw = NonNull::new(unsafe { wc_metal_open(url.as_ptr(), script.as_ptr()) })
-            .ok_or("cannot create the native Metal preview window")?;
+        let owner = MetalPreview::enter()?;
+        // Finish the host handshake before the first realm is created. If
+        // pairing fails, dropping the lease selects the normal bitmap route.
+        let (raw, embedded) = match target {
+            Target::Standalone => {
+                let script = CString::new(include_str!("metal_geometry.js"))
+                    .expect("static geometry adapter");
+                // SAFETY: the host copies both strings before returning.
+                let window = NonNull::new(unsafe { wc_metal_open(url.as_ptr(), script.as_ptr()) })
+                    .ok_or("cannot create the native Metal preview window")?;
+                (window, false)
+            }
+            Target::Embedded(endpoint) => {
+                let name = CString::new(endpoint).map_err(|_| "invalid Metal endpoint")?;
+                // SAFETY: pairing takes no ownership of the input strings.
+                let Some(peer) =
+                    NonNull::new(unsafe { wc_embed_open(name.as_ptr(), url.as_ptr()) })
+                else {
+                    eprintln!("metal-preview: no verified native peer; using bitmap presentation");
+                    return Ok(None);
+                };
+                (peer, true)
+            }
+        };
         Ok(Some(Self {
             raw,
+            _owner: owner,
+            embedded,
+            generation: 0,
             last_message: Vec::new(),
             geometry: Geometry::default(),
             revisions: [0; MAX_LAYERS],
@@ -128,7 +179,12 @@ impl Window {
     fn hide(&mut self, index: usize) {
         if self.visible[index] {
             // SAFETY: slots belong to this window and never exceed MAX_LAYERS.
-            unsafe { wc_metal_hide(self.raw.as_ptr(), index as u32) };
+            let hide = if self.embedded {
+                wc_embed_hide
+            } else {
+                wc_metal_hide
+            };
+            unsafe { hide(self.raw.as_ptr(), index as u32) };
             self.visible[index] = false;
         }
     }
@@ -141,19 +197,30 @@ impl Window {
         redraw: bool,
     ) -> Result<bool, String> {
         let raw = self.raw.as_ptr();
-        // SAFETY: the window lives until Drop. Geometry remains immutable until
-        // the next pump and is never retained by reference past this turn.
-        if !unsafe { wc_metal_pump(raw) } {
-            return Ok(false);
-        }
-        let geometry = unsafe { wc_metal_geometry(raw) };
+        // SAFETY: only dispatch to the implementation that created this
+        // handle. The returned string stays live through the next comparison.
+        let (geometry, generation) = unsafe {
+            if self.embedded {
+                if !wc_embed_pump(raw) {
+                    return Ok(false);
+                }
+                (wc_embed_geometry(raw), wc_embed_geometry_generation(raw))
+            } else {
+                if !wc_metal_pump(raw) {
+                    return Ok(false);
+                }
+                (wc_metal_geometry(raw), 0)
+            }
+        };
         let bytes = if geometry.is_null() {
             &[][..]
         } else {
             unsafe { CStr::from_ptr(geometry) }.to_bytes()
         };
-        let changed = bytes != self.last_message;
+        // Detach/rebind can yield byte-identical geometry for a new host view.
+        let changed = generation != self.generation || bytes != self.last_message;
         if changed {
+            self.generation = generation;
             self.last_message.clear();
             self.last_message.extend_from_slice(bytes);
             self.geometry = Geometry::decode(bytes).unwrap_or_default();
@@ -189,24 +256,39 @@ impl Window {
                 |frame, premultiplied| {
                     // SAFETY: the texture remains owned by the exact Canvas for
                     // this synchronous draw, including Metal command completion.
-                    item.eligible
-                        && unsafe {
-                            wc_metal_present(
-                                raw,
-                                index as u32,
-                                std::ptr::from_ref(frame.texture()).cast(),
-                                premultiplied,
-                                item.x,
-                                item.y,
-                                item.width,
-                                item.height,
-                                item.clip_x,
-                                item.clip_y,
-                                item.clip_width,
-                                item.clip_height,
-                                item.radius,
-                            )
-                        }
+                    if !item.eligible {
+                        return Ok(MetalDisposition::Bitmap);
+                    }
+                    let present = if self.embedded {
+                        wc_embed_present
+                    } else {
+                        wc_metal_present
+                    };
+                    let status = unsafe {
+                        present(
+                            raw,
+                            index as u32,
+                            std::ptr::from_ref(frame.texture()).cast(),
+                            premultiplied,
+                            item.x,
+                            item.y,
+                            item.width,
+                            item.height,
+                            item.clip_x,
+                            item.clip_y,
+                            item.clip_width,
+                            item.clip_height,
+                            item.radius,
+                        )
+                    };
+                    match status {
+                        1 => Ok(MetalDisposition::Presented),
+                        0 => Ok(MetalDisposition::Bitmap),
+                        2 => Ok(MetalDisposition::Cancelled),
+                        // The peer may still own a GPU read. Terminate the
+                        // producer turn rather than overwrite shared storage.
+                        _ => Err("embedded Metal frame lost its completion fence".into()),
+                    }
                 },
             )?;
             match result {
@@ -220,8 +302,8 @@ impl Window {
                     self.composites += 1;
                     if self.trace && self.composites == 1 {
                         eprintln!(
-                            "metal-preview: direct IOSurface drawable {:.0}x{:.0}",
-                            item.width, item.height
+                            "metal-preview: direct IOSurface drawable {:.0}x{:.0} embedded={}",
+                            item.width, item.height, self.embedded
                         );
                     }
                     continue;
@@ -253,7 +335,12 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         // SAFETY: balances the retained native reference returned by open.
-        unsafe { wc_metal_close(self.raw.as_ptr()) };
+        let close = if self.embedded {
+            wc_embed_close
+        } else {
+            wc_metal_close
+        };
+        unsafe { close(self.raw.as_ptr()) };
         if self.trace {
             eprintln!(
                 "metal-preview: composites={} bitmap_fallbacks={}",

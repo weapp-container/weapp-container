@@ -1,9 +1,13 @@
-// WKUserScript, main frame, page world. Only the simulator's accepted DOM
+// Main-frame page world, installed at document start or by an embedded
+// native view after the page's ready event. Only the simulator's accepted DOM
 // candidate (or the game screen) can supply geometry. No frame data crosses JS.
 (() => {
   'use strict'
   const bridge = globalThis.webkit?.messageHandlers?.weappMetal
   if (!bridge || window !== window.top) return
+  globalThis.__weappMetalDetach?.()
+  const lifetime = new AbortController()
+  const { signal } = lifetime
 
   const fields = ['sessionId', 'pageId', 'documentRevision', 'presentationRevision', 'surfaceGeneration', 'profile']
   const selector = 'canvas[data-wc-canvas-type="webgl"]'
@@ -107,6 +111,7 @@
       const node = chain[i], style = styleOf(node)
       if (node.hidden || style.display === 'none' || style.contentVisibility === 'hidden' || Number(style.opacity) === 0
         || node === target && style.visibility !== 'visible') return
+      if (style.display === 'contents') continue
       if (!supported(style, scale)) path.eligible = false
       const x = style.overflowX !== 'visible', y = style.overflowY !== 'visible'
       if (node !== target && !x && !y) continue
@@ -179,7 +184,10 @@
   }
 
   function collect(frame, targets) {
-    const base = { clip: { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, rounded: [], eligible: true }
+    // The embedding shell owns shadow-DOM controls (device picker, annotations)
+    // that cannot be resolved by traversing ordinary siblings of the canvas.
+    const obscured = document.documentElement?.hasAttribute('data-wc-metal-obscured')
+    const base = { clip: { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, rounded: [], eligible: !obscured }
     let space = outer
     if (frame) {
       const box = measure(frame, outer, base, true)
@@ -217,7 +225,7 @@
       schedule()
     })
     observer.observe(doc, { subtree: true, childList: true, characterData: true, attributes: true,
-      attributeFilter: ['hidden', 'inert', 'class', 'style', 'width', 'height', 'data-wc-id', 'data-wc-canvas-type', 'data-weapp-native-accepted'] })
+      attributeFilter: ['hidden', 'inert', 'class', 'style', 'width', 'height', 'data-wc-id', 'data-wc-canvas-type', 'data-weapp-native-accepted', 'data-wc-metal-obscured'] })
     signal?.addEventListener('abort', () => observer.disconnect(), { once: true })
     for (const type of ['scroll', 'load', 'animationstart', 'transitionrun', 'focusin', 'focusout', 'pointerover', 'pointerout']) {
       doc.addEventListener(type, layoutChanged, { capture: true, passive: true, signal })
@@ -270,11 +278,21 @@
   // Another app covering this window suspends sampling, not ownership.
   // Retain the last composited picture in window thumbnails. A real pagehide
   // below still retires the layer, including during an existing suspension.
-  document.addEventListener('visibilitychange', () => document.hidden ? hide(true) : schedule())
-  window.addEventListener('pagehide', () => { suspended = true; hide() })
-  window.addEventListener('pageshow', () => { suspended = false; schedule() })
-  window.addEventListener('resize', layoutChanged)
-  document.addEventListener('weapp-native-surface', schedule)
-  document.addEventListener('weapp-surface-replaced', schedule)
-  document.addEventListener('DOMContentLoaded', () => { watch(document); schedule() }, { once: true })
+  document.addEventListener('visibilitychange', () => document.hidden ? hide(true) : schedule(), { signal })
+  window.addEventListener('pagehide', () => { suspended = true; hide() }, { signal })
+  window.addEventListener('pageshow', () => { suspended = false; schedule() }, { signal })
+  window.addEventListener('resize', layoutChanged, { signal })
+  document.addEventListener('weapp-native-surface', schedule, { signal })
+  document.addEventListener('weapp-surface-replaced', schedule, { signal })
+  globalThis.__weappMetalDetach = () => {
+    suspended = true
+    lifetime.abort()
+    if (queued != null) cancelAnimationFrame(queued)
+    bindChild(null)
+    globalThis.reportNativeMetal?.(false)
+    delete globalThis.__weappMetalDetach
+  }
+  function start() { watch(document, signal); schedule() }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true, signal })
+  else start()
 })()

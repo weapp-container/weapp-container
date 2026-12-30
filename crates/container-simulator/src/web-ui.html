@@ -55,7 +55,7 @@ let snapshotLoading=false,snapshotWanted=false,snapshotNotice=null,receivedFrame
 // the retirement of the last native layer. It does not change bridge routing.
 let nativeMetalActive=false;
 function reportNativeMetal(active){
-  if(!globalThis.webkit?.messageHandlers?.weappMetal||terminalShutdown||nativeMetalActive===active)return;
+  if((active&&!globalThis.webkit?.messageHandlers?.weappMetal)||terminalShutdown||nativeMetalActive===active)return;
   nativeMetalActive=active;
   if(state.webRenderer==='webview'){updateDomControls();return;}
   $('meta').textContent=`${state.engine||'—'} · ${active?'Metal · IOSurface':state.renderer||'—'} · rev ${state.revision??0}`;

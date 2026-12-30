@@ -85,6 +85,15 @@ export class RemoteDomSurface {
         () => this.inputLedger.complete([sample], { outcome: 'protocol-error' })).catch(() => { this.inputTimingObserverFailures++ })
       return actual
     }
+    // WebKit suspends RAF offscreen, and onReady can immediately require
+    // visible selector geometry. Retain the latest state, not a hidden permit.
+    this.visibility = () => {
+      if (container.ownerDocument.hidden) {
+        this.pendingJob = null
+        this.workController?.abort()
+      } else this.schedule()
+    }
+    container.ownerDocument?.addEventListener('visibilitychange', this.visibility)
     this.heartbeat = startInterval(() => { if (this.online && !this.closed) this.previewRequest('heartbeat').catch(value => this.report(value)) }, 5000)
   }
   get isOwner() { return this.online && !this.awaitingConnect && this.preview?.ownerClientId === this.clientId }
@@ -193,7 +202,7 @@ export class RemoteDomSurface {
   }
   receiveQueryBatch(batch) { return this.client?.receiveQueryBatch(batch) ?? 0 }
   schedule() {
-    if (this.closed || !this.online || this.awaitingConnect || !this.source || !this.authority) return
+    if (this.closed || !this.online || this.awaitingConnect || !this.source || !this.authority || this.container.ownerDocument?.hidden) return
     let job
     if (this.isOwner) {
       if (this.authority.previewEpoch !== this.preview.epoch) return
@@ -207,7 +216,8 @@ export class RemoteDomSurface {
       if (submission.key.sessionId !== this.authority.sessionId || submission.key.surfaceGeneration !== this.authority.surfaceGeneration) return
       job = { mode: 'readonly', token: `mirror:${identity(submission.key)}`, submission, authority: this.authority, epoch: this.preview?.epoch }
     }
-    if (job.token === this.completedToken || job.token === this.runningJob?.token || job.token === this.pendingJob?.token) return
+    if (job.token === this.completedToken || job.token === this.pendingJob?.token
+      || (job.token === this.runningJob?.token && !this.workController.signal.aborted)) return
     this.pendingJob = job
     if (this.runningJob) this.workController?.abort()
     if (!this.drainPromise) this.drainPromise = this.drain().finally(() => { this.drainPromise = null; if (this.pendingJob && !this.closed) this.scheduleDrain() })
@@ -263,6 +273,7 @@ export class RemoteDomSurface {
     const release = this.preview ? this.previewRequest('release', { keepalive: true }).catch(value => this.report(value)) : Promise.resolve()
     this.closed = true
     try { this.inputLedger.retire() } catch { this.inputTimingObserverFailures++ }
+    this.container.ownerDocument?.removeEventListener('visibilitychange', this.visibility)
     this.disconnect('DOM surface disposed'); this.stopInterval(this.heartbeat)
     for (const pending of this.pendingPreview.values()) if (pending.op !== 'release') pending.controller?.abort(retired('DOM surface disposed'))
     this.pendingPreview.clear()

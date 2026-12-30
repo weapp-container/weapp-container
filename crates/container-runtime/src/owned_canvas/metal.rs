@@ -2,6 +2,14 @@ use super::*;
 use container_core::native_webgl::{encode_rgba_base64, MetalFrame, Reply};
 use container_ir::PresentationKey;
 
+/// Only an acknowledged read is safe to reuse. A stale placement should not
+/// be exported as a bitmap or advance the last presented revision either.
+pub enum MetalDisposition {
+    Presented,
+    Bitmap,
+    Cancelled,
+}
+
 /// A frame can be consumed exactly once per geometry revision without an
 /// additional pixel export. Obscured canvases use the ordinary ordered host.
 pub enum MetalPresentation {
@@ -19,7 +27,7 @@ impl Session {
         key: Option<&PresentationKey>,
         occurrence: &str,
         previous: u64,
-        compose: impl FnOnce(&MetalFrame<'_>, bool) -> bool,
+        compose: impl FnOnce(&MetalFrame<'_>, bool) -> Result<MetalDisposition, String>,
     ) -> Result<Option<MetalPresentation>, String> {
         let (context, previous_bitmap) = match key {
             None if self.manifest.is_game()
@@ -54,7 +62,11 @@ impl Session {
             if revision == previous { return Ok(MetalPresentation::Current); }
             let frame = canvas.metal_frame()?;
             let (width, height) = (frame.width(), frame.height());
-            let direct = compose(&frame, premultiplied);
+            let direct = match compose(&frame, premultiplied)? {
+                MetalDisposition::Presented => true,
+                MetalDisposition::Bitmap => false,
+                MetalDisposition::Cancelled => return Ok(MetalPresentation::Current),
+            };
             let clear_bitmap = previous_bitmap.is_some_and(|was_bitmap| std::mem::replace(was_bitmap, !direct));
             if direct && !clear_bitmap {
                 return Ok(MetalPresentation::Composited(revision, None));
