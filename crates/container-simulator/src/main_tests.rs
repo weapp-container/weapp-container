@@ -1482,6 +1482,91 @@ fn desktop_physical_input_uses_current_density_without_changing_wheel_units() {
 }
 
 #[test]
+fn cli_engine_experiment_is_limited_to_local_native_sessions() {
+    use super::dev_project_engine;
+    use std::net::{IpAddr, Ipv4Addr};
+
+    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let expected = if cfg!(all(
+        feature = "experiment-v8-default",
+        any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows"
+        )
+    )) {
+        EngineKind::V8
+    } else {
+        EngineKind::Quickjs
+    };
+    assert_eq!(super::LOCAL_CLI_ENGINE, expected);
+    for (surface, renderer, software) in [
+        ("desktop", "auto", false),
+        ("both", "skia", false),
+        ("web", "skia", false),
+        ("web", "auto", true),
+    ] {
+        let select = |engine, host, installed| {
+            dev_project_engine(engine, host, installed, surface, renderer, software)
+        };
+        assert_eq!(select(None, loopback, false), expected);
+        assert_eq!(select(None, loopback, true), EngineKind::Quickjs);
+        assert_eq!(
+            select(None, IpAddr::V4(Ipv4Addr::UNSPECIFIED), false),
+            EngineKind::Quickjs
+        );
+        assert_eq!(
+            select(Some(EngineKind::Quickjs), loopback, false),
+            EngineKind::Quickjs
+        );
+        assert_eq!(select(Some(EngineKind::V8), loopback, true), EngineKind::V8);
+    }
+    for (surface, renderer) in [("web", "auto"), ("web", "webview"), ("devices", "skia")] {
+        assert_eq!(
+            dev_project_engine(None, loopback, false, surface, renderer, false),
+            EngineKind::Quickjs
+        );
+    }
+}
+
+#[test]
+fn cli_engine_rejects_explicit_v8_before_starting_quickjs_only_modes() {
+    for (args, reason) in [
+        (
+            &["--pack", "."][..],
+            "dev --pack currently requires the QuickJS",
+        ),
+        (
+            &["--project", ".", "--surface", "devices"],
+            "native Dev Player requires quickjs",
+        ),
+        (
+            &[
+                "--project",
+                ".",
+                "--web-runtime",
+                "browser",
+                "--renderer",
+                "skia",
+            ],
+            "pinned quickjs-wasm Worker",
+        ),
+        (
+            &["--project", ".", "--metal-window", "--renderer", "webview"],
+            "--metal-window requires",
+        ),
+    ] {
+        let arguments = ["--engine", "v8"]
+            .into_iter()
+            .chain(args.iter().copied())
+            .map(str::to_owned)
+            .collect();
+        let error = super::run_dev_cli(arguments).unwrap_err().to_string();
+        assert!(error.contains(reason), "{args:?}: {error}");
+    }
+}
+
+#[test]
 fn engine_flag_is_explicit_and_does_not_fallback() {
     assert_eq!(parse_engine("quickjs").unwrap(), EngineKind::Quickjs);
     assert_eq!(parse_engine("quick-js").unwrap(), EngineKind::Quickjs);

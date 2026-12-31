@@ -1,9 +1,29 @@
+const LOCAL_CLI_ENGINE: EngineKind = if cfg!(all(
+    feature = "experiment-v8-default",
+    any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "windows"
+    )
+)) {
+    EngineKind::V8
+} else {
+    EngineKind::Quickjs
+};
+
 fn usage() {
     #[cfg(all(feature = "native-webgl", target_os = "macos"))]
     eprintln!("  dev --metal-window  macOS QuickJS WebView or game preview in a native Metal window (loopback only)");
     eprintln!("Web dev host fixtures: --host-fixtures <json-file> (loopback only)");
     eprintln!("Portable game packs run with: weapp-simulator dev --pack <dir> [--host <address>] [--port <number>]");
-    eprintln!("Usage: weapp-simulator <run|dispatch> --pack <dir> [options]\n       weapp-simulator dev --project <dir> [options]\n\nRun/dispatch options:\n  --pack <dir>       container-pack output directory\n  --engine <name>    quickjs (default) or v8\n  --route <path>     initial page route\n  --viewport <WxH>   logical viewport (default 375x667)\n  --data-json <json> initial WXML data object\n  --trace <file>     write normalized JSON bridge trace\n  --snapshot <file>  write RGBA snapshot JSON\n  --report <file>    write simulator report JSON\n  --script <file>    JSONL bridge fixture; run executes after startup, dispatch is complete input; '-' reads stdin\n\nDev options:\n  --project <dir>    weapp-vite project root\n  --surface <name>   web, desktop, both, or devices\n  --engine <name>    quickjs (default) or v8\n  --route <path>     initial page route\n  --viewport <WxH>   logical viewport (default 375x667)\n  --data-json <json> initial WXML data object\n  --render-scale <value> auto (display DPR, explicit target budget), 1, 1.5, 2, 3 or 4\n  --renderer <name> auto (default), skia or webview\n  --web-runtime <name> remote (default) or browser\n  --browser-runtime-dir <dir> completed, independently pinned Worker producer\n  --browser-runtime-pins <file> independent producer pins (required with browser)\n  --renderer-assets <dir> pinned CanvasKit/font asset bundle\n  --software         explicitly use legacy CPU raster + RGBA preview\n  --fps <number>    automatic presentation target: 15, 30, 60 (default), 120\n  --host <address>   Web surface bind address (default: 127.0.0.1)\n  --port <number>    Web surface port (default: 5179)\n  --device-host <ip> native device bind (default: 0.0.0.0)\n  --device-port <n> native device TLS port (default: 5180)\n  --device-advertise-host <host> LAN/VPN address for pairing\n  --toolchain-manifest <file> installed packer, watch adapter and compiler paths\n  --wv-bin <path>    wv executable (default: wv)\n  --node-bin <path>  node executable (default: node)\n  --out-dir <dir>    pack generations directory\n  --open             open the Web surface in the default browser\n\nThe desktop surface requires `--features desktop-window` and also publishes the\nloopback control surface. `both` requires the same feature and shares one\nsimulator session with the Web surface.\nBrowser development requires web + quickjs + explicit webview or skia and IPv4\nloopback. Skia requires an independently pinned CanvasKit runtime producer. It uses --viewport/default 375x667, not saved remote presentation\npreferences. Skia accepts --render-scale (default auto, display DPR with explicit target budget); DOM uses browser density. It rejects --software, --wv-bin, renderer assets and FPS.\nKeep its original preview open until Stop reports closed; page loss has no takeover.\nA run --script JSONL file may include {{\"simulatorControl\":\"advance\",\"advanceMs\":N}} to pump the host clock after startup. N is an integer from 0 through 60000 and is not a guest API.");
+    let (run_engines, dev_engines) = match LOCAL_CLI_ENGINE {
+        EngineKind::Quickjs => ("quickjs (default) or v8", "quickjs (default) or v8"),
+        EngineKind::V8 => (
+            "quickjs or v8 (default)",
+            "quickjs or v8 (experiment: v8 for loopback projects without an installed toolchain\n                     on desktop, both or remote web with --software or --renderer skia; otherwise quickjs)",
+        ),
+    };
+    eprintln!("Usage: weapp-simulator <run|dispatch> --pack <dir> [options]\n       weapp-simulator dev --project <dir> [options]\n\nRun/dispatch options:\n  --pack <dir>       container-pack output directory\n  --engine <name>    {run_engines}\n  --route <path>     initial page route\n  --viewport <WxH>   logical viewport (default 375x667)\n  --data-json <json> initial WXML data object\n  --trace <file>     write normalized JSON bridge trace\n  --snapshot <file>  write RGBA snapshot JSON\n  --report <file>    write simulator report JSON\n  --script <file>    JSONL bridge fixture; run executes after startup, dispatch is complete input; '-' reads stdin\n\nDev options:\n  --project <dir>    weapp-vite project root\n  --surface <name>   web, desktop, both, or devices\n  --engine <name>    {dev_engines}\n  --route <path>     initial page route\n  --viewport <WxH>   logical viewport (default 375x667)\n  --data-json <json> initial WXML data object\n  --render-scale <value> auto (display DPR, explicit target budget), 1, 1.5, 2, 3 or 4\n  --renderer <name> auto (default), skia or webview\n  --web-runtime <name> remote (default) or browser\n  --browser-runtime-dir <dir> completed, independently pinned Worker producer\n  --browser-runtime-pins <file> independent producer pins (required with browser)\n  --renderer-assets <dir> pinned CanvasKit/font asset bundle\n  --software         explicitly use legacy CPU raster + RGBA preview\n  --fps <number>    automatic presentation target: 15, 30, 60 (default), 120\n  --host <address>   Web surface bind address (default: 127.0.0.1)\n  --port <number>    Web surface port (default: 5179)\n  --device-host <ip> native device bind (default: 0.0.0.0)\n  --device-port <n> native device TLS port (default: 5180)\n  --device-advertise-host <host> LAN/VPN address for pairing\n  --toolchain-manifest <file> installed packer, watch adapter and compiler paths\n  --wv-bin <path>    wv executable (default: wv)\n  --node-bin <path>  node executable (default: node)\n  --out-dir <dir>    pack generations directory\n  --open             open the Web surface in the default browser\n\nThe desktop surface requires `--features desktop-window` and also publishes the\nloopback control surface. `both` requires the same feature and shares one\nsimulator session with the Web surface.\nBrowser development requires web + quickjs + explicit webview or skia and IPv4\nloopback. Skia requires an independently pinned CanvasKit runtime producer. It uses --viewport/default 375x667, not saved remote presentation\npreferences. Skia accepts --render-scale (default auto, display DPR with explicit target budget); DOM uses browser density. It rejects --software, --wv-bin, renderer assets and FPS.\nKeep its original preview open until Stop reports closed; page loss has no takeover.\nA run --script JSONL file may include {{\"simulatorControl\":\"advance\",\"advanceMs\":N}} to pump the host clock after startup. N is an integer from 0 through 60000 and is not a guest API.");
 }
 
 fn main() {
@@ -37,7 +57,10 @@ fn run_cli() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("unknown command {command}").into());
     }
     let mut pack: Option<PathBuf> = None;
-    let mut config = SimulatorConfig::default();
+    let mut config = SimulatorConfig {
+        engine: LOCAL_CLI_ENGINE,
+        ..SimulatorConfig::default()
+    };
     let mut trace = None;
     let mut snapshot = None;
     let mut report = None;
@@ -46,15 +69,8 @@ fn run_cli() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--pack" => pack = Some(PathBuf::from(args.next().ok_or("--pack requires a path")?)),
             "--engine" => {
-                config.engine = match args
-                    .next()
-                    .ok_or("--engine requires quickjs or v8")?
-                    .as_str()
-                {
-                    "quickjs" | "quick-js" => EngineKind::Quickjs,
-                    "v8" => EngineKind::V8,
-                    value => return Err(format!("unknown engine {value}").into()),
-                }
+                config.engine =
+                    parse_engine(&args.next().ok_or("--engine requires quickjs or v8")?)?;
             }
             "--route" => config.route = Some(args.next().ok_or("--route requires a path")?),
             "--data-json" => {
@@ -93,7 +109,8 @@ fn run_cli() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let pack = pack.ok_or("--pack is required")?;
-    container_simulator::apply_launch_route_query(&mut config).map_err(|error| error.to_string())?;
+    container_simulator::apply_launch_route_query(&mut config)
+        .map_err(|error| error.to_string())?;
     let mut simulator = Simulator::from_pack_dir(pack, config)?;
     {
         let _qos_guard = macos_qos::ForegroundQosGuard::from_env();
@@ -151,6 +168,30 @@ fn run_cli() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+// Leave explicit requests intact for the mode and provider checks below.
+// Auto and WebView remote previews can use the QuickJS-only preview Worker
+// and WebView can also attach an embedded Metal host.
+fn dev_project_engine(
+    requested: Option<EngineKind>,
+    host: std::net::IpAddr,
+    installed_toolchain: bool,
+    surface: &str,
+    renderer: &str,
+    software: bool,
+) -> EngineKind {
+    if let Some(engine) = requested {
+        return engine;
+    }
+    if host.is_loopback() && !installed_toolchain {
+        match surface {
+            "desktop" | "both" => return LOCAL_CLI_ENGINE,
+            "web" if software || renderer == "skia" => return LOCAL_CLI_ENGINE,
+            _ => {}
+        }
+    }
+    EngineKind::Quickjs
+}
+
 fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let mut project = None;
     let mut pack = None;
@@ -162,6 +203,7 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     let mut browser_runtime_dir = None;
     let mut browser_runtime_pins = None;
     let mut config = SimulatorConfig::default();
+    let mut requested_engine = None;
     let mut surface = "web".to_owned();
     let mut host = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
     let mut port: u16 = 5179;
@@ -279,8 +321,9 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
                     .ok_or("--renderer requires auto, skia or webview")?
             }
             "--engine" => {
-                config.engine =
-                    parse_engine(&args.next().ok_or("--engine requires quickjs or v8")?)?;
+                requested_engine = Some(parse_engine(
+                    &args.next().ok_or("--engine requires quickjs or v8")?,
+                )?);
             }
             "--route" => config.route = Some(args.next().ok_or("--route requires a path")?),
             "--data-json" => {
@@ -320,7 +363,8 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             value => return Err(format!("unknown dev option {value}").into()),
         }
     }
-    container_simulator::apply_launch_route_query(&mut config).map_err(|error| error.to_string())?;
+    container_simulator::apply_launch_route_query(&mut config)
+        .map_err(|error| error.to_string())?;
     let toolchain = toolchain_manifest
         .as_deref()
         .map(container_simulator::development_toolchain::DevelopmentToolchain::load)
@@ -331,24 +375,48 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     if pack.is_some() && project.is_some() {
         return Err("dev accepts either --pack or --project".into());
     }
+    config.engine = if pack.is_some() || metal_window || web_runtime != "remote" {
+        requested_engine.unwrap_or(EngineKind::Quickjs)
+    } else {
+        dev_project_engine(
+            requested_engine,
+            host,
+            toolchain.is_some(),
+            &surface,
+            &renderer,
+            software,
+        )
+    };
     if metal_window {
         #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
         return Err("--metal-window requires a macOS build with native-webgl".into());
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-        if open || !host.is_loopback() || web_runtime != "remote" || surface != "web"
-            || config.engine != EngineKind::Quickjs || software || renderer_assets.is_some()
-            || (pack.is_none() && renderer != "webview") {
+        if open
+            || !host.is_loopback()
+            || web_runtime != "remote"
+            || surface != "web"
+            || config.engine != EngineKind::Quickjs
+            || software
+            || renderer_assets.is_some()
+            || (pack.is_none() && renderer != "webview")
+        {
             return Err("--metal-window requires local QuickJS dev --renderer webview or dev --pack, without --open or --software".into());
         }
     }
     #[cfg(all(feature = "native-webgl", target_os = "macos"))]
     let metal_target = if metal_window {
         Some(metal_window::Target::Standalone)
-    } else if !open && host == std::net::Ipv4Addr::LOCALHOST
-        && web_runtime == "remote" && surface == "web" && config.engine == EngineKind::Quickjs
-        && !software && (pack.is_some() || renderer == "webview")
+    } else if !open
+        && host == std::net::Ipv4Addr::LOCALHOST
+        && web_runtime == "remote"
+        && surface == "web"
+        && config.engine == EngineKind::Quickjs
+        && !software
+        && (pack.is_some() || renderer == "webview")
     {
-        env::var("WEAPP_CONTAINER_METAL_HOST").ok().map(metal_window::Target::Embedded)
+        env::var("WEAPP_CONTAINER_METAL_HOST")
+            .ok()
+            .map(metal_window::Target::Embedded)
     } else {
         None
     };
@@ -368,7 +436,11 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             return Err("ERR_UNSUPPORTED_CAPABILITY: dev --pack currently requires the QuickJS Web surface with automatic software presentation".into());
         }
         return run_game_web(
-            pack, host, port, open, config,
+            pack,
+            host,
+            port,
+            open,
+            config,
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
             metal_target,
         );
@@ -632,7 +704,11 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
                 open_browser(&url);
             }
             run_web_dev(
-                supervisor, web, first_event, shutdown, presentation,
+                supervisor,
+                web,
+                first_event,
+                shutdown,
+                presentation,
                 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
                 metal,
             )
@@ -727,8 +803,8 @@ fn browser_startup_intent(
     if let Some(route) = &config.route {
         // CLI routes accept a single conventional leading slash. The shared
         // stage parser validates the canonical result before any side effects.
-        let (path, query) = container_simulator::split_launch_route(route)
-            .map_err(|error| error.to_string())?;
+        let (path, query) =
+            container_simulator::split_launch_route(route).map_err(|error| error.to_string())?;
         intent["route"] = json!(path);
         if !query.is_empty() {
             let mut launch_options = if config.launch_options.is_object() {
@@ -742,7 +818,9 @@ fn browser_startup_intent(
                 .entry("query")
                 .or_insert_with(|| json!({}));
             let Some(existing) = existing.as_object_mut() else {
-                return Err("launch_options.query must be a JSON object; no watcher was started".into());
+                return Err(
+                    "launch_options.query must be a JSON object; no watcher was started".into(),
+                );
             };
             for (key, value) in query {
                 existing.entry(key).or_insert(value);
