@@ -1,0 +1,21 @@
+[package]
+name = "weapp-nshs-probe"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98"
+license = "Apache-2.0"
+publish = false
+
+# Do not pull the experimental compiler into SDK builds or the workspace lockfile.
+[workspace]
+resolver = "2"
+
+[features]
+jit = ["nshs/jit"]
+
+[dependencies]
+container-core = { path = "../../../crates/container-core", package = "weapp-container-core" }
+container-engine-quickjs = { path = "../../../crates/container-engine-quickjs", package = "weapp-container-engine-quickjs", features = ["quickjs-native"] }
+nshs = { git = "https://github.com/longbridge/nshs.git", rev = "dc2b8fa8c36bef2b82eb6f68b2d704a3bea73f9a", default-features = false, features = ["vm"] }
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
+serde_json = "1"
