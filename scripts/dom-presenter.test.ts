@@ -209,6 +209,35 @@ test('browser capability checks accept real fallback stacks, not unsafe or unrec
   }
 })
 
+test('authored effects survive scoped WXSS and inline projection alongside consumed runtime metadata', async () => {
+  const payload = { actions: [] }
+  const animation = { version: '1.0', requestId: 'animation:1', baselines: [{ occurrenceId: 'root', opacity: false, transform: false }], styles: [] }
+  const effects = {
+    animation: 'bqBreathe 4.2s ease-in-out infinite', 'animation-delay': '0.35s',
+    transition: 'transform 0.2s ease', filter: 'drop-shadow(0 8rpx 16rpx rgba(0,0,0,0.1))',
+    'pointer-events': 'none', 'font-variant-numeric': 'tabular-nums',
+  }
+  const style = Object.entries(effects).map(([key, value]) => `${key}:${value}`).join(';')
+  const value = document([element('root', 'view', { attrs: { animation: JSON.stringify(payload), 'wx:if': '{{visible}}', style }, typedAttrs: { animation: payload } })])
+  value.styleRoots = ['style:pages/home.wxss']
+  value.styles = [sheet('pages/home.wxss', [
+    { atRule: '@keyframes bqBreathe', selectors: [], declarations: [], nested: [
+      { ...rule('0%', { transform: 'translateY(0)' }), selectors: ['0%', '100%'] },
+      rule('50%', { transform: 'translateY(-6rpx)' }),
+    ] },
+    rule('view', effects),
+  ])]
+  const plan = await prepareDomDocument(value, viewport, { animation })
+  assert.equal(Object.hasOwn(plan.nodes[0].attrs, 'animation'), false)
+  const frames = /@keyframes (wc-[\w-]+-bqBreathe)\{0%,100%\{transform:translateY\(0\);\}50%\{transform:translateY\(-3px\);\}\}/.exec(plan.css)
+  assert.ok(frames)
+  for (const css of [plan.css, plan.nodes[0].inlineStyle]) {
+    assert.ok(css.includes(`animation:${frames[1]} 4.2s ease-in-out infinite;`))
+    for (const property of Object.keys(effects)) assert.ok(css.includes(`${property}:`), property)
+  }
+  plan.dispose()
+})
+
 test('mobile WXSS compatibility preserves safe strings, aliases, arithmetic, and unrelated styles', async () => {
   const warnings = []
   const value = document([element('box', 'view', { attrs: { style: String.raw`content:'\e606';-webkit-touch-callout:none;padding:calc(4RPX+constant(safe-area-inset-bottom));width:calc(100%-40rpx);font-weight:medium;box-decoration-break:clone;position:-webkit-sticky;color:blue` } })])
@@ -313,7 +342,7 @@ test('view and button hover settings accept evaluated classes and times but neve
     assert.deepEqual(plan.nodes[0].hover, { classes: ['selected', 'pressed'], start: 0, stay: 80, stop: false })
     assert.deepEqual(plan.nodes[0].domAttributes, {})
     plan.dispose()
-    for (const [name, bad] of [['hover-start-time', -1], ['hover-stay-time', 'NaN'], ['hover-class', {}]]) {
+    for (const [name, bad] of [['hover-start-time', -1], ['hover-stay-time', 'NaN'], ['hover-stay-time', 60001], ['hover-class', {}], ['hover-class', 'not.a.class']]) {
       await assert.rejects(prepareDomDocument(document([element('bad', tag, { typedAttrs: { [name]: bad } })]), viewport), new RegExp(name))
     }
   }
@@ -341,6 +370,59 @@ test('button host abilities and unknown appearances reject rather than submit, r
   await assert.rejects(prepareDomDocument(document([element('button', 'button', { typedAttrs: { 'data-wc-button-source-type': 'submit' } })]), viewport), /reserved presenter attribute/)
   for (const event of ['input', 'confirm', 'scroll']) await assert.rejects(
     prepareDomDocument(document([element('button', 'button', { events: [binding('unsupported', 'bubble', false, event)] })]), viewport), /button event/)
+})
+
+test('view and button hover-class, scroll-view enable-flex, canvas, webp images and button open-type=share are supported', async () => {
+  const value = document([
+    element('box', 'view', { attrs: { 'hover-class': 'is-pressed', 'hover-stop-propagation': 'true', 'hover-start-time': '10', 'hover-stay-time': '120' } }),
+    element('scroll', 'scroll-view', { attrs: { 'scroll-x': 'true', 'enable-flex': 'true' } }),
+    element('photo', 'image', { attrs: { src: '/assets/bloom.webp', mode: 'aspectFit' } }),
+    element('share', 'button', { attrs: { 'open-type': 'share', 'hover-class': 'btn-pressed' } }),
+    element('tree', 'canvas', { attrs: { id: 'xmasCanvas', type: '2d' } }),
+  ])
+  value.resources = [{ path: 'assets/bloom.webp', sha256: 'b'.repeat(64), size: 128, mime: 'image/webp' }]
+  const plan = await prepareDomDocument(value, viewport, { resolveResource: async d => ({ url: `blob:https://example.invalid/${d.sha256}`, release() {} }) })
+  assert.deepEqual(plan.nodes[0].hover, { classes: ['is-pressed'], stop: true, start: 10, stay: 120 })
+  assert.equal(plan.nodes[1].domAttributes['enable-flex'], '')
+  assert.equal(plan.nodes[2].imageUrl, `blob:https://example.invalid/${'b'.repeat(64)}`)
+  assert.deepEqual(plan.nodes[3].hover, { classes: ['btn-pressed'], stop: false, start: 20, stay: 70 })
+  assert.equal(plan.nodes[4].domTag, 'canvas')
+  assert.equal(plan.nodes[4].domAttributes['data-wc-canvas-type'], '2d')
+  plan.dispose()
+
+  // Clicking a button[open-type="share"] without bindtap must still forward tap to runtime.
+  const h = fakePresenter()
+  const shareDoc = document([element('share', 'button', { attrs: { 'open-type': 'share' } })])
+  await h.presenter.submit(shareDoc, { viewport, presentationKey: key(shareDoc) })
+  h.candidates[0].send('share', 'tap', { x: 10, y: 10 })
+  await tick()
+  assert.equal(h.output.length, 1)
+  assert.equal(h.output[0].events[0].type, 'tap')
+  assert.equal(h.output[0].events[0].targetOccurrenceId, 'share')
+  await h.presenter.disposeAsync()
+})
+
+test('clickable nodes with tap bindings or hover-class are marked for zero-specificity cursor:pointer unless disabled', async () => {
+  const value = document([
+    element('bindTapView', 'view', { events: [binding('onTap', 'bubble', false, 'tap')] }),
+    element('catchTapView', 'view', { events: [binding('onCatch', 'bubble', true, 'tap')] }),
+    element('hoverView', 'view', { attrs: { 'hover-class': 'is-pressed' } }),
+    element('plainView', 'view'),
+    element('noneHoverView', 'view', { attrs: { 'hover-class': 'none' } }),
+    element('disabledBtn', 'button', { typedAttrs: { disabled: true }, attrs: { 'hover-class': 'btn-pressed' }, events: [binding('onTap', 'bubble', false, 'tap')] }),
+    element('tapImage', 'image', { events: [binding('onImage')] }),
+  ])
+  const plan = await prepareDomDocument(value, viewport)
+  assert.equal(plan.nodes[0].clickable, true)
+  assert.equal(plan.nodes[1].clickable, true)
+  assert.equal(plan.nodes[2].clickable, true)
+  assert.equal(Boolean(plan.nodes[3].clickable), false)
+  assert.equal(Boolean(plan.nodes[4].clickable), false)
+  assert.equal(Boolean(plan.nodes[5].clickable), false)
+  assert.equal(plan.nodes[6].clickable, true)
+  plan.dispose()
+  assert.match(DOM_BASE_CSS, /:where\(\[data-wc-clickable="true"\]\)\{cursor:pointer;\}/)
+  assert.match(DOM_BASE_CSS, /:where\(\[data-wc-clickable="true"\]:disabled,\[data-wc-clickable="true"\]\[aria-disabled="true"\]\)\{cursor:default;\}/)
 })
 
 test('interactive button descendants reject before candidate creation or any resource acquisition', async () => {
@@ -410,6 +492,7 @@ test('failed preparation releases resolved assets and unsupported capabilities n
     value => value.nodes[0].attrs.src = 'https://external.invalid/file.png',
     value => value.nodes[0].attrs.mode = 'widthFix',
     value => value.nodes[0].attrs.style = 'animation-delay:expression(bad)',
+    value => value.nodes[0].attrs.style = 'behavior:url(a)',
     value => value.nodes[0].attrs['data-wc-owner'] = 'p',
     value => value.nodes[0].attrs.style = 'height:10px; -moz-binding:url(a)',
   ]
@@ -604,17 +687,21 @@ test('native event policy is immediate and listener calls cross the host once pe
   await tick(); assert.equal(output.length, 1)
 })
 
-test('share sends one ordinary descendant tap without a declared handler and never sends a disabled tap', async t => {
+test('supported open types send one ordinary descendant tap without a listener and never send disabled taps', async t => {
   const h = fakePresenter()
   t.after(() => h.presenter.disposeAsync())
   await h.presenter.submit(document([
     element('share', 'button', { typedAttrs: { 'open-type': 'share' }, children: [element('label', 'text')] }),
+    element('phone', 'button', { attrs: { 'open-type': 'getPhoneNumber' }, children: [element('phone-label', 'text')] }),
     element('disabled', 'button', { attrs: { 'open-type': 'share', disabled: '' } }),
     element('plain', 'button'),
   ]), { viewport })
-  for (const id of ['label', 'disabled', 'plain']) h.candidates[0].send(id, 'tap', {})
+  for (const id of ['label', 'phone-label', 'disabled', 'plain']) h.candidates[0].send(id, 'tap', {})
   await tick()
-  assert.deepEqual(h.output.flatMap(batch => batch.events), [{ type: 'tap', targetOccurrenceId: 'label', detail: {}, timeStamp: 0 }])
+  assert.deepEqual(h.output.flatMap(batch => batch.events), [
+    { type: 'tap', targetOccurrenceId: 'label', detail: {}, timeStamp: 0 },
+    { type: 'tap', targetOccurrenceId: 'phone-label', detail: {}, timeStamp: 0 },
+  ])
 })
 
 test('disabled button ancestors synchronously block descendant activation before event batching', async () => {
