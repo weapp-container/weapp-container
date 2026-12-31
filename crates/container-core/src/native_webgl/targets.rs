@@ -214,11 +214,13 @@ impl Pipeline {
         Ok((frame.handle, frame.size))
     }
 
-    // GPU 已经改写其余区域；只提交子矩形，不允许旧的 JS 整图覆盖它。
+    // The GPU can own a sampled texture or an FBO attachment. Patch only
+    // the exact allocation and successor version that the caller observed.
     pub(in super::super) fn patch_texture(
         &mut self,
         gl: &Context,
         id: u32,
+        allocation: u64,
         version: u64,
         rect: [i32; 4],
         buffers: &[&[u8]],
@@ -226,6 +228,8 @@ impl Pipeline {
         let texture = self.textures.get_mut(&id).ok_or("missing native texture")?;
         let [x, y, width, height] = rect;
         if id == 0
+            || allocation == 0
+            || texture.alloc_version != allocation
             || texture.is_float
             || texture.data_version.checked_add(1) != Some(version)
             || x < 0
@@ -256,6 +260,8 @@ impl Pipeline {
         check(gl, "patch texture")?;
         texture.data_version = version;
         self.stats.tex_sub_uploads += 1;
+        self.stats.tex_bytes += buffers[0].len() as u64;
+        self.stats.patch_bytes += buffers[0].len() as u64;
         Ok(())
     }
 }

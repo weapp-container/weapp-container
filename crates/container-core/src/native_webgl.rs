@@ -100,7 +100,7 @@ impl Drop for Canvas {
         if self.trace {
             let s = &self.pipeline.stats;
             eprintln!(
-                "native-webgl: draws={} bin_cmds={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={}",
+                "native-webgl: draws={} bin_cmds={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={} tex_bytes={} patch_bytes={}",
                 self.draws,
                 self.bin_cmds,
                 self.reads,
@@ -110,7 +110,9 @@ impl Drop for Canvas {
                 s.vbo_reuses,
                 s.tex_uploads,
                 s.tex_sub_uploads,
-                s.tex_reuses
+                s.tex_reuses,
+                s.tex_bytes,
+                s.patch_bytes
             );
         }
     }
@@ -238,6 +240,21 @@ impl Canvas {
                 self.clear(&clear)?;
             }
             binary::BinaryCommand::Draw(command) => self.draw(&command, buffers)?,
+            binary::BinaryCommand::Patch {
+                id,
+                allocation,
+                version,
+                rect,
+            } => {
+                self.pipeline.patch_texture(
+                    &self.surface.gl,
+                    id,
+                    allocation,
+                    version,
+                    rect,
+                    buffers,
+                )?;
+            }
         }
         self.bin_cmds += 1;
         Ok(())
@@ -318,10 +335,6 @@ impl Canvas {
                     .depth_storage(&self.surface.gl, id, [width, height])?
             }
             Command::DeleteDepth { id } => self.pipeline.delete_depth(&self.surface.gl, id),
-            Command::PatchTexture { id, version, rect } => {
-                self.pipeline
-                    .patch_texture(&self.surface.gl, id, version, rect, buffers)?
-            }
             Command::Compile { vertex, source } => {
                 return Ok(Reply::Shader(draw::compile(
                     &self.surface.gl,

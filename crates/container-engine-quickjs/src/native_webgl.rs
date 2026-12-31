@@ -305,6 +305,22 @@ mod tests {
                     if (!gl.invokeBin(target.buffer,132,[]) || read(7,0,0) !== "0,255,0,255" ||
                         read(7,3,3) !== "0,0,0,0" || read(0,3,3) !== "255,0,0,255")
                         return "target isolation";
+                    const patch = new ArrayBuffer(40);
+                    const view = new DataView(patch);
+                    [0x00030157, 1, 1, 0, 2, 0, 3, 3, 1, 1].forEach((v,i)=>view.setUint32(i*4,v,true));
+                    const red = new Uint8Array([255,0,0,255]).buffer;
+                    for (const [at, bad] of [[3,1],[4,2],[8,2],[16,3],[24,-1],[28,4],[32,0],[36,2]]) {
+                        const old = view.getUint32(at,true);
+                        view.setUint32(at,bad,true);
+                        if (gl.invokeBin(patch,40,[red])) return "bad patch field " + at;
+                        view.setUint32(at,old,true);
+                    }
+                    if (gl.invokeBin(patch,39,[red]) || gl.invokeBin(patch,40,[]) ||
+                        gl.invokeBin(patch,40,[red,red]) || gl.invokeBin(patch,40,[new ArrayBuffer(3)]) ||
+                        read(7,3,3) !== "0,0,0,0") return "invalid patch changed pixels";
+                    if (!gl.invokeBin(patch,40,[red]) || gl.invokeBin(patch,40,[red]) ||
+                        read(7,3,3) !== "255,0,0,255" || read(7,0,0) !== "0,255,0,255")
+                        return "patch version or rectangle";
                     control({op:"deletetexture",id:1});
                     if (gl.invokeBin(target.buffer,132,[])) return "stale target accepted";
                     const other = __container_host_webgl("1",false,false);

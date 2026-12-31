@@ -1,4 +1,4 @@
-//! 零 JSON 热路径二进制 WebGL 命令缓冲区解码器，覆盖 `clear` 与 `draw`。
+//! 零 JSON 热路径二进制 WebGL 命令缓冲区解码器，覆盖清屏、绘制与纹理区域更新。
 //! 所有字段均按小端序严格边界检查解码，并复用 `Clear::valid` 与 `Draw::validate` 安全校验。
 
 use super::packet::{Attribute, BufferRef, Clear, Draw, Indices, Texture};
@@ -7,6 +7,7 @@ pub(super) const MAGIC: u8 = b'W';
 pub(super) const VERSION: u8 = 1;
 pub(super) const OP_CLEAR: u8 = 1;
 pub(super) const OP_DRAW: u8 = 2;
+pub(super) const OP_PATCH: u8 = 3;
 
 pub(super) const FLAG_HAS_INDICES: u8 = 1 << 0;
 pub(super) const FLAG_HAS_SCISSOR: u8 = 1 << 1;
@@ -18,6 +19,12 @@ pub(super) const FLAG_HAS_BLEND: u8 = 1 << 5;
 pub(super) enum BinaryCommand {
     Clear(Clear),
     Draw(Box<Draw>),
+    Patch {
+        id: u32,
+        allocation: u64,
+        version: u64,
+        rect: [i32; 4],
+    },
 }
 
 /// Driver reflection in the wire order supplied at link. No per-draw name copies.
@@ -134,7 +141,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// 解码单条二进制原生 WebGL 命令（`OP_CLEAR` 或 `OP_DRAW`）。
+/// 解码单条二进制原生 WebGL 命令。
 pub(super) fn decode<'a>(
     bytes: &[u8],
     lookup: impl FnOnce(u32) -> Option<&'a ProgramLayout>,
@@ -160,6 +167,19 @@ pub(super) fn decode<'a>(
         _ => return Err("invalid binary target flag".into()),
     };
     match op {
+        OP_PATCH if target == 0 => {
+            let id = r.u32()?;
+            let allocation = r.u64()?;
+            let version = r.u64()?;
+            let rect = r.i32x4()?;
+            r.ensure_eof()?;
+            Ok(BinaryCommand::Patch {
+                id,
+                allocation,
+                version,
+                rect,
+            })
+        }
         OP_CLEAR => {
             let mask = r.u32()?;
             let color = r.f32x4()?;
@@ -369,6 +389,39 @@ mod tests {
             uniform_floats: 4,
         };
         super::decode(bytes, |id| (id == 1).then_some(&layout))
+    }
+
+    #[test]
+    fn patch_requires_exact_shape_and_no_framebuffer() {
+        let mut buf = vec![MAGIC, VERSION, OP_PATCH, 0];
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&9u64.to_le_bytes());
+        buf.extend_from_slice(&(u32::MAX as u64 + 3).to_le_bytes());
+        for n in [2i32, 3, 4, 5] {
+            buf.extend_from_slice(&n.to_le_bytes());
+        }
+        let BinaryCommand::Patch {
+            id,
+            allocation,
+            version,
+            rect,
+        } = decode(&buf).unwrap()
+        else {
+            panic!("expected texture patch");
+        };
+        assert_eq!(
+            (id, allocation, version, rect),
+            (1, 9, 4294967298, [2, 3, 4, 5])
+        );
+        for end in 0..buf.len() {
+            assert!(decode(&buf[..end]).is_err());
+        }
+        buf.push(0);
+        assert!(decode(&buf).is_err());
+        buf.pop();
+        buf[3] = 1;
+        buf.splice(4..4, 1u32.to_le_bytes());
+        assert!(decode(&buf).is_err());
     }
 
     #[test]
