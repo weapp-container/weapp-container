@@ -1,0 +1,18 @@
+[package]
+name = "weapp-quickjs-jit-probe"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# This security-fixes-only fork must not share the SDK's rquickjs or lockfile.
+[workspace]
+resolver = "2"
+
+[dependencies]
+rquickjs = { package = "quickjs-jit", version = "=0.15.5" }
+rquickjs-jit = { package = "quickjs-jit-runtime", version = "=0.15.5" }
+serde_json = "1"
+
+[target.'cfg(all(target_endian = "little", any(target_arch = "x86_64", target_arch = "aarch64"), any(target_os = "linux", target_os = "macos", target_os = "windows")))'.dependencies]
+rquickjs-jit = { package = "quickjs-jit-runtime", version = "=0.15.5", features = ["compiler"] }

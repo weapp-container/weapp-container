@@ -40,6 +40,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=Cargo.toml");
     println!("cargo::rerun-if-changed=Cargo.lock");
     println!("cargo::rerun-if-changed=src/workloads.rs");
+    println!("cargo::rerun-if-changed=../../apps/js-engine-bench/workload.js");
     println!("cargo::rerun-if-changed=../../apps/xing-tang-xiao/src/games/match/board.ts");
     if cfg!(feature = "jit") && env::var("HOST")? != env::var("TARGET")? {
         return Err(

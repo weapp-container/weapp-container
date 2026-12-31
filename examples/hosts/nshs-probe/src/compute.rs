@@ -2,7 +2,7 @@ use super::{workloads, Result};
 use nshs::{CompiledModule, ExecMode, TypedFunc, Vm};
 use std::time::Instant;
 #[cfg(feature = "jit")]
-use std::{sync::mpsc, time::Duration};
+use std::{sync::mpsc, thread, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -24,6 +24,7 @@ pub(super) const MODES: &[Mode] = &[
 // Make promotion depend on calls, not loop length. In AOT mode no workload
 // reaches either dynamic threshold: a native first call must use the image.
 const HOT_CALLS: u32 = 3;
+const EXPORTS: [&str; 3] = ["scalar", "project", "items"];
 
 impl Mode {
     pub(super) fn guest(self) -> Vm {
@@ -54,13 +55,12 @@ impl Mode {
         false
     }
 
-    pub(super) fn check_first(self, vm: &Vm, name: &str) {
+    pub(super) fn check_first(self, vm: &Vm, names: &[&str]) {
         let (native, interpreted) = vm.function_tiers();
         let tier = if self.prebuilt() { native } else { interpreted };
-        assert!(
-            tier.contains(&name),
-            "{name}: wrong first tier for {self:?}"
-        );
+        for name in names {
+            assert!(tier.contains(name), "{name}: wrong first tier for {self:?}");
+        }
     }
 }
 
@@ -124,6 +124,7 @@ impl Images {
 // value is retained; typed handles never leave the VM which created them.
 pub(super) struct Compute {
     guest: Vm,
+    scalar: TypedFunc<(f64, f64), f64>,
     project: TypedFunc<(f64, f64), f64>,
     items: TypedFunc<(f64,), String>,
 }
@@ -131,6 +132,7 @@ pub(super) struct Compute {
 impl Compute {
     pub(super) fn bind(guest: Vm) -> Result<Self> {
         Ok(Self {
+            scalar: guest.get_func("scalar")?,
             project: guest.get_func("project")?,
             items: guest.get_func("items")?,
             guest,
@@ -140,6 +142,13 @@ impl Compute {
     pub(super) fn load(mut guest: Vm, module: &CompiledModule) -> Result<Self> {
         guest.load_compiled(module)?;
         Self::bind(guest)
+    }
+
+    pub(super) fn scalar(&mut self, count: u32, tick: u32) -> Result<f64> {
+        self.guest.set_fuel(workloads::FUEL);
+        Ok(self
+            .scalar
+            .call(&mut self.guest, (count.into(), tick.into()))?)
     }
 
     pub(super) fn project(&mut self, count: u32, tick: u32) -> Result<f64> {
@@ -160,55 +169,79 @@ impl Compute {
         let mut guest = mode.guest();
         #[cfg(feature = "jit")]
         let ready = (mode == Mode::Lazy).then(|| {
-            let (done, ready) = mpsc::sync_channel(1);
+            let (done, ready) = mpsc::channel();
             guest.on_compiled(move || {
-                let _ = done.try_send(());
+                let _ = done.send(thread::current().id());
             });
             ready
         });
         guest.load_compiled(module)?;
         let mut service = Self::bind(guest)?;
+        let mut observed = Vec::with_capacity(HOT_CALLS as usize + 1);
         let start = Instant::now();
         for tick in 0..=HOT_CALLS {
-            service.check_result(tick)?;
+            observed.push(service.invoke(tick)?);
             if tick == 0 {
-                for name in ["project", "items"] {
-                    mode.check_first(&service.guest, name);
-                }
+                mode.check_first(&service.guest, &EXPORTS);
             }
         }
         #[cfg(feature = "jit")]
         if let Some(ready) = ready {
+            let caller = thread::current().id();
             let deadline = Instant::now() + Duration::from_secs(5);
+            // Notifications are not per export: callees can also become hot,
+            // and one idle checkpoint can install several completions.
             loop {
-                ready
+                let worker = ready
                     .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                    .map_err(|e| format!("background compilation of project/items: {e}"))?;
+                    .map_err(|e| format!("background compilation of {EXPORTS:?}: {e}"))?;
+                assert_ne!(worker, caller, "lazy compilation ran on the VM thread");
                 service.guest.work_while_idle();
                 let (native, _) = service.guest.function_tiers();
-                if native.contains(&"project") && native.contains(&"items") {
+                if EXPORTS.iter().all(|name| native.contains(name)) {
                     break;
                 }
             }
         }
         let elapsed = start.elapsed();
+        for (tick, result) in observed.into_iter().enumerate() {
+            Self::verify(tick as u32, result)?;
+        }
         service.check_result(HOT_CALLS + 1)?;
+        let tiers = match mode {
+            Mode::Interpreter => "interpreted",
+            #[cfg(feature = "jit")]
+            Mode::Lazy => "first interpreted -> background worker -> native",
+            #[cfg(feature = "jit")]
+            Mode::Aot => "native image on first call",
+        };
         println!(
-            "{mode:?}: verified project/items startup through warm tier ({} ticks)={} ns",
+            "{mode:?}: verified {EXPORTS:?} startup through warm tier ({tiers}, {} ticks)={} ns",
             HOT_CALLS + 1,
             elapsed.as_nanos()
         );
         Ok(service)
     }
 
-    pub(super) fn check_result(&mut self, tick: u32) -> Result<()> {
-        assert_eq!(
+    fn invoke(&mut self, tick: u32) -> Result<(f64, f64, String)> {
+        Ok((
+            self.scalar(32, tick)?,
             self.project(32, tick)?,
-            f64::from(super::bench::reference(32, tick))
-        );
-        let model: serde_json::Value = serde_json::from_str(&self.items(tick)?)?;
+            self.items(tick)?,
+        ))
+    }
+
+    fn verify(tick: u32, (scalar, project, items): (f64, f64, String)) -> Result<()> {
+        let expected = f64::from(super::bench::reference(32, tick));
+        assert_eq!(scalar, expected, "scalar tick={tick}");
+        assert_eq!(project, expected, "project tick={tick}");
+        let model: serde_json::Value = serde_json::from_str(&items)?;
         assert_eq!(model["labels"][63], format!("item-{}", tick + 63));
         Ok(())
+    }
+
+    pub(super) fn check_result(&mut self, tick: u32) -> Result<()> {
+        Self::verify(tick, self.invoke(tick)?)
     }
 }
 
@@ -223,9 +256,11 @@ mod tests {
             let module = &images.get(mode).module;
             let mut service = Compute::resident(mode, module)?;
             let mut other = Compute::load(mode.guest(), module)?;
-            service.guest.set_fuel(1);
-            let interrupted = service.project.call(&mut service.guest, (4096.0, 7.0));
-            assert!(interrupted.is_err_and(|e| e.is_interrupt()), "{mode:?}");
+            for kernel in [&service.scalar, &service.project] {
+                service.guest.set_fuel(1);
+                let interrupted = kernel.call(&mut service.guest, (4096.0, 7.0));
+                assert!(interrupted.is_err_and(|e| e.is_interrupt()), "{mode:?}");
+            }
             other.check_result(11)?;
             service.check_result(12)?;
         }
@@ -239,7 +274,9 @@ mod tests {
         let mut guest = Compute::load(Mode::Aot.guest(), &images.portable.module)?;
         guest.check_result(1)?;
         let (native, _) = guest.guest.function_tiers();
-        assert!(!native.contains(&"project") && !native.contains(&"items"));
+        for name in EXPORTS {
+            assert!(!native.contains(&name), "{name}: portable image ran native");
+        }
         Ok(())
     }
 }

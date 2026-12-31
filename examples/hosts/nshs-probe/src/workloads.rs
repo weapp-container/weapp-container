@@ -14,22 +14,22 @@ pub fn config(mode: ExecMode) -> VmConfig {
     }
 }
 
-// Share the loop bodies. Only signatures, exports and the transport differ.
-// This measures coordinate packing, not drawing, GPU uploads or frame rate.
-const PROJECT: &str = r#"
-    const xy = new Uint8Array(count * 4);
-    for (let i = 0; i < count; i++) {
-        const x = (i * 73 + tick * 17) % 375;
-        const y = (i * 47 + tick * 13) % 667;
-        xy[4*i] = x & 255;
-        xy[4*i+1] = x >> 8;
-        xy[4*i+2] = y & 255;
-        xy[4*i+3] = y >> 8;
-    }
-    let sum = 0;
-    for (let i = 0; i < xy.length; i++) sum += xy[i] * (i % 7 + 1);
-    return sum;
-"#;
+// Only the signatures and exports differ. In this fixed fixture the closing
+// brace of each top-level function is on its own line at column zero.
+fn coordinate_bodies() -> (&'static str, &'static str) {
+    const JS: &str = include_str!("../../../apps/js-engine-bench/workload.js");
+    let body = |header: &str| {
+        JS.split_once(header)
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .unwrap_or_else(|| panic!("missing workload.js kernel: {header}"))
+            .0
+    };
+    (
+        body("function scalar(count, tick) {\n"),
+        body("function project(count, tick) {\n"),
+    )
+}
+
 const MODEL: &str = r#"
     const labels = ['item-' + tick];
     for (let i = 1; i < 64; i++) labels.push('item-' + (tick + i));
@@ -37,9 +37,19 @@ const MODEL: &str = r#"
 "#;
 
 pub fn javascript() -> String {
-    format!("function project(count, tick) {{ {PROJECT} }}\nfunction items(tick) {{ {MODEL} return model; }}")
+    let (scalar, project) = coordinate_bodies();
+    format!(
+        "function scalar(count, tick) {{\n{scalar}\n}}\n\
+         function project(count, tick) {{\n{project}\n}}\n\
+         function items(tick) {{ {MODEL} return model; }}"
+    )
 }
 
 pub fn typescript() -> String {
-    format!("export function project(count: number, tick: number): number {{ {PROJECT} }}\nexport function items(tick: number): string {{ {MODEL} return JSON.stringify(model); }}")
+    let (scalar, project) = coordinate_bodies();
+    format!(
+        "export function scalar(count: number, tick: number): number {{\n{scalar}\n}}\n\
+         export function project(count: number, tick: number): number {{\n{project}\n}}\n\
+         export function items(tick: number): string {{ {MODEL} return JSON.stringify(model); }}"
+    )
 }

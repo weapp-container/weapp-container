@@ -37,7 +37,7 @@ pub(super) fn check_board(page: &mut Page, mode: Mode, game: &CompiledModule) ->
         guest.set_fuel(FUEL);
         let result = play.call(&mut guest, (seed,))?;
         if seed == 7 {
-            mode.check_first(&guest, "play");
+            mode.check_first(&guest, &["play"]);
         }
         page.call("publishItems", vec![Value::String(result)])?;
         assert_eq!(
@@ -91,6 +91,26 @@ fn measure<T>(mut call: impl FnMut(u32) -> Result<T>, check: impl Fn(u32, &T)) -
     Ok(ns)
 }
 
+fn direct(
+    name: &str,
+    mut call: impl FnMut(u32, u32) -> Result<f64>,
+) -> Result<[u128; SIZES.len()]> {
+    let mut samples = [0; SIZES.len()];
+    for (i, count) in SIZES.into_iter().enumerate() {
+        samples[i] = measure(
+            |tick| call(count, tick),
+            |tick, sum| {
+                assert_eq!(
+                    *sum,
+                    f64::from(reference(count, tick)),
+                    "{name}({count}, {tick})"
+                )
+            },
+        )?;
+    }
+    Ok(samples)
+}
+
 fn effect(batch: &Value) -> &Value {
     assert_eq!(batch["errors"], json!([]));
     let [event] = batch["events"].as_array().unwrap().as_slice() else {
@@ -116,25 +136,21 @@ struct Sample {
     cold_page: u128,
     cached: u128,
     cached_page: u128,
-    direct: [u128; SIZES.len()],
+    scalar_direct: [u128; SIZES.len()],
+    project_direct: [u128; SIZES.len()],
     page: [u128; SIZES.len()],
     items: u128,
 }
 
 impl Sample {
-    fn numeric(
+    fn project(
         &mut self,
         page: &mut Page,
         local: bool,
         mut project: impl FnMut(u32, u32) -> Result<f64>,
     ) -> Result<()> {
+        self.project_direct = direct("project", &mut project)?;
         for (i, count) in SIZES.into_iter().enumerate() {
-            self.direct[i] = measure(
-                |tick| project(count, tick),
-                |tick, sum| {
-                    assert_eq!(*sum, f64::from(reference(count, tick)));
-                },
-            )?;
             self.page[i] = measure(
                 |tick| {
                     if local {
@@ -176,7 +192,7 @@ impl Sample {
 fn quick_js(page: &mut Page) -> Result<Sample> {
     let mut sample = Sample::default();
     let source = format!(
-        "(() => {{ {} return {{ project, items }}; }})()",
+        "(() => {{ {} return {{ scalar, project, items }}; }})()",
         javascript()
     );
     let start = Instant::now();
@@ -186,10 +202,14 @@ fn quick_js(page: &mut Page) -> Result<Sample> {
     sample.create = start.elapsed().as_nanos();
     context.with(|ctx| -> Result<()> {
         let exports: rquickjs::Object = ctx.eval(source)?;
+        let scalar: rquickjs::Function = exports.get("scalar")?;
         let project: rquickjs::Function = exports.get("project")?;
         let _items: rquickjs::Function = exports.get("items")?;
         sample.ready = start.elapsed().as_nanos();
-        sample.numeric(page, true, |count, tick| {
+        sample.scalar_direct = direct("scalar", |count, tick| {
+            Ok(scalar.call((f64::from(count), f64::from(tick)))?)
+        })?;
+        sample.project(page, true, |count, tick| {
             Ok(project.call((f64::from(count), f64::from(tick)))?)
         })
     })?;
@@ -243,7 +263,8 @@ fn trial(
         sample.cached = start.elapsed().as_nanos();
         sample.cached_page = first_patch(page, &mut fresh, start)?;
     }
-    sample.numeric(page, false, |count, tick| resident.project(count, tick))?;
+    sample.scalar_direct = direct("scalar", |count, tick| resident.scalar(count, tick))?;
+    sample.project(page, false, |count, tick| resident.project(count, tick))?;
     sample.nested(page, "publishItems", |tick| {
         Ok(Value::String(resident.items(tick)?))
     })?;
@@ -320,15 +341,16 @@ pub(super) fn run() -> Result<()> {
                 stats(rounds.map(|r| r.cached))
             );
             println!(
-                "  first_4096_to_page: image={} cached={}",
+                "  first_project_4096_to_page: image={} cached={}",
                 stats(rounds.map(|r| r.cold_page)),
                 stats(rounds.map(|r| r.cached_page))
             );
         }
         for (i, count) in SIZES.into_iter().enumerate() {
             println!(
-                "  points={count} direct={} to_page={}",
-                stats(rounds.map(|r| r.direct[i])),
+                "  points={count} scalar_direct={} project_direct={} project_to_page={}",
+                stats(rounds.map(|r| r.scalar_direct[i])),
+                stats(rounds.map(|r| r.project_direct[i])),
                 stats(rounds.map(|r| r.page[i]))
             );
         }
