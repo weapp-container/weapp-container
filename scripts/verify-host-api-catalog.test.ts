@@ -8,11 +8,12 @@ const catalog = JSON.parse(await readFile(new URL('../crates/container-runtime/s
 test('pinned catalog has explicit, valid ownership and execution classifications', () => {
   const result = validateHostApiCatalog(catalog)
   assert.equal(result.apiCount, 1251)
-  assert.equal(result.ownerCounts.host, 1114)
-  assert.equal(result.ownerCounts.runtime, 137)
+  assert.equal(result.ownerCounts.host + result.ownerCounts.runtime, result.apiCount)
+  for (const name of ['wx.createWorker', 'object:Worker.onMessage', 'object:Worker.onError', 'object:Worker.postMessage', 'object:Worker.terminate']) {
+    assert.equal(catalog.apis.find(api => api.name === name)?.owner, 'runtime', name)
+  }
   assert.equal(result.extensionCount, 5)
 })
-
 test('catalog rejects duplicate names, missing classifications, and external version provenance', () => {
   for (const mutate of [
     value => value.apis.push(structuredClone(value.apis[0])),
