@@ -13,6 +13,34 @@ function __container_decode_image_bytes(bytes) {
 // or the base64 body of a data URI cross this private bootstrap boundary.
 const __container_decode_sprite = globalThis.__container_host_decode_sprite;
 delete globalThis.__container_host_decode_sprite;
+const __container_encode_sprite = globalThis.__container_host_encode_sprite;
+delete globalThis.__container_host_encode_sprite;
+
+// Keep native pixels private to this realm. A WebGL upload owns its snapshot:
+// sub-image writes must not mutate another texture or the source sprite.
+const __sprite_pixels = __container_decode_sprite && new WeakMap();
+const __sprite_bytes = Uint8Array;
+function __container_sprite_bitmap(id, decoded) {
+  const { width, height, pixels } = decoded;
+  if (!__sprite_pixels || !pixels) return { id, width, height, rgba: decoded.rgba };
+  const bitmap = { id, width, height };
+  let encoded;
+  const get = () => encoded ??= __container_encode_sprite(pixels);
+  __host_define(bitmap, "rgba", {
+    __proto__: null, enumerable: true, configurable: true, get,
+    set(value) {
+      __host_define(bitmap, "rgba", { __proto__: null, value, writable: true, enumerable: true, configurable: true });
+    }
+  });
+  __receiver_set(__sprite_pixels, bitmap, { width, height, pixels, get });
+  return bitmap;
+}
+function __container_sprite_snapshot(bitmap) {
+  const record = __sprite_pixels && __receiver_get(__sprite_pixels, bitmap);
+  if (!record || bitmap.width !== record.width || bitmap.height !== record.height ||
+      __host_get_own(bitmap, "rgba")?.get !== record.get) return null;
+  return { width: record.width, height: record.height, bytes: new __sprite_bytes(record.pixels) };
+}
 function __container_load_image_source(source) {
   const text = String(source || "");
   const marker = ";base64,";

@@ -417,7 +417,7 @@ function __container_install_webgl2(gl, options, core) {
     if (data instanceof ArrayBuffer) return new Uint8Array(data);
     return core.copyBytes(data);
   }
-  function unpack(format, type, width, height, bytes, unpackAlignment, unpackFlipY, unpackPremultiply) {
+  function unpack(format, type, width, height, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, ownedSnapshot) {
     const bpp = texelBytes(format, type);
     if (!bpp) return fail(gl.INVALID_OPERATION);
     if (!bytes) return new Uint8Array(width * height * 4);
@@ -425,6 +425,11 @@ function __container_install_webgl2(gl, options, core) {
     const rowBytes = Math.ceil(rowPixels * bpp / unpackAlignment) * unpackAlignment;
     const needed = (unpackSkipRows + height - 1) * rowBytes + (unpackSkipPixels + width) * bpp;
     if (unpackSkipPixels + width > rowPixels || bytes.length < needed) return fail(gl.INVALID_OPERATION);
+    // Only imageBytes() has taken a private copy. BufferSource overloads
+    // still snapshot caller-owned storage, including offset views.
+    if (ownedSnapshot && format === gl.RGBA && type === gl.UNSIGNED_BYTE &&
+        !unpackFlipY && !unpackPremultiply && rowBytes === width * 4 &&
+        !unpackSkipRows && bytes.length === needed) return bytes;
     const rgba = new Uint8Array(width * height * 4);
     if (format === gl.RGBA && type === gl.UNSIGNED_BYTE && !unpackPremultiply) {
       if (!unpackFlipY && rowBytes === width * 4) {

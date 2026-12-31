@@ -191,6 +191,102 @@ fn game_images_bound_dimensions_and_reject_animated_or_truncated_input() {
     assert_eq!(game.call("result"), json!(vec![(true, 0, 0, false); 3]));
 }
 
+#[test]
+fn game_draw_image_keeps_the_pixels_recorded_before_the_source_changed() {
+    let red = png_uri(1, &[255, 0, 0, 255]);
+    let blue = png_uri(1, &[0, 0, 255, 255]);
+    let game = Game::new(&format!(
+        r#"
+        const image = wx.createImage();
+        const ctx = wx.createCanvas().getContext('2d');
+        image.src = '{red}';
+        ctx.drawImage(image, 0, 0);
+        image.src = '{blue}';
+        ctx.drawImage(image, 1, 0);
+        ctx.drawImage(image, 2, 0);
+        ctx.draw();
+    "#
+    ));
+    let frame = game.session.canvas_snapshot("game").unwrap();
+    assert_eq!(
+        &frame.pixels[..12],
+        &[255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255]
+    );
+}
+
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+#[test]
+#[ignore = "requires accelerated macOS CGL"]
+fn gpu_sprite_upload_preserves_snapshot_and_unpack_semantics() {
+    let rgba = [
+        200, 80, 40, 128, 0, 255, 0, 255, 7, 8, 9, 255, 90, 6, 0, 255,
+    ];
+    let png = png_uri(2, &rgba);
+    for kind in ["webgl", "webgl2"] {
+        let mut game = Game::new(
+            &(format!("const kind='{kind}', src='{png}';\n")
+                + r#"
+            const gl = wx.createCanvas().getContext(kind);
+            if (gl.getParameter(gl.RENDERER) === 'software-canvas') throw Error('hardware required');
+            const image = wx.createImage();
+            image.src = src;
+            const t = gl.TEXTURE_2D, f = gl.FRAMEBUFFER;
+            gl.bindTexture(t, gl.createTexture());
+            gl.bindFramebuffer(f, gl.createFramebuffer());
+            gl.framebufferTexture2D(f, gl.COLOR_ATTACHMENT0, t, gl.getParameter(gl.TEXTURE_BINDING_2D), 0);
+            const upload = () => gl.texImage2D(t, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+            function sample() {
+                const pixels = new Uint8Array(16);
+                gl.readPixels(0, 0, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+                if (gl.getError()) throw Error('readPixels');
+                return Array.from(pixels);
+            }
+            exports.result = () => {
+                upload();
+                const patch = new Uint8Array([1, 2, 3, 255]);
+                gl.texSubImage2D(t, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, patch);
+                const changed = sample();
+                upload();
+                const restored = sample();
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+                if (kind === 'webgl2') gl.texSubImage2D(t, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+                else upload();
+                image.src = 'data:image/png;base64,broken';
+                const transformed = sample();
+                const canvas = wx.createOffscreenCanvas({width:2, height:2});
+                const paint = canvas.getContext('2d');
+                paint.fillStyle = '#336699';
+                paint.fillRect(0,0,2,2);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+                gl.texImage2D(t, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+                paint.clearRect(0,0,2,2);
+                gl.texSubImage2D(t, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, patch);
+                const original = Array.from(paint.getImageData(0,0,1,1).data);
+                return {value: [changed, restored, transformed, sample(), original]};
+            };
+        "#),
+        );
+        let mut changed = rgba;
+        changed[..4].copy_from_slice(&[1, 2, 3, 255]);
+        let transformed = [
+            7, 8, 9, 255, 90, 6, 0, 255, 100, 40, 20, 128, 0, 255, 0, 255,
+        ];
+        assert_eq!(
+            game.call("result"),
+            json!([
+                changed,
+                rgba,
+                transformed,
+                [1, 2, 3, 255, 51, 102, 153, 255, 51, 102, 153, 255, 51, 102, 153, 255],
+                [0, 0, 0, 0]
+            ]),
+            "{kind}"
+        );
+    }
+}
+
 // Alternate two asymmetric images. A stale texture, wrong row order, or
 // transparent fallback must fail even when the driver returns GL_NO_ERROR.
 fn measure(mode: &str) {

@@ -209,12 +209,7 @@
 						bitmapId += 1;
 						value.width = decoded.width;
 						value.height = decoded.height;
-						value.__containerBitmap = {
-							id: bitmapId,
-							width: decoded.width,
-							height: decoded.height,
-							rgba: decoded.rgba
-						};
+						value.__containerBitmap = __container_sprite_bitmap(bitmapId, decoded);
 						value.complete = true;
 						const callback = value.onload;
 						if (typeof callback === "function") scheduleTimer(function() {

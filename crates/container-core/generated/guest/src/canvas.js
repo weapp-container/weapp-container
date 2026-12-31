@@ -959,7 +959,10 @@
 			writable: false
 		});
 		if (registerReadback) registerReadback(function(width, height) {
-			if (!vectorReadback) return pixelBuffer();
+			if (!vectorReadback) {
+				const buffer = pixelBuffer();
+				return buffer && new Uint8Array(buffer);
+			}
 			if (typeof __container_offscreen_rasterize !== "function") return null;
 			return __container_offscreen_rasterize(width, height, state.commands, function(value) {
 				return parseColor(value, true);
