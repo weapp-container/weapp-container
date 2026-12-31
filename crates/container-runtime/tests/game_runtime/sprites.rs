@@ -253,7 +253,18 @@ fn gpu_sprite_upload_preserves_snapshot_and_unpack_semantics() {
                 if (kind === 'webgl2') gl.texSubImage2D(t, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
                 else upload();
                 image.src = 'data:image/png;base64,broken';
-                return {value: [changed, restored, sample()]};
+                const transformed = sample();
+                const canvas = wx.createOffscreenCanvas({width:2, height:2});
+                const paint = canvas.getContext('2d');
+                paint.fillStyle = '#336699';
+                paint.fillRect(0,0,2,2);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+                gl.texImage2D(t, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+                paint.clearRect(0,0,2,2);
+                gl.texSubImage2D(t, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, patch);
+                const original = Array.from(paint.getImageData(0,0,1,1).data);
+                return {value: [changed, restored, transformed, sample(), original]};
             };
         "#),
         );
@@ -264,7 +275,13 @@ fn gpu_sprite_upload_preserves_snapshot_and_unpack_semantics() {
         ];
         assert_eq!(
             game.call("result"),
-            json!([changed, rgba, transformed]),
+            json!([
+                changed,
+                rgba,
+                transformed,
+                [1, 2, 3, 255, 51, 102, 153, 255, 51, 102, 153, 255, 51, 102, 153, 255],
+                [0, 0, 0, 0]
+            ]),
             "{kind}"
         );
     }
