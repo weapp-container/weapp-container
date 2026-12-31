@@ -574,6 +574,10 @@ fn publish_simulator_report_with_runtime(
             json!(simulator.and_then(|simulator| simulator.opened_location_state())),
         );
         object.insert(
+            "shareAppMessage".into(),
+            json!(simulator.and_then(|simulator| simulator.share_app_message_state())),
+        );
+        object.insert(
             "locationUpdates".into(),
             json!(simulator.is_some_and(|simulator| simulator.location_updates_active())),
         );

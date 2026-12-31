@@ -15,6 +15,12 @@ impl Simulator {
             .map(crate::dev_choose_location::opened_location_state)
     }
 
+    /// Last share request recorded by development `wx.shareAppMessage` / `wx.shareTimeline`.
+    pub fn share_app_message_state(&self) -> Option<Value> {
+        let shared = self.dev_last_share.as_ref()?;
+        crate::dev_share::share_state(shared)
+    }
+
     /// Complete or cancel the pending development place choice.
     pub fn apply_choose_location_request(
         &mut self,

@@ -6,8 +6,11 @@ import { prepareDomDocument, validateDomViewDocument } from '../examples/hosts/w
 // Structural/lifecycle doubles only. These tests do not create native browser
 // composition, emulate isComposing, or constitute real IME evidence.
 function ownedDocument() {
-  const log = []
-  const document = { nodeType: 9, parentNode: null, log, activeElement: null, fail: null }
+  const log = [], listeners = new Map()
+  const document = { nodeType: 9, parentNode: null, log, activeElement: null, fail: null,
+    addEventListener(type, listener) { const list = listeners.get(type) ?? []; list.push(listener); listeners.set(type, list) },
+    removeEventListener(type, listener) { listeners.set(type, (listeners.get(type) ?? []).filter(value => value !== listener)) },
+    dispatchEvent(type, event) { for (const listener of [...(listeners.get(type) ?? [])]) listener(event) } }
   const changed = (kind, node, name, value) => {
     log.push({ kind, node, name, value, live: node.isConnected })
     document.fail?.({ kind, node, name, value })
@@ -391,4 +394,36 @@ test('last-use registrations are finite and a reentrant disposal during permit v
   assert.throws(() => candidate.apply({}), /retired during permit verification/)
   assert.equal(h.document.body.childNodes.length, 0)
   await disposal; await h.surface.disposeAsync()
+})
+
+test('live patch suppresses value and selection writebacks during IME composition and resumes after compositionend', async () => {
+  for (const tag of ['input', 'textarea']) {
+    const h = harness()
+    await h.accept(await planFor([element('editor', tag, { typedAttrs: { value: '' } })]))
+    const editor = h.surface.node('editor')
+    editor.focus()
+    h.document.dispatchEvent('compositionstart', { target: editor, composedPath: () => [editor] })
+    editor.value = "ni'hao"; editor.setSelectionRange(6, 6)
+    h.document.log.length = 0
+
+    // Concurrent patch with stale/different controlled value & cursor must not overwrite composing input.
+    const during = h.prepare(await planFor([element('editor', tag, { typedAttrs: { value: 'stale', cursor: 1 } })], 2), { editing: h.editing('editor') })
+    const receipt = during.apply(h.permit(during))
+    assert.equal(receipt.continuity, 'preserved')
+    assert.equal(editor.value, "ni'hao")
+    assert.equal(editor.selectionStart, 6); assert.equal(editor.selectionEnd, 6)
+    assert.equal(h.document.log.some(event => event.node === editor && ['value', 'selection'].includes(event.name)), false)
+    during.acknowledge(h.ack(during)); await during.drainAsync()
+
+    // Once compositionend fires, normal controlled value & selection sync resumes.
+    h.document.dispatchEvent('compositionend', { target: editor, composedPath: () => [editor] })
+    editor.value = '你好'; editor.setSelectionRange(2, 2)
+    h.document.log.length = 0
+    const after = h.prepare(await planFor([element('editor', tag, { typedAttrs: { value: '你好！', cursor: 3 } })], 3))
+    after.apply(h.permit(after))
+    assert.equal(editor.value, '你好！')
+    assert.equal(editor.selectionStart, 3); assert.equal(editor.selectionEnd, 3)
+    after.acknowledge(h.ack(after)); await after.drainAsync()
+    await h.surface.disposeAsync()
+  }
 })

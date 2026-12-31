@@ -1647,6 +1647,43 @@ test('native text key policy separates composition, fallback IME keys and multil
   }
 })
 
+test('IME composition defers input dispatch until compositionend commits final Chinese text', async () => {
+  for (const tag of ['input', 'textarea']) {
+    const owned = ownedBrowserProvider(), output = [], presenter = new DomViewPresenter(owned.container, { onEventBatch: batch => output.push(batch) })
+    try {
+      await submitOwnedButton(owned, presenter, document([element('editor', tag, { attrs: { value: '' }, events: [binding('onInput', 'bubble', false, 'input')] })]))
+      const editor = owned.browserDocument.body.children[0].children[0]
+      const native = { target: editor, composedPath: () => [editor], timeStamp: 1 }
+      // Standalone isComposing input without compositionstart is also deferred.
+      editor.value = 'n'; editor.selectionStart = 1; editor.selectionEnd = 1
+      owned.dispatchNative('input', { ...native, isComposing: true, timeStamp: 1 })
+      await tick(); assert.deepEqual(output, [])
+
+      // Full IME composition lifecycle: compositionstart -> intermediate inputs -> compositionend.
+      owned.dispatchNative('compositionstart', { ...native, timeStamp: 2 })
+      editor.value = 'ni'; editor.selectionStart = 2; editor.selectionEnd = 2
+      owned.dispatchNative('input', { ...native, isComposing: true, timeStamp: 3 })
+      editor.value = "ni'hao"; editor.selectionStart = 6; editor.selectionEnd = 6
+      owned.dispatchNative('input', { ...native, isComposing: false, timeStamp: 4 })
+      await tick(); assert.deepEqual(output, [], 'intermediate IME inputs must not dispatch to runtime')
+
+      editor.value = '你好'; editor.selectionStart = 2; editor.selectionEnd = 2
+      owned.dispatchNative('compositionend', { ...native, timeStamp: 5 })
+      await tick()
+      assert.equal(output.length, 1)
+      assert.equal(output[0].events[0].type, 'input')
+      assert.deepEqual(output[0].events[0].detail, { value: '你好', cursor: 2, selectionStart: 2, selectionEnd: 2 })
+
+      // Post-composition normal input dispatches immediately again.
+      editor.value = '你好呀'; editor.selectionStart = 3; editor.selectionEnd = 3
+      owned.dispatchNative('input', { ...native, isComposing: false, timeStamp: 6 })
+      await tick()
+      assert.equal(output.length, 2)
+      assert.deepEqual(output[1].events[0].detail, { value: '你好呀', cursor: 3, selectionStart: 3, selectionEnd: 3 })
+    } finally { await presenter.disposeAsync() }
+  }
+})
+
 test('built-in provider cancels and settles its original pending RAF before frame destruction', async () => {
   const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container, { timeoutMs: 500 })
   const preparing = presenter.prepare(document(), { viewport, presentationKey: key() })

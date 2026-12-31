@@ -32,6 +32,7 @@ pub struct DevNetworkProvider {
     sandbox: SandboxProvider,
     location: crate::dev_location::SharedLocation,
     opened_location: crate::dev_choose_location::SharedOpenedLocation,
+    last_share: crate::dev_share::SharedShare,
 }
 
 impl DevNetworkProvider {
@@ -42,6 +43,7 @@ impl DevNetworkProvider {
                 .grant("photos/camera"),
             location: crate::dev_location::shared_location(),
             opened_location: crate::dev_choose_location::shared_opened_location(),
+            last_share: crate::dev_share::shared_share(),
         }
     }
 
@@ -61,6 +63,18 @@ impl DevNetworkProvider {
         &self,
     ) -> crate::dev_choose_location::SharedOpenedLocation {
         std::sync::Arc::clone(&self.opened_location)
+    }
+
+    pub(super) fn share_handle(&self) -> crate::dev_share::SharedShare {
+        std::sync::Arc::clone(&self.last_share)
+    }
+
+    fn record_last_share(&self, name: &str) {
+        if matches!(name, "wx.shareAppMessage" | "wx.shareTimeline") {
+            if let Some(share) = self.sandbox.last_share().cloned() {
+                crate::dev_share::record_share(&self.last_share, share);
+            }
+        }
     }
 }
 
@@ -222,7 +236,11 @@ impl HostApiProvider for DevNetworkProvider {
                 &mut self.sandbox,
             ))
         } else {
-            self.sandbox.start_call(name, payload, context)
+            let result = self.sandbox.start_call(name, payload, context);
+            if matches!(result, ProviderStart::Ready(Ok(_))) {
+                self.record_last_share(name);
+            }
+            result
         }
     }
 
@@ -232,7 +250,11 @@ impl HostApiProvider for DevNetworkProvider {
         payload: &Map<String, Value>,
         context: &ProviderContext,
     ) -> Result<Value, ProviderError> {
-        self.sandbox.call(name, payload, context)
+        let result = self.sandbox.call(name, payload, context);
+        if result.is_ok() {
+            self.record_last_share(name);
+        }
+        result
     }
 }
 

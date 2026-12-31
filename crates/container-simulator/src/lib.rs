@@ -289,6 +289,7 @@ use memory_pressure::{
 };
 mod dev_choose_location;
 mod dev_clipboard;
+mod dev_share;
 mod dev_device;
 mod dev_location;
 mod dev_media;
@@ -665,6 +666,8 @@ pub struct Simulator {
     pending_choose_location: Option<dev_choose_location::PendingChooseLocation>,
     /// Last place opened by development `wx.openLocation`.
     dev_opened_location: Option<dev_choose_location::SharedOpenedLocation>,
+    /// Last share request recorded by development `wx.shareAppMessage` / `wx.shareTimeline`.
+    dev_last_share: Option<dev_share::SharedShare>,
     /// Last location sample delivered while updates are active.
     last_location_update: Option<Value>,
     /// Real host memory-pressure producer and active `wx.onMemoryWarning` subscriptions.
@@ -973,6 +976,10 @@ mod dev_choose_location_tests;
 #[cfg(test)]
 #[path = "dev_clipboard_tests.rs"]
 mod dev_clipboard_tests;
+
+#[cfg(test)]
+#[path = "dev_share_tests.rs"]
+mod dev_share_tests;
 #[cfg(test)]
 #[path = "dev_device_tests.rs"]
 mod dev_device_tests;
