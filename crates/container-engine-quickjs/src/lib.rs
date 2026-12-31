@@ -26,6 +26,8 @@ mod native_wasm;
     target_os = "macos"
 ))]
 mod native_webgl;
+#[cfg(feature = "quickjs-native")]
+mod sprites;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 pub use metal_preview::MetalPreview;
 mod view;

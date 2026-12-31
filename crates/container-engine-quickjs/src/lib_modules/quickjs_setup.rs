@@ -236,6 +236,7 @@ impl QuickJsEngine {
         let performance_origin = web_time::Instant::now();
         context
             .with(|ctx| -> rquickjs::Result<()> {
+                sprites::install(&ctx)?;
                 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
                 {
                     native_webgl::install(&ctx, &webgl, metal.clone())?;
