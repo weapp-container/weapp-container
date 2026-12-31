@@ -170,6 +170,7 @@ overrides:
   tar@<8.0.2: 8.1.9
   tinypool@<2.1.2: 2.2.0
   postcss-selector-parser@<7.1.8: 7.2.1
+  ws@>=8.0.0 <8.23.4: 8.23.4
 
 importers:
 
@@ -7333,8 +7334,8 @@ packages:
     resolution: {integrity: sha512-FdNA4RyH1L43TlvGG8qOMIfcEczwA5ij+zLXUy3Z83CjxhLvcV7/Q/8pk22wnCgYw7PJhtK+7lhO+qqyT4NdvQ==}
     engines: {node: '>=16.14'}
 
-  ws@8.23.3:
-    resolution: {integrity: sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -10960,7 +10961,7 @@ snapshots:
       '@types/ws': 8.18.2
       '@weapp-vite/qr': 1.2.9(@types/node@26.6.12)
       obug: 3.0.0
-      ws: 8.23.3
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -14891,7 +14892,7 @@ snapshots:
       js-yaml: 4.3.2
       write-file-atomic: 5.0.1
 
-  ws@8.23.3: {}
+  ws@8.23.4: {}
 
   xml-name-validator@5.0.0: {}
 
