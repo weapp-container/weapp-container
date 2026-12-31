@@ -68,8 +68,8 @@ packer 必须收到 `--project` 才会加载该配置，并生成 schema 3 的
 <a id="current-validation-scope"></a>
 ## 当前验证范围
 
-2026-10-26 已使用固定上游 SHA
-`0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e` 实际执行微信目标的 `wv build`，
+2026-12-27 已使用 `weapp-vite@7.16.0` 的发布提交
+`5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076` 实际执行微信目标的 `wv build`，
 再用现有 packer 生成 portable pack；两步通过，三条路由的 schema 3 renderer
 映射正确，packer diagnostics 为空。产物与日志保存在独立构建目录。
 

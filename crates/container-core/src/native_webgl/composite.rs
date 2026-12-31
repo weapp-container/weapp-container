@@ -15,13 +15,35 @@ uniform vec4 rect;
 uniform vec2 radius;
 uniform bool premultiplied;
 out vec4 color;
+
+vec4 premulAt(ivec2 texel) {
+    vec4 c = texelFetch(canvas, texel, 0);
+    return vec4(c.rgb * c.a, c.a);
+}
+
+// Straight-alpha colours must be weighted before filtering. Otherwise the
+// invisible RGB of a transparent neighbour bleeds into the scaled page.
+vec4 canvasColor(vec2 uv) {
+    if (premultiplied) return textureLod(canvas, uv, 0.0);
+    ivec2 size = textureSize(canvas, 0);
+    if (rect.zw == vec2(size) && rect.xy == floor(rect.xy)) {
+        return premulAt(ivec2(uv * vec2(size)));
+    }
+    ivec2 last = size - 1;
+    vec2 p = clamp(uv * vec2(size) - 0.5, vec2(0), vec2(last));
+    ivec2 lo = ivec2(p);
+    ivec2 hi = min(lo + 1, last);
+    vec2 f = fract(p);
+    return mix(mix(premulAt(lo), premulAt(ivec2(hi.x, lo.y)), f.x),
+               mix(premulAt(ivec2(lo.x, hi.y)), premulAt(hi), f.x), f.y);
+}
+
 void main() {
     color = texelFetch(page, ivec2(gl_FragCoord.xy), 0);
     vec2 pos = gl_FragCoord.xy - rect.xy;
     vec2 uv = pos / rect.zw;
     if (all(greaterThanEqual(uv, vec2(0))) && all(lessThan(uv, vec2(1)))) {
-        vec4 src = textureLod(canvas, vec2(uv.x, 1.0 - uv.y), 0.0);
-        if (!premultiplied) src.rgb *= src.a;
+        vec4 src = canvasColor(vec2(uv.x, 1.0 - uv.y));
         vec2 edge = min(pos, rect.zw - pos);
         if (all(lessThan(edge, radius))) {
             // Divide by the ellipse gradient to measure edge distance in pixels.
@@ -122,7 +144,8 @@ impl Composite {
             if self.size != size {
                 self.size = (0, 0);
                 self.revision = None;
-                rgba_texture(gl, self.output, width, height, None);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.output));
+                rgba_texture(gl, width, height, None);
                 gl.framebuffer_texture_2d(
                     glow::DRAW_FRAMEBUFFER,
                     glow::COLOR_ATTACHMENT0,
@@ -137,13 +160,12 @@ impl Composite {
                 }
                 self.size = size;
             }
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.background));
             if self.revision != Some(revision) {
                 self.revision = None;
-                rgba_texture(gl, self.background, width, height, Some(pixels));
+                rgba_texture(gl, width, height, Some(pixels));
                 check(gl)?;
                 self.revision = Some(revision);
-            } else {
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.background));
             }
         }
         Ok(())
@@ -165,15 +187,10 @@ impl Surface {
             page.ready = false;
         }
         let [x, y, w, h, rx, ry] = rect;
-        if self.size.0 == 0
-            || !rect.into_iter().all(f32::is_finite)
-            || w <= 0.0
-            || h <= 0.0
-            || rx < 0.0
-            || ry < 0.0
-        {
+        if !rect.into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 || rx < 0.0 || ry < 0.0 {
             return Err("Invalid canvas extent for page composition".into());
         }
+        self.resolve_canvas()?;
         let gl = &self.gl;
         let limit = unsafe { gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) } as u32;
         if !(1..=limit).contains(&page_width) || !(1..=limit).contains(&page_height) {
@@ -199,6 +216,7 @@ impl Surface {
                 glow::BLEND,
                 glow::CULL_FACE,
                 glow::DEPTH_TEST,
+                glow::STENCIL_TEST,
                 glow::DITHER,
             ]
             .map(|cap| (cap, gl.is_enabled(cap)));
@@ -209,7 +227,7 @@ impl Surface {
                 let page = self.composite.as_mut().unwrap();
                 page.prepare(gl, size, background, revision)?;
                 gl.active_texture(glow::TEXTURE1);
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.color));
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.attachments.color));
                 gl.bind_vertex_array(Some(page.vao));
                 gl.use_program(Some(page.program));
                 gl.uniform_4_f32(Some(&page.rect), x, y, w, h);

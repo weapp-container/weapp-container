@@ -6,7 +6,7 @@ use crate::browser_dev_aggregate_store::{
     SourceStep,
 };
 
-const COMPILER: &str = "0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e";
+const COMPILER: &str = "5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076";
 
 pub(super) fn fixed_compiler(workspace: &Path) -> Result<String, DevError> {
     let vendor = workspace.join("vendor/weapp-vite");
@@ -33,7 +33,7 @@ pub(super) fn fixed_compiler(workspace: &Path) -> Result<String, DevError> {
                 DevError::BrowserRuntime("packaged compiler manifest is invalid".into())
             })?;
         let commit = metadata["weappViteCommit"].as_str().unwrap_or_default();
-        if commit != COMPILER || package["name"] != "weapp-vite" || package["version"] != "7.5.0" {
+        if commit != COMPILER || package["name"] != "weapp-vite" || package["version"] != "7.16.0" {
             return Err(DevError::BrowserRuntime(
                 "packaged compiler differs from the frozen baseline".into(),
             ));

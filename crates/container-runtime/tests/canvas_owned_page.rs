@@ -284,6 +284,7 @@ impl Fixture {
             "wx.createOffscreenCanvas",
             "wx.canIUse",
             "wx.canvas.draw",
+            "wx.pageScrollTo",
             "wx.createSelectorQuery",
             "wx.getWindowInfo",
             "getCurrentPages",
@@ -490,6 +491,100 @@ fn real_page_draw_publishes_pixels_without_relayout_or_page_frame_id_change() {
 }
 
 #[test]
+fn selector_canvas_image_load_and_replacement_are_async_and_keep_source_pixels() {
+    const PAGE: &str = r#"
+Page({data:{showCanvas:true},selectCanvasNode(){
+  wx.createSelectorQuery().select('#selector-canvas').node(({node})=>{
+    node.width=3;node.height=2;
+    const ctx=node.getContext('2d'), image=node.createImage(), bad=node.createImage();
+    const log=[];this.canvasSelection={log};
+    image.onerror=()=>log.push('stale');bad.onerror=()=>log.push('error');
+    image.onload=function(){
+      log.push(this===image && image.complete && image.width===1 && image.height===1 ? 'loaded':'invalid');
+      ctx.drawImage(image,0,0);
+      image.onload=()=>{ctx.drawImage(image,1,0); log.push('replaced');};
+      image.src='data:image/rgba8;width=1;height=1;base64,AAD//w==';
+    };
+    bad.src=image.src='data:image/png;base64,AAAA';
+    image.src='data:image/rgba8;width=1;height=1;base64,/wAA/w==';
+    log.push('set');
+  }).exec();
+}});
+"#;
+    for engine in engines() {
+        let mut f = Fixture::with_page(engine, false, PageRenderMode::Raster, PAGE, SELECTOR_CANVAS_WXML);
+        f.render();
+        f.call("selectCanvasNode", json!([]));
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos() as u64 + 60_000_000_000;
+        for tick in 1..=3 {
+            f.session.poll_timers(now + tick * 16_000_000);
+            f.render();
+        }
+        assert_eq!(
+            f.call("inspectCanvasNode", json!([]))["log"],
+            json!(["set", "error", "loaded", "replaced"]),
+            "{engine:?}"
+        );
+        let snapshot = f.snapshot();
+        assert_eq!(pixel(&snapshot, 2, 1), [255,0,0,255]);
+        assert_eq!(pixel(&snapshot, 3, 1), [0,0,255,255]);
+    }
+}
+#[test]
+fn selector_canvas_gradients_reach_page_pixels_through_live_brush_state() {
+    const PAGE: &str = r#"
+Page({data:{showCanvas:true},selectCanvasNode(){
+  wx.createSelectorQuery().select('#selector-canvas').node(({node})=>{
+    node.width=12;node.height=8;
+    const ctx=node.getContext('2d');
+    const linear=ctx.createLinearGradient(0.5,0,2.5,0);
+    linear.addColorStop(0,'red');
+    ctx.fillStyle=linear;
+    ctx.scale(4,4);
+    ctx.beginPath();ctx.rect(0,0,3,1);
+    ctx.save();ctx.translate(1,1);ctx.fillStyle='green';
+    linear.addColorStop(1,'blue');
+    ctx.restore();ctx.fill();
+    const radial=ctx.createRadialGradient(1.5,1.5,0.4,1.5,1.5,0.8);
+    radial.addColorStop(1,'#000');radial.addColorStop(0,'#0f0');
+    ctx.strokeStyle=radial;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(0,1.5);ctx.lineTo(3,1.5);ctx.stroke();
+    let rejected=0;
+    for(const invalid of [()=>linear.addColorStop(1.1,'red'),()=>linear.addColorStop(0,'bad'),
+      ()=>ctx.createLinearGradient(0,0,Infinity,0),()=>ctx.createRadialGradient(0,0,-1,1,1,1)]){
+      try{invalid();}catch(error){if(error.code==='ERR_INVALID_REQUEST')rejected++;}
+    }
+    this.canvasSelection={same:ctx.fillStyle===linear && ctx.strokeStyle===radial,rejected};
+  }).exec();
+}});
+"#;
+    for engine in engines() {
+        let mut f = Fixture::with_page(
+            engine,
+            false,
+            PageRenderMode::Raster,
+            PAGE,
+            SELECTOR_CANVAS_WXML,
+        );
+        f.render();
+        f.call("selectCanvasNode", json!([]));
+        assert_eq!(
+            f.call("inspectCanvasNode", json!([])),
+            json!({"same":true,"rejected":4}),
+            "{engine:?}"
+        );
+        let snapshot = f.snapshot();
+        let left = pixel(&snapshot, 2, 1);
+        let right = pixel(&snapshot, 4, 1);
+        assert!(left[0] > 200 && left[2] < 55, "{engine:?} {left:?}");
+        assert!(right[2] > 200 && right[0] < 55, "{engine:?} {right:?}");
+        assert!(pixel(&snapshot, 3, 2)[1] > 220, "{engine:?}");
+        assert!(pixel(&snapshot, 2, 2)[1] < 55, "{engine:?}");
+        assert_eq!(pixel(&snapshot, 5, 2), [255; 4], "{engine:?}");
+    }
+}
+
+#[test]
 fn native_selector_canvas_2d_paints_and_rejects_retired_nodes() {
     const WHITE: [u8; 4] = [255, 255, 255, 255];
     const RED: [u8; 4] = [255, 0, 0, 255];
@@ -590,6 +685,178 @@ fn native_selector_canvas_2d_paints_and_rejects_retired_nodes() {
             assert_eq!(f.snapshot(), fresh_pixels, "{engine:?}");
         }
         assert!(f.session.execution_fault().is_none(), "{engine:?}");
+    }
+}
+
+#[test]
+fn page_canvas_deadlines_do_not_include_callback_time_or_leave_an_idle_timer() {
+    let page = r#"
+Page({selectCanvasNode(){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const times=[];this.canvasSelection={times};
+    const record=t=>{
+      times.push(t-times[0]);
+      if (times.length < 6) node.requestAnimationFrame(record);
+    };
+    node.requestAnimationFrame(t=>{
+      times.push(t);
+      node.cancelAnimationFrame(cancelled);
+      // Re-register with a wall clock later than this poll. Only the host's
+      // frame cadence matters; normal one-shot timers still use wall time.
+      const stamp=Date.now;
+      Date.now=()=>stamp()+120000;
+      try {
+        node.requestAnimationFrame(record);
+        setTimeout(()=>times.push(-1),0);
+      } finally {Date.now=stamp;}
+    });
+    const cancelled=node.requestAnimationFrame(()=>times.push(-2));
+  }).exec();
+}});
+"#;
+    let markup =
+        r#"<canvas type="webgl" id="gpu" width="8" height="4" style="width:8px;height:4px"/>"#;
+    for engine in engines() {
+        let mut f = Fixture::with_page(engine, false, PageRenderMode::Raster, page, markup);
+        f.render();
+        f.call("selectCanvasNode", json!([]));
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos() as u64 + 60_000_000_000;
+        let calls = |f: &mut Fixture| {
+            f.call("inspectCanvasNode", json!([]))["times"]
+                .as_array()
+                .expect("canvas timestamps")
+                .clone()
+        };
+        f.session.poll_timers(now);
+        let first = calls(&mut f);
+        assert_eq!(first.len(), 1, "{engine:?}: {first:?}");
+        f.session.poll_timers(now + 15_000_000);
+        assert_eq!(calls(&mut f), first);
+        f.session.poll_timers(now + 16_000_000);
+        let second = calls(&mut f);
+        assert_eq!(second.len(), 2, "{engine:?}: {second:?}");
+        assert!((second[1].as_f64().unwrap() - 16.).abs() < 1e-6);
+        // Poll 3 ms late. The next callback is still due on the original grid.
+        f.session.poll_timers(now + 35_000_000);
+        f.session.poll_timers(now + 47_000_000);
+        assert_eq!(calls(&mut f).len(), 3);
+        f.session.poll_timers(now + 48_000_000);
+        assert_eq!(calls(&mut f).len(), 4);
+        // Missed intervals coalesce; the final callback retires the timer.
+        f.session.poll_timers(now + 95_000_000);
+        f.session.poll_timers(now + 110_000_000);
+        assert_eq!(calls(&mut f).len(), 5);
+        f.session.poll_timers(now + 111_000_000);
+        let stream = calls(&mut f);
+        assert_eq!(stream.len(), 6);
+        for (time, expected) in stream.iter().skip(1).zip([16., 35., 48., 95., 111.]) {
+            assert!(
+                (time.as_f64().unwrap() - expected).abs() < 1e-6,
+                "{engine:?}: {stream:?}"
+            );
+        }
+        let idle = f.session.poll_timers(now + 135_000_000);
+        assert!(
+            !idle.messages.iter().any(|m| m.payload["timers"]
+                .as_array()
+                .is_some_and(|ids| !ids.is_empty())),
+            "{engine:?}: {idle:?}"
+        );
+        f.session.poll_timers(now + 120_000_000_000);
+        assert_eq!(calls(&mut f).last(), Some(&json!(-1)));
+    }
+}
+
+#[test]
+fn page_canvas_frames_share_a_timestamp_and_obey_cancel_visibility_and_retirement() {
+    let page = r#"
+Page({selectCanvasNode(){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const result=this.canvasSelection={calls:[],gaps:[],leakedClock:'__container_canvas_frame_clock' in globalThis};
+    let previous;
+    function record(id,t){
+      result.calls.push(id);
+      if(previous===undefined)result.first=t;
+      else result.gaps.push(t-previous);
+      previous=t;
+    }
+    function resumed(t){
+      record(5,t);
+      node.requestAnimationFrame(recovered=>{
+        record(6,recovered);
+        node.requestAnimationFrame(()=>getApp().callbacks.push({label:'stale'}));
+      });
+    }
+    node.requestAnimationFrame(t=>{
+      record(1,t);
+      node.cancelAnimationFrame(other);
+      setTimeout(function(){result.timerArgs=Array.from(arguments);},0,'ordinary',7);
+      node.requestAnimationFrame(later=>{
+        record(3,later);
+        const gl=node.getContext('webgl');gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+        node.requestAnimationFrame(loaded=>{record(4,loaded);node.requestAnimationFrame(resumed);});
+      });
+    });
+    const other=node.requestAnimationFrame(()=>result.calls.push(-1));
+    node.requestAnimationFrame(t=>record(2,t));
+    const cancelled=node.requestAnimationFrame(()=>result.calls.push(-2));
+    node.cancelAnimationFrame(cancelled);
+  }).exec();
+}});
+"#;
+    let markup = r#"<canvas type="webgl" id="gpu" width="8" height="4" style="width:8px;height:4px"/>"#;
+    for engine in engines() {
+        let mut f = Fixture::with_page(engine, false, PageRenderMode::Raster, page, markup);
+        f.render();
+        f.call("selectCanvasNode", json!([]));
+        // Leave ample headroom for timers rearmed from wall time on show.
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos() as u64 + 60_000_000_000;
+        f.ok(op::APP_LIFECYCLE, json!({"event":"hide"}));
+        f.session.poll_timers(now);
+        f.ok(op::APP_LIFECYCLE, json!({"event":"show"}));
+        // 前台宿主重新提交布局并确认呈现后才有当前画布的绘制权限。
+        f.render();
+        assert_eq!(f.call("inspectCanvasNode", json!([]))["calls"], json!([]));
+        f.session.poll_timers(now + 20_000_000);
+        let first = f.call("inspectCanvasNode", json!([]));
+        assert_eq!(first["calls"], json!([1, 2]), "{engine:?} {first}");
+        assert_eq!(first["leakedClock"], false);
+        assert!((0.0..86_400_000.0).contains(&first["first"].as_f64().unwrap()));
+        assert_eq!(first["gaps"], json!([0]), "{engine:?} {first}");
+        let batch = f.session.poll_timers(now + 40_000_000);
+        assert!(batch.messages.iter().all(|m| m.op != op::ERROR), "{batch:?}");
+        let next = f.call("inspectCanvasNode", json!([]));
+        assert_eq!(next["calls"], json!([1, 2, 3]), "{engine:?} {next}");
+        assert_eq!(next["timerArgs"], json!(["ordinary", 7]));
+        assert_eq!(next["gaps"], json!([0, 20]), "{engine:?} {next}");
+        assert_eq!(pixel(&f.snapshot(), 4, 2), [255, 0, 0, 255], "{batch:?}");
+
+        f.session.poll_timers(now + 80_000_000);
+        let loaded = f.call("inspectCanvasNode", json!([]));
+        assert_eq!(loaded["calls"], json!([1, 2, 3, 4]), "{engine:?} {loaded}");
+        assert_eq!(loaded["gaps"], json!([0, 20, 40]), "{engine:?} {loaded}");
+
+        // A resumed timer can become eligible after a backwards host clock change.
+        f.ok(op::APP_LIFECYCLE, json!({"event":"hide"}));
+        f.session.poll_timers(now + 120_000_000);
+        f.ok(op::APP_LIFECYCLE, json!({"event":"show"}));
+        f.render();
+        assert_eq!(f.call("inspectCanvasNode", json!([])), loaded);
+        f.session.poll_timers(now + 60_000_000);
+        f.session.poll_timers(now + 80_000_000);
+        let resumed = f.call("inspectCanvasNode", json!([]));
+        assert_eq!(
+            resumed["gaps"],
+            json!([0, 20, 40, 0, 20]),
+            "{engine:?} {resumed}"
+        );
+        f.ok(
+            op::API_CALL,
+            json!({"name":"wx.reLaunch","url":format!("/{ROUTE}")}),
+        );
+        f.render();
+        f.session.poll_timers(now + 100_000_000);
+        assert_eq!(f.inspect()["callbacks"], json!([]));
     }
 }
 
@@ -1153,9 +1420,9 @@ mod metal_session {
             blit.endEncoding();
         }
         barrier.commit();
-        unsafe { barrier.waitUntilCompleted() };
+        barrier.waitUntilCompleted();
         assert_eq!(barrier.status(), MTLCommandBufferStatus::Completed);
-        assert!(unsafe { barrier.error() }.is_none(), "Metal barrier failed");
+        assert!(barrier.error().is_none(), "Metal barrier failed");
         let mut bytes = vec![0; (WIDTH * HEIGHT * 4) as usize];
         unsafe {
             texture.getBytes_bytesPerRow_fromRegion_mipmapLevel(
@@ -1213,8 +1480,7 @@ mod metal_session {
     #[test]
     #[ignore = "requires a real macOS Metal device; run explicitly for Session GPU validation"]
     fn real_page_canvas_repaint_submits_to_metal_and_acks_exact_revision() {
-        let device = unsafe { Retained::from_raw(MTLCreateSystemDefaultDevice()) }
-            .expect("real Metal device");
+        let device = MTLCreateSystemDefaultDevice().expect("real Metal device");
         let queue = device.newCommandQueue().expect("Metal queue");
         for engine in engines() {
             let mut f = Fixture::with_mode(engine, false, PageRenderMode::NativeGpu);
@@ -1344,6 +1610,252 @@ mod metal_session {
 
 #[cfg(all(target_os = "macos", feature = "native-webgl"))]
 #[test]
+#[ignore = "requires hardware CGL with WEAPP_CONTAINER_WEBGL_GPU=1 and WEAPP_CONTAINER_WEBGL_COMPOSITE=1"]
+fn native_webgl_retains_pixels_across_dynamic_layers_and_visibility() {
+    if std::env::var("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref() != Ok("1") {
+        return;
+    }
+    let page = r#"
+Page({data:{kind:'hidden'}, selectCanvasNode(mode){
+  wx.createSelectorQuery().select(mode==='hud'?'#hud':'#gpu').node(({node})=>{
+    if(mode==='hud') {
+      const c=node.getContext('2d');c.fillStyle='#ff8800';c.fillRect(0,0,2,2);return;
+    }
+    const gl=this.gl=node.getContext('webgl',{premultipliedAlpha:false});
+    gl.clearColor(0,0,1,1);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);gl.scissor(0,0,2,2);
+    gl.clearColor(1,0,0,0.5);gl.clear(gl.COLOR_BUFFER_BIT);
+    this.canvasSelection=gl.getParameter(gl.RENDERER);
+  }).exec();
+},paintOneBackingCell(){
+  const g=this.gl;g.disable(g.SCISSOR_TEST);g.clearColor(0,1,0,1);g.clear(g.COLOR_BUFFER_BIT);return g.getError();
+}});
+"#;
+    let markup = r#"<view style="position:relative;width:8px;height:4px;background-color:#000000">
+      <canvas id="gpu" type="webgl" hidden="{{kind === 'hidden'}}" width="4" height="4" style="width:4px;height:4px"/>
+      <view wx:if="{{kind === 'modal' || kind === 'mix'}}" style="position:absolute;top:0;left:0;width:2px;height:2px;background-color:#ff8800;z-index:2"/>
+      <canvas wx:if="{{kind === 'mix'}}" id="hud" type="2d" width="2" height="2" style="position:absolute;left:2px;top:0;width:2px;height:2px;z-index:2"/>
+    </view><view style="height:12px"/>"#;
+    for engine in [
+        EngineKind::Quickjs,
+        #[cfg(feature = "v8-native-webgl")]
+        EngineKind::V8,
+    ] {
+        let mut f = Fixture::with_page(engine, false, PageRenderMode::Raster, page, markup);
+        f.render();
+        f.call("selectCanvasNode", json!(["gpu"]));
+        let driver = f.call("inspectCanvasNode", json!([]));
+        assert!(
+            driver.is_string() && driver != "software-canvas",
+            "{engine:?} {driver}"
+        );
+        let switch = |f: &mut Fixture, kind: &str| {
+            f.call("switchCanvasKind", json!([kind]));
+            f.render();
+            f.snapshot()
+        };
+        let blue = [0, 0, 255, 255];
+        let green = [0, 255, 0, 255];
+        assert_eq!(pixel(&f.snapshot(), 0, 0), [0, 0, 0, 255]);
+        assert_eq!(pixel(&switch(&mut f, "modal"), 0, 0), blue);
+        assert!(f
+            .session
+            .accepted_page_observation()
+            .unwrap()
+            .snapshot
+            .is_none());
+        let revision = f.session.render_revision();
+        assert_eq!(
+            f.session.capture_render_snapshot().unwrap().unwrap(),
+            f.snapshot()
+        );
+        let scaled = f.session.capture_render_snapshot_at_size(16, 8).unwrap();
+        assert_eq!(scaled.pixels.len(), 16 * 8 * 4);
+        assert_eq!(pixel(&scaled, 6, 6), blue);
+        assert_eq!(pixel(&scaled, 13, 6), [0, 0, 0, 255]);
+        assert_eq!(f.session.render_revision(), revision);
+        let normal = f.session.capture_render_snapshot().unwrap().unwrap();
+        assert_eq!(normal.pixels.len(), 8 * 4 * 4);
+        assert_eq!(pixel(&normal, 3, 3), blue);
+        let mixed = switch(&mut f, "mix");
+        assert_eq!(pixel(&mixed, 1, 0), blue);
+        assert_eq!(pixel(&mixed, 0, 3), [128, 0, 0, 255]);
+        f.call("selectCanvasNode", json!(["hud"]));
+        assert_eq!(pixel(&f.snapshot(), 3, 1), [255, 136, 0, 255]);
+        assert_eq!(f.call("paintOneBackingCell", json!([])), 0);
+        let mixed = f.snapshot();
+        assert_eq!(pixel(&mixed, 3, 1), [255, 136, 0, 255]);
+        assert_eq!(pixel(&mixed, 0, 3), green);
+        assert_eq!(pixel(&switch(&mut f, "open"), 3, 1), green);
+        assert!(f
+            .session
+            .accepted_page_observation()
+            .unwrap()
+            .snapshot
+            .is_none());
+        assert_eq!(pixel(&switch(&mut f, "hidden"), 0, 0), [0, 0, 0, 255]);
+        assert_eq!(pixel(&switch(&mut f, "open"), 0, 0), green);
+        f.ok(
+            op::API_CALL,
+            json!({"name":"wx.pageScrollTo","scrollTop":2,"duration":0}),
+        );
+        let moved = f.session.capture_render_snapshot().unwrap().unwrap();
+        assert_eq!(pixel(&moved, 2, 0), green);
+        assert_ne!(pixel(&moved, 2, 3), green);
+        assert_eq!(f.call("paintOneBackingCell", json!([])), 0);
+        f.ok(
+            op::API_CALL,
+            json!({"name":"wx.pageScrollTo","scrollTop":0,"duration":0}),
+        );
+        assert_eq!(pixel(&f.snapshot(), 2, 3), green);
+        assert!(f
+            .session
+            .accepted_page_observation()
+            .unwrap()
+            .snapshot
+            .is_none());
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL with WEAPP_CONTAINER_WEBGL_GPU=1 and WEAPP_CONTAINER_WEBGL_COMPOSITE=1"]
+fn native_webgl_pair_publishes_visibility_and_keeps_pixels_across_scroll() {
+    if std::env::var("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref() != Ok("1") {
+        return;
+    }
+    let page = r#"
+Page({data:{kind:'open'}, selectCanvasNode(id){
+  wx.createSelectorQuery().select('#'+id).node(({node})=>{
+    const gl=this[id]=node.getContext('webgl',{premultipliedAlpha:false});
+    if(id==='lower')gl.clearColor(0,0,1,1);else gl.clearColor(1,0,0,0.5);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.canvasSelection=gl.getParameter(gl.RENDERER);
+  }).exec();
+},paintOneBackingCell(){
+  const gl=this.lower;gl.clearColor(0,1,0,1);gl.clear(gl.COLOR_BUFFER_BIT);return gl.getError();
+}});
+"#;
+    let markup = r#"<view style="position:relative;width:8px;height:4px;background-color:#000000">
+      <canvas id="lower" type="webgl" hidden="{{kind === 'both' || kind === 'lower'}}" width="4" height="4" style="width:4px;height:4px;display:block;opacity:{{kind === 'faded' ? 0.5 : 1}}"/>
+      <canvas id="upper" type="webgl" wx:if="{{kind !== 'only'}}" hidden="{{kind === 'both' || kind === 'upper'}}" width="4" height="4" style="position:absolute;left:2px;top:0;display:block;width:4px;height:4px;z-index:2;opacity:{{kind === 'faded' ? 0.35 : 1}}"/>
+    </view><view style="height:12px"/>"#;
+    for engine in [
+        EngineKind::Quickjs,
+        #[cfg(feature = "v8-native-webgl")]
+        EngineKind::V8,
+    ] {
+        let mut f = Fixture::with_page(engine, false, PageRenderMode::Raster, page, markup);
+        f.render();
+        for name in ["lower", "upper"] {
+            f.call("selectCanvasNode", json!([name]));
+            let driver = f.call("inspectCanvasNode", json!([]));
+            assert!(
+                driver.is_string() && driver != "software-canvas",
+                "{engine:?} {driver}"
+            );
+        }
+        let switch = |f: &mut Fixture, kind: &str| {
+            f.call("switchCanvasKind", json!([kind]));
+            f.render();
+            let s = f.snapshot();
+            [pixel(&s, 0, 0), pixel(&s, 3, 0), pixel(&s, 5, 0)]
+        };
+        let blue = [0, 0, 255, 255];
+        let green = [0, 255, 0, 255];
+        let black = [0, 0, 0, 255];
+        let red = [128, 0, 0, 255];
+        let mix = switch(&mut f, "open");
+        assert_eq!(mix[0], blue);
+        assert_eq!(mix[2], red);
+        assert!(mix[1][0] == 128 && (126..=128).contains(&mix[1][2]));
+        assert_eq!(switch(&mut f, "faded"), mix);
+        assert_eq!(switch(&mut f, "upper"), [blue, blue, black]);
+        assert_eq!(switch(&mut f, "lower"), [black, red, red]);
+        assert_eq!(switch(&mut f, "open"), mix);
+        assert_eq!(switch(&mut f, "both"), [black; 3]);
+        assert_eq!(f.call("paintOneBackingCell", json!([])), 0);
+        assert_eq!(pixel(&f.snapshot(), 0, 0), black);
+        let restored = switch(&mut f, "open");
+        assert_eq!(restored[0], green);
+        assert_eq!(restored[2], red);
+        assert_eq!(restored[1], [128, mix[1][2], 0, 255]);
+        f.ok(
+            op::API_CALL,
+            json!({"name":"wx.pageScrollTo","scrollTop":2,"duration":0}),
+        );
+        let scrolled = f.session.capture_render_snapshot().unwrap().unwrap();
+        assert_eq!(pixel(&scrolled, 3, 0), restored[1]);
+        assert_ne!(pixel(&scrolled, 3, 3), restored[1]);
+        f.ok(
+            op::API_CALL,
+            json!({"name":"wx.pageScrollTo","scrollTop":0,"duration":0}),
+        );
+        assert_eq!(switch(&mut f, "only"), [green, green, black]);
+        assert!(f
+            .session
+            .accepted_page_observation()
+            .unwrap()
+            .snapshot
+            .is_none());
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_resolves_coverage_without_clipping_or_mutating_the_draw_target() {
+    const PAGE: &str = r#"
+Page({selectCanvasNode(){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const g=node.getContext('webgl'OPTIONS);
+    const p=g.createProgram();
+    for(const [kind,src] of [
+      [g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'],
+      [g.FRAGMENT_SHADER,'precision mediump float;void main(){gl_FragColor=vec4(1.);}']
+    ]){
+      const s=g.createShader(kind);g.shaderSource(s,src);g.compileShader(s);g.attachShader(p,s);g.deleteShader(s);
+    }
+    g.linkProgram(p);g.useProgram(p);
+    g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1]),g.STATIC_DRAW);
+    const a=g.getAttribLocation(p,'a');g.enableVertexAttribArray(a);g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);
+    function render(n){
+      node.width=n;node.height=n;g.viewport(0,0,n,n);g.disable(g.SCISSOR_TEST);
+      g.clearColor(0,0,0,1);g.clear(g.COLOR_BUFFER_BIT);
+      g.drawArrays(g.TRIANGLES,0,3);
+      g.enable(g.SCISSOR_TEST);g.scissor(0,0,1,1);
+      g.clearColor(0,1,0,1);g.clear(g.COLOR_BUFFER_BIT);
+      const out=new Uint8Array(4);g.readPixels(1,n-2,1,1,g.RGBA,g.UNSIGNED_BYTE,out);
+      const edge=out[0];g.readPixels(1,n-2,1,1,g.RGBA,g.UNSIGNED_BYTE,out);
+      if(out[0]!==edge)throw Error('inconsistent repeated read');
+      return edge;
+    }
+    const edges=[render(4),render(8),render(4)];
+    g.clearColor(1,0,0,1);g.clear(g.COLOR_BUFFER_BIT);
+    this.canvasSelection={driver:g.getParameter(g.RENDERER),aa:g.getContextAttributes().antialias,
+      buffers:g.getParameter(g.SAMPLE_BUFFERS),samples:g.getParameter(g.SAMPLES),edges,error:g.getError()};
+  }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+}});
+"#;
+    for (attrs, aa) in [("", true), (",{antialias:true}", true), (",{antialias:false}", false)] {
+        for_each_hardware_webgl_page(&PAGE.replace("OPTIONS", attrs), |engine, fixture, info| {
+            assert_eq!(info["error"], 0, "{engine:?} {info}");
+            assert_eq!(info["aa"], aa);
+            assert_eq!(info["samples"], if aa { 4 } else { 0 });
+            assert_eq!(info["buffers"], if aa { 1 } else { 0 });
+            let shot = fixture.snapshot();
+            assert_eq!(pixel(&shot, 0, 3), [255, 0, 0, 255]);
+            assert_eq!(pixel(&shot, 1, 3), [255; 4]);
+            let edge = pixel(&shot, 1, 1)[0];
+            assert_eq!((1..255).contains(&edge), aa, "{engine:?} {info}");
+            assert_eq!(info["edges"], json!([edge, edge, edge]));
+        });
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
 #[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
 fn native_webgl_hardware_depth_instancing_and_page_pixels() {
     let mut f = Fixture::with_page(
@@ -1401,6 +1913,72 @@ Page({
 #[cfg(all(target_os = "macos", feature = "native-webgl"))]
 #[test]
 #[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_mip_levels_follow_explicit_generation_not_base_updates() {
+    const PAGE: &str = r#"
+Page({
+  selectCanvasNode(){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const g=node.getContext('webgl',{antialias:false,depth:false});
+      const p=g.createProgram();
+      function shader(type,src){const sh=g.createShader(type);g.shaderSource(sh,src);g.compileShader(sh);g.attachShader(p,sh);}
+      shader(g.VERTEX_SHADER,'attribute vec2 a; varying vec2 uv; void main(){uv=(a+1.)*0.5;gl_Position=vec4(a,0.,1.);}');
+      shader(g.FRAGMENT_SHADER,'precision mediump float; varying vec2 uv; uniform sampler2D image; void main(){gl_FragColor=texture2D(image,uv);}');
+      g.linkProgram(p);g.useProgram(p);
+      const loc=g.getAttribLocation(p,'a');g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+      g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);
+      g.vertexAttribPointer(loc,2,g.FLOAT,false,0,0);g.enableVertexAttribArray(loc);
+      const target=g.TEXTURE_2D,tex=g.createTexture();g.bindTexture(target,tex);
+      const data=new Uint8Array(16*16*4);
+      for(let i=0;i<256;i++){data[i*4]=(i&2)?0:255;data[i*4+3]=255;}
+      g.texImage2D(target,0,g.RGBA,16,16,0,g.RGBA,g.UNSIGNED_BYTE,data);
+      g.viewport(0,0,4,4);
+      const samples=[];
+      function read(filter){
+        g.texParameteri(target,g.TEXTURE_MIN_FILTER,filter);g.drawArrays(g.TRIANGLES,0,3);
+        const px=new Uint8Array(4);g.readPixels(1,1,1,1,g.RGBA,g.UNSIGNED_BYTE,px);samples.push(px[0]);
+      }
+      read(g.NEAREST_MIPMAP_NEAREST);
+      g.generateMipmap(target);
+      for (const mode of [g.NEAREST_MIPMAP_NEAREST,g.LINEAR_MIPMAP_NEAREST,g.NEAREST_MIPMAP_LINEAR,g.LINEAR_MIPMAP_LINEAR]) read(mode);
+      data.fill(232);g.texSubImage2D(target,0,0,0,16,16,g.RGBA,g.UNSIGNED_BYTE,data);
+      read(g.NEAREST_MIPMAP_NEAREST);read(g.NEAREST);
+      g.generateMipmap(target);read(g.NEAREST_MIPMAP_NEAREST);
+      const fb=g.createFramebuffer();g.bindFramebuffer(g.FRAMEBUFFER,fb);
+      g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,target,tex,0);
+      g.clearColor(0.25,0,0,1);g.clear(g.COLOR_BUFFER_BIT);g.bindFramebuffer(g.FRAMEBUFFER,null);
+      g.generateMipmap(target);read(g.LINEAR_MIPMAP_LINEAR);
+      const before=g.getError();
+      g.texImage2D(target,0,g.RGBA,3,5,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(60).fill(95));
+      g.generateMipmap(target);
+      const npot=g.getError();read(g.LINEAR_MIPMAP_LINEAR);
+      g.deleteFramebuffer(fb);g.deleteTexture(tex);g.deleteProgram(p);
+      this.canvasSelection={driver:g.getParameter(g.RENDERER),samples,before,npot,error:g.getError()};
+    }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+  }
+});
+"#;
+    for (api, npot, last) in [("webgl", 0x0502, 0), ("webgl2", 0, 95)] {
+        for_each_hardware_webgl_page(
+            &PAGE.replace("'webgl'", &format!("'{api}'")),
+            |engine, _, observed| {
+                assert_eq!(observed["before"], 0, "{engine:?}: {observed}");
+                assert_eq!(observed["npot"], npot, "{api} {engine:?}: {observed}");
+                assert_eq!(observed["error"], 0, "{engine:?}: {observed}");
+                let red = observed["samples"].as_array().unwrap();
+                assert_eq!(red[0], 0);
+                // 四种缩小过滤都应读到条纹均值；只更新基级仍保留旧链，重新生成才能读到新值。
+                for value in &red[1..=5] {
+                    assert!((127..=128).contains(&value.as_u64().unwrap()), "{observed}");
+                }
+                assert_eq!(&red[6..], &[json!(232), json!(232), json!(64), json!(last)]);
+            },
+        );
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
 fn native_webgl_hardware_indexed_texture_and_resize() {
     let mut f = Fixture::with_page(
         EngineKind::Quickjs,
@@ -1445,10 +2023,45 @@ Page({
     );
 }
 
+#[test]
+fn webgl_scissored_straight_alpha_is_filtered_after_premultiplication() {
+    // Width 2 -> 4: samples are clamped at the two ends and 75%/25% inside.
+    // The transparent texel retains its blue channel for guest readPixels only.
+    let page = r#"
+Page({selectCanvasNode(){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    node.width=2;node.height=2;
+    const gl=node.getContext('webgl',{premultipliedAlpha:false});
+    gl.clearColor(0,0,1,0);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);gl.scissor(0,0,1,2);
+    gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.SCISSOR_TEST);
+    const pixels=new Uint8Array(8);gl.readPixels(0,0,2,1,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+    this.canvasSelection={pixels:Array.from(pixels),error:gl.getError()};
+  }).exec();
+}});
+"#;
+    let markup = r#"<view style="width:4px;height:4px;background-color:#000000"><canvas id="gpu" type="webgl" style="width:4px;height:4px"/></view>"#;
+    for engine in engines() {
+        let mut f = Fixture::with_page(engine, false, PageRenderMode::Raster, page, markup);
+        f.render();
+        f.call("selectCanvasNode", json!([]));
+        let info = f.call("inspectCanvasNode", json!([]));
+        assert_eq!(info["error"], 0, "{engine:?} {info}");
+        assert_eq!(info["pixels"], json!([255, 0, 0, 255, 0, 0, 255, 0]));
+        let shot = f.snapshot();
+        for (x, expected) in [255u8, 191, 64, 0].into_iter().enumerate() {
+            let [red, green, blue, alpha] = pixel(&shot, x, 1);
+            assert_eq!([green, blue, alpha], [0, 0, 255], "{engine:?} x={x}");
+            assert!(red.abs_diff(expected) <= 1, "{engine:?} x={x}: {red}");
+        }
+    }
+}
+
 #[cfg(all(target_os = "macos", feature = "native-webgl"))]
 #[test]
 #[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
-fn native_webgl_hardware_rounded_canvas_preserves_background() {
+fn native_webgl_hardware_canvas_radius_only_clips_its_background() {
     let page = r#"
 Page({selectCanvasNode(){
   wx.createSelectorQuery().select('#gpu').node(({node})=>{
@@ -1458,7 +2071,7 @@ Page({selectCanvasNode(){
   }).exec();
 }});
 "#;
-    let markup = r#"<view style="width:8px;height:4px;background-color:#0000ff"><canvas id="gpu" type="webgl" width="8" height="4" style="width:8px;height:4px;border-radius:2px"/></view>"#;
+    let markup = r#"<view style="width:8px;height:4px;background-color:#0000ff"><canvas id="gpu" type="webgl" width="8" height="4" style="width:8px;height:4px;border-radius:2px;background-color:#00ff00"/></view>"#;
     for engine in [
         EngineKind::Quickjs,
         #[cfg(feature = "v8-native-webgl")]
@@ -1466,6 +2079,12 @@ Page({selectCanvasNode(){
     ] {
         let mut f = Fixture::with_page(engine, false, PageRenderMode::Raster, page, markup);
         f.render();
+        let underlay = f.snapshot();
+        assert_eq!(pixel(&underlay, 4, 2), [0, 255, 0, 255]);
+        // Skia 对圆弧抗锯齿，角落可混入一部分绿色；软件栅格化按中心采样。
+        let [red, green, blue, alpha] = pixel(&underlay, 0, 0);
+        assert_eq!([red, alpha], [0, 255]);
+        assert!(blue > green && u16::from(blue) + u16::from(green) >= 254);
         f.call("selectCanvasNode", json!([]));
         let info = f.call("inspectCanvasNode", json!([]));
         assert_eq!(info["error"], 0, "{info}");
@@ -1480,12 +2099,7 @@ Page({selectCanvasNode(){
         }
         let shot = f.snapshot();
         assert_eq!(pixel(&shot, 4, 2), [255, 0, 0, 255]);
-        let [red, green, blue, alpha] = pixel(&shot, 0, 0);
-        assert!(
-            blue > red && u16::from(red) + u16::from(blue) >= 250,
-            "{red}/{blue}"
-        );
-        assert_eq!([green, alpha], [0, 255]);
+        assert_eq!(pixel(&shot, 0, 0), [255, 0, 0, 255]);
         assert_eq!(pixel(&shot, 0, 0), pixel(&shot, 7, 3));
     }
 }
@@ -1513,6 +2127,557 @@ fn for_each_hardware_webgl_page(page: &str, check: impl Fn(EngineKind, &mut Fixt
         );
         check(engine, &mut f, &info);
     }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_releases_removed_nodes_even_with_live_guest_handles() {
+    const PAGE: &str = r#"
+Page({
+  data:{showCanvas:true}, held:[],
+  selectCanvasNode(kind){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const gl=node.getContext(kind);
+      this.held.push(gl);
+      gl.clearColor(0,1,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+      this.canvasSelection={driver:gl.getParameter(gl.RENDERER),held:this.held.length};
+    }).exec();
+  },
+  paintRetiredCanvasNode(){
+    const gl=this.held[0];
+    try{gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);}
+    catch(error){if(error.code!=='ERR_CANCELLED')throw error;}
+    return true;
+  }
+});
+"#;
+    for engine in [
+        EngineKind::Quickjs,
+        #[cfg(feature = "v8-native-webgl")]
+        EngineKind::V8,
+    ] {
+        let mut f = Fixture::with_page(
+            engine,
+            false,
+            PageRenderMode::Raster,
+            PAGE,
+            r#"<canvas wx:if="{{showCanvas}}" id="gpu" type="webgl" width="4" height="4" style="width:4px;height:4px"/>"#,
+        );
+        for i in 0..9 {
+            if i > 0 {
+                f.call("hideCanvas", json!([]));
+                f.render();
+                f.call("showCanvas", json!([]));
+            }
+            f.render();
+            let kind = if i % 2 == 0 { "webgl" } else { "webgl2" };
+            f.call("selectCanvasNode", json!([kind]));
+            let info = f.call("inspectCanvasNode", json!([]));
+            assert_eq!(info["held"], i + 1, "{engine:?}");
+            assert!(
+                matches!(info["driver"].as_str(), Some(name) if !name.is_empty() && name != "software-canvas"),
+                "{engine:?} {info}"
+            );
+            if i > 0 {
+                f.call("paintRetiredCanvasNode", json!([]));
+            }
+            assert_eq!(pixel(&f.snapshot(), 1, 1), [0, 255, 0, 255]);
+        }
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn registration_and_removal_in_one_turn_does_not_exhaust_native_slots() {
+    const PAGE: &str = r#"
+Page({
+  data:{showCanvas:true}, held:[],
+  selectCanvasNode(){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const gl=node.getContext('webgl2');
+      this.held.push(gl);
+      this.canvasSelection={driver:gl.getParameter(gl.RENDERER),held:this.held.length};
+      this.setData({showCanvas:false});
+    }).exec();
+  }
+});
+"#;
+    for engine in [
+        EngineKind::Quickjs,
+        #[cfg(feature = "v8-native-webgl")]
+        EngineKind::V8,
+    ] {
+        let mut f = Fixture::with_page(
+            engine,
+            false,
+            PageRenderMode::Raster,
+            PAGE,
+            r#"<canvas wx:if="{{showCanvas}}" id="gpu" type="webgl" width="4" height="4" style="width:4px;height:4px"/>"#,
+        );
+        for count in 1..=6 {
+            f.render();
+            f.call("selectCanvasNode", json!([]));
+            let info = f.call("inspectCanvasNode", json!([]));
+            assert_eq!(info["held"], count, "{engine:?}");
+            assert!(
+                matches!(info["driver"].as_str(), Some(name) if !name.is_empty() && name != "software-canvas"),
+                "{engine:?} {info}"
+            );
+            f.render();
+            f.call("showCanvas", json!([]));
+        }
+    }
+}
+
+#[test]
+fn software_filter_pages_keep_pixels_when_switching_sampling_and_blending() {
+    const PAGE: &str = r#"
+Page({selectCanvasNode(kind){
+  if(this.savedGL){
+    const g=this.savedGL, value=new Uint8Array(4);
+    g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,value);
+    this.canvasSelection={pixel:Array.from(value),error:g.getError()};return;
+  }
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const g=node.getContext(kind,{antialias:false}),p=g.createProgram();
+    const vs='attribute vec2 pos; varying vec2 uv; void main(){uv=pos*.5+.5;gl_Position=vec4(pos,0.,1.);}';
+    const fs=`precision highp float; varying vec2 uv;uniform sampler2D page;uniform vec2 delta;
+      vec4 tap(vec2 at){if(at.x<0. || at.x>1.)return vec4(0.,0.,1.,1.);return texture2D(page,at);}
+      void main(){gl_FragColor=tap(uv+delta);}`;
+    for(const [type,text] of [[g.VERTEX_SHADER,vs],[g.FRAGMENT_SHADER,fs]]){
+      const sh=g.createShader(type);g.shaderSource(sh,text);g.compileShader(sh);
+      if(!g.getShaderParameter(sh,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(sh));g.attachShader(p,sh);
+    }
+    g.bindAttribLocation(p,0,'pos');g.linkProgram(p);g.useProgram(p);
+    g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);
+    g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
+    const T=g.TEXTURE_2D,delta=g.getUniformLocation(p,'delta');
+    g.bindTexture(T,g.createTexture());g.texParameteri(T,g.TEXTURE_MIN_FILTER,g.NEAREST);
+    g.texParameteri(T,g.TEXTURE_MAG_FILTER,g.NEAREST);
+    g.texImage2D(T,0,g.RGBA,2,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array([255,0,0,255,0,255,0,255]));
+    g.viewport(0,0,4,4);g.uniform2f(delta,-.25,0);g.drawArrays(g.TRIANGLES,0,3);
+    // Differing filters require derivative lanes. Keep the first two columns intact.
+    g.texParameteri(T,g.TEXTURE_MIN_FILTER,g.LINEAR);g.enable(g.SCISSOR_TEST);g.scissor(2,0,2,4);
+    g.uniform2f(delta,0,0);g.drawArrays(g.TRIANGLES,0,3);
+    // Change the same texture before resuming the single-lane path.
+    g.texParameteri(T,g.TEXTURE_MIN_FILTER,g.NEAREST);
+    g.texSubImage2D(T,0,1,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array([128,0,0,128]));
+    g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_ALPHA);g.scissor(3,0,1,4);
+    g.drawArrays(g.TRIANGLES,0,3);
+    const row=new Uint8Array(16);g.readPixels(0,1,4,1,g.RGBA,g.UNSIGNED_BYTE,row);
+    const F=g.FRAMEBUFFER, src=g.getParameter(g.TEXTURE_BINDING_2D);
+    function image(){
+      const t=g.createTexture();g.bindTexture(T,t);
+      g.texParameteri(T,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(T,g.TEXTURE_MAG_FILTER,g.NEAREST);
+      g.texImage2D(T,0,g.RGBA,4,4,0,g.RGBA,g.UNSIGNED_BYTE,null);return t;
+    }
+    function attach(t){
+      const f=g.createFramebuffer();g.bindFramebuffer(F,f);g.framebufferTexture2D(F,g.COLOR_ATTACHMENT0,T,t,0);
+      if(g.checkFramebufferStatus(F)!==g.FRAMEBUFFER_COMPLETE)throw Error('framebuffer');return f;
+    }
+    const mid=image(),first=attach(mid),alias=attach(mid),last=attach(image());
+    g.disable(g.SCISSOR_TEST);g.disable(g.BLEND);g.bindTexture(T,src);g.bindFramebuffer(F,first);
+    g.drawArrays(g.TRIANGLES,0,3);
+    g.bindFramebuffer(F,alias);g.enable(g.SCISSOR_TEST);g.scissor(1,1,1,2);
+    g.uniform2f(delta,1,0);g.drawArrays(g.TRIANGLES,0,3);
+    g.deleteFramebuffer(alias);g.bindFramebuffer(F,first);g.disable(g.SCISSOR_TEST);
+    const patched=new Uint8Array(16);g.readPixels(1,0,1,4,g.RGBA,g.UNSIGNED_BYTE,patched);
+    g.bindFramebuffer(F,last);g.bindTexture(T,mid);g.uniform2f(delta,0,0);
+    g.texSubImage2D(T,0,2,1,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array([3,5,7,255]));
+    g.drawArrays(g.TRIANGLES,0,3);
+    const chain=new Uint8Array(16);g.readPixels(0,1,4,1,g.RGBA,g.UNSIGNED_BYTE,chain);
+    g.bindFramebuffer(F,null);
+    g.enable(g.SCISSOR_TEST);g.scissor(0,0,4,1);
+    g.clearColor(64/255,32/255,0,128/255);g.clear(g.COLOR_BUFFER_BIT);
+    this.savedGL=g;
+    this.canvasSelection={row:Array.from(row),patched:Array.from(patched),chain:Array.from(chain),error:g.getError(),hidden:typeof globalThis.__container_host_cpu_filter==='undefined' && typeof globalThis.__container_host_encode==='undefined'};
+  }).exec().catch(e=>{this.canvasSelection={error:String(e)}});
+}});
+"#;
+    for engine in engines() {
+        for kind in ["webgl", "webgl2"] {
+            let mut f = Fixture::with_page(
+                engine,
+                false,
+                PageRenderMode::Raster,
+                PAGE,
+                r#"<view style="width:4px;height:4px;background-color:#000000"><canvas id="gpu" type="webgl" width="4" height="4" style="width:4px;height:4px"/></view>"#,
+            );
+            f.render();
+            f.call("selectCanvasNode", json!([kind]));
+            let info = f.call("inspectCanvasNode", json!([]));
+            assert_eq!(info["error"], 0, "{engine:?} {kind}: {info}");
+            assert_eq!(info["hidden"], true);
+            assert_eq!(
+                info["patched"],
+                json!([255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255, 255, 0, 0, 255]),
+                "{engine:?} {kind}"
+            );
+            assert_eq!(
+                info["chain"],
+                json!([255, 0, 0, 255, 0, 0, 255, 255, 3, 5, 7, 255, 128, 0, 0, 128]),
+                "{engine:?} {kind}"
+            );
+            let image = f.snapshot();
+            let [r, g, b, a] = pixel(&image, 0, 3);
+            assert!(
+                r.abs_diff(64) <= 1 && g.abs_diff(32) <= 1 && b == 0 && a == 255,
+                "{engine:?} {kind}: {:?}",
+                [r, g, b, a]
+            );
+            // 快照可以反预乘，但不能改写下一次 readPixels 看到的颜色。
+            f.call("selectCanvasNode", json!([kind]));
+            assert_eq!(
+                f.call("inspectCanvasNode", json!([])),
+                json!({"pixel":[64,32,0,128],"error":0})
+            );
+            let colors: [[u8; 4]; 4] = [
+                [0, 0, 255, 255],
+                [255, 0, 0, 255],
+                [0, 255, 0, 255],
+                [128, 127, 0, 255],
+            ];
+            assert_eq!(info["row"], json!(colors.concat()), "{engine:?} {kind}");
+            for (x, expected) in colors.into_iter().enumerate() {
+                assert_eq!(pixel(&image, x, 1), expected, "{engine:?} {kind}");
+            }
+        }
+    }
+}
+
+const INDEXED_WEBGL2_PAGE: &str = r#"
+Page({selectCanvasNode(stencil){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const g=node.getContext('webgl2',{stencil:!!stencil}),p=g.createProgram();
+    const vs=`#version 300 es
+      in vec2 pos;layout(location=4) in highp vec3 normal;in float shift;
+      uniform mat4 projection;out vec3 n;out float instance;
+      void main(){
+        gl_Position=projection*vec4(pos.x+shift,pos.y,0.0,1.0);
+        n=normal;
+        instance=float(gl_InstanceID);
+      }`;
+    const fs=`#version 300 es
+      precision highp float;
+      in vec3 n;in float instance;uniform vec4 tint;out vec4 color;
+      void main(){
+        float light=max(dot(normalize(n),vec3(0.0,0.0,1.0)),0.0);
+        color=vec4(tint.r*light,tint.g*instance*light,tint.b,tint.a);
+      }`;
+    for(const [kind,source] of [[g.VERTEX_SHADER,vs],[g.FRAGMENT_SHADER,fs]]){
+      const s=g.createShader(kind);g.shaderSource(s,source);g.compileShader(s);
+      if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));
+      g.attachShader(p,s);
+    }
+    g.bindAttribLocation(p,2,'pos');g.bindAttribLocation(p,3,'shift');
+    g.linkProgram(p);
+    if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));
+    g.useProgram(p);
+    const vao=g.createVertexArray(),indices=g.createBuffer();
+    g.bindVertexArray(vao);
+    g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array([
+      -1,-1,0,0,2, 0,-1,0,0,2, 0,1,0,0,2, -1,1,0,0,2
+    ]),g.STATIC_DRAW);
+    g.vertexAttribPointer(2,2,g.FLOAT,false,20,0);g.enableVertexAttribArray(2);
+    g.vertexAttribPointer(4,3,g.FLOAT,false,20,8);g.enableVertexAttribArray(4);
+    g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array([0,1]),g.STATIC_DRAW);
+    g.vertexAttribPointer(3,1,g.FLOAT,false,0,0);g.enableVertexAttribArray(3);
+    g.vertexAttribDivisor(3,1);
+    g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,indices);
+    g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array([0,1,2,0,2,3]),g.STATIC_DRAW);
+    g.bindVertexArray(null);g.bindBuffer(g.ARRAY_BUFFER,null);
+    const unbound=g.getParameter(g.ELEMENT_ARRAY_BUFFER_BINDING)===null;
+    g.bindVertexArray(vao);
+    const restored=unbound && g.getParameter(g.VERTEX_ARRAY_BINDING)===vao &&
+      g.getParameter(g.ELEMENT_ARRAY_BUFFER_BINDING)===indices && g.getParameter(g.ARRAY_BUFFER_BINDING)===null &&
+      g.getVertexAttrib(3,g.VERTEX_ATTRIB_ARRAY_DIVISOR)===1;
+    g.viewport(0,0,4,4);g.enable(g.DEPTH_TEST);g.depthFunc(g.LESS);
+    g.clearColor(0,0,1,1);g.clearDepth(1);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
+    const m=g.getUniformLocation(p,'projection'),c=g.getUniformLocation(p,'tint');
+    function depth(z){g.uniformMatrix4fv(m,false,new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,z,1]));}
+    depth(-0.5);g.uniform4f(c,1,0,0,1);g.drawElements(g.TRIANGLES,6,g.UNSIGNED_SHORT,0);
+    g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint32Array([65536,0,1,2,0,2,3]),g.STATIC_DRAW);
+    depth(0);g.uniform4fv(c,new Float32Array([0,1,0,1]));
+    g.drawElementsInstanced(g.TRIANGLES,6,g.UNSIGNED_INT,4,2);
+    depth(0.5);g.uniform4f(c,0,0,1,1);g.drawElements(g.TRIANGLES,6,g.UNSIGNED_INT,4);
+    const px=new Uint8Array(4);g.readPixels(3,1,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+    const error=g.getError();
+    g.drawElements(g.TRIANGLES,3,g.UNSIGNED_INT,0);const overrun=g.getError();
+    g.drawElements(g.TRIANGLES,3,g.UNSIGNED_INT,2);const alignment=g.getError();
+    g.drawElementsInstanced(g.TRIANGLES,6,g.UNSIGNED_INT,4,3);const instances=g.getError();
+    g.texImage3D();const unsupported=g.getError();
+    const bad=g.createShader(g.FRAGMENT_SHADER);
+    g.shaderSource(bad,'#version 300 es\nout vec4 a;out vec4 b;void main(){a=vec4(1.0);b=a;}');
+    g.compileShader(bad);
+    g.deleteVertexArray(vao);
+    this.canvasSelection={driver:g.getParameter(g.RENDERER),version:g.getParameter(g.VERSION),
+      restored,error,overrun,alignment,instances,unsupported,pixel:Array.from(px),
+      rejected:!g.getShaderParameter(bad,g.COMPILE_STATUS),
+      deleted:!g.isVertexArray(vao) && g.getParameter(g.VERTEX_ARRAY_BINDING)===null};
+  }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+}});
+"#;
+
+fn check_indexed_webgl2(engine: EngineKind, fixture: &mut Fixture, info: &Value) {
+    assert_eq!(info["error"], 0, "{engine:?}: {info}");
+    assert_eq!(info["restored"], true);
+    assert_eq!(info["deleted"], true);
+    assert_eq!(info["rejected"], true);
+    for name in ["overrun", "alignment", "instances", "unsupported"] {
+        assert_eq!(info[name], 1282, "{engine:?}: {name} {info}");
+    }
+    assert_eq!(info["pixel"], json!([0, 255, 0, 255]));
+    let shot = fixture.snapshot();
+    assert_eq!(pixel(&shot, 0, 1), [255, 0, 0, 255], "{engine:?}");
+    assert_eq!(pixel(&shot, 3, 1), [0, 255, 0, 255], "{engine:?}");
+}
+
+#[test]
+fn webgl2_indexed_mesh_on_owned_webgl_node() {
+    let native = cfg!(all(target_os = "macos", feature = "native-webgl"))
+        && std::env::var("WEAPP_CONTAINER_WEBGL_GPU").as_deref() == Ok("1");
+    for engine in engines() {
+        let mut f = Fixture::with_page(
+            engine,
+            false,
+            PageRenderMode::Raster,
+            INDEXED_WEBGL2_PAGE,
+            r#"<canvas id="gpu" type="webgl" width="4" height="4" style="width:4px;height:4px"/>"#,
+        );
+        f.render();
+        // Requesting stencil must not switch an opted-in native context to software.
+        f.call("selectCanvasNode", json!([native]));
+        let info = f.call("inspectCanvasNode", json!([]));
+        let driver = info["driver"].as_str().expect("WebGL renderer");
+        assert!(!driver.is_empty(), "{engine:?}: {info}");
+        assert_eq!(driver != "software-canvas", native, "{engine:?}: {info}");
+        check_indexed_webgl2(engine, &mut f, &info);
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl2_indexed_mesh_on_owned_webgl_node() {
+    for_each_hardware_webgl_page(INDEXED_WEBGL2_PAGE, |engine, fixture, info| {
+        assert_eq!(info["version"], "WebGL 2.0 (weapp-container native)");
+        check_indexed_webgl2(engine, fixture, info);
+    });
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_stencil_alpha_mask_survives_msaa_resize() {
+    const PAGE: &str = r#"
+Page({selectCanvasNode(){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const g=node.getContext('webgl',{stencil:true,antialias:true,depth:false});
+    const p=g.createProgram();
+    for(const [kind,source] of [
+      [g.VERTEX_SHADER,'attribute vec2 a;varying mediump vec2 uv;void main(){gl_Position=vec4(a,0.,1.);uv=a*0.5+0.5;}'],
+      [g.FRAGMENT_SHADER,`precision mediump float;varying mediump vec2 uv;uniform sampler2D image;
+        void main(){vec4 c=texture2D(image,uv);if(c.a<0.5) discard;gl_FragColor=c;}`]
+    ]){
+      const s=g.createShader(kind);g.shaderSource(s,source);g.compileShader(s);
+      if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));
+      g.attachShader(p,s);
+    }
+    g.linkProgram(p);g.useProgram(p);
+    const a=g.getAttribLocation(p,'a');g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);
+    g.enableVertexAttribArray(a);g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);
+    g.bindTexture(g.TEXTURE_2D,g.createTexture());
+    g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);
+    g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
+    function draw(data){
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,data.length/4,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(data));
+      g.drawArrays(g.TRIANGLES,0,3);
+    }
+    function read(x,y){
+      const px=new Uint8Array(4);g.readPixels(x,y,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+      return Array.from(px);
+    }
+    function render(n){
+      node.width=n;node.height=n;g.viewport(0,0,n,n);
+      g.stencilMask(255);g.clearStencil(0);g.clearColor(0,0,1,1);
+      g.clear(g.COLOR_BUFFER_BIT|g.STENCIL_BUFFER_BIT);
+      g.enable(g.STENCIL_TEST);g.colorMask(false,false,false,false);
+      g.stencilFunc(g.ALWAYS,0xa5,255);g.stencilOp(g.KEEP,g.KEEP,g.REPLACE);
+      draw([255,255,255,255, 0,0,0,0]);
+      // Only the opaque left half has high bits; replace just the bottom low bits.
+      g.enable(g.SCISSOR_TEST);g.scissor(0,0,n,n/2);
+      g.stencilMask(15);g.clearStencil(3);g.clear(g.STENCIL_BUFFER_BIT);
+      g.disable(g.SCISSOR_TEST);g.colorMask(true,true,true,true);
+      g.stencilFunc(g.EQUAL,0xa3,255);g.stencilOp(g.KEEP,g.KEEP,g.KEEP);
+      draw([255,0,0,255]);
+      return [read(0,0),read(n-1,0),read(0,n-1)];
+    }
+    const frames=[render(4),render(8),render(4)];
+    this.canvasSelection={driver:g.getParameter(g.RENDERER),frames,stencil:g.getContextAttributes().stencil,
+      bits:g.getParameter(g.STENCIL_BITS),samples:g.getParameter(g.SAMPLES),error:g.getError()};
+  }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+}});
+"#;
+    for_each_hardware_webgl_page(PAGE, |engine, fixture, info| {
+        assert_eq!(info["error"], 0, "{engine:?}: {info}");
+        assert_eq!(info["stencil"], true);
+        assert_eq!(info["bits"], 8);
+        assert!(info["samples"].as_u64().is_some_and(|n| n > 0), "{info}");
+        let red = [255, 0, 0, 255];
+        let blue = [0, 0, 255, 255];
+        let expected = [[red, blue, blue]; 3];
+        assert_eq!(info["frames"], json!(expected), "{engine:?}");
+        let shot = fixture.snapshot();
+        assert_eq!(pixel(&shot, 0, 3), red);
+        assert_eq!(pixel(&shot, 3, 3), blue);
+        assert_eq!(pixel(&shot, 0, 0), blue);
+    });
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_stencil_renderbuffers_are_target_local() {
+    const PAGE: &str = r#"
+Page({selectCanvasNode(){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const version='VERSION',g=node.getContext(version,{stencil:false,depth:false,antialias:false});
+    const p=g.createProgram();
+    for(const [kind,source] of [
+      [g.VERTEX_SHADER,'attribute vec2 a;varying mediump vec2 uv;void main(){gl_Position=vec4(a,0.,1.);uv=a*0.5+0.5;}'],
+      [g.FRAGMENT_SHADER,'precision mediump float;varying mediump vec2 uv;uniform sampler2D image;void main(){gl_FragColor=texture2D(image,uv);}']
+    ]){
+      const s=g.createShader(kind);g.shaderSource(s,source);g.compileShader(s);
+      if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));
+      g.attachShader(p,s);
+    }
+    g.linkProgram(p);g.useProgram(p);
+    const a=g.getAttribLocation(p,'a');g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);
+    g.enableVertexAttribArray(a);g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);
+    function texture(n,data){
+      const t=g.createTexture();g.bindTexture(g.TEXTURE_2D,t);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);
+      g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
+      g.texImage2D(g.TEXTURE_2D,0,g.RGBA,n,n,0,g.RGBA,g.UNSIGNED_BYTE,data);
+      return t;
+    }
+    function attach(slot,format){
+      const rb=g.createRenderbuffer();g.bindRenderbuffer(g.RENDERBUFFER,rb);
+      g.renderbufferStorage(g.RENDERBUFFER,format,4,4);
+      g.framebufferRenderbuffer(g.FRAMEBUFFER,slot,g.RENDERBUFFER,rb);
+      if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)throw Error('incomplete '+format);
+    }
+    function draw(t){g.bindTexture(g.TEXTURE_2D,t);g.drawArrays(g.TRIANGLES,0,3);}
+    function read(x,y){
+      const px=new Uint8Array(4);g.readPixels(x,y,1,1,g.RGBA,g.UNSIGNED_BYTE,px);
+      return Array.from(px);
+    }
+    const bits=()=>[g.getParameter(g.DEPTH_BITS),g.getParameter(g.STENCIL_BITS)];
+    const red=texture(1,new Uint8Array([255,0,0,255])),green=texture(1,new Uint8Array([0,255,0,255]));
+    const color=texture(4,null);
+    g.bindFramebuffer(g.FRAMEBUFFER,g.createFramebuffer());
+    g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,color,0);
+    attach(g.DEPTH_STENCIL_ATTACHMENT,version==='webgl2'?g.DEPTH24_STENCIL8:g.DEPTH_STENCIL);
+    const packed=bits();
+    g.clearColor(0,0,1,1);g.clearDepth(0);g.clearStencil(5);
+    g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT|g.STENCIL_BUFFER_BIT);
+    g.enable(g.SCISSOR_TEST);g.scissor(0,0,2,4);
+    if(version==='webgl2')g.clearBufferfi(g.DEPTH_STENCIL,0,1,6);
+    else {g.clearDepth(1);g.clearStencil(6);g.clear(g.DEPTH_BUFFER_BIT|g.STENCIL_BUFFER_BIT);}
+    g.disable(g.SCISSOR_TEST);g.enable(g.DEPTH_TEST);g.enable(g.STENCIL_TEST);
+    // Red fails stencil on the left and depth on the right; green passes only on the left.
+    g.stencilFunc(g.EQUAL,5,255);draw(red);
+    g.stencilFunc(g.EQUAL,6,255);draw(green);
+    const filtered=[read(0,0),read(3,0)];
+    g.framebufferRenderbuffer(g.FRAMEBUFFER,g.DEPTH_STENCIL_ATTACHMENT,g.RENDERBUFFER,null);
+    attach(g.STENCIL_ATTACHMENT,g.STENCIL_INDEX8);
+    const stencilOnly=bits();
+    g.clearStencil(0);g.clear(g.STENCIL_BUFFER_BIT);
+    g.enable(g.SCISSOR_TEST);g.scissor(0,0,4,2);g.clearStencil(1);g.clear(g.STENCIL_BUFFER_BIT);
+    g.disable(g.SCISSOR_TEST);g.depthFunc(g.NEVER);g.stencilFunc(g.EQUAL,1,255);draw(red);
+    g.bindFramebuffer(g.FRAMEBUFFER,null);
+    // Neither test can block a draw on the unadorned default buffer.
+    g.stencilFunc(g.NEVER,0,255);draw(color);
+    const visible=[read(0,3),read(3,3),read(3,0)];
+    this.canvasSelection={driver:g.getParameter(g.RENDERER),packed,stencilOnly,canvas:bits(),
+      filtered,visible,error:g.getError()};
+  }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+}});
+"#;
+    for version in ["webgl", "webgl2"] {
+        for_each_hardware_webgl_page(&PAGE.replace("VERSION", version), |engine, fixture, info| {
+            assert_eq!(info["error"], 0, "{version} {engine:?}: {info}");
+            assert_eq!(info["packed"], json!([24, 8]));
+            assert_eq!(info["stencilOnly"], json!([0, 8]));
+            assert_eq!(info["canvas"], json!([0, 0]));
+            let green = [0, 255, 0, 255];
+            let blue = [0, 0, 255, 255];
+            let red = [255, 0, 0, 255];
+            assert_eq!(
+                info["filtered"],
+                json!([green, blue]),
+                "{version} {engine:?}"
+            );
+            assert_eq!(
+                info["visible"],
+                json!([green, blue, red]),
+                "{version} {engine:?}"
+            );
+            let shot = fixture.snapshot();
+            assert_eq!(pixel(&shot, 0, 0), green);
+            assert_eq!(pixel(&shot, 3, 0), blue);
+            assert_eq!(pixel(&shot, 3, 3), red);
+        });
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_point_coords_and_nested_filter_kernel() {
+    let page = r#"
+Page({selectCanvasNode(){
+  wx.createSelectorQuery().select('#gpu').node(({node})=>{
+    const g=node.getContext('webgl'),p=g.createProgram();
+    const vs='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);gl_PointSize=4.;}';
+    const fs=`precision highp float;
+      void main(){
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+        float sum=0.;
+        for(int j=-1;j<=1;++j){for(int i=-1;i<=1;++i){sum+=1.;}}
+        gl_FragColor=vec4(gl_PointCoord.x,sum/9.,0.,1.);
+#else
+        gl_FragColor=vec4(0.);
+#endif
+      }`;
+    for(const [type,source] of [[g.VERTEX_SHADER,vs],[g.FRAGMENT_SHADER,fs]]){
+      const s=g.createShader(type);g.shaderSource(s,source);g.compileShader(s);
+      if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));g.attachShader(p,s);
+    }
+    g.linkProgram(p);g.useProgram(p);
+    const a=g.getAttribLocation(p,'a');g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array([0,0]),g.STATIC_DRAW);
+    g.enableVertexAttribArray(a);g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);g.drawArrays(g.POINTS,0,1);
+    this.canvasSelection={driver:g.getParameter(g.RENDERER),error:g.getError()};
+  }).exec();
+}});
+"#;
+    for_each_hardware_webgl_page(page, |engine, fixture, info| {
+        assert_eq!(info["error"], 0, "{engine:?}: {info}");
+        let shot = fixture.snapshot();
+        let left = pixel(&shot, 0, 1);
+        let right = pixel(&shot, 3, 1);
+        assert_eq!(left[1], 255);
+        assert_eq!(right[1], 255);
+        assert!(left[0] < 64 && right[0] > 192, "{left:?} {right:?}");
+    });
 }
 
 #[cfg(all(target_os = "macos", feature = "native-webgl"))]
@@ -1651,6 +2816,59 @@ Page({
 #[cfg(all(target_os = "macos", feature = "native-webgl"))]
 #[test]
 #[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl2_framebuffer_read_draw_and_pixel_layout_are_independent() {
+    const PAGE: &str = r#"
+Page({
+  selectCanvasNode(){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const g=node.getContext('webgl2');
+      function color(r,b){
+        const fb=g.createFramebuffer(), texture=g.createTexture();
+        g.bindTexture(g.TEXTURE_2D,texture);
+        g.texImage2D(g.TEXTURE_2D,0,g.RGBA,3,2,0,g.RGBA,g.UNSIGNED_BYTE,null);
+        g.bindFramebuffer(g.FRAMEBUFFER,fb);
+        g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,texture,0);
+        g.clearColor(r,0,b,1);g.clear(g.COLOR_BUFFER_BIT);
+        return {fb,texture};
+      }
+      const a=color(1,0), b=color(0,1);
+      const samples=g.getParameter(g.SAMPLES), buffers=g.getParameter(g.SAMPLE_BUFFERS);
+      g.bindFramebuffer(g.READ_FRAMEBUFFER,a.fb);
+      const separate=g.getParameter(g.READ_FRAMEBUFFER_BINDING)===a.fb &&
+        g.getParameter(g.DRAW_FRAMEBUFFER_BINDING)===b.fb && g.getParameter(g.FRAMEBUFFER_BINDING)===b.fb;
+      const attached=g.getFramebufferAttachmentParameter(g.READ_FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)===a.texture;
+      g.clearColor(0,1,0,1);g.clear(g.COLOR_BUFFER_BIT);
+      const dst=new Uint8Array(14).fill(19);
+      g.pixelStorei(g.PACK_ALIGNMENT,8);
+      g.readPixels(1,0,1,2,g.RGBA,g.UNSIGNED_BYTE,dst,1);
+      const red=Array.from(dst);
+      g.deleteFramebuffer(a.fb);
+      const unbound=g.getParameter(g.READ_FRAMEBUFFER_BINDING)===null && g.getParameter(g.DRAW_FRAMEBUFFER_BINDING)===b.fb;
+      g.bindFramebuffer(g.READ_FRAMEBUFFER,b.fb);
+      g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,dst);
+      const green=Array.from(dst.slice(0,4));
+      g.deleteTexture(b.texture);
+      const missing=g.checkFramebufferStatus(g.READ_FRAMEBUFFER)===g.FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT;
+      this.canvasSelection={driver:g.getParameter(g.RENDERER),error:g.getError(),separate,attached,unbound,red,green,missing,samples,buffers};
+    }).exec().catch(e=>{this.canvasSelection={error:String(e)};});
+  }
+});
+"#;
+    for_each_hardware_webgl_page(PAGE, |engine, _, info| {
+        assert_eq!(info["error"], 0, "{engine:?}: {info}");
+        assert_eq!(info["samples"], 0);
+        assert_eq!(info["buffers"], 0);
+        for key in ["separate", "attached", "unbound", "missing"] {
+            assert_eq!(info[key], true, "{engine:?}: {info}");
+        }
+        assert_eq!(info["red"], json!([19, 255, 0, 0, 255, 19, 19, 19, 19, 255, 0, 0, 255, 19]));
+        assert_eq!(info["green"], json!([0, 255, 0, 255]));
+    });
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
 fn native_webgl_hardware_framebuffer_attachments_and_deletion() {
     const FBO_PAGE: &str = r#"
 Page({
@@ -1745,6 +2963,73 @@ Page({
         assert_eq!(info["rebind"], 1282, "{engine:?}");
         assert_eq!(info["page"], json!([0, 0, 255, 255]), "{engine:?}");
         assert_eq!(pixel(&f.snapshot(), 0, 3), [0, 0, 255, 255], "{engine:?}");
+    });
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn native_webgl_hardware_samplers_above_seven_and_limit() {
+    const PAGE: &str = r#"
+Page({
+  selectCanvasNode(){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      let g;
+      Object.defineProperty(Array.prototype,'8',{configurable:true,set(){throw Error('unexpected array setter');}});
+      try{g=node.getContext('webgl',{depth:false});}finally{delete Array.prototype[8];}
+      const units=g.getParameter(g.MAX_TEXTURE_IMAGE_UNITS);
+      const combined=g.getParameter(g.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+      const p=g.createProgram();
+      function shader(type,src){const s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);g.attachShader(p,s);}
+      const declarations='uniform sampler2D s['+units+'];', terms=[], samplers=[];
+      for(let i=0;i<units;i++){
+        samplers.push(i);terms.push('texture2D(s['+i+'],vec2(.5))');
+      }
+      shader(g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}');
+      shader(g.FRAGMENT_SHADER,'precision mediump float;'+declarations+'void main(){gl_FragColor=('+terms.join('+')+')/'+units+'.;}');
+      g.linkProgram(p);g.useProgram(p);
+      g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());
+      g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);
+      const a=g.getAttribLocation(p,'a');g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);g.enableVertexAttribArray(a);
+      for(let i=0;i<units;i++){
+        g.activeTexture(g['TEXTURE'+i]);g.bindTexture(g.TEXTURE_2D,g.createTexture());
+        g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);
+        const bytes=i<8?[255,0,0,255]:[0,0,255,255];
+        g.texImage2D(g.TEXTURE_2D,0,g.RGBA,1,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(bytes));
+      }
+      g.uniform1iv(g.getUniformLocation(p,'s[0]'),new Int32Array(samplers));
+      const last=g.getUniformLocation(p,'s['+(units-1)+']');
+      g.uniform1i(last,units-1);
+      g.drawArrays(g.TRIANGLES,0,3);
+      const bytes=new Uint8Array(4);g.readPixels(1,1,1,1,g.RGBA,g.UNSIGNED_BYTE,bytes);
+      const err=g.getError();
+      g.activeTexture(g.TEXTURE0+combined);const badActive=g.getError();
+      g.uniform1iv(g.getUniformLocation(p,'s[0]'),[1,units]);const badSampler=g.getError();
+      g.uniform2i(g.getUniformLocation(p,'s[0]'),1,0);const wrongWidth=g.getError();
+      g.uniform4iv(g.getUniformLocation(p,'s[0]'),[1,0,2,3]);const wrongVector=g.getError();
+      this.canvasSelection={driver:g.getParameter(g.RENDERER),units,combined,err,badActive,badSampler,wrongWidth,wrongVector,first:g.getUniform(p,g.getUniformLocation(p,'s')),last:g.getUniform(p,last),rgba:Array.from(bytes)};
+    }).exec();
+  },
+  inspectCanvasNode(){return this.canvasSelection;}
+});"#;
+    for_each_hardware_webgl_page(PAGE, |engine, _, info| {
+        assert_eq!(info["units"], 16, "{engine:?}: {info}");
+        assert_eq!(info["combined"], 16);
+        assert_eq!(info["err"], 0);
+        assert_eq!(info["badActive"], 0x0500);
+        assert_eq!(info["badSampler"], 0x0501);
+        assert_eq!(info["wrongWidth"], 0x0502);
+        assert_eq!(info["wrongVector"], 0x0502);
+        assert_eq!(info["first"], 0);
+        assert_eq!(info["last"], 15);
+        for i in [0, 2] {
+            assert!(
+                (127..=128).contains(&info["rgba"][i].as_u64().unwrap()),
+                "{engine:?}: {info}"
+            );
+        }
+        assert_eq!(info["rgba"][1], 0);
+        assert_eq!(info["rgba"][3], 255);
     });
 }
 

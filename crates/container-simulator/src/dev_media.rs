@@ -224,7 +224,7 @@ fn string_options(
     Ok(())
 }
 
-fn decode_base64(input: &str) -> Result<Vec<u8>, ProviderError> {
+pub(super) fn decode_base64(input: &str) -> Result<Vec<u8>, ProviderError> {
     let filtered: Vec<u8> = input
         .bytes()
         .filter(|byte| !byte.is_ascii_whitespace())

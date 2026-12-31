@@ -35,6 +35,119 @@ fn each_backend(frame: &CanvasFrame, mut check: impl FnMut(&str, &RenderSnapshot
 }
 
 #[test]
+fn linear_gradient_uses_draw_matrix_for_baked_paths_rectangles_and_restored_strokes() {
+    let paint = json!(["red", [0, 0, 10, 0], [[1, "blue"], [0, "red"]]]);
+    each_backend(
+        &frame(&[
+            ("setFillStyle", paint.clone()),
+            ("setStrokeStyle", paint),
+            ("setLineWidth", json!([2])),
+            ("rect", json!([2, 1, 26, 4])),
+            ("setTransform", json!([2, 0, 0, 1, 5, 0])),
+            ("fill", json!([])),
+            ("save", json!([])),
+            ("setFillStyle", json!(["green"])),
+            ("setStrokeStyle", json!(["green"])),
+            ("translate", json!([2, 0])),
+            ("fillRect", json!([0, 6, 2, 2])),
+            ("restore", json!([])),
+            ("fillRect", json!([0, 9, 10, 3])),
+            ("beginPath", json!([])),
+            ("moveTo", json!([0, 15])),
+            ("lineTo", json!([10, 15])),
+            ("stroke", json!([])),
+            ("strokeRect", json!([0, 19, 10, 3])),
+        ]),
+        |backend, image| {
+            assert_eq!(pixel(image, 1, 2), [0; 4], "{backend}");
+            assert_eq!(pixel(image, 3, 2), [255, 0, 0, 255], "{backend}");
+            assert_eq!(pixel(image, 27, 2), [0, 0, 255, 255], "{backend}");
+            assert_eq!(pixel(image, 10, 6), [0, 128, 0, 255], "{backend}");
+            for y in [2, 10, 15, 19] {
+                let [r, _, b, a] = pixel(image, 6, y);
+                assert!(r > 225 && b < 30 && a == 255, "{backend} y={y}");
+                let [r, _, b, a] = pixel(image, 23, y);
+                assert!(b > 225 && r < 30 && a == 255, "{backend} y={y}");
+                let [r, _, b, _] = pixel(image, 15, y);
+                assert!(r.abs_diff(121) <= 2 && b.abs_diff(134) <= 2, "{backend} y={y}");
+            }
+        },
+    );
+}
+
+#[test]
+fn radial_gradient_preserves_two_circles_under_nonuniform_scale_and_global_alpha() {
+    let paint = json!(["blue", [4, 5, 1, 6, 5, 5], [[0, "red"], [1, "blue"]]]);
+    each_backend(
+        &frame(&[
+            ("setTransform", json!([2, 0, 0, 1, 4, 1])),
+            ("setFillStyle", paint.clone()),
+            ("setStrokeStyle", paint),
+            ("setGlobalAlpha", json!([0.5])),
+            ("fillRect", json!([0, 0, 13, 10])),
+            ("translate", json!([0, 11])),
+            ("setLineWidth", json!([3])),
+            ("moveTo", json!([0, 5])),
+            ("lineTo", json!([13, 5])),
+            ("stroke", json!([])),
+        ]),
+        |backend, image| {
+            for y in [6, 17] {
+                let center = pixel(image, 12, y);
+                let edge = pixel(image, 27, y);
+                assert!(center[0] >= 126 && center[2] == 0, "{backend}: {center:?}");
+                assert!(edge[2] >= 126 && edge[0] == 0, "{backend}: {edge:?}");
+                let [r, _, b, a] = pixel(image, 20, y);
+                assert!(r.abs_diff(59) <= 3 && b.abs_diff(69) <= 3, "{backend} y={y}");
+                assert!(a.abs_diff(128) <= 1, "{backend}");
+            }
+        },
+    );
+}
+
+#[test]
+fn gradient_duplicate_stops_are_stable_and_empty_or_degenerate_paints_are_clear() {
+    each_backend(
+        &frame(&[
+            ("setFillStyle", json!(["blue", [0, 0, 8, 0], [[0.5, "red"], [0.5, "blue"]]])),
+            ("fillRect", json!([0, 0, 8, 2])),
+            ("setFillStyle", json!(["red", [0, 0, 1, 0], []])),
+            ("fillRect", json!([0, 2, 8, 2])),
+            ("setFillStyle", json!(["red", [1, 1, 1, 1], [[0, "red"]]])),
+            ("fillRect", json!([0, 4, 8, 2])),
+            ("setFillStyle", json!(["red", [0, 0, 1, 0], [[0.5, "red"]]])),
+            ("fillRect", json!([0, 6, 8, 2])),
+        ]),
+        |backend, image| {
+            assert_eq!(pixel(image, 3, 0), [255, 0, 0, 255], "{backend}");
+            assert_eq!(pixel(image, 4, 0), [0, 0, 255, 255], "{backend}");
+            assert_eq!(pixel(image, 3, 2), [0; 4], "{backend}");
+            assert_eq!(pixel(image, 3, 4), [0; 4], "{backend}");
+            assert_eq!(pixel(image, 3, 6), [255, 0, 0, 255], "{backend}");
+        },
+    );
+}
+
+#[test]
+fn malformed_gradients_reject_the_entire_batch_before_paint() {
+    for args in [
+        json!(["blue", [0, 0, 1], []]),
+        json!(["blue", [0, 0, 1e100, 0], []]),
+        json!(["blue", [0, 0, -1, 1, 0, 2], []]),
+        json!(["blue", [0, 0, 1, 0], [[0, "not-a-color"], [1, "blue"]]]),
+        json!(["blue", [0, 0, 1, 0], [[1.1, "blue"]]]),
+        json!(["blue", [0, 0, 1, 0], [[null, "blue"]]]),
+        json!(["blue", [0, 0, 1, 0], vec![json!([0, "red"]); 257]]),
+    ] {
+        let invalid = frame(&[("fillRect", json!([0, 0, 1, 1])), ("setStrokeStyle", args)]);
+        assert!(matches!(
+            PreparedCanvasBatch::prepare(&invalid),
+            Err(RenderError::InvalidCanvas(_))
+        ));
+    }
+}
+
+#[test]
 fn affine_multiplication_is_ordered_and_parameters_follow_canvas_convention() {
     for (commands, inside, outside) in [
         (
@@ -113,6 +226,78 @@ fn clip_uses_construction_time_path_even_under_a_singular_current_matrix() {
             assert_eq!(pixel(image, 18, 6), [0; 4], "{backend}");
         },
     );
+}
+
+#[test]
+fn scaled_atlas_region_samples_only_its_own_texels() {
+    let mut atlas = frame(&[
+        ("drawImage", json!(["bitmap", 1, 1, 0, 1, 1, 0, 0, 8, 8])),
+        ("drawImage", json!(["bitmap", 1, 0, 0, 1, 1, 8, 0, 8, 8])),
+    ]);
+    atlas.bitmaps.push(canvas_image::DecodedBitmap {
+        id: 1,
+        width: 3,
+        height: 1,
+        rgba: vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255],
+    });
+    let result = CanvasService::default().commit(atlas).unwrap();
+    for y in 0..8 {
+        for x in 0..8 {
+            assert_eq!(pixel(&result, x, y), [0, 255, 0, 255]);
+            assert_eq!(pixel(&result, x + 8, y), [255, 0, 0, 255]);
+        }
+    }
+}
+
+#[test]
+fn transformed_triangle_tiles_do_not_leak_background_or_overlap_at_the_seam() {
+    // A half-transparent texel makes both holes and double coverage observable.
+    // Use the production bitmap table, not vector fill or a synthetic clip mask.
+    let mut tiles = frame(&[]);
+    tiles.bitmaps.push(canvas_image::DecodedBitmap {
+        id: 1,
+        width: 1,
+        height: 1,
+        rgba: vec![255, 0, 0, 128],
+    });
+    for points in [
+        [[0, 0], [16, 0], [0, 16]],
+        [[16, 16], [0, 16], [16, 0]],
+    ] {
+        tiles.commands.extend(frame(&[
+            ("save", json!([])),
+            ("translate", json!([3.25, 2.5])),
+            ("beginPath", json!([])),
+            ("moveTo", json!(points[0])),
+            ("lineTo", json!(points[1])),
+            ("lineTo", json!(points[2])),
+            ("closePath", json!([])),
+            ("clip", json!([])),
+            ("setTransform", json!([1, 0, 0, 1, 0, 0])),
+            ("drawImage", json!(["bitmap", 1, 0, 0, 1, 1, 0, 0, 32, 24])),
+            ("restore", json!([])),
+        ]).commands);
+    }
+    tiles.bitmaps.push(canvas_image::DecodedBitmap {
+        id: 2,
+        width: 1,
+        height: 1,
+        rgba: vec![0, 255, 0, 255],
+    });
+    tiles.commands.extend(frame(&[
+        ("drawImage", json!(["bitmap", 2, 0, 0, 1, 1, 24, 0, 4, 4])),
+        ("drawImage", json!(["bitmap", 1, 0, 0, 1, 1, 24, 4, 4, 4])),
+    ]).commands);
+    let result = CanvasService::default().commit(tiles).unwrap();
+    assert_eq!(pixel(&result, 25, 2), [0, 255, 0, 255]);
+    assert_eq!(pixel(&result, 25, 6), [128, 0, 0, 128]);
+    for y in 3..18 {
+        for x in 4..19 {
+            assert_eq!(pixel(&result, x, y), [128, 0, 0, 128], "at {x},{y}");
+        }
+    }
+    assert_eq!(pixel(&result, 1, 6), [0; 4]);
+    assert_eq!(pixel(&result, 12, 20), [0; 4]);
 }
 
 #[test]

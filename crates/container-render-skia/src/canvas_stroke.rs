@@ -5,11 +5,15 @@
 //! One coverage decision per pixel prevents translucent joins/intersections
 //! from being blended once for every overlapping segment.
 
-use super::{blend_pixel, CanvasLineCap, CanvasLineJoin, CanvasPath, CanvasPoint, CanvasTransform};
+use super::{
+    canvas_image, canvas_paint, CanvasLineCap, CanvasLineJoin, CanvasPath, CanvasPoint,
+    CanvasTransform,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct StrokeStyle<'a> {
-    pub(super) color: [u8; 4],
+    pub(super) paint: canvas_paint::Sample<'a>,
+    pub(super) composite: canvas_image::Composite,
     pub(super) width: f32,
     pub(super) cap: CanvasLineCap,
     pub(super) join: CanvasLineJoin,
@@ -345,7 +349,10 @@ pub(super) fn draw(
     clip: Option<&[u64]>,
     style: StrokeStyle<'_>,
 ) {
-    if style.width <= 0.0 || style.color[3] == 0 {
+    if style.width <= 0.0
+        || (style.composite == canvas_image::Composite::SourceOver
+            && matches!(style.paint, canvas_paint::Sample::Solid([_, _, _, 0])))
+    {
         return;
     }
     let Some(inverse) = transform.inverse() else {
@@ -417,7 +424,11 @@ pub(super) fn draw(
                 .any(|path| covers(point, path, radius, style, &dash))
             {
                 let offset = (y as usize * width as usize + x as usize) * 4;
-                blend_pixel(&mut pixels[offset..offset + 4], style.color);
+                canvas_image::blend_pixel(
+                    &mut pixels[offset..offset + 4],
+                    style.paint.at(point.x, point.y),
+                    style.composite,
+                );
             }
         }
     }

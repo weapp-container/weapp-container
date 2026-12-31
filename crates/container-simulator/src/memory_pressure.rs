@@ -287,6 +287,10 @@ impl SimulatorSandboxProvider {
 }
 
 impl HostApiProvider for SimulatorSandboxProvider {
+    fn stable_sync_capabilities(&self) -> bool {
+        self.sandbox.stable_sync_capabilities()
+    }
+
     fn name(&self) -> &'static str {
         "simulator-sandbox"
     }

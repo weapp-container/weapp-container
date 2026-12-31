@@ -231,6 +231,40 @@ pub(super) fn resolve_tree(node: &mut RenderNode, viewport: Rect) -> Result<(), 
     resolve(node, Inherited::default(), viewport)
 }
 
+// Lay out generated decorations and anonymous label text as one line using
+// the existing flex solver. Preserve the author's computed display for
+// inheritance, queries and explicit flex or block children.
+fn inline_label(node: &RenderNode, style: &mut container_render_skia::LayoutStyle) {
+    let Some(flow) = style.flow.as_mut() else {
+        return;
+    };
+    if flow.context != FormattingContext::Block || node.children.is_empty() {
+        return;
+    }
+    let mut decorated = false;
+    for child in &node.children {
+        if child.tag.is_some() {
+            return;
+        }
+        if child.computed_style.contains_key("content") {
+            if child.computed_style.contains_key("display") {
+                return;
+            }
+            decorated = true;
+        }
+    }
+    if decorated {
+        flow.context = FormattingContext::Flex;
+        style.direction = FlexDirection::Row;
+        flow.align_items = Some(AlignItems::Center);
+        flow.justify_content = match node.computed_style.get("text-align").map(String::as_str) {
+            Some("center") => Some(AlignContent::Center),
+            Some("right" | "end") => Some(AlignContent::End),
+            _ => None,
+        };
+    }
+}
+
 fn resolve(node: &mut RenderNode, inherited: Inherited, viewport: Rect) -> Result<(), BridgeError> {
     let mut next = inherited;
     if let Some(mut style) = node.style {
@@ -404,6 +438,7 @@ fn resolve(node: &mut RenderNode, inherited: Inherited, viewport: Rect) -> Resul
         if style.display != DisplayMode::None {
             style.display = display.0;
         }
+        inline_label(node, &mut style);
         node.style = Some(style);
         node.computed_style
             .insert("order".into(), order.to_string());

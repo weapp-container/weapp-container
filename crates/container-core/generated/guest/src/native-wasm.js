@@ -5,7 +5,9 @@
 		const open = globalThis.__container_native_wasm;
 		if (typeof open !== "function") return null;
 		delete globalThis.__container_native_wasm;
+		const maxArgs = open.maxArgs;
 		function eligible(info) {
+			if (!Number.isSafeInteger(maxArgs) || maxArgs < 0) return false;
 			if (info.imports.length || info.start != null || info.exports.length > 256) return false;
 			if (info.tables.some(function(t) {
 				return t.min > 1e5;
@@ -19,7 +21,7 @@
 					if (g.mutable || g.type !== 127 || g.init.op !== "const") return false;
 				} else if (item.kind === "function") {
 					const type = info.types[info.funcTypes[item.index]];
-					if (type.params.length > 16 || type.results.length > 1 || type.params.includes(126) || type.results.includes(126)) return false;
+					if (type.params.length > maxArgs || type.results.length > 1 || type.params.includes(126) || type.results.includes(126)) return false;
 				} else return false;
 			}
 			return true;

@@ -72,7 +72,8 @@ impl Intersection {
         })
     }
 
-    fn crossed(&self, previous: f64, next: f64) -> bool {
+    fn crossed(&self, previous: Option<&f64>, next: f64) -> bool {
+        let previous = previous.copied().unwrap_or(self.initial_ratio);
         if previous == next {
             return false;
         }
@@ -180,35 +181,43 @@ impl Intersection {
         if !geometry.displayed || !roots.available {
             intersection = Geometry::default();
         }
-        let area = bounding.width * bounding.height;
-        let ratio = if area > 0.0 {
-            (intersection.width * intersection.height / area).clamp(0.0, 1.0)
+        let sample = IntersectionSample {
+            bounding,
+            relative: roots.relative,
+            intersection,
+        };
+        let ratio = sample.ratio();
+        let id = geometry.node.attributes.get("id").map_or("", String::as_str);
+        Ok((ratio, sample.value(id, &geometry.node.dataset, ratio, now_ns)))
+    }
+}
+
+struct IntersectionSample {
+    bounding: Geometry,
+    relative: Geometry,
+    intersection: Geometry,
+}
+
+impl IntersectionSample {
+    fn ratio(&self) -> f64 {
+        let area = self.bounding.width * self.bounding.height;
+        if area > 0.0 {
+            (self.intersection.width * self.intersection.height / area).clamp(0.0, 1.0)
         } else {
             0.0
-        };
-        Ok((
-            ratio,
-            self.value(
-                geometry,
-                bounding,
-                roots.relative,
-                intersection,
-                ratio,
-                now_ns,
-            ),
-        ))
+        }
     }
 
     fn value(
         &self,
-        geometry: &RenderNodeGeometry<'_>,
-        bounding: Geometry,
-        relative: Geometry,
-        intersection: Geometry,
+        id: &str,
+        dataset: &BTreeMap<String, Value>,
         ratio: f64,
         now_ns: u64,
     ) -> Value {
-        json!({"id":geometry.node.attributes.get("id").cloned().unwrap_or_default(),"dataset":geometry.node.dataset,"intersectionRatio":ratio,"boundingClientRect":bounding.json(),"relativeRect":relative.json(),"intersectionRect":intersection.json(),"time":now_ns/1_000_000})
+        json!({"id":id,"dataset":dataset,"intersectionRatio":ratio,
+            "boundingClientRect":self.bounding.json(),"relativeRect":self.relative.json(),
+            "intersectionRect":self.intersection.json(),"time":now_ns/1_000_000})
     }
 }
 

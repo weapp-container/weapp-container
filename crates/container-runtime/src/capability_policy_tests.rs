@@ -156,6 +156,36 @@ fn published_keys_share_scalar_policy_and_one_inventory_snapshot() {
 }
 
 #[test]
+fn worker_legacy_support_never_overrides_a_host_manifest_or_provider_denial() {
+    let name = "wx.createWorker";
+    let (mut session, reads) = fixture();
+    let expected = if cfg!(all(feature = "quickjs-native", target_os = "macos"))
+        && session.engine_provider_available()
+    {
+        CapabilitySupport::Partial
+    } else {
+        CapabilitySupport::Unsupported
+    };
+    assert_eq!(published(&session, &reads)[name], expected);
+    let blocked = BTreeMap::from([(name.to_owned(), CapabilitySupport::Unsupported)]);
+    assert_eq!(
+        session.effective_capability_with_provider(name, &blocked),
+        CapabilitySupport::Unsupported
+    );
+    session.config.capabilities.extend(blocked.clone());
+    assert_eq!(
+        published(&session, &reads)[name],
+        CapabilitySupport::Unsupported
+    );
+    session.config.capabilities.remove(name);
+    session.manifest.capabilities.extend(blocked);
+    assert_eq!(
+        published(&session, &reads)[name],
+        CapabilitySupport::Unsupported
+    );
+}
+
+#[test]
 fn catalog_descriptors_match_runtime_ownership_and_registration_boundaries() {
     let catalog = host_api_catalog();
     let names: BTreeSet<_> = catalog.iter().map(|api| api.name.as_str()).collect();

@@ -621,6 +621,8 @@ dependencies = [
 name = "container-simulator"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "cc",
  "container-host-common",
  "container-host-desktop",
  "ctrlc",
@@ -630,6 +632,7 @@ dependencies = [
  "mio",
  "nix",
  "reqwest",
+ "rquickjs",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -645,6 +648,7 @@ dependencies = [
  "windows-sys 0.101.0",
  "winit",
  "wry",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -3024,6 +3028,7 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "objc2-io-surface",
 ]
 
 [[package]]
@@ -5443,7 +5448,12 @@ dependencies = [
  "base64",
  "getrandom 0.4.4",
  "glow",
+ "image",
  "libc",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-io-surface",
+ "objc2-metal 0.3.2",
  "ryu-js",
  "serde",
  "serde_json",
@@ -5453,6 +5463,7 @@ dependencies = [
 name = "weapp-container-engine-quickjs"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "rquickjs",
  "serde_json",
  "wasmtime",
@@ -5501,6 +5512,7 @@ dependencies = [
 name = "weapp-container-runtime"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "getrandom 0.4.4",
  "image",
  "md-5",
@@ -6220,6 +6232,12 @@ name = "xml-rs"
 version = "0.8.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yoke"

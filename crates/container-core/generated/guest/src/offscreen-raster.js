@@ -1,7 +1,9 @@
 
-	function __container_offscreen_rasterize(width, height, commands, parseColor) {
+	function __container_offscreen_rasterize(width, height, commands, parseColor, tile) {
 		if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 2048 || height > 2048 || !Array.isArray(commands) || commands.length > 131072) return null;
-		const pixels = new Uint8Array(width * height * 4);
+		const ox = tile ? tile.x : 0, oy = tile ? tile.y : 0;
+		const stride = tile ? tile.width : width, rows = tile ? tile.height : height;
+		const pixels = new Uint8Array(stride * rows * 4);
 		const coverage = new Float32Array(width);
 		const crossings = new Float64Array(4096), directions = new Int8Array(4096);
 		const stack = [], black = [
@@ -17,14 +19,17 @@
 			d: 1,
 			e: 0,
 			f: 0,
-			left: 0,
-			top: 0,
-			right: width,
-			bottom: height,
+			left: Math.max(0, ox),
+			top: Math.max(0, oy),
+			right: Math.min(width, ox + stride),
+			bottom: Math.min(height, oy + rows),
 			fill: black,
 			stroke: black,
 			lineWidth: 1,
-			alpha: 1
+			alpha: 1,
+			size: 10,
+			align: "start",
+			baseline: "alphabetic"
 		};
 		let pixelBudget = 32e6, edgeBudget = 48e6, pointBudget = 524288;
 		let paths = [], current = null, clipRect = null;
@@ -58,11 +63,16 @@
 				Y(x, y)
 			];
 		}
-		function gradient(g) {
-			const v = g.args;
-			if (!Array.isArray(v) || v.length !== 4 && v.length !== 6 || !v.every(Number.isFinite) || !Array.isArray(g.stops) || !g.stops.length || g.stops.length > 16) return null;
+		function gradient(v, pairs) {
+			if (!Array.isArray(v) || v.length !== 4 && v.length !== 6 || !v.every(Number.isFinite) || !Array.isArray(pairs) || pairs.length > 16) return null;
+			if (!pairs.length) return [
+				0,
+				0,
+				0,
+				0
+			];
 			const stops = [];
-			for (const pair of g.stops) {
+			for (const pair of pairs) {
 				if (!Array.isArray(pair) || !Number.isFinite(pair[0]) || pair[0] < 0 || pair[0] > 1) return null;
 				const color = parseColor(pair[1]);
 				if (!color) return null;
@@ -75,6 +85,12 @@
 			const radial = v.length === 6, i = radial ? 3 : 2;
 			const dx = v[i] - v[0], dy = v[i + 1] - v[1], dr = radial ? v[5] - v[2] : 0;
 			const k = radial ? dr * dr - dx * dx - dy * dy : dx * dx + dy * dy;
+			if (!dx && !dy && !dr) return [
+				0,
+				0,
+				0,
+				0
+			];
 			if (!(k > 0) || radial && (v[2] < 0 || dr <= 0)) return null;
 			return {
 				stops,
@@ -88,10 +104,11 @@
 				k
 			};
 		}
-		function draw(shapes, style, stroke) {
+		function draw(shapes, style, stroke, text) {
 			const det = s.a * s.d - s.b * s.c;
 			if (!det) return true;
-			let left = width, right = 0, top = height, bottom = 0, count = 0;
+			let left = text ? s.left : width, right = text ? s.right : 0;
+			let top = text ? s.top : height, bottom = text ? s.bottom : 0, count = 0;
 			for (const p of shapes) {
 				count += p.length / 2;
 				edgeBudget -= p.length / 2;
@@ -110,6 +127,42 @@
 			top = Math.max(s.top, Math.floor(top - padY));
 			bottom = Math.min(s.bottom, Math.ceil(bottom + padY));
 			if (right <= left || bottom <= top) return true;
+			let mask = null;
+			if (text) {
+				const args = text.args;
+				mask = __container_offscreen_text(args[0], s.size, text.face, {
+					__proto__: null,
+					left,
+					top,
+					width: right - left,
+					height: bottom - top,
+					pixelBudget,
+					matrix: [
+						s.a,
+						s.b,
+						s.c,
+						s.d,
+						s.e,
+						s.f
+					],
+					x: args[1],
+					y: args[2],
+					align: s.align,
+					baseline: s.baseline,
+					stroke: text.op === "strokeText" ? s.lineWidth : 0,
+					maxWidth: args.length === 4 ? args[3] : undefined
+				});
+				if (!mask || mask.length < 8) return false;
+				const mx = mask[0] | mask[1] << 8, my = mask[2] | mask[3] << 8;
+				const mw = mask[4] | mask[5] << 8, mh = mask[6] | mask[7] << 8;
+				if (mask.length !== 8 + mw * mh) return false;
+				if (!mw || !mh) return true;
+				if (mx < left || my < top || mx + mw > right || my + mh > bottom) return false;
+				left = mx;
+				top = my;
+				right = mx + mw;
+				bottom = my + mh;
+			}
 			const area = (right - left) * (bottom - top);
 			pixelBudget -= area;
 			edgeBudget -= count * (stroke ? area : 2 * (bottom - top));
@@ -137,7 +190,7 @@
 				}
 			}
 			for (let row = top; row < bottom; row++) {
-				if (!stroke) {
+				if (!stroke && !mask) {
 					coverage.fill(0, left, right);
 					for (let y = row + .25; y < row + 1; y += .5) {
 						let n = 0;
@@ -168,8 +221,8 @@
 						}
 					}
 				}
-				for (let x = left, index = (row * width + left) * 4; x < right; x++, index += 4) {
-					let amount = coverage[x], u = 0, v = 0;
+				for (let x = left, index = ((row - oy) * stride + left - ox) * 4; x < right; x++, index += 4) {
+					let amount = mask ? mask[8 + (row - top) * (right - left) + x - left] / 255 : coverage[x], u = 0, v = 0;
 					if (stroke || g) {
 						u = ia * (x + .5 - s.e) + ic * (row + .5 - s.f);
 						v = ib * (x + .5 - s.e) + id * (row + .5 - s.f);
@@ -227,8 +280,9 @@
 			const v = cmd.args, op = cmd.op;
 			if (!Array.isArray(v) || v.length > 6) return null;
 			const x = v[0], y = v[1];
-			if (op !== "setFillStyle" && op !== "setStrokeStyle" && op !== "setLineJoin" && op !== "setGlobalCompositeOperation") {
-				for (let i = 0; i < v.length; i++) {
+			const text = op === "fillText" || op === "strokeText";
+			if (op !== "setFillStyle" && op !== "setStrokeStyle" && op !== "setLineJoin" && op !== "setGlobalCompositeOperation" && op !== "setTextAlign" && op !== "setTextBaseline") {
+				for (let i = text ? 1 : 0; i < v.length; i++) {
 					if (!Number.isFinite(v[i]) && !(op === "arc" && i === 5 && typeof v[i] === "boolean")) return null;
 				}
 			}
@@ -242,7 +296,7 @@
 					break;
 				case "setFillStyle":
 				case "setStrokeStyle": {
-					const style = cmd.gradient ? gradient(cmd.gradient) : parseColor(x);
+					const style = v.length === 3 ? gradient(v[1], v[2]) : parseColor(x);
 					if (!style) return null;
 					s[op === "setFillStyle" ? "fill" : "stroke"] = style;
 					break;
@@ -253,6 +307,20 @@
 				case "setGlobalAlpha":
 					if (!(x >= 0 && x <= 1)) return null;
 					s.alpha = x;
+					break;
+				case "setFontSize":
+					s.size = x;
+					break;
+				case "setTextAlign":
+					s.align = x;
+					break;
+				case "setTextBaseline":
+					s.baseline = x;
+					break;
+				case "fillText":
+				case "strokeText":
+					if (typeof x !== "string" || v.length < 3 || v.length > 4) return null;
+					if (x && (v.length < 4 || v[3] > 0) && !draw([], op === "fillText" ? s.fill : s.stroke, false, cmd)) return null;
 					break;
 				case "setLineJoin":
 					if (x !== "round") return null;
@@ -356,8 +424,9 @@
 					if (v.length || !draw(paths, s[op], op === "stroke")) return null;
 					break;
 				case "fillRect":
+				case "strokeRect":
 				case "clearRect":
-					if (!draw([rectangle(x, y, v[2], v[3])], op === "fillRect" ? s.fill : null, false)) return null;
+					if (!draw([rectangle(x, y, v[2], v[3])], op === "clearRect" ? null : op === "fillRect" ? s.fill : s.stroke, op === "strokeRect")) return null;
 					break;
 				default: return null;
 			}

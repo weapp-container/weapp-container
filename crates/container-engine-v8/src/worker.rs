@@ -378,6 +378,7 @@ impl Host {
         if self.pending_outbound.load(Ordering::Acquire) == 0 {
             return false;
         }
+        scope.perform_microtask_checkpoint();
         let mut batch: Vec<(v8::Global<v8::Function>, WorkerEvent)> = Vec::new();
         {
             let live = self.live.borrow();
@@ -426,6 +427,9 @@ impl Host {
                     }
                 }
             }
+            // A listener may terminate the handle from a promise continuation.
+            // The bootstrap guard must observe it before the next queued event.
+            tc.perform_microtask_checkpoint();
         }
         true
     }
@@ -513,17 +517,16 @@ impl Host {
         let wasm_assets = host.wasm_assets.borrow().clone();
         let heap_limit = host.heap_limit_bytes;
         let thread_channels = channels.clone();
-        let join = match std::thread::Builder::new()
-            .name(format!("weapp-v8-worker-{id}"))
-            .spawn(move || {
+        let join =
+            match container_core::spawn_worker_thread(format!("weapp-v8-worker-{id}"), move || {
                 run_worker_thread(script_source, wasm_assets, heap_limit, thread_channels);
             }) {
-            Ok(handle) => handle,
-            Err(error) => {
-                throw_js_error(scope, &format!("failed to spawn worker thread: {error}"));
-                return;
-            }
-        };
+                Ok(handle) => handle,
+                Err(error) => {
+                    throw_js_error(scope, &format!("failed to spawn worker thread: {error}"));
+                    return;
+                }
+            };
 
         let dispatcher = v8::Global::new(scope, dispatcher_fn);
         host.live.borrow_mut().push(LiveWorker {
@@ -554,7 +557,8 @@ impl Host {
         else {
             return;
         };
-        let obj = v8::Object::with_prototype_and_properties(scope, v8::null(scope).into(), &[], &[]);
+        let obj =
+            v8::Object::with_prototype_and_properties(scope, v8::null(scope).into(), &[], &[]);
         if let (Some(post_key), Some(term_key)) = (
             v8::String::new(scope, "post"),
             v8::String::new(scope, "terminate"),

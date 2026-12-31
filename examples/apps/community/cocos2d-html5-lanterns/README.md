@@ -48,14 +48,16 @@ canvas so the scene itself stays on the 2D renderer:
 
 - `canvas.getContext('webgl')` is a software drawing buffer, not a GPU.
   `clear`, `readPixels`, and a GLSL ES 1.00 subset run on the CPU. The subset
-  compiles straight-line shaders (attributes, uniforms, varyings, swizzles,
+  compiles bounded shaders (attributes, uniforms, varyings, swizzles,
   `vec` / `mat4` constructors, `texture2D`, and a few math helpers) and
   `drawArrays` / `drawElements` rasterize triangles into that buffer. The
   probe paints a red triangle and reads `[255, 0, 0, 255]` back. Shaders that
-  use `if`, loops, `discard`, or arrays fail compilation with a log.
-- `getContext('webgl')` is unchanged: `DEPTH_BITS` is 0, depth and stencil
-  tests do not change pixels, and there is no vertex-array or instanced-draw
-  entry point. A second `getContext('webgl2')` on that same canvas returns
+  use loops, arrays or recursive calls fail compilation with a log.
+  Conditional branches, short-circuit expressions, pure return helpers and
+  fragment discard with `gl_FragCoord` and `gl_FrontFacing` are supported.
+- `getContext('webgl')` provides 24-bit depth unless `depth: false` is
+  requested, and 8-bit stencil with `stencil: true`. It does not expose
+  WebGL 2 vertex-array methods. A second `getContext('webgl2')` returns
   `null`.
 - `getContext('webgl2')` on its own canvas is a software WebGL 2 context on
   the same rasterizer. It has a 24-bit depth buffer. An 8-bit stencil buffer
@@ -68,10 +70,12 @@ canvas so the scene itself stays on the 2D renderer:
   and luminance formats plus RGB565, RGBA4, and RGB5_A1, and a GLSL ES 3.00
   subset lowered onto the 1.00 compiler (`in`/`out`, one fragment `out vec4`,
   `texture()`, `layout(location)` on vertex inputs).
-- Still absent on that WebGL 2 context: user framebuffers and render-to-texture,
+- Both versions can render to RGBA8 textures with optional 16-bit depth,
+  8-bit stencil or packed 24-bit depth and 8-bit stencil.
+  Still absent on that WebGL 2 context:
   multisample, 3D and array textures, float and compressed textures, pixel
   buffer objects, transform feedback, queries, samplers, multiple draw
-  buffers, `gl_FragDepth`, and `discard`. `texImage3D` and the other stubs
+  buffers and `gl_FragDepth`. `texImage3D` and the other stubs
   set `INVALID_OPERATION`. Some limit queries return WebGL 2 minimums so a
   startup check can continue; that is not a promise the feature works.
   Points, lines, and draws to a bound framebuffer are rejected. Mipmaps are

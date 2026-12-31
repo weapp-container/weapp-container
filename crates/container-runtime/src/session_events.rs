@@ -201,10 +201,11 @@ impl Session {
         self.prepare_engine_environment()?;
         #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
         self.install_host_services_bridge()?;
-        #[cfg(any(feature = "v8-native", all(feature = "native-webgl", target_os = "macos")))]
-        self.install_package_wasm_assets()?;
-        #[cfg(feature = "v8-native")]
-        self.install_package_worker_assets()?;
+        #[cfg(any(feature = "v8-native", all(feature = "quickjs-native", target_os = "macos")))]
+        {
+            self.install_package_wasm_assets()?;
+            self.install_package_worker_assets()?;
+        }
         if self.manifest.is_game() && self.engine_provider_available() {
             self.call_engine(
                 CallTarget::Global {
@@ -679,6 +680,7 @@ impl Session {
         self.invalidate_browser_page(id);
         contacts?;
         self.scrolling.release_page(id);
+        self.preview_chrome.release_page(id);
         self.observers.borrow_mut().release_page(id);
         self.component_visible_pages.remove(&id);
         self.dispose_page_components(id)?;
@@ -845,6 +847,7 @@ impl Session {
         self.page_registration_ids.clear();
         self.page_initial_data.clear();
         self.cached_tabs.clear();
+        self.preview_chrome = Default::default();
         self.component_visible_pages.clear();
         Ok(())
     }
@@ -879,6 +882,7 @@ impl Session {
         args: ValueBatch,
     ) -> Result<Value, BridgeError> {
         if matches!(name, "onHide" | "onUnload") {
+            self.preview_chrome.hide_page(id);
             #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
             self.retire_native_queries(Some(id), "native selector page was hidden or unloaded");
             let contacts = self.cancel_touches_for_page(id, name);
@@ -911,6 +915,7 @@ impl Session {
         args: ValueBatch,
     ) -> Result<Value, BridgeError> {
         if matches!(name, "onHide" | "onUnload") {
+            self.preview_chrome.hide_page(id);
             #[cfg(feature = "conformance-observation")]
             self.conformance_guests.retire_activation();
             #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
@@ -986,31 +991,24 @@ impl Session {
     /// 仅在 App 初始化阶段把经过大小与摘要校验的包内 `.wasm` 资产注入原生引擎。
     #[cfg(any(
         feature = "v8-native",
-        all(feature = "native-webgl", target_os = "macos")
+        all(feature = "quickjs-native", target_os = "macos")
     ))]
     fn install_package_wasm_assets(&self) -> Result<(), BridgeError> {
-        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-        let quickjs = self.quickjs_engine.as_ref().filter(|_| {
-            std::env::var_os("WEAPP_CONTAINER_NATIVE_WASM").as_deref()
-                == Some(std::ffi::OsStr::new("1"))
-        });
-        #[cfg(feature = "v8-native")]
-        let v8 = self.v8_engine.as_ref();
-
-        let needs_assets = {
-            #[allow(unused_mut)]
-            let mut active = false;
-            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-            {
-                active |= quickjs.is_some();
-            }
+        #[cfg(all(feature = "quickjs-native", target_os = "macos"))]
+        let quickjs = self.quickjs_engine.as_ref();
+        let active = match self.config.engine {
+            #[cfg(all(feature = "quickjs-native", target_os = "macos"))]
+            EngineKind::Quickjs => quickjs.is_some() && (self.declared_workers_dir()?.is_some()
+                || (cfg!(feature = "native-webgl") && std::env::var_os("WEAPP_CONTAINER_NATIVE_WASM").as_deref()
+                    == Some(std::ffi::OsStr::new("1")))),
+            #[cfg(not(all(feature = "quickjs-native", target_os = "macos")))]
+            EngineKind::Quickjs => false,
             #[cfg(feature = "v8-native")]
-            {
-                active |= v8.is_some();
-            }
-            active
+            EngineKind::V8 => self.v8_engine.is_some(),
+            #[cfg(not(feature = "v8-native"))]
+            EngineKind::V8 => false,
         };
-        if !needs_assets {
+        if !active {
             return Ok(());
         }
 
@@ -1035,12 +1033,13 @@ impl Session {
             modules.insert(asset.path.clone(), bytes.to_vec());
         }
 
-        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        #[cfg(all(feature = "quickjs-native", target_os = "macos"))]
         if let Some(engine) = quickjs {
-            engine.set_wasm_assets(modules.clone());
+            engine.set_wasm_assets(modules);
+            return Ok(());
         }
         #[cfg(feature = "v8-native")]
-        if let Some(engine) = v8 {
+        if let Some(engine) = &self.v8_engine {
             engine.set_wasm_assets(modules);
         }
         Ok(())
@@ -1084,14 +1083,26 @@ impl Session {
         Ok(Some(workers_dir.to_owned()))
     }
 
-    /// 仅在 App 初始化阶段解析 `app.json` 中声明的 `workers` 目录，并将经过路径与摘要校验的脚本注入 V8 引擎。
-    #[cfg(feature = "v8-native")]
+    /// App 初始化时，仅把已声明目录下通过大小、路径和摘要校验的脚本交给当前引擎。
+    #[cfg(any(
+        feature = "v8-native",
+        all(feature = "quickjs-native", target_os = "macos")
+    ))]
     fn install_package_worker_assets(&self) -> Result<(), BridgeError> {
-        let Some(engine) = self.v8_engine.as_ref() else {
-            return Ok(());
+        let install = |directory, scripts| {
+            #[cfg(all(feature = "quickjs-native", target_os = "macos"))]
+            if let Some(engine) = &self.quickjs_engine {
+                engine.set_worker_scripts(directory, scripts);
+                #[cfg(feature = "v8-native")]
+                return;
+            }
+            #[cfg(feature = "v8-native")]
+            if let Some(engine) = &self.v8_engine {
+                engine.set_worker_scripts(directory, scripts);
+            }
         };
         let Some(workers_dir) = self.declared_workers_dir()? else {
-            engine.set_worker_scripts(None, BTreeMap::new());
+            install(None, BTreeMap::new());
             return Ok(());
         };
         let prefix = format!("{workers_dir}/");
@@ -1144,7 +1155,7 @@ impl Session {
                 .map_err(|_| BridgeError::invalid("worker script must be valid UTF-8"))?;
             scripts.insert(path.to_owned(), source.to_owned());
         }
-        engine.set_worker_scripts(Some(workers_dir.to_owned()), scripts);
+        install(Some(workers_dir), scripts);
         Ok(())
     }
 }

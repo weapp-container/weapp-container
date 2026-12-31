@@ -168,6 +168,7 @@ impl ContainerSession {
             generation: 0,
             active: None,
             methods: BTreeSet::new(),
+            plugin_factories: BTreeMap::new(),
             storage,
             managed_file_scope: None,
             http: None,
@@ -402,6 +403,7 @@ impl ContainerSession {
                 }
                 session.bind_sync_host_api(std::sync::Arc::new(provider))?;
             }
+            self.install_plugins(&mut session, services)?;
             session.configure_host_services(services.clone())?;
         }
         let snapshot = self
@@ -651,17 +653,63 @@ impl ContainerSession {
         Ok(DevReloadResult { reload_kind, state })
     }
 
+    /// Register compiled-in code, never a guest or JSON-supplied implementation.
+    /// Each verified load constructs a fresh provider for each allowlisted plugin.
+    /// A factory alone does not authorize any API: list its exact names in
+    /// `HostServicesConfig::apis` before loading.
+    pub fn register_plugin_factory(
+        &mut self,
+        id: &str,
+        factory: impl Fn(&TrustedApplication, &HostAccount) -> Box<dyn RuntimePlugin> + 'static,
+    ) -> Result<(), SdkError> {
+        require_full_distribution()?;
+        self.ensure_open()?;
+        if self.generation != 0 {
+            return Err(SdkError::invalid("register plugin factories before load"));
+        }
+        if !PluginDescriptor::valid_id(id) || self.plugin_factories.contains_key(id) {
+            return Err(SdkError::invalid("invalid or duplicate plugin id"));
+        }
+        self.plugin_factories.insert(id.into(), Box::new(factory));
+        Ok(())
+    }
+
+    fn validate_services(&self, services: &HostServicesConfig) -> Result<(), SdkError> {
+        services.validate_for_plugin_factories(|id| self.plugin_factories.contains_key(id))?;
+        Ok(())
+    }
+
+    fn install_plugins(
+        &self,
+        session: &mut Session,
+        services: &HostServicesConfig,
+    ) -> Result<(), SdkError> {
+        if self.plugin_factories.is_empty() {
+            return Ok(());
+        }
+        self.validate_services(services)?;
+        let ids = services
+            .apis
+            .iter()
+            .filter_map(|name| PluginDescriptor::api_id(name))
+            .collect::<BTreeSet<_>>();
+        for id in ids {
+            let plugin = self.plugin_factories[id](&services.application, &services.account);
+            if plugin.descriptor().id != id {
+                return Err(SdkError::invalid("plugin factory returned a different id"));
+            }
+            session.register_plugin(plugin)?;
+        }
+        Ok(())
+    }
+
     pub fn register_host_method(&mut self, name: &str) -> Result<(), SdkError> {
         require_full_distribution()?;
         self.ensure_open()?;
         if self.active.is_some() {
             return Err(SdkError::invalid("register host methods before load"));
         }
-        if name.trim().is_empty()
-            || name.starts_with("wx.")
-            || name.len() > 128
-            || self.methods.len() >= 256
-        {
+        if !Session::valid_host_method_name(name) || self.methods.len() >= 256 {
             return Err(SdkError::invalid(
                 "invalid/reserved host method name or method limit exceeded",
             ));
@@ -682,7 +730,7 @@ impl ContainerSession {
         let mut compatibility_snapshots = config.sync_values.clone();
         self.pin_compatibility_version(&mut compatibility_snapshots);
         config.sync_values = compatibility_snapshots;
-        container_runtime::validate_host_services_config(&config)?;
+        self.validate_services(&config)?;
         let manager = HostAccountManager::for_domain(
             &config.application.host_app_id,
             &config.application.tenant_id,
@@ -724,7 +772,7 @@ impl ContainerSession {
         if !config.apis.iter().any(|api| api == name) {
             config.apis.push(name.into());
         }
-        container_runtime::validate_host_services_config(&config)?;
+        self.validate_services(&config)?;
         self.config.host_services = Some(config);
         Ok(())
     }
@@ -775,7 +823,7 @@ impl ContainerSession {
             ));
         }
         config.application = application;
-        container_runtime::validate_host_services_config(&config)?;
+        self.validate_services(&config)?;
         if self.authorized_applications.len() >= 64
             && !self
                 .authorized_applications

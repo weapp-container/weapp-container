@@ -192,6 +192,94 @@ mod native {
         session.config.host.window_height = 640;
     }
 
+    #[test]
+    fn sync_inventory_is_local_to_a_refresh_and_dynamic_revocation_is_immediate() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+        struct Live {
+            stable: bool,
+            visible: Arc<AtomicBool>,
+            enumerations: Arc<AtomicUsize>,
+            width: u32,
+        }
+        impl HostApiProvider for Live {
+            fn name(&self) -> &'static str {
+                "window-source"
+            }
+            fn stable_sync_capabilities(&self) -> bool {
+                self.stable
+            }
+            fn capabilities(&self) -> BTreeMap<String, CapabilitySupport> {
+                self.enumerations.fetch_add(1, Ordering::SeqCst);
+                let window = if self.visible.load(Ordering::SeqCst) {
+                    CapabilitySupport::Partial
+                } else {
+                    CapabilitySupport::Unsupported
+                };
+                BTreeMap::from([
+                    ("wx.getWindowInfo".into(), window),
+                    ("wx.getSystemInfoSync".into(), CapabilitySupport::Partial),
+                ])
+            }
+            fn call(
+                &mut self,
+                name: &str,
+                _: &Map<String, Value>,
+                _: &ProviderContext,
+            ) -> Result<Value, ProviderError> {
+                if name == "wx.getSystemInfoSync" && !self.stable {
+                    self.visible.store(false, Ordering::SeqCst);
+                }
+                if name == "wx.getWindowInfo" {
+                    assert!(self.visible.load(Ordering::SeqCst), "read after revocation");
+                    self.width += 1;
+                }
+                Ok(
+                    json!({"windowWidth":self.width,"windowHeight":480,"safeArea":{"width":self.width,"height":480}}),
+                )
+            }
+        }
+        for engine in [
+            #[cfg(feature = "quickjs-native")]
+            EngineKind::Quickjs,
+            #[cfg(feature = "v8-native")]
+            EngineKind::V8,
+        ] {
+            let mut session = fixture(engine);
+            let visible = Arc::new(AtomicBool::new(true));
+            let reads = Arc::new(AtomicUsize::new(0));
+            let source = |stable| {
+                Box::new(Live {
+                    stable,
+                    visible: visible.clone(),
+                    enumerations: reads.clone(),
+                    width: 380,
+                })
+            };
+            session.set_provider(source(true));
+            for width in [381, 382] {
+                reads.store(0, Ordering::SeqCst);
+                session.prepare_engine_environment().unwrap();
+                // 采集和安装各一次。第二次仍需读取宿主实时值，不能沿用上轮快照。
+                assert_eq!(reads.load(Ordering::SeqCst), 2);
+                assert_eq!(
+                    raw_call(&mut session, "__mirror_call")[0]["windowWidth"],
+                    width
+                );
+            }
+            visible.store(false, Ordering::SeqCst);
+            assert!(!session
+                .collect_engine_host_values()
+                .values
+                .contains_key("wx.getWindowInfo"));
+            visible.store(true, Ordering::SeqCst);
+            session.set_provider(source(false));
+            let snapshot = session.collect_engine_host_values();
+            assert!(snapshot.values.contains_key("wx.getSystemInfoSync"));
+            assert!(!snapshot.values.contains_key("wx.getWindowInfo"));
+        }
+    }
+
     fn same_turn_repair_preserves_pending_business_state(engine: EngineKind) {
         let mut session = fixture(engine);
         session

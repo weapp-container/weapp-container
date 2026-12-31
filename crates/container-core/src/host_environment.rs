@@ -31,7 +31,9 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         RECEIVER_CAPTURE_HEAD,
         CONFORMANCE_GUEST_CAPTURE,
         RECEIVER_CAPTURE_BODY,
+        include_guest_source!("worker-api.js"),
         facade,
+        include_guest_source!("legacy-socket.js"),
         include_guest_source!("error-notifications.js"),
         include_guest_source!("page-not-found-notifications.js"),
         include_guest_source!("unhandled-rejections.js"),
@@ -43,8 +45,12 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_guest_source!("image-decode.js"),
         include_guest_source!("webgl-glsl300.js"),
         include_guest_source!("webgl-depth.js"),
+        include_guest_source!("webgl-shader.js"),
+        include_guest_source!("webgl-filter.js"),
         include_guest_source!("webgl-raster.js"),
         include_guest_source!("webgl-native.js"),
+        include_guest_source!("webgl-targets.js"),
+        include_guest_source!("webgl-pixels.js"),
         include_guest_source!("webgl.js"),
         include_guest_source!("webgl2.js"),
         include_guest_source!("native-wasm.js"),
@@ -56,6 +62,16 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_guest_source!("log-manager.js"),
         include_guest_source!("event-channel.js"),
         include_guest_source!("tab-bar.js"),
+        include_guest_source!("preview-chrome.js"),
+        include_guest_source!("preview-fixtures.js"),
+        include_guest_source!("preview-audio.js"),
+        include_guest_source!("preview-events.js"),
+        include_guest_source!("preview-local.js"),
+        include_guest_source!("preview-worker.js"),
+        include_guest_source!("preview-canvas.js"),
+        include_guest_source!("preview-cache.js"),
+        include_guest_source!("preview-devices.js"),
+        include_guest_source!("preview-wx.js"),
         include_guest_source!("random-values.js"),
         include_guest_source!("buffer-url.js"),
         "\nconst __receiver_page_table = __container_page_instances;\nconst __receiver_scope_table = __container_component_scopes;\n",
@@ -81,7 +97,7 @@ pub fn app_service_environment_bootstrap(facade: &str) -> String {
         include_guest_source!("receiver-event-dispatch.js"),
         "\nconst __host_batch_call = ",
         include_guest_source!("engine-batch-call.js"),
-        ";\nreturn { batchCall: __host_batch_call, trackPromiseRejection: __container_unhandled_rejections.track, flushUnhandledRejections: __container_unhandled_rejections.flush, installHostEnvironment: __host_install_environment, captureReceiverIncarnations: __receiver_capture, createReceiverEventDispatcher: __receiver_event_dispatcher, bindEventChannel: __container_event_channels.bind, dispatchLifecycleNotification: __container_lifecycle_notifications.dispatch, dispatchRouteNotification: function(name,payload) { return name === 'before' ? __container_routes.before(payload) : name === 'after' ? __container_routes.after(payload) : false; } };\n})()",
+        ";\nreturn { batchCall: __preview_batch(__preview_events_batch(__host_batch_call)), trackPromiseRejection: __container_unhandled_rejections.track, flushUnhandledRejections: __container_unhandled_rejections.flush, installHostEnvironment: __host_install_environment, captureReceiverIncarnations: __receiver_capture, createReceiverEventDispatcher: __receiver_event_dispatcher, bindEventChannel: __container_event_channels.bind, dispatchLifecycleNotification: __container_lifecycle_notifications.dispatch, dispatchRouteNotification: function(name,payload) { return name === 'before' ? __container_routes.before(payload) : name === 'after' ? __preview_after_route(payload) : false; } };\n})()",
     ]
     .concat()
 }
@@ -133,6 +149,9 @@ function __receiver_retire(receiver) {
   const entry = receiver && typeof receiver === "object" ? __receiver_get(__receiver_weak, receiver) : null;
   if (entry) {
     entry.retired = true;
+    __preview_dispose_fixtures(entry);
+    __preview_events_dispose(entry);
+    __preview_dispose_worker(entry);
     let write = entry.writeHead;
     while (write) { write.ownerAlive = false; if (!write.queued) { __receiver_write_bytes -= write.charge; __receiver_write_count--; } write = write.entryNext; }
     entry.writeHead = entry.writeTail = null;
@@ -336,7 +355,7 @@ function __receiver_component_finish(mutation, dirty) {
 // Encode only own data, without inherited toJSON, getters or mutable
 // serialization functions. The bounded result is a proof of the actual
 // snapshot returned by the facade, independent of its public JSON transport.
-function __receiver_snapshot_json(source, budget, measurement) {
+function __receiver_snapshot_json(source, budget, measurement, initialDepth = 0, packed) {
   let count = 0;
   function encode(value, depth) {
     if (++count > (budget || 100000) || depth > 64) throw "component snapshot proof budget exceeded";
@@ -346,6 +365,13 @@ function __receiver_snapshot_json(source, budget, measurement) {
     if (kind === "number") return value === value && value !== 1/0 && value !== -1/0 ? __receiver_json(value) : "null";
     if (kind === "undefined" || kind === "function" || kind === "symbol") return undefined;
     if (kind !== "object") throw "component snapshot is not JSON";
+    // Only a recorder-owned, already bounded array can supply a packed
+    // subtree. All caller-supplied objects still go through own descriptors.
+    if (packed && value === packed.array) {
+      count += packed.children;
+      if (count > budget) throw "component snapshot proof budget exceeded";
+      return __receiver_json(value);
+    }
     let text = "";
     if (__host_is_array(value)) {
       const length = __receiver_value(value, "length");
@@ -369,7 +395,7 @@ function __receiver_snapshot_json(source, budget, measurement) {
     }
     return "{" + text + "}";
   }
-  const encoded = encode(source, 0);
+  const encoded = encode(source, initialDepth);
   // Internal callers can charge the exact same successful traversal that
   // defines the capture limit. Measurement never inspects guest properties.
   if (measurement) __host_define(measurement, "items", {__proto__:null,value:count});

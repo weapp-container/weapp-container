@@ -3,7 +3,14 @@ impl Simulator {
         path: impl AsRef<Path>,
         config: SimulatorConfig,
     ) -> Result<Self, SimulatorError> {
-        Self::from_pack_dir_with_raster_policy(path, config, RasterPresentationPolicy::Synchronous)
+        Self::load_pack(path, config, RasterPresentationPolicy::Synchronous, false)
+    }
+
+    pub(crate) fn from_preview_pack_dir(
+        path: impl AsRef<Path>,
+        config: SimulatorConfig,
+    ) -> Result<Self, SimulatorError> {
+        Self::load_pack(path, config, RasterPresentationPolicy::Synchronous, true)
     }
 
     /// Load a developer Raster session whose ready/input authority requires
@@ -14,13 +21,14 @@ impl Simulator {
         path: impl AsRef<Path>,
         config: SimulatorConfig,
     ) -> Result<Self, SimulatorError> {
-        Self::from_pack_dir_with_raster_policy(path, config, RasterPresentationPolicy::ExplicitDev)
+        Self::load_pack(path, config, RasterPresentationPolicy::ExplicitDev, false)
     }
 
-    fn from_pack_dir_with_raster_policy(
+    fn load_pack(
         path: impl AsRef<Path>,
         mut config: SimulatorConfig,
         policy: RasterPresentationPolicy,
+        preview: bool,
     ) -> Result<Self, SimulatorError> {
         crate::apply_launch_route_query(&mut config)?;
         let root = path.as_ref().to_path_buf();
@@ -74,11 +82,27 @@ impl Simulator {
                 .ok_or(HostSessionError::NotLoaded)?
                 .set_provider(Box::new(provider));
         }
+        // Preview admission requires a pristine session. Install it before
+        // macOS registers the real memory-pressure producer as a host service.
+        let preview_wx = preview && config.browser_view_enabled && !manifest.is_game();
+        if preview_wx {
+            host.session_mut()
+                .ok_or(HostSessionError::NotLoaded)?
+                .enable_preview_wx(&config.host_fixtures.wx)?;
+        }
         let mut memory_warning = None;
         if !manifest.is_game()
             && config.memory_warning_provider == MemoryWarningProviderMode::Auto
         {
             if let Some(source) = PlatformMemoryPressureSource::try_start() {
+                if preview_wx && ["wx.onMemoryWarning", "wx.offMemoryWarning"]
+                    .iter()
+                    .any(|name| config.host_fixtures.wx.contains_key(*name))
+                {
+                    return Err(SimulatorError::Config(
+                        "preview fixture conflicts with the native memory warning provider".into(),
+                    ));
+                }
                 let session = host.session_mut().ok_or(HostSessionError::NotLoaded)?;
                 if !config.dev_network {
                     session.set_provider(Box::new(SimulatorSandboxProvider::new()));
@@ -141,6 +165,9 @@ impl Simulator {
             dev_errors: Vec::new(),
             dev_console: Vec::new(),
             dev_network: None,
+            dev_wx: Default::default(),
+            #[cfg(feature = "quickjs-native")]
+            dev_workers: Default::default(),
             pending_media: None,
             pending_scan: None,
             dev_location,
@@ -152,6 +179,8 @@ impl Simulator {
             started: false,
             elapsed_ms: 0,
             host_clock_ns: 0,
+            #[cfg(target_os = "macos")]
+            display_clock: None,
             rendered_state: None,
             last_render_attempt: None,
             browser_render_request: None,
@@ -237,7 +266,8 @@ impl Simulator {
     /// End old browser input authority before a primary preview transfer or
     /// disconnect. Cancellation hooks settle before the next document request.
     pub fn retire_browser_preview(&mut self, reason: &str) -> Result<BridgeBatch, SimulatorError> {
-        let batch = self.host.retire_browser_preview(reason)?;
+        let mut batch = self.host.retire_browser_preview(reason)?;
+        self.retire_preview_wx(&mut batch)?;
         self.record_preview_retirement(batch, reason)
     }
 
@@ -388,8 +418,7 @@ impl Simulator {
         let previously_active = self.started
             || previous_session.initialized()
             || !previous_session.app_service().pages().is_empty();
-        let mut next =
-            Self::from_pack_dir_with_raster_policy(&path, self.config.clone(), raster_policy)?;
+        let mut next = Self::load_pack(&path, self.config.clone(), raster_policy, true)?;
         next.set_trace_retention(self.trace.retention);
         let game_transition = self.manifest.is_game() || next.manifest.is_game();
         let reload = if !game_transition
@@ -447,8 +476,7 @@ impl Simulator {
         };
         if previously_active && reload == DevReloadKind::Restart {
             next.config.session_id = format!("{}-reload-{}", self.session_base_id, next_generation);
-            next =
-                Self::from_pack_dir_with_raster_policy(path, next.config.clone(), raster_policy)?;
+            next = Self::load_pack(path, next.config.clone(), raster_policy, true)?;
             next.set_trace_retention(self.trace.retention);
             next.config.route = selected_route;
         }
@@ -460,7 +488,7 @@ impl Simulator {
             // app modules or lifecycle hooks while validating a style/template
             // update would duplicate initialization effects in a throwaway
             // instance, even though the live AppService remains unchanged.
-            next.run()?;
+            next.run_dev()?;
             if previously_active {
                 if raster_policy == RasterPresentationPolicy::ExplicitDev {
                     self.retire_dev_preview("session-restarted")?;
@@ -487,6 +515,11 @@ impl Simulator {
             self.pending_media = None;
             self.pending_scan = None;
             self.pending_choose_location = None;
+            self.dev_wx = next.dev_wx;
+            #[cfg(feature = "quickjs-native")]
+            {
+                self.dev_workers = next.dev_workers;
+            }
             self.dev_location = next.dev_location;
             self.dev_opened_location = next.dev_opened_location;
             self.last_location_update = None;
@@ -749,6 +782,26 @@ impl Simulator {
         self.blobs.get(pointer).map(Vec::as_slice)
     }
 
+    fn uses_browser_queries(&self) -> bool {
+        self.config.browser_view_enabled
+            && self.config.renderer_override != Some(RendererProfile::Skia)
+            && !self.manifest.is_game()
+    }
+
+    pub(crate) fn run_dev(&mut self) -> Result<SimulatorReport, SimulatorError> {
+        #[cfg(feature = "quickjs-native")]
+        if self.uses_browser_queries() && self.config.engine == EngineKind::Quickjs && self.config.dev_network {
+            self.dev_workers = dev_worker::DevWorkers::from_pack(&self.manifest, &self.blobs)
+                .map_err(SimulatorError::Config)?;
+            if self.dev_workers.available() {
+                self.host.session_mut()
+                    .ok_or(HostSessionError::NotLoaded)?
+                    .enable_preview_worker(self.dev_workers.total_source_bytes())?;
+            }
+        }
+        self.run()
+    }
+
     /// Execute the deterministic startup path used by the app embedding
     /// examples: app.init (with all declared modules), launch, page.push, then
     /// either a manifest-backed Skia commit or a browser presentation request.
@@ -783,7 +836,8 @@ impl Simulator {
         if !modules.is_empty() {
             init.insert("modules".into(), Value::Array(modules));
         }
-        if self.config.browser_view_enabled {
+        // Both startup paths queue queries until the first browser ACK.
+        if self.uses_browser_queries() {
             self.dispatch_startup(
                 op::VIEW_QUERY_ENABLE,
                 json!({"version": "1.0", "scope": "session"}),
@@ -820,10 +874,13 @@ impl Simulator {
         self.started = true;
         let now_ns = unix_time_ns();
         self.host_clock_ns = now_ns;
-        if self.manifest.is_game() {
-            // A game commonly paints its first frame from requestAnimationFrame
-            // during startup. Advance the deterministic host clock once so a
-            // headless run and a live host observe the same initial Canvas.
+        #[cfg(target_os = "macos")]
+        let synthetic_start = self.display_clock.is_none();
+        #[cfg(not(target_os = "macos"))]
+        let synthetic_start = true;
+        if self.manifest.is_game() && synthetic_start {
+            // Headless games expect one deterministic startup frame. A live
+            // display owner must instead wait for its first real refresh.
             self.host_clock_ns = now_ns.saturating_add(20_000_000);
             self.pump_with_render(self.host_clock_ns, true)?;
         }

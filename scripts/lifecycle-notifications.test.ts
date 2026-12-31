@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { assertRuntimeSubscription, catalogApi } from './lib/host-api-catalog-fixture.ts'
 import test from 'node:test'
 import { createAppServiceTestRealm } from './app-service-test-realm.ts'
 
@@ -9,7 +9,6 @@ const events = [['AppShow','show'],['AppHide','hide'],['BeforePageUnload','befor
 const names = events.flatMap(([event]) => ['wx.on'+event,'wx.off'+event])
 const policy = (overrides = {}) => ({kind:'capabilities',capabilities:{...Object.fromEntries(names.map(name=>[name,'full'])),...overrides}})
 const unsupported = error => error.code === 'ERR_UNSUPPORTED_CAPABILITY'
-const catalog = JSON.parse(readFileSync(new URL('../crates/container-runtime/src/host-api-catalog.json',import.meta.url)))
 
 function fixture(engine) {
   const r = createAppServiceTestRealm(engine)
@@ -211,7 +210,7 @@ for(const engine of ['quickjs','v8']) {
   })
 
   test(`${engine}: direct and unrelated counterpart descriptors cannot replace any lifecycle method`,()=>{
-    const rows=catalog.apis.filter(row=>names.includes(row.name))
+    const rows = names.map(catalogApi)
     for(const apis of [rows.map(row=>({...row,owner:'host'})),
       rows.map((row,index)=>({name:'wx.onForeignLifecycle'+index,kind:'subscription',owner:'host',counterpart:row.name}))]) {
       const r=fixture(engine)
@@ -235,15 +234,13 @@ for(const engine of ['quickjs','v8']) {
   })
 }
 
-test('catalog changes exactly lifecycle ownership while retaining locked signatures and defaults',()=>{
-  const rows=catalog.apis.filter(row=>names.includes(row.name))
-  assert.equal(rows.length,8)
-  for(const row of rows) {
-    const off=row.name.includes('.off'),name=row.name.slice(3)
-    assert.equal(row.owner,'runtime');assert.equal(row.kind,'subscription');assert.equal(row.baseline,'included')
-    assert.deepEqual(row.signatures,[{parameters:[{name:'listener',type:name[0].toUpperCase()+name.slice(1)+'Callback',optional:off}],returns:'void'}])
+test('lifecycle subscriptions preserve runtime ownership and listener signatures', () => {
+  for (const [event] of events) {
+    const { on, off } = assertRuntimeSubscription(event)
+    for (const entry of [on, off]) {
+      const type = `${entry === on ? 'On' : 'Off'}${event}Callback`
+      assert.equal(entry.baseline, 'included')
+      assert.deepEqual(entry.signatures, [{ parameters: [{ name: 'listener', type, optional: entry === off }], returns: 'void' }])
+    }
   }
-  const generator=readFileSync(new URL('./generate-host-api-catalog.ts',import.meta.url),'utf8')
-  const globals=/const runtimeGlobals = new Set\(\('([^']+)'\)/.exec(generator)[1].split(' ')
-  for(const name of names)assert(globals.includes(name.slice(3)))
 })

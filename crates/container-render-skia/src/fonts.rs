@@ -1,6 +1,9 @@
 use crate::RenderError;
 use skia_safe as skia;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
 // A session can encounter arbitrary Unicode input. Bound positive and
 // negative lookups instead of retaining every scalar for the entire session.
@@ -74,6 +77,7 @@ struct InstalledFont {
 struct SystemFonts {
     manager: skia::FontMgr,
     default: Option<skia::Font>,
+    monospace: [OnceLock<Option<skia::Typeface>>; 2],
 }
 
 impl SystemFonts {
@@ -86,7 +90,33 @@ impl SystemFonts {
             .or_else(|| manager.match_family_style("sans-serif", style))
             .or_else(|| manager.match_family_style_character("", style, &[], 'A' as i32))
             .map(|typeface| skia::Font::new(typeface, Some(16.0)));
-        Self { manager, default }
+        Self {
+            manager,
+            default,
+            monospace: Default::default(),
+        }
+    }
+
+    fn monospace(&self, bold: bool) -> Option<&skia::Typeface> {
+        self.monospace[usize::from(bold)]
+            .get_or_init(|| {
+                let style = if bold {
+                    skia::FontStyle::bold()
+                } else {
+                    skia::FontStyle::normal()
+                };
+                // Generic aliases aren't exposed by every platform font manager.
+                [
+                    "Menlo",
+                    "Consolas",
+                    "DejaVu Sans Mono",
+                    "Liberation Mono",
+                    "monospace",
+                ]
+                .into_iter()
+                .find_map(|family| self.manager.match_family_style(family, style))
+            })
+            .as_ref()
     }
 
     fn for_character(&self, character_id: i32) -> Option<skia::Font> {
@@ -107,7 +137,7 @@ impl SystemFonts {
 /// character lookups across page, Canvas and native GPU drawing paths.
 pub(crate) struct NativeFonts {
     system: Option<SystemFonts>,
-    installed: Vec<InstalledFont>,
+    installed: Arc<Vec<InstalledFont>>,
     system_fallback: bool,
     pub(crate) fallback: BTreeMap<char, Option<skia::Font>>,
     rendered: bool,
@@ -123,7 +153,7 @@ impl NativeFonts {
     pub(crate) fn new() -> Self {
         Self {
             system: None,
-            installed: Vec::new(),
+            installed: Arc::default(),
             system_fallback: true,
             fallback: BTreeMap::new(),
             rendered: false,
@@ -192,7 +222,7 @@ impl NativeFonts {
         if sources.len() == self.installed.len()
             && sources
                 .iter()
-                .zip(&self.installed)
+                .zip(self.installed.iter())
                 .all(|(source, installed)| source.same_source(&installed.source))
         {
             return Ok(self.info());
@@ -252,13 +282,29 @@ impl NativeFonts {
         }
         // Publish only after every requested face has been validated. In
         // particular a corrupt later face cannot discard the working set.
-        self.installed = staged;
+        self.installed = Arc::new(staged);
         self.fallback.clear();
         #[cfg(test)]
         {
             self.decoded_faces += decoded_faces;
         }
         Ok(self.info())
+    }
+
+    // Share only immutable decoded faces. The callback owns its own lookup
+    // cache, including negative entries that must expire on a successful swap.
+    pub(crate) fn sync_offscreen(&self, target: &mut Self) {
+        if Arc::ptr_eq(&target.installed, &self.installed)
+            && target.system_fallback == self.system_fallback
+        {
+            return;
+        }
+        target.installed = Arc::clone(&self.installed);
+        target.system_fallback = self.system_fallback;
+        if !self.system_fallback {
+            target.system = None;
+        }
+        target.fallback.clear();
     }
 
     pub(crate) fn begin_render(&mut self) {
@@ -282,6 +328,33 @@ impl NativeFonts {
         self.system = None;
         self.fallback.clear();
         Ok(info)
+    }
+
+    /// Page layout and painting must agree on both the face and the advance.
+    /// Keep the shared Canvas fallback cache free of page-specific styling.
+    pub(crate) fn page_glyph(
+        &mut self,
+        character: char,
+        size: f32,
+        face: crate::text::PageFont,
+    ) -> Option<(skia::Font, Option<f32>)> {
+        if face.monospace && self.system_fallback {
+            if let Some(typeface) = self.ensure_system().monospace(face.bold) {
+                if typeface.unichar_to_glyph(character as i32) != 0 {
+                    let mut font = skia::Font::new(typeface.clone(), Some(size));
+                    font.set_subpixel(true);
+                    return Some((font, None));
+                }
+            }
+        }
+        // Missing CJK glyphs retain their own full-width metrics. Hosts with
+        // only an injected proportional face still get uniform ASCII cells.
+        let mut font = self.for_character(character, size)?;
+        if face.bold {
+            font.set_embolden(true);
+        }
+        let cell = (face.monospace && character.is_ascii()).then_some(size * 0.6);
+        Some((font, cell))
     }
 
     pub(crate) fn for_character(&mut self, character: char, size: f32) -> Option<skia::Font> {

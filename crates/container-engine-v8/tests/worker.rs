@@ -36,6 +36,51 @@ worker.onMessage((msg) => {
 "#;
 
 #[test]
+fn worker_grant_changes_apply_to_the_same_module_and_both_spellings() {
+    let mut engine = V8Engine::default();
+    engine.set_worker_scripts(
+        Some("workers".into()),
+        BTreeMap::from([("workers/test.js".into(), "worker.onMessage(()=>{});".into())]),
+    );
+    let id = engine
+        .load_module(
+            br#"let old; exports.create=()=>{
+              const supported = [wx.canIUse('createWorker'),wx.canIUse('wx.createWorker')];
+              if (old) {
+                try { old.postMessage(1); return 'posted after revocation' }
+                catch(e){ if(e.code !== 'ERR_UNSUPPORTED_CAPABILITY') throw e }
+                old.terminate(); old = null;
+              }
+              try { old=wx.createWorker('workers/test.js'); return { supported, result:'started' } }
+              catch (e) { return { supported, result:e.code } }
+            }"#,
+        )
+        .unwrap();
+    for (level, expected) in [
+        ("partial", json!({"supported":[true, true],"result":"started"})),
+        (
+            "unsupported",
+            json!({"supported":[false, false],"result":"ERR_UNSUPPORTED_CAPABILITY"}),
+        ),
+        ("partial", json!({"supported":[true, true],"result":"started"})),
+    ] {
+        engine
+            .set_capabilities(&BTreeMap::from([("wx.createWorker".into(), level.into())]))
+            .unwrap();
+        let value = engine
+            .call(
+                CallTarget::Module {
+                    id,
+                    export: "create".into(),
+                },
+                vec![],
+            )
+            .unwrap();
+        assert_eq!(value[0], expected);
+    }
+}
+
+#[test]
 fn v8_worker_runs_on_os_thread_with_wx_webassembly_and_binary_messages() {
     let mut engine = V8Engine::default();
     let mut wasm = BTreeMap::new();
@@ -146,6 +191,60 @@ exports.terminateAndPost = () => {
             .contains("terminated"),
         "post_after={post_after}"
     );
+}
+
+#[test]
+fn v8_worker_termination_in_a_promise_prevents_stale_messages() {
+    let mut engine = V8Engine::default();
+    engine.set_worker_scripts(
+        Some("workers".into()),
+        BTreeMap::from([(
+            "workers/two.js".into(),
+            "worker.onMessage(()=>{worker.postMessage('first');worker.postMessage('stale')})"
+                .into(),
+        )]),
+    );
+    let module = engine
+        .load_module(
+            br#"
+        let calls='';
+        exports.start=()=>{
+          const handle=wx.createWorker('workers/two.js');
+          handle.onMessage(async message=>{
+            calls+=message;
+            await Promise.resolve();
+            handle.terminate();
+            calls+='-stopped';
+          });
+          handle.postMessage(1);
+        };
+        exports.read=()=>calls;
+    "#,
+        )
+        .unwrap();
+    let call = |engine: &mut V8Engine, name: &str| {
+        engine
+            .call(
+                CallTarget::Module {
+                    id: module,
+                    export: name.into(),
+                },
+                vec![],
+            )
+            .unwrap()
+    };
+    call(&mut engine, "start");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        engine.drain_microtasks().unwrap();
+        let result = call(&mut engine, "read");
+        if result[0] != "" {
+            assert_eq!(result[0], "first-stopped");
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
 }
 
 #[test]

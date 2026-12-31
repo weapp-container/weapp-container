@@ -13,22 +13,43 @@
 
 `web::DevRasterWebSession` 是一个独立的、明确的库入口，用于在单个运行时中实现有票软件的 Raster HTTP/SSE/ACK/input 功能。实验性示例 `serve_dev_raster` 拥有独立的端口和清理机制。它不启用正常 CLI，不将旧版 HTML 附加到二进制帧 v2，也不提供浏览器/GPU 验收。详见 [严格协议、限制和生命周期](../../docs/dev-raster-http.md)。
 
-## macOS 原生 WebGL 1（实验性）
+## macOS 原生 WebGL（实验性）
 
-仅用于本地可信小程序包。使用 macOS 系统 OpenGL 4.1 加速上下文，着色器会交给系统驱动编译。构建与运行均须显式启用：
+仅用于本地可信小程序包。使用 macOS 系统 OpenGL 4.1 加速上下文，着色器会交给系统驱动编译。模拟器默认构建的 QuickJS 会优先尝试原生 WebGL；V8 需要构建 `v8-native-webgl` 并显式设置 `WEAPP_CONTAINER_WEBGL_GPU=1`。只构建 QuickJS 原生通道并开启诊断：
 
 ```bash
 cargo build --locked -p container-simulator --no-default-features --features native-webgl
 WEAPP_CONTAINER_WEBGL_GPU=1 WEAPP_CONTAINER_WEBGL_TRACE=1 target/debug/weapp-simulator run --pack <包目录> --route <页面路由> --script <时钟脚本.jsonl>
 ```
 
-`WEAPP_CONTAINER_WEBGL_TRACE=1` 记录设备、首帧、绘制与读回次数。用 `gl.getParameter(gl.RENDERER)` 区分硬件和 `software-canvas`；页面 `renderer` 不是 WebGL 设备名。QuickJS 使用 `native-webgl`，V8 使用 `v8-native-webgl` 和 `--engine v8`。另设 `WEAPP_CONTAINER_WEBGL_COMPOSITE=1` 可让无遮挡的单画布（含自身统一圆角）直接合成。其他布局保留位图路径。`readbacks` 统计画布读回，`snapshot_reads` 单独统计最终截图。
+`WEAPP_CONTAINER_WEBGL_TRACE=1` 记录设备、首帧、绘制与读回次数。用 `gl.getParameter(gl.RENDERER)` 区分硬件和 `software-canvas`；页面 `renderer` 不是 WebGL 设备名。QuickJS 使用 `native-webgl`，V8 使用 `v8-native-webgl` 和 `--engine v8`。另设 `WEAPP_CONTAINER_WEBGL_COMPOSITE=1` 可让无遮挡的单画布直接合成。其他布局保留位图路径。与微信开发者工具一致，画布自身的圆角影响背景，不裁掉 WebGL 输出的四角。`readbacks` 统计画布读回，`snapshot_reads` 单独统计最终截图。
 
-页面 WebGL 1 支持三角图元、实例化、索引、深度、混合、剪裁及受限 GLSL ES 1.00 转换。`framebufferTexture2D` 支持 `COLOR_ATTACHMENT0` 的 0 级 `TEXTURE_2D`（RGBA / UNSIGNED_BYTE），可挂同尺寸的 `DEPTH_COMPONENT16` 渲染缓冲。检查 `checkFramebufferStatus` 后按目标尺寸设置 `viewport`；离屏颜色可直接作为下一遍输入，不提交页面或同步读回。同次绘制不能采样输出附件。`readPixels` 读取当前目标，绑定 `null` 后回到画布。
+macOS 的两种原生 WebGL 构建都保留页面文字，即使关闭了默认特性。普通页面 Canvas 节点可用 `requestAnimationFrame` / `cancelAnimationFrame`；同一帧的回调共享时间戳，应用隐藏时暂停。脚本回放按宿主计时轮次推进，不代表屏幕实际刷新率。
 
-每个运行域最多四个同时存活的硬件上下文，每个上下文最多 32 个活动程序、256 个纹理和 256 个离屏帧缓冲；主画布和深度缓冲上限 2048×2048，单张颜色纹理最多 16 MiB。不支持浮点颜色附件、多个颜色目标、模板测试和任意 GLSL 控制流。未开启、无加速设备、超出上下文数量或请求模板时在创建阶段回退软件。已经创建的硬件上下文不会在绘制失败时切换到另一份软件缓冲。小游戏、WebGL 2 和其他平台仍走原路径。
+普通小程序在 macOS 上订阅 `wx.onMemoryWarning` 时连接系统内存压力源，释放页面或调用 `wx.offMemoryWarning` 后停止投递。无压力源时按不支持处理。可通过 JSONL `{"simulatorControl":"memoryWarning","level":10}` 验证订阅与取消；该操作是控制测试，不代表系统实际发生了告警。
 
-硬件验收：`WEAPP_CONTAINER_WEBGL_GPU=1 cargo test --locked -p weapp-container-runtime --features native-webgl --test canvas_owned_page native_webgl_hardware -- --ignored --nocapture`。关闭加速时取消设置 `WEAPP_CONTAINER_WEBGL_GPU`。
+在 macOS 上，QuickJS 与 V8 都支持通过 `wx.createWorker` 运行 `app.json` 的 `workers` 目录中声明的包内脚本。调试物理等计算密集的场景时应同时传入驱动时钟的脚本；返回帧率与实际设备刷新率分开看。
+
+普通页面支持水平 `slider` 的轨道、滑块和禁用状态。拖动通过 `changing` 通知，释放或点击通过 `change` 通知，在页面更新绑定的 `value` 即可同步播放位置。
+含 Draco、Basis 等包内数值 WASM 的可信项目，在 macOS 用 `--no-default-features --features v8-native-webgl,compiled-wasm` 构建，运行时设置 `WEAPP_CONTAINER_NATIVE_WASM=1`。Basis 初始化会建立较大的查找表，QuickJS 运行这类可信包还需显式设置 `WEAPP_CONTAINER_WASM_HIGH_BUDGET=1`（单次调用 10 亿燃料，默认 5 亿）。QuickJS 将符合条件的 `WXWebAssembly.instantiate(包路径, imports)` 交给 Wasmtime；使用 V8 时仍走引擎原生 WebAssembly。仅允许数字函数导入、单个导出内存、无启动段；不提供 WASI，单个内存最多 64 MiB。导入回调可以调用其他实例，但同步重入同一原生实例会抛出 `RuntimeError`。原生槽位用尽时，新建实例回到软件解释器。普通固定内存模块与未开启的运行环境不变。
+可信本地项目若没有可用 GPU，可在同一 macOS `native-webgl` 构建中单独设置 `WEAPP_CONTAINER_WEBGL_CPU_FILTERS=1`，由 Rust 执行软件 WebGL 的纹理滤镜、预乘透明批绘和画布位图编码。整图结果直接作为下一遍的纹理存储，局部结果只回写绘制包围盒与视口、剪裁区的交集；`readPixels`、换绑与退回 JS 使用同一份像素。无需开启 GPU，也不改变 `RENDERER`。默认关闭。设置 `WEAPP_CONTAINER_WEBGL_TRACE=1` 时，`software-filter: rust pixels=…` 表示真正完成了 CPU 绘制。`target_bytes` 是目标全量字节，`result_bytes` 是实际提交字节，`seeded_bytes` 是为了保留未覆盖像素或混合而从旧目标复制的字节。使用隐式导数、深度或模板测试、片元丢弃、不支持的混合或超出资源预算时保留 JS 绘制；失败不提交部分颜色。
+
+软件 WebGL 1 和 2 共享默认 24 位深度缓冲（可传 `depth: false` 关闭）；传 `stencil: true` 可启用 8 位模板。默认画布与离屏目标不共享模板。软件着色器支持 `if/else`、逻辑短路、向量复合赋值、`sign`、片元主函数中的 `discard`、`gl_FragCoord`、`gl_FrontFacing` 和只含返回表达式及可选条件返回的无递归函数，可用于分纹理采样、遮罩和多遍滤镜。循环、数组和超出展开上限的函数仍会编译失败。
+
+页面 WebGL 1 支持三角图元、实例化、索引、深度、混合、剪裁及受限 GLSL ES 1.00 转换。`framebufferTexture2D` 支持 `COLOR_ATTACHMENT0` 的 0 级 `TEXTURE_2D`（RGBA / UNSIGNED_BYTE），可挂同尺寸的 `DEPTH_COMPONENT16` 深度、`STENCIL_INDEX8` 模板或 `DEPTH_STENCIL` 组合渲染缓冲。使用组合缓冲时选择 `DEPTH_STENCIL_ATTACHMENT`，WebGL 2 使用 `DEPTH24_STENCIL8` 格式。检查 `checkFramebufferStatus` 后按目标尺寸设置 `viewport`；离屏颜色可直接作为下一遍输入，不提交页面或同步读回。同次绘制不能采样输出附件。`readPixels` 读取当前目标，绑定 `null` 后回到画布。
+仅当本地项目可信且使用屏幕空间反射等复杂后处理时，可在启动模拟器时设置 `WEAPP_CONTAINER_WEBGL_HIGH_BUDGET=1`。这会把原生片元着色器的单循环上限从 32 提到 64、累计静态展开预算从 32 提到 256，可能增加帧耗时。顶点着色器、默认预算和有限循环检查不变。不要为不可信包开启。
+
+每个运行域最多四个同时存活的硬件上下文，每个上下文最多 32 个活动程序、256 个纹理和 256 个离屏帧缓冲；主画布和深度缓冲上限 2048×2048，单张颜色纹理最多 16 MiB。不支持浮点颜色附件、多个颜色目标和任意 GLSL 控制流。未开启、无加速设备、超出上下文数量时在创建阶段回退软件。已经创建的硬件上下文不会在绘制失败时切换到另一份软件缓冲。小游戏和其他平台仍走原路径。
+
+普通页面的 `webgl2` 上下文也能在上述开关下使用原生绘制，支持 GLSL ES 3.00 的顶点输入与单颜色输出、VAO、实例属性及 16/32 位索引。不是完整的 WebGL 2 实现：原生路径不支持 UBO、MRT、三维纹理或变换反馈。启用原生 GPU 时，页面请求 `stencil: true` 可使用 8 位模板，支持多重采样、前后面独立操作和带写掩码的清屏；启用模板测试时两面引用值和掩码必须相同。
+
+页面 Canvas 节点通过 `createImage()` 创建图像，支持包内文件与本地 data URI，如 1/2/4/8 位调色板 PNG。`onload`、`onerror` 异步发送；改写 `src` 后不会把旧加载通知投递给新图。2D 画布已提交的位图按节点保存，不能通过其他画布的 ID 引用。
+
+页面 2D 画布的 `createLinearGradient`、`createRadialGradient` 可用于填充和描边，支持绘制时的变换和 `save` / `restore`。每个原生渐变最多 256 个色标。
+
+每个运行域最多四个同时存活的硬件上下文，每个上下文最多 32 个活动程序、256 个纹理和 256 个离屏帧缓冲；主画布和深度缓冲上限 2048×2048，单张颜色纹理最多 16 MiB。不支持浮点颜色附件、多个颜色目标和任意 GLSL 控制流。未开启、无加速设备或超出上下文数量时在创建阶段回退软件。已经创建的硬件上下文不会在绘制失败时切换到另一份软件缓冲。macOS 的 QuickJS 预览也支持小游戏主画布和 WebGL 2 子集。
+
+硬件验收：`WEAPP_CONTAINER_WEBGL_GPU=1 cargo test --locked -p weapp-container-runtime --features native-webgl --test canvas_owned_page native_webgl_hardware -- --ignored --nocapture`。设置 `WEAPP_CONTAINER_WEBGL_GPU=0` 可强制使用软件渲染。
 <a id="browser-runtime-preparation-for-embedding"></a>
 ## 浏览器运行时嵌入准备
 
@@ -122,6 +143,32 @@ cargo run --release -p container-simulator -- \
 
 默认地址是 `127.0.0.1:5179`。使用 `--host` 和 `--port` 可以更改 Web 监听地址，使用 `--out-dir` 选择生成目录，使用 `--wv-bin`/`--node-bin` 时工具不在 `PATH` 中。`--open` 会要求默认浏览器打开 `web` 或 `both` 的 Web URL。其启动器会在后台运行并被回收；失败时会打印手动 URL 而不会阻塞模拟器。页面暴露了 `/api/state`、`/api/frame`、兼容性接口 `/api/snapshot`、`GET/POST /api/presentation`、`POST /api/bridge` 以及 SSE 流 `/api/events`。
 
+### 本地预览中的 wx 接口
+
+`dev --surface web --renderer webview` 使用实际页面测量、滚动、音频和媒体文件。页面背景、下拉刷新、导航栏和系统 tabBar 由当前预览显示。自定义 tabBar 仍由小程序自己管理。
+
+- 无需配置：Canvas 绘制、像素读写与导出，图片裁剪和旋转、用户选取本地文件、文本和图片预览、页面加载与路由事件。`createCacheManager` 的匹配规则和 JSON 响应、后台拉取令牌只在本次会话有效。日志和上报写入本地开发控制台，不发往微信。
+- `app.json` 声明 `workers` 且打包结果包含脚本时，QuickJS 可运行一个独立 Worker，使用 JSON 消息。`preDownloadSubpackage({ packageType: 'workers' })` 返回已在本地核验的字节数，不下载远程代码。
+- 在首帧确认后按 `wx.canIUse` 判断当前浏览器是否提供录音、运动传感器、联系人、系统分享、画中画状态和文件保存。设备操作需要前台确认和系统授权；录音仅支持 WAV。文件通过沙箱中转，单会话写入上限 16 MiB。
+- `openAppAuthorizeSetting` 定位到模拟器权限面板，不会修改系统设置。模糊定位使用获准的模拟器位置，精度降低到小数点后两位。撤销定位权限会停止持续定位，触发 `onLocationChangeError`，重新授权不会自动恢复采样。
+- 支付、广告、商业音视频通话和人脸核身等需要服务方开通的能力不接受预览结果。用 [宿主 SDK](../container-sdk/README.md) 在加载前注册和授权对应插件；商户凭据不要放进小程序、预览配置或公共运行时。
+
+需要在没有真机或微信服务时测试分支，可在回环地址启动时指定 `--host-fixtures preview/host-fixtures.json`。在已有宿主方法旁增加 `$wx`，只写要模拟的接口；配置变化后重启预览。
+
+```json
+{
+  "$wx": {
+    "wx.getWeRunData": { "reject": "用户拒绝授权" },
+    "wx.getBluetoothAdapterState": { "resolve": { "available": true, "discovering": false } },
+    "wx.onCompassChange": { "events": [{ "value": { "direction": 90 }, "delayMs": 50 }] },
+    "wx.getUpdateManager": { "resolve": {} },
+    "object:UpdateManager.onCheckForUpdate": { "events": [{ "value": { "hasUpdate": false } }] }
+  }
+}
+```
+
+每个接口只选一种结果。`resolve` 返回配置的数据，`reject` 触发失败，`events` 按监听注册后的延迟（毫秒）投递；支持的 `off` 取消监听。文件最多 256 KiB，不要放真实身份凭据。未配置且无本地实现的接口保持不可用。`wx.canIUse` 只表示当前预览可以调用，不代表设备或微信已授权。模拟不会调用真实设备或服务，不可覆盖本地实现、显式禁用或 SDK 专属接口。支付、钱包、卡券和订单能力必须由可信宿主 SDK 接入，不能用预览 JSON 启用。
+
 <a id="local-gpu-scene-presentation"></a>
 ### 本地 GPU 场景呈现
 
@@ -152,9 +199,13 @@ pnpm simulator:dev -- --project examples/apps/reference-app \
 
 显式 `webview` 不需要 CanvasKit 资产。`auto` 仍会准备 CanvasKit 资产，以便路由可以切换配置。浏览器布局在隔离的 iframe 中运行；AppService 和视图执行仍在本地 QuickJS/V8 运行时线程上进行。DOM 路径使用编码的基于内容的图像，从不使用页面的 RGBA。只有运行时确认的呈现才能启用输入和就绪钩子。
 
+WebView 预览按浏览器实际支持的写法处理 WXSS 和行内样式，包括安全区 `constant()`、`rpx` 计算、前缀别名和多行截断。`:root` 仅指向当前页面或组件作用域。某条普通声明没有可用的浏览器实现时，预览会在浏览器控制台提示并保留其余样式；非法资源、可执行值和越界选择器仍会中止呈现。该兼容策略不改变 Skia 的布局能力。
+
 一个选项卡是活动预览。其他选项卡显示已验收的文档，没有运行时输入或几何权威。 “设置为活动预览”会退租旧的租约并在新呈现之前进行触达；重新连接也需要新的事务。`POST /api/preview` 队列租约操作，最终结果通过 SSE 返回。`/api/view-resources/<sha256>?key=...` 使用完整待处理/已验收呈现密钥对编码资源进行授权。在运行时分发之前，会拒绝过期的租约和过期的准备请求修订。
 
 DOM 使用浏览器的原生 DPR。其密度选择器已禁用；显示缩放、逻辑尺寸和目标更新帧率仍可用。更改已保存的密度偏好不会重新评估视图函数或对 DOM 进行超采样。逻辑尺寸调整会调用运行时钩子，并等待新的浏览器几何信息。
+
+在 WebView 预览中，先用 `wx.canIUse('canvas.type.2d')` 检查支持情况。可用时，通过 `wx.createSelectorQuery().select('#stage').fields({ node: true, size: true })` 获取 `<canvas type="2d" id="stage">` 的节点和布局尺寸。节点支持 `getContext('2d')`、`requestAnimationFrame` 和 `cancelAnimationFrame`；离开页面时应取消动画。回调由模拟器定时调度，不保证与屏幕刷新同步。
 
 普通的 CLI 现在共享管理的浏览器开发运行器：
 

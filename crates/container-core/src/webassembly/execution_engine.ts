@@ -1,4 +1,4 @@
-  function compileBytes(ctx, source) {
+  function compileBytes(ctx, source, metadataOnly = false) {
     const bytes = toBytes(source, ctx);
     if (bytes.length > MAX_BYTES) ctx.fail("module exceeds the 16 MiB software WebAssembly limit");
     if (bytes.length < 8 || bytes[0] !== 0 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d || bytes[4] !== 1 || bytes[5] !== 0 || bytes[6] !== 0 || bytes[7] !== 0) {
@@ -404,11 +404,13 @@
         } else if (id === 12) {
           dataCount = u32(body);
         } else if (id === 10) {
-          const defined = funcTypes.length - imports.filter(function(item) { return item.kind === "function"; }).length;
+          const imported = imports.filter(function(item) { return item.kind === "function"; }).length;
+          const defined = funcTypes.length - imported;
           const bodies = readVec(body, function(r, index) {
             const size = u32(r);
             const fnBody = r.sub(size);
-            const type = types[funcTypes[imports.filter(function(item) { return item.kind === "function"; }).length + index]];
+            if (metadataOnly) return null;
+            const type = types[funcTypes[imported + index]];
             return decodeFunction(type, fnBody);
           });
           if (bodies.length !== defined) fail("function and code counts differ");

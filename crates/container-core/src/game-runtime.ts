@@ -3,10 +3,8 @@
 globalThis.__container_enable_game_runtime = (function() {
   const apply = Reflect.apply;
   const scheduleTimer = setTimeout;
-  const cancelTimer = clearTimeout;
-  const timeOrigin = globalThis.performance && typeof globalThis.performance.now === "function"
-    ? function() { return globalThis.performance.now(); }
-    : function() { return Date.now(); };
+  const scheduleDisplayFrame = __container_schedule_frame;
+  const cancelDisplayFrame = __container_cancel_frame;
   const eventApis = {
     touchstart: ["onTouchStart", "offTouchStart"],
     touchmove: ["onTouchMove", "offTouchMove"],
@@ -30,12 +28,9 @@ globalThis.__container_enable_game_runtime = (function() {
   let canvas = null;
   let visible = false;
   let frameTimer = null;
-  let frameScheduled = false;
   let nextFrameId = 0;
   let lastFrameTimestamp = 0;
-  let frameOrder = [];
-  let pendingFrameCount = 0;
-  const frameCallbacks = Object.create(null);
+  const frameCallbacks = new Map();
 
   function requireCapability(name) {
     if (__container_capability(name) === "unsupported") throw __container_error(name, "unsupported");
@@ -78,9 +73,7 @@ globalThis.__container_enable_game_runtime = (function() {
     } else if (type === "hide") {
       if (!visible) return 0;
       visible = false;
-      if (frameTimer !== null) cancelTimer(frameTimer);
-      frameTimer = null;
-      frameScheduled = false;
+      stopFrame();
     }
     if (type === "resize" && canvas) {
       canvas.width = event.size.windowWidth;
@@ -102,24 +95,25 @@ globalThis.__container_enable_game_runtime = (function() {
     if (!canvas) return;
     canvas.__containerFlushGameFrame(!!force);
   }
-  function scheduleFrame() {
-    if (frameScheduled || !visible || !frameOrder.length) return;
-    frameScheduled = true;
-    frameTimer = scheduleTimer(flushFrame, 16);
-  }
-  function flushFrame() {
-    frameScheduled = false;
+  function stopFrame() {
+    if (frameTimer !== null) cancelDisplayFrame(frameTimer);
     frameTimer = null;
-    if (!visible || !frameOrder.length) return;
-    const pending = frameOrder;
-    frameOrder = [];
-    const timestamp = Math.max(lastFrameTimestamp, timeOrigin());
+  }
+  function scheduleFrame() {
+    if (frameTimer === null && visible && frameCallbacks.size) {
+      frameTimer = scheduleDisplayFrame(flushFrame);
+    }
+  }
+  function flushFrame(time) {
+    frameTimer = null;
+    if (!visible || !frameCallbacks.size) return;
+    const pending = Array.from(frameCallbacks.keys());
+    const timestamp = Math.max(lastFrameTimestamp, time);
     lastFrameTimestamp = timestamp;
     for (const id of pending) {
-      const callback = frameCallbacks[id];
+      const callback = frameCallbacks.get(id);
       if (!callback) continue;
-      delete frameCallbacks[id];
-      pendingFrameCount -= 1;
+      frameCallbacks.delete(id);
       try { apply(callback, globalThis, [timestamp]); }
       catch (error) { __container_report_error(error); }
     }
@@ -130,22 +124,17 @@ globalThis.__container_enable_game_runtime = (function() {
   function requestFrame(callback) {
     requireCapability("requestAnimationFrame");
     if (typeof callback !== "function") throw new TypeError("requestAnimationFrame requires a function");
-    if (pendingFrameCount >= 4096) throw { errMsg: "requestAnimationFrame:fail frame callback limit exceeded", code: "ERR_RESOURCE_LIMIT", api: "requestAnimationFrame" };
-    nextFrameId = nextFrameId >= 2147483647 ? 1 : nextFrameId + 1;
-    while (frameCallbacks[nextFrameId]) nextFrameId = nextFrameId >= 2147483647 ? 1 : nextFrameId + 1;
-    frameCallbacks[nextFrameId] = callback;
-    frameOrder.push(nextFrameId);
-    pendingFrameCount += 1;
+    if (frameCallbacks.size >= 4096) throw { errMsg: "requestAnimationFrame:fail frame callback limit exceeded", code: "ERR_RESOURCE_LIMIT", api: "requestAnimationFrame" };
+    do { nextFrameId = nextFrameId >= 2147483647 ? 1 : nextFrameId + 1; }
+    while (frameCallbacks.has(nextFrameId));
+    frameCallbacks.set(nextFrameId, callback);
     scheduleFrame();
     return nextFrameId;
   }
   function cancelFrame(id) {
     requireCapability("cancelAnimationFrame");
     if (typeof id !== "number" || !Number.isFinite(id)) return;
-    if (frameCallbacks[id]) {
-      delete frameCallbacks[id];
-      pendingFrameCount -= 1;
-    }
+    if (frameCallbacks.delete(id) && !frameCallbacks.size) stopFrame();
   }
 
   globalThis.__container_dispatch_game_touch = function(event) {
@@ -168,36 +157,8 @@ globalThis.__container_enable_game_runtime = (function() {
     const gameGlobal = globalThis;
     gameGlobal.canvas = canvas;
     globalThis.GameGlobal = gameGlobal;
-    let bitmapId = 0;
     function image() {
-      let source = "";
-      const value = { width: 0, height: 0, complete: false, onload: null, onerror: null };
-      Object.defineProperty(value, "src", {
-        enumerable: true,
-        get: function() { return source; },
-        set: function(next) {
-          source = String(next == null ? "" : next);
-          value.width = 0;
-          value.height = 0;
-          value.complete = false;
-          delete value.__containerBitmap;
-          const decoded = __container_load_image_source(source);
-          if (!decoded) {
-            value.complete = true;
-            const callback = value.onerror;
-            if (typeof callback === "function") scheduleTimer(function() { callback.call(value); }, 0);
-            return;
-          }
-          bitmapId += 1;
-          value.width = decoded.width;
-          value.height = decoded.height;
-          value.__containerBitmap = { id: bitmapId, width: decoded.width, height: decoded.height, rgba: decoded.rgba };
-          value.complete = true;
-          const callback = value.onload;
-          if (typeof callback === "function") scheduleTimer(function() { callback.call(value); }, 0);
-        }
-      });
-      return value;
+      return __container_new_image(scheduleTimer);
     }
     wx.createImage = image;
     globalThis.Image = function Image() { return image(); };

@@ -65,6 +65,8 @@ const FIRST_WXML: &str = r#"
   <view wx:if="{{visible}}" id="a" data-label="{{label}}" style="position:absolute;left:{{left}}px;top:0px;width:40px;height:40px"
     bindtouchstart="start" bindtouchmove="a" bindtouchend="a" bindtouchcancel="a" bindtap="a" bindlongpress="a"/>
   <card wx:if="{{showCard}}" style="position:absolute;left:0px;top:50px;width:40px;height:40px"/>
+  <canvas wx:if="{{board}}" id="board" type="2d" style="position:absolute;left:{{left}}px;top:60px;width:20px;height:20px;transform:scale(2)"
+    bindtouchstart="b" bindtouchmove="b" bindtouchend="b" bindtouchcancel="b"/>
 </view>
 "#;
 const SECOND_WXML: &str = r#"<view id="second" data-label="second" style="width:120px;height:100px"
@@ -413,6 +415,41 @@ fn longpress_keeps_the_captured_touch_target_after_layout_motion() {
         assert_eq!(target[0]["targetDataset"]["label"], "before");
         assert_eq!(target[0]["mark"]["origin"], "before");
         assert!(for_owner(&events, "b").is_empty());
+    }
+}
+
+#[test]
+fn canvas_touch_tracks_transformed_local_points_and_keeps_viewport_coordinates() {
+    for engine in engines() {
+        let mut f = Fixture::start(engine, "canvas-local-touch");
+        f.patch(json!({"board":true,"left":60}));
+        f.render();
+        let mut start = Fixture::touch("touchstart", 51, 76., 64.);
+        start["touches"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"identifier":52,"clientX":60,"clientY":70}));
+        f.input(vec![start]);
+        f.patch(json!({"left":80}));
+        f.render();
+        f.input(vec![
+            Fixture::touch("touchmove", 51, 76., 64.),
+            Fixture::touch("touchend", 51, 40., 70.),
+        ]);
+        let events = for_owner(&f.events(), "b");
+        assert_eq!(events.len(), 3, "{engine:?}: {events:?}");
+        assert_eq!(events[0]["touches"][1]["x"], 5.);
+        assert_eq!(events[0]["touches"][1]["y"], 10.);
+        for (i, (x, y)) in [(13., 7.), (3., 7.), (-15., 10.)].into_iter().enumerate() {
+            let point = &events[i]["changedTouches"][0];
+            assert_eq!(point["x"], x);
+            assert_eq!(point["y"], y);
+            assert_eq!(point["clientX"], if i == 2 { 40. } else { 76. });
+            if i < 2 {
+                assert_eq!(events[i]["touches"][0], *point);
+            }
+        }
+        assert_eq!(events[2]["touches"], json!([]));
     }
 }
 

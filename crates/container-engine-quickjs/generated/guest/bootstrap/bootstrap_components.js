@@ -249,6 +249,7 @@
 		canIUse: function(name) {
 			return __container_capability(String(name)) !== "unsupported";
 		},
+		...typeof __container_native_worker_create === "function" ? { createWorker: __container_create_worker } : {},
 		createSelectorQuery: __container_selector_query,
 		createIntersectionObserver: __container_intersection_observer,
 		createMediaQueryObserver: __container_media_query_observer,

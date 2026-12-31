@@ -390,8 +390,8 @@
     fn evaluated(manifest: &ContainerManifestV1, input: ManifestViewInput) -> PreparedViewDocument {
         let ast = input.ast.clone();
         let ownership = BTreeMap::new();
-        let document =
-            crate::view_document::project_view_document(crate::view_document::ViewDocumentInput {
+        let (document, input_sites) =
+            crate::view_document::project_with_input_sites(crate::view_document::ViewDocumentInput {
                 ast: &ast,
                 ownership: &ownership,
                 manifest,
@@ -404,6 +404,7 @@
             })
             .unwrap();
         PreparedViewDocument {
+            input_sites,
             buffer_urls: Arc::default(),
             input: input.render,
             document,
@@ -421,6 +422,259 @@
         backend
             .materialize(&manifest, evaluated(&manifest, input), preflight, true)
             .unwrap()
+    }
+
+    fn button_page(wxml: &str, wxss: &str) -> SkiaPageBackend {
+        control_page(wxml, wxss, json!({}))
+    }
+
+    fn control_page(wxml: &str, wxss: &str, data: serde_json::Value) -> SkiaPageBackend {
+        let bytes = container_ir::parse_wxss(wxss)
+            .unwrap()
+            .canonical_json()
+            .unwrap();
+        let pointer = format!("sha256:{}", hex_digest(&bytes));
+        let id = "style:app.wxss".to_owned();
+        let mut manifest = ContainerManifestV1::default();
+        manifest.styles.push(container_ir::Style {
+            id: id.clone(),
+            wxss_ir: pointer.clone(),
+            scope: container_ir::StyleScope::App,
+        });
+        let input = ManifestViewInput {
+            animation_snapshot: None,
+            render: ViewRenderInputs {
+                page_input: None,
+                viewport: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 375.0,
+                    height: 200.0,
+                },
+                frame_id: 1,
+                resources: Arc::new(BTreeMap::from([(pointer, bytes)])),
+                template_id: "template:pages/home/index.wxml".into(),
+                route_path: "pages/home/index".into(),
+                style_roots: vec![id],
+            },
+            ast: container_ir::evaluate_wxml(&parse_wxml(wxml).unwrap(), &data).unwrap(),
+            templates: BTreeMap::new(),
+            data,
+        };
+        let mut backend = SkiaPageBackend::new(PageRenderMode::Raster).unwrap();
+        let preflight = SkiaPageBackend::preflight(&manifest, &input.render).unwrap();
+        let candidate = backend
+            .materialize(&manifest, evaluated(&manifest, input), preflight, true)
+            .unwrap();
+        backend.accept(candidate).unwrap();
+        backend
+    }
+
+    #[cfg(all(feature = "skia-backend", target_os = "macos"))]
+    #[test]
+    fn page_text_inherits_monospace_and_weight_until_explicit_reset() {
+        let backend = button_page(
+            concat!(
+                "<view class=\"labels\"><text>iiii</text><text>HHHH</text>",
+                "<text class=\"normal\">HHHH</text><text class=\"bold\">HHHH</text>",
+                "<text class=\"sans\">iiii</text><text class=\"sans\">WWWW</text>",
+                "<text>组合</text><text class=\"sans\">组合</text></view>"
+            ),
+            concat!(
+                ".labels{display:flex;background:white;color:black;",
+                "font-family:monospace;font-size:16px;font-weight:600}",
+                ".normal{font-weight:normal}.bold{font-weight:bold}",
+                ".sans{font-family:sans-serif;font-weight:400}"
+            ),
+        );
+        let labels = &backend.renderer.last_frame().unwrap().root.children[0].children;
+        let width = |index: usize| labels[index].bounds.width;
+        assert!((width(0) - width(1)).abs() < 0.01);
+        assert!(width(4) < width(5));
+        assert!((width(6) - width(7)).abs() < 0.01);
+        assert!(width(6) > width(0) * 0.65);
+        let snapshot = backend.renderer.snapshot_ref().unwrap();
+        let ink = |index: usize| {
+            let bounds = labels[index].bounds;
+            let left = bounds.x.round() as usize;
+            let right = (bounds.x + bounds.width).round() as usize;
+            snapshot
+                .pixels
+                .chunks_exact(snapshot.stride as usize)
+                .take(bounds.height.floor() as usize)
+                .flat_map(|row| row[left * 4..right * 4].chunks_exact(4))
+                .map(|pixel| u64::from(255 - pixel[0]))
+                .sum::<u64>()
+        };
+        assert!(ink(1) > ink(2));
+        assert!(ink(3) > ink(2));
+    }
+
+    #[test]
+    fn expanded_font_shorthand_respects_cascade_and_inherited_line_height() {
+        let backend = button_page(
+            "<view class=\"stats\"><text>36</text></view>",
+            ".stats{font:600 12px/1.5 monospace;font-size:14px}",
+        );
+        let stats = &backend.renderer.last_frame().unwrap().root.children[0];
+        let value = &stats.children[0];
+        assert_eq!(value.computed_style["font-family"], "monospace");
+        assert_eq!(value.computed_style["font-weight"], "600");
+        assert_eq!(value.text_style.unwrap().font_size, 14.0);
+        assert_eq!(value.bounds.height, 21.0);
+    }
+
+    #[test]
+    fn button_flex_basis_includes_padding_without_growing_lines_or_offsetting_captions() {
+        let backend = button_page(
+            concat!(
+                "<view class=\"panel\"><view class=\"row choices\">",
+                "<button>A</button><button>B</button><button>C</button><button>D</button>",
+                "<button>E</button><button>F</button><button>G</button></view>",
+                "<view class=\"hint\">Details</view>",
+                "<view class=\"row\"><button>First</button><button>Second</button></view></view>"
+            ),
+            concat!(
+                ".panel{padding:0 32rpx}.row{display:flex;align-items:center;",
+                "justify-content:space-between;flex-wrap:wrap;gap:6px}",
+                ".row button{flex:1;margin:0;padding:0 8px;font-size:14px;",
+                "line-height:44px;white-space:nowrap;background:white}",
+                ".choices button{flex:1 0 21%}.hint{margin:14px 0;font-size:15px;line-height:1.6}"
+            ),
+        );
+        let panel = &backend.renderer.last_frame().unwrap().root.children[0];
+        let rows = &panel.children[0];
+        assert_eq!(rows.bounds.height, 94.0);
+        assert_eq!(rows.children.len(), 7);
+        for (index, button) in rows.children.iter().enumerate() {
+            let (column, width, y) = if index < 4 {
+                (index, 81.25, 0.0)
+            } else {
+                (index - 4, 331.0 / 3.0, 50.0)
+            };
+            assert!((button.bounds.width - width).abs() < 0.001);
+            assert!((button.bounds.x - (16.0 + column as f32 * (width + 6.0))).abs() < 0.001);
+            assert_eq!(button.bounds.y, y);
+            assert_eq!(button.bounds.height, 44.0);
+            let style = button.style.unwrap();
+            assert_eq!(style.box_sizing, BoxSizing::BorderBox);
+            assert_eq!(
+                style.border_radius,
+                [crate::CornerRadius { x: 5.0, y: 5.0 }; 4]
+            );
+            let label = &button.children[0];
+            let plan = label.text_layout.as_ref().unwrap();
+            let text_center = label.bounds.x + plan.glyphs[0].x + plan.metrics.width * 0.5;
+            assert!((text_center - (button.bounds.x + width * 0.5)).abs() < 0.001);
+        }
+        let hint = &panel.children[1];
+        assert_eq!(hint.bounds.y, 108.0);
+        assert_eq!(hint.bounds.height, 24.0);
+        assert_eq!(hint.children[0].computed_style["text-align"], "start");
+        let pair = &panel.children[2];
+        assert_eq!(pair.bounds.y, 146.0);
+        assert_eq!(pair.bounds.height, 44.0);
+        assert_eq!(pair.children[0].bounds.width, 168.5);
+        assert_eq!(pair.children[1].bounds.x, 190.5);
+    }
+
+    #[path = "progress_tests.rs"]
+    mod progress_tests;
+
+    #[test]
+    fn slider_uses_intrinsic_diameter_and_respects_author_margins_and_sizes() {
+        let backend = button_page(
+            concat!(
+                "<slider disabled=\"true\" value=\"50\" block-color=\"red\"/>",
+                "<slider block-size=\"18\" class=\"compact\"/>",
+                "<slider class=\"custom\"/><slider class=\"flat\"/>"
+            ),
+            ".compact{margin:0}.custom{margin:0 5px;width:80px;height:32px}.flat{height:0}",
+        );
+        let nodes = &backend.renderer.last_frame().unwrap().root.children;
+        assert_eq!(nodes[0].bounds.x, 18.0);
+        assert_eq!(nodes[0].bounds.width, 339.0);
+        assert_eq!(nodes[0].bounds.height, 28.0);
+        assert_eq!(nodes[1].bounds.x, 0.0);
+        assert_eq!(nodes[1].bounds.width, 375.0);
+        assert_eq!(nodes[1].bounds.height, 18.0);
+        assert_eq!(nodes[2].bounds.x, 5.0);
+        assert_eq!(nodes[2].bounds.width, 80.0);
+        assert_eq!(nodes[2].bounds.height, 32.0);
+        assert_eq!(nodes[3].bounds.height, 0.0);
+        let snapshot = backend.renderer.snapshot_ref().unwrap();
+        let offset = (nodes[0].bounds.y as usize + 14) * snapshot.stride as usize + 187 * 4;
+        let thumb = &snapshot.pixels[offset..offset + 4];
+        assert_eq!(thumb[3], 255);
+        assert!((1..255).contains(&thumb[0]));
+        assert_eq!(thumb[0], thumb[1]);
+        assert_eq!(thumb[1], thumb[2]);
+    }
+
+    #[test]
+    fn slider_track_and_thumb_share_transforms_clips_and_group_opacity() {
+        let backend = button_page(
+            concat!(
+                "<view><slider min=\"5\" max=\"25\" step=\"5\" value=\"10\" ",
+                "block-size=\"18\" active-color=\"#f00\" background-color=\"#00f\" ",
+                "block-color=\"#0f0\"/></view>"
+            ),
+            concat!(
+                "view{background:white;overflow:hidden;width:100px;height:32px}",
+                "slider{margin:0;width:118px;height:32px;transform:translateX(10px);opacity:0.5}"
+            ),
+        );
+        let snapshot = backend.renderer.snapshot_ref().unwrap();
+        let pixel = |x: usize, y: usize| {
+            let offset = y * snapshot.stride as usize + x * 4;
+            &snapshot.pixels[offset..offset + 4]
+        };
+        // Track spans x=10..128. A quarter of the travel puts the center at 39.5.
+        assert_eq!(pixel(8, 16), [255; 4]);
+        assert_eq!(pixel(12, 16), [255, 127, 127, 255]);
+        assert_eq!(pixel(24, 16), [255, 127, 127, 255]);
+        assert_eq!(pixel(39, 16), [127, 255, 127, 255]);
+        assert_eq!(pixel(39, 9), [127, 255, 127, 255]);
+        assert_eq!(pixel(30, 7), [255; 4]);
+        assert_eq!(pixel(82, 16), [127, 127, 255, 255]);
+        assert_eq!(pixel(110, 16), pixel(200, 16));
+    }
+
+    #[test]
+    fn button_outline_is_paint_only_and_author_zeroes_override_defaults() {
+        let backend = button_page(
+            concat!(
+                "<button style=\"border-radius:8px\">A</button>",
+                "<button style=\"border:0;border-radius:0;box-sizing:content-box;",
+                "text-align:left;margin:0\">B</button>",
+                "<button style=\"border:none\">C</button>",
+                "<button style=\"border:2px solid red;border-top-left-radius:0\">D</button>",
+                "<view>E</view>"
+            ),
+            "button,view{width:80px;padding:0 8px;line-height:32px;background:white}",
+        );
+        let nodes = &backend.renderer.last_frame().unwrap().root.children;
+        let snapshot = backend.renderer.snapshot_ref().unwrap();
+        let pixel = |x: usize, y: usize| {
+            let offset = y * snapshot.stride as usize + x * 4;
+            &snapshot.pixels[offset..offset + 4]
+        };
+        assert_eq!(nodes[0].bounds.width, 80.0);
+        assert_eq!(nodes[0].bounds.x, 147.5);
+        assert_eq!(nodes[0].bounds.height, 32.0);
+        assert_eq!(nodes[0].children[0].bounds.width, 64.0);
+        assert_eq!(pixel(148, 0), pixel(0, 0));
+        assert!((220..245).contains(&pixel(187, 0)[0]));
+        assert_eq!(pixel(187, 1), [255; 4]);
+        assert_eq!(nodes[1].bounds.x, 0.0);
+        assert_eq!(nodes[1].bounds.width, 96.0);
+        assert_eq!(nodes[1].children[0].computed_style["text-align"], "left");
+        assert_eq!(pixel(0, 32), [255; 4]);
+        assert_eq!(pixel(187, 64), [255; 4]);
+        assert_eq!(pixel(149, 96), [255, 0, 0, 255]);
+        assert_eq!(nodes[3].style.unwrap().border_radius[1].x, 5.0);
+        assert_eq!(nodes[4].bounds.width, 96.0);
+        assert_eq!(pixel(0, 132), [255; 4]);
     }
 
     #[test]

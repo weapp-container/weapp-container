@@ -68,6 +68,7 @@ let __container_capabilities = {
   "wx.shareAppMessage": "partial", "wx.shareTimeline": "partial",
   "wx.setStorage": "partial", "wx.setStorageSync": "partial",
   "wx.batchSetStorage": "partial", "wx.batchSetStorageSync": "partial",
+  "wx.batchGetStorage": "partial", "wx.batchGetStorageSync": "partial",
   "wx.getStorage": "partial", "wx.getStorageSync": "full",
   "wx.getStorageInfo": "full", "wx.getStorageInfoSync": "full",
   "wx.removeStorage": "full", "wx.removeStorageSync": "full",
@@ -109,6 +110,9 @@ function __container_capability(name) {
   // public short form ("request"). Keep component capability strings such as
   // "button.open-type.getUserInfo" untouched because they are not API names.
   const canonical = raw.indexOf(".") < 0 && raw !== "getCurrentPages" ? "wx." + raw : raw;
+  if (canonical === "wx.createWorker" && typeof __container_native_worker_create === "function") {
+    return __container_worker_available() ? "partial" : "unsupported";
+  }
   return __container_capabilities[raw]
     || __container_capabilities[canonical]
     || (raw === "createOffscreenCanvas.object.type" || raw === "wx.createOffscreenCanvas.object.type"
@@ -117,12 +121,6 @@ function __container_capability(name) {
     || (canonical === "wx.audioContext" ? (__container_capabilities["wx.createAudioContext"] || "unsupported") : null)
     || (canonical === "wx.cameraContext" ? (__container_capabilities["wx.createCameraContext"] || "unsupported") : null)
     || (canonical === "wx.socketTask.send" || canonical === "wx.socketTask.close" ? (__container_capabilities["wx.connectSocket"] || "unsupported") : null)
-    || (raw === "canvas.type.2d"
-      ? (__container_capabilities["wx.createSelectorQuery"] !== "unsupported"
-        && __container_capabilities["wx.createCanvasContext"] !== "unsupported"
-        && __container_capabilities["wx.canvas.draw"] !== "unsupported"
-        ? "partial" : "unsupported")
-      : null)
     || (canonical.indexOf("wx.fs.") === 0 || canonical === "wx.saveFile" || canonical === "wx.removeSavedFile"
       || canonical === "wx.getFileInfo" || canonical === "wx.getSavedFileInfo" || canonical === "wx.getSavedFileList"
       ? (__container_capabilities["wx.getFileSystemManager"] || "unsupported")

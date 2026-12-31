@@ -129,7 +129,8 @@ impl Session {
             prepared.frame_mut(),
             generated,
         )?;
-        let canvas_bindings = self.prepare_owned_canvas_bindings(prepared.frame(), generated)?;
+        let mut canvas_bindings =
+            self.prepare_owned_canvas_bindings(prepared.frame(), generated)?;
         if let Some(animations) = prepared.animations() {
             self.validate_prepared_animations(animations)?;
         }
@@ -137,10 +138,11 @@ impl Session {
             frame_id,
             manifest,
             retired_page,
-        } = self
-            .skia_backend
-            .accept_with_canvas_bindings(prepared, canvas_bindings.keys.clone())?;
-        self.accept_owned_canvas_bindings(canvas_bindings);
+        } = self.skia_backend.accept_with_canvas_bindings(
+            prepared,
+            std::mem::take(&mut canvas_bindings.presentation),
+        )?;
+        let retired_canvases = self.accept_owned_canvas_bindings(canvas_bindings);
         let (page_input, generated_document, generated_resources, animations, retained_scene) =
             match manifest {
                 Some(AcceptedManifestFrame {
@@ -163,6 +165,7 @@ impl Session {
         // The backend has accepted the exact frame and cache candidate. Only
         // the session can now publish input provenance and resource authority.
         // Explicit frames/data renders still carry no cloned page-input proof.
+        self.reconcile_text_controls(page_input.as_ref().map(|input| input.page_id.0));
         self.record_last_frame_input(page_input);
         self.scrolling = scrolling;
         self.accepted_skia_scene = generated_document.is_some();
@@ -178,6 +181,7 @@ impl Session {
         // Release previous page images and surfaces after the renderer,
         // Canvas bindings and Session authority publish their joint state.
         drop(retired_page);
+        drop(retired_canvases);
         let messages = vec![self.response(request, json!({"ok": true, "committed": true, "frameId": frame_id, "backend": self.skia_backend.renderer.backend_name(), "revision": self.view.revision, "source": if generated_template.is_some() { "manifest" } else { "frame" }, "templateId": generated_template})), self.diagnostic(request, "debug", "render committed", json!({"frameId": frame_id, "source": if generated_template.is_some() { "manifest" } else { "frame" }}))];
         self.suspend_dev_raster_presentation();
         if self.skia_backend.renderer.page_render_mode()
@@ -547,6 +551,9 @@ impl Session {
             .or_else(|| payload.get("method"))
             .and_then(Value::as_str)
             .ok_or_else(|| BridgeError::invalid("api.call requires name"))?;
+        if PluginDescriptor::is_reserved_name(name) {
+            return self.handle_provider_api(request, name, payload);
+        }
         if name == "wx.canIUse" {
             if !distribution::showcase_capability_allowed(name) {
                 return Err(BridgeError::new(
@@ -610,6 +617,9 @@ impl Session {
                 request,
                 json!({"ok":true,"name":name,"result":result,"support":support}),
             )]);
+        }
+        if preview_chrome::APIS.contains(&name) || self.preview_handles(name) {
+            return self.preview_bridge_call(request, name, payload, support);
         }
         if tab_bar::is_api(name) {
             let result = self.tab_bar_api_result(
@@ -678,7 +688,10 @@ impl Session {
         name: &str,
         payload: &Map<String, Value>,
     ) -> Result<Vec<BridgeEnvelope>, BridgeError> {
-        self.validate_host_service_call(name, payload)?;
+        let plugin = PluginDescriptor::is_reserved_name(name);
+        if !plugin {
+            self.validate_host_service_call(name, payload)?;
+        }
         let mut context = self.provider_context(payload, 60_000)?;
         context.deadline_ns = match (context.deadline_ns, request.deadline_ns) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -694,7 +707,9 @@ impl Session {
         let result = if matches!(name, "wx.getLaunchOptionsSync" | "wx.getEnterOptionsSync") {
             Ok(self.launch_options.clone())
         } else {
-            let started = if name.ends_with("Sync") || name == "wx.canvas.draw" {
+            let started = if plugin {
+                self.start_plugin_call(name, payload, &context)?
+            } else if name.ends_with("Sync") || name == "wx.canvas.draw" {
                 let result = if name == "wx.canvas.draw" {
                     provider::validate_canvas_draw_payload(payload, &context)
                 } else {

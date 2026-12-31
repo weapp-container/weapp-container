@@ -10,10 +10,14 @@ use rquickjs::{function::MutFn, Array, ArrayBuffer, Ctx, Function, Value};
 #[cfg(feature = "compiled-wasm")]
 #[path = "compiled_wasm.rs"]
 mod compiled;
+#[cfg(feature = "compiled-wasm")]
+#[path = "linked_wasm.rs"]
+mod linked;
 
 const MAX_BINARY: usize = 4 << 20;
 const MAX_MEMORY: usize = 8 << 20;
-const MAX_ARGS: usize = 16;
+// Only the fixed-memory, import-free bridge uses this stack allocation.
+const MAX_ARGS: usize = 32;
 const MAX_INSTANCES: usize = 8;
 
 type Handle = *mut c_void;
@@ -254,21 +258,16 @@ impl Instance {
     }
 }
 
-pub(super) type Assets = Rc<std::cell::RefCell<std::collections::BTreeMap<String, Vec<u8>>>>;
-
-impl super::QuickJsEngine {
-    /// 仅在 App 初始化阶段安装宿主已验证的包内 WASM，不映射用户文件系统。
-    pub fn set_wasm_assets(&self, assets: std::collections::BTreeMap<String, Vec<u8>>) {
-        if let Some(native) = self.native.as_ref() {
-            *native.wasm_assets.borrow_mut() = assets;
-        }
-    }
-}
+pub(super) type Assets = super::worker::Assets;
 
 pub(super) fn install<'js>(ctx: &Ctx<'js>, assets: &Assets) -> rquickjs::Result<()> {
     if std::env::var_os("WEAPP_CONTAINER_NATIVE_WASM").as_deref() != Some(OsStr::new("1")) {
         return Ok(());
     }
+    install_enabled(ctx, assets)
+}
+
+fn install_enabled<'js>(ctx: &Ctx<'js>, assets: &Assets) -> rquickjs::Result<()> {
     let trace = std::env::var_os("WEAPP_CONTAINER_WEBGL_TRACE").as_deref() == Some(OsStr::new("1"));
     let files = assets.clone();
     let read = Function::new(
@@ -283,6 +282,8 @@ pub(super) fn install<'js>(ctx: &Ctx<'js>, assets: &Assets) -> rquickjs::Result<
     )?;
     ctx.globals().set("__container_native_wasm_asset", read)?;
     let live = Rc::new(Cell::new(0));
+    #[cfg(feature = "compiled-wasm")]
+    linked::install(ctx, live.clone(), trace)?;
     let open = Function::new(
         ctx.clone(),
         move |ctx: Ctx<'js>,
@@ -330,12 +331,125 @@ pub(super) fn install<'js>(ctx: &Ctx<'js>, assets: &Assets) -> rquickjs::Result<
             Ok(invoke.into_value())
         },
     )?;
+    open.set("maxArgs", MAX_ARGS as u32)?;
     ctx.globals().set("__container_native_wasm", open)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_numeric_abi_keeps_wide_exports_native_and_falls_back_above_the_limit() {
+        // Four i32s followed by f64s. Return last - first to check both ends of the bridge.
+        fn module(n: u8) -> Vec<u8> {
+            let mut b = vec![
+                0,
+                97,
+                115,
+                109,
+                1,
+                0,
+                0,
+                0,
+                1,
+                n + 5,
+                1,
+                96,
+                n,
+                127,
+                127,
+                127,
+                127,
+            ];
+            b.extend(std::iter::repeat_n(124, usize::from(n - 4)));
+            b.extend_from_slice(&[
+                1,
+                124,
+                3,
+                2,
+                1,
+                0,
+                5,
+                4,
+                1,
+                1,
+                1,
+                1,
+                7,
+                16,
+                2,
+                6,
+                109,
+                101,
+                109,
+                111,
+                114,
+                121,
+                2,
+                0,
+                3,
+                114,
+                117,
+                110,
+                0,
+                0,
+                10,
+                10,
+                1,
+                8,
+                0,
+                32,
+                n - 1,
+                32,
+                0,
+                183,
+                161,
+                11,
+            ]);
+            b
+        }
+        let rt = rquickjs::Runtime::new().unwrap();
+        let js = rquickjs::Context::full(&rt).unwrap();
+        let files = Assets::default();
+        *files.borrow_mut() = std::sync::Arc::new(
+            [19, 32, 33]
+                .into_iter()
+                .map(|n| (format!("{n}.wasm"), module(n)))
+                .collect(),
+        );
+        js.with(|ctx| {
+            install_enabled(&ctx, &files).unwrap();
+            ctx.eval::<(), _>(container_core::worker_webassembly_bootstrap())
+                .unwrap();
+            let pending: rquickjs::Promise = ctx
+                .eval(
+                    r#"
+(async () => {
+  const results = [];
+  for (const n of [19, 32, 33]) {
+    const {instance} = await WXWebAssembly.instantiate(n + '.wasm', {});
+    const args = Array(n).fill(0);
+    args[0] = -7;
+    args[n-1] = n + 0.25;
+    results.push(instance.nativeBackend || 'js', instance.exports.run(...args));
+  }
+  return results.join('/');
+})()
+"#,
+                )
+                .unwrap();
+            let native = if cfg!(feature = "compiled-wasm") {
+                "wasmtime"
+            } else {
+                "jsc"
+            };
+            assert_eq!(
+                pending.finish::<String>().unwrap(),
+                format!("{native}/26.25/{native}/39.25/js/40.25")
+            );
+        });
+    }
 
     #[test]
     fn native_fixed_memory_survives_a_trap_and_remains_isolated() {

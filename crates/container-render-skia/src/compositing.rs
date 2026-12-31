@@ -9,10 +9,15 @@ pub const MAX_COMPOSITING_LAYER_DEPTH: usize = 32;
 
 pub(crate) fn layer_depth(node: &RenderNode, bytes: usize) -> Result<usize, RenderError> {
     fn visit(node: &RenderNode, depth: usize, maximum: &mut usize) -> Result<(), RenderError> {
-        if node.style.unwrap_or_default().display == DisplayMode::None || node.opacity == 0.0 {
+        let opacity = if super::paint::webgl_pixels(node) {
+            1.0
+        } else {
+            node.opacity
+        };
+        if node.style.unwrap_or_default().display == DisplayMode::None || opacity == 0.0 {
             return Ok(());
         }
-        let depth = depth + usize::from(node.opacity < 1.0);
+        let depth = depth + usize::from(opacity < 1.0);
         if depth > MAX_COMPOSITING_LAYER_DEPTH {
             return Err(RenderError::CompositingBudgetExceeded);
         }

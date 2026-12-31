@@ -6,7 +6,9 @@ const __container_try_native_wasm = (function() {
   if (typeof open !== "function") return null;
   delete globalThis.__container_native_wasm;
 
+  const maxArgs = open.maxArgs;
   function eligible(info) {
+    if (!Number.isSafeInteger(maxArgs) || maxArgs < 0) return false;
     if (info.imports.length || info.start != null || info.exports.length > 256) return false;
     if (info.tables.some(function(t) { return t.min > 100000; })) return false;
     const limits = info.memories[0];
@@ -18,12 +20,11 @@ const __container_try_native_wasm = (function() {
         if (g.mutable || g.type !== 0x7f || g.init.op !== "const") return false;
       } else if (item.kind === "function") {
         const type = info.types[info.funcTypes[item.index]];
-        if (type.params.length > 16 || type.results.length > 1 || type.params.includes(0x7e) || type.results.includes(0x7e)) return false;
+        if (type.params.length > maxArgs || type.results.length > 1 || type.params.includes(0x7e) || type.results.includes(0x7e)) return false;
       } else return false;
     }
     return true;
   }
-
   function wrap(api, invoke, index, arity, memory) {
     return function() {
       const args = [];

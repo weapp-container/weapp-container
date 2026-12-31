@@ -163,7 +163,21 @@ fn resolve_flow(
 
 fn resolve(node: &mut RenderNode, inherited: TextStyle, viewport: Rect) -> Result<(), BridgeError> {
     if let Some(value) = node.computed_style.get("font") {
-        return Err(unsupported("font shorthand", value));
+        // The WXSS cascade already resolved competing longhands. Only accept
+        // the subset whose family, weight and metrics are actually rendered.
+        let property = |name: &str| node.computed_style.get(name).map(String::as_str);
+        let supported = property("font-family").is_some_and(|family| {
+            family.eq_ignore_ascii_case("monospace") || family.eq_ignore_ascii_case("sans-serif")
+        }) && property("font-weight").is_some_and(|weight| {
+            weight.eq_ignore_ascii_case("normal")
+                || weight.eq_ignore_ascii_case("bold")
+                || weight.parse::<f32>().is_ok_and(|n| (1.0..=1000.0).contains(&n))
+        }) && ["font-style", "font-variant", "font-stretch"]
+            .iter()
+            .all(|name| property(name).is_some_and(|v| v.eq_ignore_ascii_case("normal")));
+        if !supported || !node.computed_style.contains_key("font-size") {
+            return Err(unsupported("font shorthand", value));
+        }
     }
     let font_size = match node.computed_style.get("font-size") {
         Some(value) => match parse_wxss_font_size(value) {

@@ -22,7 +22,7 @@ use container_ir::{
 };
 #[cfg(test)]
 use container_ir::{
-    parse_inline_wxss, resolve_wxss_style_for_node_with_inline, WxssIr, WxssSelectorNode,
+    parse_inline_wxss, WxssIr, WxssSelectorNode,
 };
 #[cfg(test)]
 use container_render_skia::layout_tree;
@@ -82,6 +82,9 @@ mod route_transaction;
 mod selector_geometry;
 pub use async_host::{HostRequest, HOST_API_RESOURCE_MAX_BYTES};
 mod chrome;
+mod preview_builtin;
+mod preview_chrome;
+mod preview_wx;
 mod tab_bar;
 /// APIs requiring an explicitly attached system tabBar presenter.
 pub const SYSTEM_TAB_BAR_APIS: [&str; 5] = tab_bar::APIS;
@@ -155,16 +158,22 @@ pub use navigation_layout::NavigationLayoutRequest;
 mod node_metadata;
 mod observers;
 mod owned_canvas;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+pub use container_engine_quickjs::MetalPreview;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+pub use owned_canvas::metal::{MetalDisposition, MetalPresentation};
 pub mod provider;
 mod render_backend;
 mod scrolling;
 mod skia_frame_authority;
+mod slider;
 mod style_borders;
 mod style_compositing;
 mod style_conditions;
 mod style_flex;
 mod style_stacking;
 mod style_text;
+mod text_controls;
 mod style_transforms;
 mod style_visibility;
 mod styles;
@@ -284,12 +293,14 @@ impl TouchRoute {
 struct ResolvedTouchInput {
     value: Value,
     captured: Option<Arc<TouchRoute>>,
+    slider: Option<slider::SliderAction>,
 }
 
 #[derive(Clone, Debug)]
 struct CapturedTouch {
     route: Arc<TouchRoute>,
     last_input: Map<String, Value>,
+    slider_active: bool,
     ended: bool,
 }
 
@@ -708,6 +719,8 @@ pub struct Session {
     pub(crate) performance_lifetime: Arc<container_core::PerformanceLifetime>,
     pub(crate) chrome_catalog: RefCell<Option<chrome::ResolvedChromeCatalog>>,
     pub(crate) tab_bar_state: tab_bar::TabBarState,
+    pub(crate) preview_chrome: preview_chrome::PreviewChrome,
+    preview_wx: Option<preview_wx::PreviewWx>,
     /// Reset whenever the manifest changes. Old committed frames may remain
     /// visible, but their resource store cannot authorize the next manifest.
     pub(crate) render_resources_verified: bool,
@@ -773,6 +786,7 @@ struct PreparedAnimations {
 /// The only evaluated declaration tree passed to either backend. Source AST,
 /// template maps, page data and planner ownership never cross this boundary.
 struct PreparedViewDocument {
+    input_sites: text_controls::InputSites,
     buffer_urls: Arc<container_core::BufferUrlStore>,
     input: ViewRenderInputs,
     document: container_ir::ViewDocument,

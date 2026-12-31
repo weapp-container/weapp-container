@@ -10,6 +10,7 @@
 		};
 		const text = String;
 		const slice = Function.prototype.call.bind(String.prototype.slice);
+		const maxLogCount = 128, maxCharacters = 65536;
 		let enabled = false;
 		let queue = makeQueue();
 		let characters = 0;
@@ -48,7 +49,7 @@
 		function emit(level, args) {
 			if (__container_conformance_runtime_logs) __container_conformance_runtime_logs.console(level, args);
 			if (!enabled) return;
-			if (formatting || queue.length >= 128 || characters >= 65536) {
+			if (formatting || queue.length >= maxLogCount || characters >= maxCharacters) {
 				dropped += 1;
 				return;
 			}
@@ -62,6 +63,10 @@
 				}
 				message = slice(message, 0, 2048);
 				if (!enabled) return;
+				if (characters + message.length > maxCharacters) {
+					dropped += 1;
+					return;
+				}
 				const entry = create(null);
 				data(entry, "level", level);
 				data(entry, "message", message);
@@ -104,7 +109,7 @@
 			}
 			return null;
 		};
-		return function() {
+		function drain() {
 			const result = create(null);
 			data(result, "entries", queue);
 			data(result, "dropped", dropped);
@@ -112,5 +117,14 @@
 			characters = 0;
 			dropped = 0;
 			return result;
+		}
+		drain.state = function() {
+			return {
+				logCount: queue.length,
+				maxLogCount: enabled ? maxLogCount : 0,
+				size: characters * 2,
+				maxSize: enabled ? maxCharacters * 2 : 0
+			};
 		};
+		return drain;
 	})();

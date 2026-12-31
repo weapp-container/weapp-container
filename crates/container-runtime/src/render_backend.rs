@@ -11,13 +11,14 @@ use super::{
     styles, BrowserPageInput, PreparedAnimations, PreparedViewDocument, RenderResources,
     SessionError, ViewRenderInputs,
 };
+use super::owned_canvas::CanvasPresentation;
 use container_bridge::{BridgeError, BridgeErrorCode};
 use container_ir::{
     resolve_wxss_style_for_node_with_inline, ContainerManifestV1, ViewDocument, WxssIr,
     WxssSelectorNode,
 };
 use container_render_skia::{
-    AcceptedPageFrame, BoxSizing, CanvasFrame, CanvasOwnerKey, CanvasService,
+    AcceptedPageFrame, BoxSizing, CanvasFrame, CanvasService,
     PageFrameTargetPolicy, PageRenderMode, PreparedPageFrame, PreparedRenderTarget, Rect,
     RenderError, RenderFrame, RenderNode, RenderSnapshot, RenderTargetSize, Renderer, SkiaRenderer,
     ValidatedPageRenderMode, ValidatedPageRenderTarget,

@@ -74,7 +74,7 @@ conformance-observation = [
 
 [dependencies]
 container-bridge = { path = "../container-bridge", package = "weapp-container-bridge", version = "=0.1.0" }
-container-core = { path = "../container-core", package = "weapp-container-core", version = "=0.1.0" }
+container-core = { path = "../container-core", package = "weapp-container-core", version = "=0.1.0", features = ["static-images"] }
 container-engine-quickjs = { path = "../container-engine-quickjs", package = "weapp-container-engine-quickjs", version = "=0.1.0", optional = true }
 container-engine-v8 = { path = "../container-engine-v8", package = "weapp-container-engine-v8", version = "=0.1.0", optional = true }
 container-ir = { path = "../container-ir", package = "weapp-container-ir", version = "=0.1.0" }
@@ -94,6 +94,9 @@ serde_json.workspace = true
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 web-time = "1.1.0"
 getrandom = { version = "=0.4.4", features = ["wasm_js"] }
+
+[dev-dependencies]
+base64 = "0.23"
 
 # Real-device Session integration test only; no production Metal API expansion.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

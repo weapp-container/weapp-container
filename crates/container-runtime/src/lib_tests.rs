@@ -7,6 +7,7 @@ use container_ir::{
 
 include!("async_host_tests.rs");
 include!("host_services_tests.rs");
+include!("offscreen_text_tests.rs");
 include!("tab_bar_tests.rs");
 
 #[test]

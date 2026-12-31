@@ -3,9 +3,28 @@
 //! that same order. Never reparent the WXML tree to promote a positioned box.
 use super::*;
 
+// 原生 WebGL 图层在微信中只按表面像素自身的 Alpha 混合，不再乘节点
+// 的 CSS 透明度；父级分组仍然独立。保留节点的真实样式供检查器和布局查询。
+pub(crate) fn webgl_pixels(node: &RenderNode) -> bool {
+    node.image.is_some()
+        && node.tag.as_deref() == Some("canvas")
+        && matches!(
+            node.attributes.get("type").map(String::as_str),
+            Some("webgl" | "webgl2")
+        )
+}
+
 pub const MAX_PAINT_NODES: usize = 100_000;
 pub const MAX_PAINT_DEPTH: usize = 256;
 pub const MAX_PAINT_PATH_ENTRIES: usize = 1_000_000;
+
+pub(super) fn control(node: &RenderNode, fill: impl FnMut(Rect, f32, [u8; 4])) {
+    match node.tag.as_deref() {
+        Some("slider") => slider::paint(node, fill),
+        Some("progress") => progress::paint(node, fill),
+        _ => {}
+    }
+}
 
 pub(crate) fn validate_budget(root: &RenderNode) -> Result<(), RenderError> {
     let mut pending = vec![(root, 0usize)];
@@ -64,6 +83,7 @@ pub(crate) struct PaintNode<'a> {
     child_clip: Option<usize>,
     pub displayed: bool,
     pub paint_active: bool,
+    pub opacity: f32,
     children: Vec<usize>,
 }
 
@@ -77,6 +97,7 @@ pub(crate) struct PaintPlan<'a> {
     pub commands: Vec<Command>,
     clips: Vec<ClipLink>,
     css: bool,
+    webgl: bool,
 }
 
 #[derive(Serialize)]
@@ -112,6 +133,7 @@ struct ContextItems {
     negative: Vec<(i32, Unit)>,
     zero: Vec<Unit>,
     positive: Vec<(i32, Unit)>,
+    canvases: Vec<(i32, usize)>,
 }
 
 impl<'a> PaintPlan<'a> {
@@ -147,6 +169,7 @@ impl<'a> PaintPlan<'a> {
             nodes: Vec::new(),
             commands: Vec::new(),
             clips: Vec::new(),
+            webgl: false,
             css: root.style.is_some_and(|style| style.flow.is_some()),
         };
         if validate_budget(root).is_ok() {
@@ -160,6 +183,7 @@ impl<'a> PaintPlan<'a> {
             nodes: Vec::new(),
             commands: Vec::new(),
             clips: Vec::new(),
+            webgl: false,
             css: root.style.is_some_and(|style| style.flow.is_some()),
         };
         plan.project(root, None, 0, None);
@@ -203,9 +227,11 @@ impl<'a> PaintPlan<'a> {
         };
         let displayed = style.display != DisplayMode::None
             && parent.is_none_or(|index| self.nodes[index].displayed);
-        let paint_active = displayed
-            && node.opacity > 0.0
-            && parent.is_none_or(|index| self.nodes[index].paint_active);
+        let webgl = webgl_pixels(node);
+        self.webgl |= displayed && webgl;
+        let opacity = if webgl { 1.0 } else { node.opacity };
+        let paint_active =
+            displayed && opacity > 0.0 && parent.is_none_or(|index| self.nodes[index].paint_active);
         let index = self.nodes.len();
         let child_clip = if let Some(clip) = node.descendant_clip(style.border_radius) {
             let clip_index = self.clips.len();
@@ -231,6 +257,7 @@ impl<'a> PaintPlan<'a> {
             child_clip,
             displayed,
             paint_active,
+            opacity,
             children: Vec::with_capacity(node.children.len()),
         });
         let absolute_container = if parent.is_none()
@@ -277,7 +304,7 @@ impl<'a> PaintPlan<'a> {
         index == 0
             || style.position == PositionMode::Fixed
             || style.transform.is_some()
-            || node.opacity < 1.0
+            || self.nodes[index].opacity < 1.0
             || style.isolation
             || self.stack_level(index).is_some()
     }
@@ -345,6 +372,12 @@ impl<'a> PaintPlan<'a> {
         for (_, unit) in items.positive {
             self.unit(unit);
         }
+        // 同一合成上下文内的原生画布在普通组件之后绘制。只改变绘制与命中顺序，
+        // 保留原始父链、滚动和裁剪；独立画布之间仍按 z-index 和文档顺序排列。
+        items.canvases.sort_by_key(|item| item.0);
+        for (_, canvas) in items.canvases {
+            self.context(canvas);
+        }
         self.command(Op::End, index);
     }
 
@@ -365,7 +398,14 @@ impl<'a> PaintPlan<'a> {
         if !self.nodes[index].displayed {
             return;
         }
-        if self.is_context(index) {
+        if self.webgl
+            && self.nodes[index].node.tag.as_deref() == Some("canvas")
+            && self.nodes[index].node.image.is_some()
+        {
+            items
+                .canvases
+                .push((self.stack_level(index).unwrap_or(0), index));
+        } else if self.is_context(index) {
             let level = self.stack_level(index).unwrap_or(0);
             let unit = Unit::Context(index);
             if level < 0 {
@@ -435,17 +475,22 @@ impl<'a> PaintPlan<'a> {
             return false;
         };
         let (local_x, local_y) = inverse.apply((x, y));
-        rounded_rect_contains(
-            entry.node.bounds,
+        let bounds = entry.node.bounds;
+        let inside = rounded_rect_contains(
+            bounds,
             local_x,
             local_y,
             entry.node.style.unwrap_or_default().border_radius,
-        ) && self.clips(index).all(|clip| {
-            clip.transform.inverse().is_some_and(|inverse| {
-                let (x, y) = inverse.apply((x, y));
-                clip.clip.contains(x, y)
+        ) || entry.node.slider().is_some_and(|slider| {
+            slider.thumb_contains(local_x - bounds.x, local_y - bounds.y - bounds.height / 2.0)
+        });
+        inside
+            && self.clips(index).all(|clip| {
+                clip.transform.inverse().is_some_and(|inverse| {
+                    let (x, y) = inverse.apply((x, y));
+                    clip.clip.contains(x, y)
+                })
             })
-        })
     }
 
     pub(crate) fn hit_path(&self, x: f32, y: f32) -> Vec<&'a RenderNode> {
@@ -453,6 +498,7 @@ impl<'a> PaintPlan<'a> {
             let entry = &self.nodes[command.node];
             let content_hit = command.op == Op::Content
                 && (entry.node.image.is_some()
+                    || matches!(entry.node.tag.as_deref(), Some("slider" | "progress"))
                     || entry.node.text_layout.as_ref().map_or_else(
                         || {
                             entry

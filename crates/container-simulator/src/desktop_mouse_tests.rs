@@ -22,6 +22,10 @@ const PAGE: &str = r#"
     bindtap="record"/>
   <button id="button" style="position:absolute;left:120px;top:10px;width:50px;height:70px"
     bindpointerdown="record" bindpointerup="record" bindpointermove="record" bindtap="record"/>
+  <slider id="seek" style="position:absolute;left:10px;top:102px;width:100px;height:18px"
+    min="0" max="100" block-size="16" bindchanging="record" bindchange="record" bindtouchcancel="record"/>
+  <slider id="locked" style="position:absolute;left:120px;top:90px;width:50px;height:25px"
+    disabled="true" bindchanging="record" bindchange="record" bindtouchstart="record"/>
 </view>
 "#;
 
@@ -244,6 +248,44 @@ fn route(events: &[Value]) -> Vec<(&str, &str)> {
 }
 
 #[test]
+fn desktop_slider_drag_uses_logical_coordinates_and_releases_on_blur() {
+    let mut f = Fixture::new();
+    let session = f.simulator.host().session().unwrap();
+    let frame = session.accepted_page_observation().unwrap().frame;
+    let center = |id| {
+        let b = frame.query(id, false).unwrap()[0].bounds;
+        (f64::from(b.x + b.width / 2.0), f64::from(b.y + b.height / 2.0))
+    };
+    let seek = center("#seek");
+    let locked = center("#locked");
+    f.move_to(seek.0, seek.1);
+    assert!(f.button(0, true));
+    assert!(f.move_to(140.0, 35.0)); // Release over a different control.
+    assert!(f.button(0, false));
+    f.move_to(seek.0, seek.1);
+    assert!(f.button(0, true));
+    assert!(f.input(MouseInput::Blur));
+    assert!(!f.button(0, false));
+    f.move_to(locked.0, locked.1);
+    f.button(0, true);
+    f.button(0, false);
+    let events = f.events();
+    assert_eq!(
+        route(&events),
+        [
+            ("changing", "seek"),
+            ("changing", "seek"),
+            ("change", "seek"),
+            ("changing", "seek"),
+            ("touchcancel", "seek"),
+        ]
+    );
+    assert_eq!(events[0]["detail"]["value"].as_f64(), Some(50.0));
+    assert_eq!(events[1]["detail"]["value"].as_f64(), Some(100.0));
+    assert_eq!(events[2]["detail"]["value"].as_f64(), Some(100.0));
+}
+
+#[test]
 fn desktop_canvas_touch_uses_logical_coordinates_and_captured_route() {
     let mut f = Fixture::new();
     f.move_to(20.5, 30.25);
@@ -268,7 +310,7 @@ fn desktop_canvas_touch_uses_logical_coordinates_and_captured_route() {
         .enumerate()
     {
         let point =
-            json!({"identifier":id,"x":x,"y":y,"clientX":x,"clientY":y,"pageX":x,"pageY":y});
+            json!({"identifier":id,"x":x - 10.,"y":y - 10.,"clientX":x,"clientY":y,"pageX":x,"pageY":y});
         assert_eq!(events[i]["detail"], json!({"x":x,"y":y}));
         assert_eq!(events[i]["changedTouches"], json!([point]));
         assert_eq!(

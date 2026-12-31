@@ -89,6 +89,18 @@ async function client({ bridgeStatus = 200 } = {}) {
   }
 }
 
+test('trace counters advance without re-rendering the page or crossing a reload', async () => {
+  const c = await client()
+  const trace = { sessionId: c.initial.sessionId, revision: c.initial.revision, traceCount: 7, traceSummary: { complete: true } }
+  c.event('trace', trace)
+  assert.match(c.content('route'), /pages\/home\/index · Active · trace 7$/)
+  c.event('trace', { ...trace, revision: 0, traceCount: 1 })
+  c.event('trace', { ...trace, sessionId: 'other', traceCount: 2 })
+  assert.match(c.content('route'), /trace 7$/)
+  c.event('trace', { ...trace, traceSummary: { complete: false, retainedRecords: 4, totalRecords: 9 } })
+  assert.match(c.content('route'), /4\/9 \(history truncated\)/)
+})
+
 const acknowledgement = { queued: true }
 const runtimeBatch = request => ({ messages: [{
   protocolVersion: '1.0', sessionId: request.sessionId, requestId: request.requestId,

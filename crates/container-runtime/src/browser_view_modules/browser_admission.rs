@@ -613,13 +613,6 @@ impl Session {
         Ok(BridgeBatch::new(messages))
     }
 
-    pub(super) fn presented_browser_key(&self) -> Option<&PresentationKey> {
-        self.browser_view
-            .presented
-            .as_ref()
-            .map(|presented| &presented.submission.key)
-    }
-
     pub(super) fn browser_route_active(&self) -> bool {
         let profile = self
             .app_service
@@ -643,8 +636,9 @@ impl Session {
         // adapters; a previous Skia page cannot supply their DOM geometry.
         self.browser_route_active()
             && ((is_selector_query_api(name) && !self.browser_queries_enabled())
-                || name == "wx.createIntersectionObserver"
-                || name == "wx.pageScrollTo")
+                || (name == "wx.createIntersectionObserver"
+                    && !(self.browser_intersection_configured() && self.browser_queries_enabled()))
+                || (name == "wx.pageScrollTo" && !self.preview_browser_api(name)))
     }
 
     pub fn is_browser_view_presented(&self) -> bool {
@@ -658,6 +652,17 @@ impl Session {
                 .presented
                 .as_ref()
                 .is_some_and(|accepted| self.browser_key_is_current(&accepted.submission.key))
+    }
+
+    /// A suspended presentation is only an old picture, not a draw target.
+    pub(super) fn presented_browser_key(&self) -> Option<&PresentationKey> {
+        if !self.is_browser_view_presented() {
+            return None;
+        }
+        self.browser_view
+            .presented
+            .as_ref()
+            .map(|view| &view.submission.key)
     }
 
     pub(super) fn browser_query_snapshot(
@@ -757,5 +762,4 @@ impl Session {
         self.retire_faulted_view_authority();
         result
     }
-
 }
