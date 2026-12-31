@@ -745,7 +745,7 @@ function __container_create_offscreen_canvas(options) {
     const h = state.height;
     if (contextKind !== "2d" || !w || !h || w > 2048 || h > 2048) return null;
     const bytes = readPixels(w,h);
-    return bytes ? { width: w, height: h, bytes: bytes } : null;
+    return bytes ? { width: w, height: h, bytes, id: 0 } : null;
   });
   return canvas;
 }

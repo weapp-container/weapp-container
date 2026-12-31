@@ -621,6 +621,7 @@
 				state.depthFunc = depthAvailable() && depthEnabled ? depthFunc : null;
 				state.depthMask = depthAvailable() && depthMask;
 				state.depthRange = depthRange;
+				if (boundFramebuffer) boundFramebuffer.color.sprite = 0;
 				if (!boundFramebuffer && !available || !native.draw(state, draws)) return fail(gl.INVALID_OPERATION);
 				if (!boundFramebuffer) markDirty();
 				return;
@@ -872,6 +873,7 @@
 				mask &= gl.COLOR_BUFFER_BIT | (depthAvailable() ? gl.DEPTH_BUFFER_BIT : 0);
 				const extent = extentOfTarget();
 				if (!mask || !extent.width || !extent.height) return;
+				if (boundFramebuffer && mask & gl.COLOR_BUFFER_BIT) boundFramebuffer.color.sprite = 0;
 				if (!boundFramebuffer && !available || !native.clear(mask, clear, depthClear, depthMask, colorMask, scissorEnabled ? scissor : null, boundFramebuffer)) return fail(gl.INVALID_OPERATION);
 				if (!boundFramebuffer && mask & gl.COLOR_BUFFER_BIT) markDirty();
 				return;
@@ -1233,6 +1235,7 @@
 				id: nextTextureId++,
 				allocVersion: 0,
 				dataVersion: 0,
+				sprite: 0,
 				deleted: false,
 				resident: false,
 				format: 0,
@@ -1435,19 +1438,23 @@
 				fail(gl.INVALID_VALUE);
 				return;
 			}
-			let sourceFormat = format;
-			let sourceType = type;
-			let sourceWidth = width | 0;
-			let sourceHeight = height | 0;
-			let source = pixels;
-			if (arguments.length <= 6) {
-				sourceFormat = width;
-				sourceType = height;
-				source = border;
-				const image = imageBytes(source);
+			const fromImage = arguments.length <= 6;
+			const sourceFormat = fromImage ? width : format, sourceType = fromImage ? height : type;
+			let sourceWidth = width | 0, sourceHeight = height | 0;
+			let source = pixels, sprite = 0;
+			if (fromImage) {
+				const reusable = native && internalFormat === gl.RGBA && sourceFormat === gl.RGBA && sourceType === gl.UNSIGNED_BYTE && unpackAlignment === 4 && !unpackFlipY && !unpackPremultiply && (!webgl2 || webgl2.defaultRows());
+				const image = imageBytes(border, reusable ? texture : null);
 				if (!image) {
 					fail(gl.INVALID_OPERATION);
 					return;
+				}
+				if (reusable && image.id) {
+					sprite = image.id;
+					if (sprite === texture.sprite) {
+						texture.mipmap = false;
+						return;
+					}
 				}
 				sourceWidth = image.width;
 				sourceHeight = image.height;
@@ -1457,7 +1464,7 @@
 					return;
 				}
 			}
-			if (arguments.length > 6 && (border | 0) !== 0) {
+			if (!fromImage && (border | 0) !== 0) {
 				fail(gl.INVALID_VALUE);
 				return;
 			}
@@ -1467,8 +1474,9 @@
 			}
 			if (webgl2 && !webgl2.validFormat(internalFormat, sourceFormat, sourceType)) return fail(gl.INVALID_OPERATION);
 			const maxTex = native ? native.maxTextureSize : 2048;
+			texture.sprite = 0;
 			if (native && floatTextureEnabled && sourceType === gl.FLOAT) {
-				if (arguments.length <= 6 || sourceFormat !== gl.RGBA) {
+				if (fromImage || sourceFormat !== gl.RGBA) {
 					fail(gl.INVALID_ENUM);
 					return;
 				}
@@ -1525,9 +1533,9 @@
 				texture.dataVersion += 1;
 				return;
 			}
-			const bytes = source == null ? null : arguments.length <= 6 ? source : webgl2 ? webgl2.viewBytes(source) : copyBytes(source);
+			const bytes = source == null ? null : fromImage ? source : webgl2 ? webgl2.viewBytes(source) : copyBytes(source);
 			if (source != null && !bytes) return fail(gl.INVALID_OPERATION);
-			const uploaded = webgl2 ? webgl2.unpack(sourceFormat, sourceType, sourceWidth, sourceHeight, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, arguments.length <= 6) : uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
+			const uploaded = webgl2 ? webgl2.unpack(sourceFormat, sourceType, sourceWidth, sourceHeight, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, fromImage) : uploadTexture(sourceFormat, sourceWidth, sourceHeight, bytes);
 			if (!uploaded) return;
 			const same = texture.type === gl.UNSIGNED_BYTE && texture.width === sourceWidth && texture.height === sourceHeight && texture.data?.byteLength === uploaded.byteLength;
 			texture.width = sourceWidth;
@@ -1536,11 +1544,12 @@
 			texture.resident = false;
 			texture.format = webgl2 ? gl.RGBA : sourceFormat;
 			texture.data = uploaded;
+			texture.sprite = sprite;
 			texture.mipmap = false;
 			if (!same) texture.allocVersion += 1;
 			texture.dataVersion += 1;
 		};
-		function imageBytes(source) {
+		function imageBytes(source, previous = null) {
 			if (!source) return null;
 			if (typeof __container_offscreen_image_bytes === "function") {
 				const image = __container_offscreen_image_bytes(source);
@@ -1552,22 +1561,12 @@
 				return {
 					width: source.width | 0,
 					height: source.height | 0,
-					bytes
+					bytes,
+					id: 0
 				};
 			}
 			const bitmap = source.__containerBitmap;
-			if (!bitmap || typeof decodeBase64 !== "function") return null;
-			const snapshot = __container_sprite_snapshot(bitmap);
-			if (snapshot) return snapshot;
-			const width = bitmap.width | 0, height = bitmap.height | 0, encoded = bitmap.rgba;
-			if (width < 1 || width > 2048 || height < 1 || height > 2048 || typeof encoded !== "string" || encoded.length > Math.ceil(width * height * 4 / 3) * 4) return null;
-			const bytes = copyBytes(decodeBase64(encoded));
-			if (!bytes || bytes.length !== width * height * 4) return null;
-			return {
-				width,
-				height,
-				bytes
-			};
+			return bitmap && typeof __container_sprite_snapshot === "function" ? __container_sprite_snapshot(bitmap, previous, copyBytes) : null;
 		}
 		gl.texSubImage2D = function(target, level, xoffset, yoffset, width, height, format, type, pixels) {
 			if (!native && !webgl2) {
@@ -1630,6 +1629,7 @@
 			if (!bytes) return fail(gl.INVALID_OPERATION);
 			const uploaded = webgl2 ? webgl2.unpack(format, type, w, h, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, arguments.length === 7) : uploadTexture(format, w, h, bytes);
 			if (!uploaded) return;
+			texture.sprite = 0;
 			if (texture.resident) {
 				if (!targets.patch(texture, x, y, w, h, uploaded)) fail(gl.INVALID_OPERATION);
 				return;

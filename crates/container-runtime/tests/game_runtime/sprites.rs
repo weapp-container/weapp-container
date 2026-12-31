@@ -3,6 +3,9 @@ use base64::prelude::{Engine as _, BASE64_STANDARD};
 use image::{ExtendedColorType, ImageEncoder};
 use std::time::Instant;
 
+#[path = "textures.rs"]
+mod textures;
+
 struct Game {
     session: Session,
     sequence: u64,

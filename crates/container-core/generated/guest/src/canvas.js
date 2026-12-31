@@ -1102,7 +1102,8 @@
 			return bytes ? {
 				width: w,
 				height: h,
-				bytes
+				bytes,
+				id: 0
 			} : null;
 		});
 		return canvas;
