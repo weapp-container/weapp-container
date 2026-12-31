@@ -781,6 +781,8 @@ mod canvas_tests {
 
 #[cfg(all(test, feature = "quickjs-native"))]
 mod host_environment_tests;
+#[cfg(all(test, feature = "quickjs-native", not(target_arch = "wasm32")))]
+mod interrupt_bench;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;

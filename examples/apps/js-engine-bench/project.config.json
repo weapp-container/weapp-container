@@ -1,0 +1,8 @@
+{
+  "appid": "touristappid",
+  "projectname": "weapp-js-engine-bench",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "libVersion": "3.17.3",
+  "setting": { "es6": false, "minified": false, "enhance": false }
+}
