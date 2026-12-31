@@ -1,4 +1,50 @@
 
+	function __container_new_image(schedule, usable) {
+		let source = "", revision = 0;
+		const value = {
+			width: 0,
+			height: 0,
+			complete: false,
+			onload: null,
+			onerror: null
+		};
+		function notify(generation, event) {
+			schedule(function() {
+				if (generation !== revision || usable && !usable()) return;
+				const callback = value[event];
+				if (typeof callback === "function") callback.call(value);
+			}, 0);
+		}
+		__container_canvas_intrinsics.define(value, "src", {
+			enumerable: true,
+			get: function() {
+				return source;
+			},
+			set: function(next) {
+				if (usable && !usable()) return;
+				source = String(next == null ? "" : next);
+				const generation = ++revision;
+				value.width = value.height = 0;
+				value.complete = false;
+				delete value.__containerBitmap;
+				const decoded = __container_load_image_source(source);
+				if (generation !== revision) return;
+				if (decoded) {
+					value.width = decoded.width;
+					value.height = decoded.height;
+					value.__containerBitmap = {
+						id: ++__container_next_bitmap,
+						width: decoded.width,
+						height: decoded.height,
+						rgba: decoded.rgba
+					};
+				}
+				value.complete = true;
+				notify(generation, decoded ? "onload" : "onerror");
+			}
+		});
+		return value;
+	}
 	function __container_decode_image_bytes(bytes) {
 		if (!bytes || typeof bytes.length !== "number" || bytes.length < 8) return null;
 		if (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return decodePng(bytes);
@@ -148,7 +194,7 @@
 				colorType = data[9];
 				if (data[10] !== 0 || data[11] !== 0 || data[12] !== 0) return null;
 				if (width < 1 || height < 1 || width > 2048 || height > 2048) return null;
-				if (bitDepth !== 8) return null;
+				if (bitDepth !== 8 && !((colorType === 0 || colorType === 3) && (bitDepth === 1 || bitDepth === 2 || bitDepth === 4))) return null;
 				if (colorType !== 0 && colorType !== 2 && colorType !== 3 && colorType !== 4 && colorType !== 6) return null;
 				sawHeader = true;
 			} else if (type === "PLTE") {
@@ -163,10 +209,18 @@
 			offset += 12 + length;
 		}
 		if (!sawHeader || !idat.length) return null;
-		const inflated = inflateZlib(idat);
-		if (!inflated) return null;
 		const channels = colorType === 0 ? 1 : colorType === 2 ? 3 : colorType === 3 ? 1 : colorType === 4 ? 2 : 4;
-		const samples = unfilter(inflated, width, height, channels);
+		const rowSamples = Math.ceil(width * bitDepth / 8);
+		const inflated = inflateZlib(idat, height * (1 + rowSamples * channels));
+		if (!inflated) return null;
+		const samples = unfilter(inflated, rowSamples, height, channels);
+		const mask = (1 << bitDepth) - 1;
+		function sample(index) {
+			if (bitDepth === 8) return samples[index];
+			const bit = index % width * bitDepth;
+			const byte = samples[Math.floor(index / width) * rowSamples + (bit >> 3)];
+			return byte >> 8 - bitDepth - (bit & 7) & mask;
+		}
 		if (!samples) return null;
 		const rgba = new Uint8Array(width * height * 4);
 		for (let index = 0; index < width * height; index += 1) {
@@ -185,8 +239,8 @@
 				rgba[dest + 3] = 255;
 				if (transparency && transparency.length >= 6 && samples[src] === u16(transparency, 0) && samples[src + 1] === u16(transparency, 2) && samples[src + 2] === u16(transparency, 4)) rgba[dest + 3] = 0;
 			} else if (colorType === 0) {
-				const value = samples[index];
-				rgba[dest] = rgba[dest + 1] = rgba[dest + 2] = value;
+				const value = sample(index);
+				rgba[dest] = rgba[dest + 1] = rgba[dest + 2] = value * 255 / mask;
 				rgba[dest + 3] = transparency && transparency.length >= 2 && value === u16(transparency, 0) ? 0 : 255;
 			} else if (colorType === 4) {
 				const src = index * 2;
@@ -194,12 +248,13 @@
 				rgba[dest + 3] = samples[src + 1];
 			} else {
 				if (!palette) return null;
-				const entry = samples[index] * 3;
+				const color = sample(index);
+				const entry = color * 3;
 				if (entry + 2 >= palette.length) return null;
 				rgba[dest] = palette[entry];
 				rgba[dest + 1] = palette[entry + 1];
 				rgba[dest + 2] = palette[entry + 2];
-				rgba[dest + 3] = transparency && samples[index] < transparency.length ? transparency[samples[index]] : 255;
+				rgba[dest + 3] = transparency && color < transparency.length ? transparency[color] : 255;
 			}
 		}
 		return {
@@ -242,14 +297,14 @@
 		if (upDistance <= diagonal) return up;
 		return upLeft;
 	}
-	function inflateZlib(bytes) {
+	function inflateZlib(bytes, expectedLength) {
 		if (bytes.length < 6) return null;
 		const cmf = bytes[0];
 		const flg = bytes[1];
 		if ((cmf & 15) !== 8 || cmf >> 4 > 7) return null;
 		if ((cmf * 256 + flg) % 31 !== 0 || (flg & 32) !== 0) return null;
 		try {
-			const output = inflateBlocks(bytes, 2);
+			const output = inflateBlocks(bytes, 2, expectedLength);
 			if (!output) return null;
 			if (output.next + 4 > bytes.length) return null;
 			let adler = 1;
@@ -259,7 +314,7 @@
 				s1 = (s1 + output.bytes[index]) % 65521;
 				s2 = (s2 + s1) % 65521;
 			}
-			adler = s2 << 16 | s1;
+			adler = (s2 << 16 | s1) >>> 0;
 			const expected = u32(bytes, output.next);
 			if (adler !== expected) return null;
 			return output.bytes;
@@ -267,8 +322,9 @@
 			return null;
 		}
 	}
-	function inflateBlocks(bytes, start) {
-		const out = [];
+	function inflateBlocks(bytes, start, expectedLength) {
+		const out = new Uint8Array(expectedLength);
+		let written = 0;
 		let bit = start * 8;
 		function take(count) {
 			let value = 0;
@@ -418,8 +474,8 @@
 				const complement = bytes[byteIndex + 2] | bytes[byteIndex + 3] << 8;
 				if ((length ^ 65535) !== complement) return null;
 				const dataStart = byteIndex + 4;
-				if (dataStart + length > bytes.length) return null;
-				for (let index = 0; index < length; index += 1) out.push(bytes[dataStart + index]);
+				if (dataStart + length > bytes.length || written + length > expectedLength) return null;
+				for (let index = 0; index < length; index += 1) out[written++] = bytes[dataStart + index];
 				bit = (dataStart + length) * 8;
 				continue;
 			}
@@ -487,8 +543,10 @@
 			}
 			for (;;) {
 				const symbol = decodeSymbol(literal);
-				if (symbol < 256) out.push(symbol);
-				else if (symbol === 256) break;
+				if (symbol < 256) {
+					if (written >= expectedLength) return null;
+					out[written++] = symbol;
+				} else if (symbol === 256) break;
 				else {
 					const lengthIndex = symbol - 257;
 					if (lengthIndex < 0 || lengthIndex >= lengthBase.length) return null;
@@ -496,15 +554,15 @@
 					const distIndex = decodeSymbol(distance);
 					if (distIndex >= distBase.length) return null;
 					const offset = distBase[distIndex] + take(distExtra[distIndex]);
-					if (offset > out.length) return null;
-					for (let index = 0; index < length; index += 1) out.push(out[out.length - offset]);
+					if (offset > written || written + length > expectedLength) return null;
+					for (let index = 0; index < length; index += 1, written += 1) out[written] = out[written - offset];
 				}
 			}
 		}
-		return {
+		return written === expectedLength ? {
 			bytes: out,
 			next: bit + 7 >> 3
-		};
+		} : null;
 		function decodeSymbol(tree) {
 			let code = 0;
 			let first = 0;

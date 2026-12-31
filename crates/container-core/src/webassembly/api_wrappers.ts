@@ -1,3 +1,7 @@
+  // Only the opt-in native QuickJS bootstrap installs this one-shot binding.
+  const linkNumeric = globalThis.__container_link_numeric_wasm;
+  delete globalThis.__container_link_numeric_wasm;
+  const numericLoaders = new WeakMap();
   function createApi() {
     const ctx = {
       CompileError: makeError("CompileError"),
@@ -233,9 +237,108 @@
       }
       return { exports: exported, memoryObject: memories[0] ? null : null, importFuncCount: importFuncCount };
     }
+    // Read section metadata, never expand the instruction stream into JS objects.
+    // Wasmtime independently validates the complete binary before imports run.
+    const nativeModules = new WeakMap();
+    function numericPackage(bytes, imports) {
+      if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > 4 * 1024 * 1024) return null;
+      const info = compileBytes(ctx, bytes, true);
+      if (!info.imports.length || info.imports.length > 128 || info.start != null
+          || info.memories.length !== 1 || info.memories[0].min > MAX_PAGES
+          || info.exports.length > 256 || !info.exports.some(item => item.kind === "memory")
+          || info.imports.some(item => item.kind !== "function")
+          || info.exports.some(item => item.kind !== "function" && item.kind !== "memory")) return null;
+      // Wasmtime checks the boundary signatures. Internal helpers do not cross the bridge.
+      const module = Object.create(Module.prototype);
+      const binary = bytes.slice(0);
+      const invoke = linkNumeric(binary);
+      if (!invoke) return null;
+      // Keep the original bytes private. Module exports/imports/customSections
+      // retain their public behaviour, including instantiating it a second time.
+      Object.defineProperty(module, "__module", { value: info });
+      nativeModules.set(module, binary);
+      return { module, instance: numericInstance(info, imports, invoke) };
+    }
+    function numericInstance(info, imports, invoke) {
+      const funcs = info.imports.map(item => {
+        const namespace = imports && imports[item.module];
+        const fn = namespace && namespace[item.name];
+        if (typeof fn !== "function") ctx.link("function import " + item.module + "." + item.name);
+        return { fn, type: info.types[item.typeIndex] };
+      });
+      const limits = info.memories[0];
+      const memory = new Memory({ initial: limits.min, maximum: limits.max });
+      const exports = Object.create(null);
+      const wrappers = [];
+      let active = false, needsDownload = false;
+      function call(index, args) {
+        if (active) ctx.trap("cannot re-enter the same native WebAssembly instance from an import");
+        let failed = false, failure;
+        function relay(i, values) {
+          try {
+            if (i === -1) {
+              // After a failed grow the guest is authoritative, not the shorter
+              // mirror. Retry at the next call, never on the same failing stack.
+              if (failed && needsDownload) return null;
+              const delta = values - memory.buffer.byteLength / PAGE;
+              if (delta > 0 && memory.grow(delta) < 0) throw new RangeError("native WebAssembly memory growth failed");
+              return memory.buffer;
+            }
+            return callImport(funcs[i], values)[0];
+          } catch (error) {
+            if (i === -1) needsDownload = true;
+            if (!failed) failure = error;
+            failed = true;
+            return null;
+          }
+        }
+        active = true;
+        try {
+          if (needsDownload) {
+            const restored = invoke(-1, [], relay);
+            if (failed) throw failure;
+            if (restored === null) ctx.trap("native WebAssembly memory synchronization failed");
+            needsDownload = false;
+          }
+          const result = invoke(index, args, relay);
+          if (failed) throw failure;
+          if (result === null) ctx.trap("native WebAssembly trap or execution limit exceeded");
+          return result;
+        } finally {
+          active = false;
+        }
+      }
+      call(-1, []);
+      for (let i = 0; i < info.exports.length; i++) {
+        const item = info.exports[i];
+        if (item.kind === "memory") {
+          exports[item.name] = memory;
+          continue;
+        }
+        const type = info.types[info.funcTypes[item.index]];
+        if (!wrappers[item.index]) wrappers[item.index] = function() {
+          const args = [];
+          for (let n = 0; n < type.params.length; n++) args.push(fromJs(arguments[n], type.params[n]));
+          return call(i, args);
+        };
+        exports[item.name] = wrappers[item.index];
+      }
+      const instance = Object.create(Instance.prototype);
+      Object.defineProperty(instance, "exports", { value: exports, enumerable: true });
+      Object.defineProperty(instance, "nativeBackend", { value: "wasmtime" });
+      return instance;
+    }
     function Instance(moduleObject, importObject) {
       if (!(this instanceof Instance)) throw new TypeError("WebAssembly.Instance must be called with new");
-      const compiled = moduleOf(moduleObject);
+      let compiled = moduleOf(moduleObject);
+      const binary = nativeModules.get(moduleObject);
+      if (binary) {
+        const invoke = linkNumeric(binary);
+        if (invoke) return numericInstance(compiled, importObject, invoke);
+        // A busy native pool must behave like an ordinary package load. The
+        // metadata-only module has no executable interpreter instructions.
+        compiled = compileBytes(ctx, binary);
+      }
       let linked;
       try { linked = link(compiled, importObject); }
       catch (error) {
@@ -274,6 +377,7 @@
       compile: compile,
       instantiate: instantiate,
     };
+    if (typeof linkNumeric === "function") numericLoaders.set(api, numericPackage);
     return api;
   }
 
@@ -312,6 +416,11 @@
       instantiate: function(source, importObject) {
         return Promise.resolve().then(function() {
           const bytes = typeof source === "string" ? readPackage(source, api) : source;
+          const numeric = typeof source === "string" && numericLoaders.get(api);
+          if (numeric) {
+            const linked = numeric(bytes, importObject);
+            if (linked) return linked;
+          }
           if (typeof __container_try_native_wasm === "function") {
             const native = __container_try_native_wasm(api, bytes, importObject);
             if (native) return native;

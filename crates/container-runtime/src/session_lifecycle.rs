@@ -1,5 +1,24 @@
 use super::*;
 
+#[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
+fn install_offscreen_text(
+    backend: &mut SkiaPageBackend,
+    slot: Option<&container_core::offscreen_text::Slot>,
+) -> Result<(), SessionError> {
+    // Restricted builds may use only the explicitly installed showcase face.
+    if cfg!(feature = "restricted-showcase")
+        && !cfg!(all(feature = "skia-backend", not(target_arch = "wasm32")))
+    {
+        return Ok(());
+    }
+    if let Some(provider) = backend.renderer.offscreen_text_provider() {
+        slot.ok_or_else(|| SessionError::Config("offscreen text slot unavailable".into()))?
+            .install(provider)
+            .map_err(|message| SessionError::Config(message.into()))?;
+    }
+    Ok(())
+}
+
 impl Session {
     pub fn renderer_profile_for_route(&self, route_path: &str) -> container_ir::RendererProfile {
         self.config
@@ -180,6 +199,7 @@ impl Session {
                     engine: EngineKind::V8,
                 });
             }
+            install_offscreen_text(&mut skia_backend, engine.offscreen_text_slot())?;
             engine.enable_deferred_storage_commit().map_err(|error| {
                 SessionError::EngineExecution(engine_bridge_error(
                     error.into_core_error(),
@@ -226,6 +246,7 @@ impl Session {
                     engine: EngineKind::Quickjs,
                 });
             }
+            install_offscreen_text(&mut skia_backend, engine.offscreen_text_slot())?;
             engine.enable_deferred_storage_commit().map_err(|error| {
                 SessionError::EngineExecution(engine_bridge_error(
                     error.into_core_error(),
@@ -688,10 +709,14 @@ impl Session {
     /// pixels from the same passive backend peek. Does not initialize Skia or
     /// infer that a retained frame is the current route's presented document.
     pub fn accepted_page_observation(&self) -> Option<AcceptedPageObservation<'_>> {
-        let observation = AcceptedPageObservation::from_renderer(self.skia_backend.renderer.peek()?)?;
+        let observation =
+            AcceptedPageObservation::from_renderer(self.skia_backend.renderer.peek()?)?;
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
         if self.has_gpu_layer() {
-            return Some(AcceptedPageObservation {snapshot:None,..observation});
+            return Some(AcceptedPageObservation {
+                snapshot: None,
+                ..observation
+            });
         }
         Some(observation)
     }
@@ -782,10 +807,16 @@ impl Session {
         width: u32,
         height: u32,
     ) -> Result<RenderSnapshot, container_render_skia::RenderError> {
-        self.skia_backend
+        let base = self
+            .skia_backend
             .renderer
             .ensure_mut()
-            .snapshot_at_size(width, height)
+            .snapshot_at_size(width, height)?;
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if self.has_gpu_layer() {
+            return self.composite_snapshot(&base);
+        }
+        Ok(base)
     }
 
     pub fn renderer(&self) -> &SkiaRenderer {

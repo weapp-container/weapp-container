@@ -25,6 +25,7 @@ mod canvas_arcto_tests;
 mod canvas_batch;
 mod canvas_clip;
 mod canvas_image;
+mod canvas_paint;
 mod canvas_service;
 mod owned_canvas;
 pub use owned_canvas::{CanvasOwnerKey, MAX_OWNED_CANVASES, MAX_OWNED_CANVAS_BYTES};
@@ -58,11 +59,14 @@ pub use images::{
     MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_ID_BYTES, MAX_IMAGE_PIXELS,
 };
 mod compositing;
+mod progress;
 mod scroll;
+mod slider;
 mod text;
 mod transforms;
 pub use compositing::{MAX_COMPOSITING_LAYER_BYTES, MAX_COMPOSITING_LAYER_DEPTH};
 pub use paint::{MAX_PAINT_DEPTH, MAX_PAINT_NODES, MAX_PAINT_PATH_ENTRIES};
+pub use slider::Slider;
 #[cfg(all(
     feature = "skia-gpu-metal",
     any(target_os = "macos", target_os = "ios")
@@ -86,6 +90,8 @@ mod fonts;
 use fonts::NativeFonts;
 #[cfg(feature = "skia-backend")]
 pub use fonts::{NativeFontData, NativeFontInfo};
+#[cfg(feature = "skia-backend")]
+mod offscreen_text;
 
 include!("scene.rs");
 

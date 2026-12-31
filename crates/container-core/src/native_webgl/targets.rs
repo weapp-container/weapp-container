@@ -1,4 +1,5 @@
 //! 帧缓冲只引用当前 Pipeline 的 GPU 资源，来宾不能指定 OpenGL 句柄。
+use super::super::packet::PlaneFormat;
 use super::{check, Context, HashMap, Pipeline, Texture, MAX_TEXTURES};
 use glow::HasContext;
 
@@ -19,6 +20,7 @@ struct Frame {
 struct Depth {
     handle: glow::Renderbuffer,
     size: [i32; 2],
+    format: PlaneFormat,
     initialized: bool,
 }
 
@@ -61,6 +63,7 @@ impl Pipeline {
         gl: &Context,
         id: u32,
         size: [i32; 2],
+        format: PlaneFormat,
     ) -> Result<(), String> {
         if id == 0 || !size.iter().all(|v| (0..=2048).contains(v)) {
             return Err("invalid depth buffer size".into());
@@ -77,7 +80,11 @@ impl Pipeline {
             gl.bind_renderbuffer(glow::RENDERBUFFER, Some(handle));
             gl.renderbuffer_storage(
                 glow::RENDERBUFFER,
-                glow::DEPTH_COMPONENT16,
+                match format {
+                    PlaneFormat::Depth16 => glow::DEPTH_COMPONENT16,
+                    PlaneFormat::Stencil8 => glow::STENCIL_INDEX8,
+                    PlaneFormat::Packed => glow::DEPTH24_STENCIL8,
+                },
                 size[0],
                 size[1],
             );
@@ -92,6 +99,7 @@ impl Pipeline {
                 Depth {
                     handle,
                     size,
+                    format,
                     initialized: false,
                 },
             );
@@ -144,7 +152,11 @@ impl Pipeline {
                 if let Some(d) = &depth {
                     gl.framebuffer_renderbuffer(
                         glow::FRAMEBUFFER,
-                        glow::DEPTH_ATTACHMENT,
+                        match d.format {
+                            PlaneFormat::Depth16 => glow::DEPTH_ATTACHMENT,
+                            PlaneFormat::Stencil8 => glow::STENCIL_ATTACHMENT,
+                            PlaneFormat::Packed => glow::DEPTH_STENCIL_ATTACHMENT,
+                        },
                         glow::RENDERBUFFER,
                         Some(d.handle),
                     );
@@ -154,12 +166,14 @@ impl Pipeline {
                 if status != glow::FRAMEBUFFER_COMPLETE {
                     return Err(format!("incomplete framebuffer: 0x{status:04x}"));
                 }
-                // 深度对象在第一次完整挂接时清零为远平面；重复绑定和跨 FBO 共享时保留内容。
+                // 首次完整挂接才初始化；重复绑定和跨 FBO 共享不得丢失深度或模板。
                 if let Some(d) = depth.filter(|d| !d.initialized) {
                     gl.disable(glow::SCISSOR_TEST);
                     gl.depth_mask(true);
                     gl.clear_depth_f64(1.0);
-                    gl.clear(glow::DEPTH_BUFFER_BIT);
+                    gl.stencil_mask(0xff);
+                    gl.clear_stencil(0);
+                    gl.clear(glow::DEPTH_BUFFER_BIT | glow::STENCIL_BUFFER_BIT);
                     check(gl, "initialize depth")?;
                     d.initialized = true;
                 }
@@ -203,6 +217,22 @@ impl Pipeline {
             return Err("stale framebuffer attachment".into());
         }
         Ok((frame.handle, frame.size))
+    }
+
+    // 只在显式生成时更新 mip 链。后续写入基级不会自动修改已生成的小尺寸图像。
+    pub(in super::super) fn generate_mipmap(
+        &mut self,
+        gl: &Context,
+        color: &Texture,
+        buffers: &[&[u8]],
+    ) -> Result<(), String> {
+        color.validate(buffers, self)?;
+        if color.id == 0 || color.float || color.alloc_version == 0 || color.data_version == 0 {
+            return Err("expected a live RGBA8 texture".into());
+        }
+        self.bind_textures(gl, std::slice::from_ref(color), buffers)?;
+        unsafe { gl.generate_mipmap(glow::TEXTURE_2D) };
+        check(gl, "generate mipmap")
     }
 
     // GPU 已经改写其余区域；只提交子矩形，不允许旧的 JS 整图覆盖它。

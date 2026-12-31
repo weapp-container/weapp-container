@@ -129,10 +129,49 @@ fn check(gl: &glow::Context) -> Result<(), String> {
     }
 }
 
+const SAMPLES: i32 = 4;
+
+// 用户 FBO 仍为单采样。只有页面默认缓冲需要一张多采样颜色附件，
+// 通过同尺寸 blit 解析到原有的可采样纹理；深度不复制到解析目标。
+struct Multisample {
+    color: glow::Renderbuffer,
+    resolve: glow::Framebuffer,
+    dirty: std::cell::Cell<bool>,
+}
+
+impl Multisample {
+    fn new(gl: &glow::Context) -> Result<Self, String> {
+        unsafe {
+            if gl.get_parameter_i32(glow::MAX_SAMPLES) < SAMPLES {
+                return Err("4x canvas MSAA unavailable".into());
+            }
+            let resolve = gl.create_framebuffer()?;
+            let color = gl.create_renderbuffer().inspect_err(|_| {
+                gl.delete_framebuffer(resolve);
+            })?;
+            Ok(Self {
+                color,
+                resolve,
+                dirty: std::cell::Cell::new(false),
+            })
+        }
+    }
+}
+
+fn complete(gl: &glow::Context) -> Result<(), String> {
+    check(gl)?;
+    let status = unsafe { gl.check_framebuffer_status(glow::FRAMEBUFFER) };
+    if status != glow::FRAMEBUFFER_COMPLETE {
+        return Err(format!("Incomplete OpenGL framebuffer 0x{status:04x}"));
+    }
+    Ok(())
+}
+
 pub(super) struct Surface {
     pub(super) gl: glow::Context,
     pub(super) renderer: String,
     pub(super) max_vertex_texture_units: u32,
+    pub(super) max_texture_units: u32,
     pub(super) max_texture_size: u32,
     context: Context,
     vao: glow::VertexArray,
@@ -140,7 +179,9 @@ pub(super) struct Surface {
     color: glow::Texture,
     composite: Option<composite::Composite>,
     depth: glow::Renderbuffer,
-    size: (i32, i32),
+    stencil: bool,
+    multisample: Option<Multisample>,
+    pub(super) size: (i32, i32),
 }
 
 impl Surface {
@@ -154,6 +195,13 @@ impl Surface {
         let gl = load_gl()?;
         unsafe {
             let renderer = gl.get_parameter_string(glow::RENDERER);
+            let max_texture_units = gl
+                .get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS)
+                .min(gl.get_parameter_i32(glow::MAX_COMBINED_TEXTURE_IMAGE_UNITS))
+                .min(super::MAX_TEXTURE_UNITS as i32);
+            if max_texture_units < 8 {
+                return Err("insufficient texture image units".into());
+            }
             let max_vertex_texture_units = gl
                 .get_parameter_i32(glow::MAX_VERTEX_TEXTURE_IMAGE_UNITS)
                 .clamp(0, 8) as u32;
@@ -188,6 +236,7 @@ impl Surface {
                 gl,
                 renderer,
                 max_vertex_texture_units,
+                max_texture_units: max_texture_units as u32,
                 max_texture_size,
                 context,
                 vao,
@@ -195,9 +244,11 @@ impl Surface {
                 color,
                 composite,
                 depth,
+                stencil: false,
+                multisample: None,
                 size: (0, 0),
             };
-            surface.resize(1, 1)?;
+            surface.resize(1, 1, false, false)?;
             Ok(surface)
         }
     }
@@ -206,32 +257,93 @@ impl Surface {
         self.context.current()
     }
 
-    pub(super) fn resize(&mut self, width: i32, height: i32) -> Result<(), String> {
+    pub(super) fn resize(
+        &mut self,
+        width: i32,
+        height: i32,
+        antialias: bool,
+        stencil: bool,
+    ) -> Result<(), String> {
         if !(1..=2048).contains(&width) || !(1..=2048).contains(&height) {
             return Err("Invalid OpenGL surface dimensions".into());
         }
         self.context.require_current()?;
         let gl = &self.gl;
         unsafe {
-            if self.size != (width, height) {
+            if self.size != (width, height)
+                || antialias != self.multisample.is_some()
+                || stencil != self.stencil
+            {
                 self.size = (0, 0);
                 let previous = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
                 rgba_texture(gl, self.color, width, height, None);
                 gl.bind_texture(glow::TEXTURE_2D, previous);
-                gl.framebuffer_texture_2d(
-                    glow::FRAMEBUFFER,
-                    glow::COLOR_ATTACHMENT0,
-                    glow::TEXTURE_2D,
-                    Some(self.color),
-                    0,
-                );
-                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.depth));
-                gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, width, height);
-                check(gl)?;
-                let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-                if status != glow::FRAMEBUFFER_COMPLETE {
-                    return Err(format!("Incomplete OpenGL framebuffer 0x{status:04x}"));
+                if antialias && self.multisample.is_none() {
+                    self.multisample = Some(Multisample::new(gl)?);
+                } else if !antialias {
+                    if let Some(ms) = self.multisample.take() {
+                        gl.delete_framebuffer(ms.resolve);
+                        gl.delete_renderbuffer(ms.color);
+                    }
                 }
+                let samples = if let Some(ms) = &self.multisample {
+                    self.with_target(ms.resolve, || {
+                        gl.framebuffer_texture_2d(
+                            glow::FRAMEBUFFER,
+                            glow::COLOR_ATTACHMENT0,
+                            glow::TEXTURE_2D,
+                            Some(self.color),
+                            0,
+                        );
+                        complete(gl)
+                    })?;
+                    gl.bind_renderbuffer(glow::RENDERBUFFER, Some(ms.color));
+                    gl.renderbuffer_storage_multisample(
+                        glow::RENDERBUFFER,
+                        SAMPLES,
+                        glow::RGBA8,
+                        width,
+                        height,
+                    );
+                    gl.framebuffer_renderbuffer(
+                        glow::FRAMEBUFFER,
+                        glow::COLOR_ATTACHMENT0,
+                        glow::RENDERBUFFER,
+                        Some(ms.color),
+                    );
+                    SAMPLES
+                } else {
+                    gl.framebuffer_texture_2d(
+                        glow::FRAMEBUFFER,
+                        glow::COLOR_ATTACHMENT0,
+                        glow::TEXTURE_2D,
+                        Some(self.color),
+                        0,
+                    );
+                    0
+                };
+                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.depth));
+                gl.renderbuffer_storage_multisample(
+                    glow::RENDERBUFFER,
+                    samples,
+                    if stencil {
+                        glow::DEPTH24_STENCIL8
+                    } else {
+                        glow::DEPTH_COMPONENT24
+                    },
+                    width,
+                    height,
+                );
+                if stencil != self.stencil {
+                    gl.framebuffer_renderbuffer(
+                        glow::FRAMEBUFFER,
+                        glow::STENCIL_ATTACHMENT,
+                        glow::RENDERBUFFER,
+                        stencil.then_some(self.depth),
+                    );
+                    self.stencil = stencil;
+                }
+                complete(gl)?;
             }
             gl.viewport(0, 0, width, height);
             gl.disable(glow::SCISSOR_TEST);
@@ -239,10 +351,58 @@ impl Surface {
             gl.depth_mask(true);
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
             gl.clear_depth_f64(1.0);
-            gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+            let mut mask = glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT;
+            if stencil {
+                gl.stencil_mask(0xff);
+                gl.clear_stencil(0);
+                mask |= glow::STENCIL_BUFFER_BIT;
+            }
+            gl.clear(mask);
             check(gl)?;
         }
         self.size = (width, height);
+        self.mark_written();
+        Ok(())
+    }
+
+    pub(super) fn mark_written(&self) {
+        if let Some(ms) = &self.multisample {
+            ms.dirty.set(true);
+        }
+    }
+
+    // 解析只在默认目标被写入后发生一次，readPixels 和页面合成共享结果。
+    fn resolve_canvas(&self) -> Result<(), String> {
+        let Some(ms) = self.multisample.as_ref().filter(|ms| ms.dirty.get()) else {
+            return Ok(());
+        };
+        let (w, h) = self.size;
+        let gl = &self.gl;
+        unsafe {
+            let clipped = gl.is_enabled(glow::SCISSOR_TEST);
+            if clipped {
+                gl.disable(glow::SCISSOR_TEST);
+            }
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(ms.resolve));
+            gl.blit_framebuffer(
+                0,
+                0,
+                w,
+                h,
+                0,
+                0,
+                w,
+                h,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.framebuffer));
+            if clipped {
+                gl.enable(glow::SCISSOR_TEST);
+            }
+            check(gl)?;
+        }
+        ms.dirty.set(false);
         Ok(())
     }
 
@@ -252,7 +412,7 @@ impl Surface {
         if width == 0 {
             return Err("OpenGL framebuffer not initialized".into());
         }
-        self.read_rgba(width, height)
+        self.read_canvas_region([0, 0, width, height])
     }
 
     // 用户 FBO 的绑定只在单条命令内生效。任何错误均须恢复呈现画布，而非系统的 FBO 0。
@@ -279,7 +439,12 @@ impl Surface {
     }
 
     pub(super) fn read_canvas_region(&self, rect: [i32; 4]) -> Result<Vec<u8>, String> {
-        self.read_region(self.size.into(), rect)
+        if let Some(ms) = &self.multisample {
+            self.resolve_canvas()?;
+            self.with_target(ms.resolve, || self.read_region(self.size.into(), rect))
+        } else {
+            self.read_region(self.size.into(), rect)
+        }
     }
 
     pub(super) fn read_region(

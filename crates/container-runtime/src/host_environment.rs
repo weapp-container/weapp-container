@@ -190,25 +190,21 @@ impl Session {
 
     #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
     fn environment_capabilities(&self) -> BTreeMap<String, String> {
-        let mut negotiated = self.effective_capabilities();
-        for name in [
+        self.effective_capabilities_including(&[
             "wx.fs.readFileSync",
             "wx.fs.writeFileSync",
             "wx.fs.accessSync",
             "wx.fs.unlinkSync",
-        ] {
-            negotiated.insert(name.to_owned(), self.effective_capability(name));
-        }
-        negotiated
-            .into_iter()
-            .map(|(name, support)| {
-                let value = serde_json::to_value(support)
-                    .ok()
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .unwrap_or_else(|| "unsupported".into());
-                (name, value)
-            })
-            .collect()
+        ])
+        .into_iter()
+        .map(|(name, support)| {
+            let value = serde_json::to_value(support)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "unsupported".into());
+            (name, value)
+        })
+        .collect()
     }
 
     pub(super) fn sync_engine_capabilities(&mut self) -> Result<(), BridgeError> {
@@ -354,9 +350,18 @@ impl Session {
         }));
         let mut values = Map::new();
         let mut errors = Map::new();
+        // 保留每个同步 API 的实际读取，只合并同一轮内可证明不变的清单枚举。
+        let inventory = self
+            .provider
+            .stable_sync_capabilities()
+            .then(|| self.provider.capabilities_for_host(&context.host));
         for name in names {
             let name = name.as_str();
-            if self.effective_capability(name) == CapabilitySupport::Unsupported {
+            let support = match &inventory {
+                Some(caps) => self.effective_capability_with_provider(name, caps),
+                None => self.effective_capability(name),
+            };
+            if support == CapabilitySupport::Unsupported {
                 continue;
             }
             if matches!(name, "wx.getLaunchOptionsSync" | "wx.getEnterOptionsSync") {

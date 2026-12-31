@@ -87,6 +87,34 @@ pub(super) fn is_empty_border(value: &[BorderSide; 4]) -> bool {
     value.iter().all(|side| *side == BorderSide::default())
 }
 
+impl RenderNode {
+    /// The built-in WXML button outline is a half-scale inset decoration,
+    /// not a CSS border. Keep it out of layout, clipping and selector sizes.
+    pub(super) fn border_paint_style(&self) -> (LayoutStyle, bool) {
+        let mut style = self.style.unwrap_or_default();
+        let button_outline = self.tag.as_deref() == Some("button")
+            && style.flow.is_some()
+            && style.border.iter().all(|side| side.style == BorderStyle::None)
+            // Even `border:0` and `border:none` expand to edge longhands.
+            // A radius alone only changes the shape of the default outline.
+            && !self.computed_style.keys().any(|key| {
+                key.starts_with("border-")
+                    && matches!(key.rsplit('-').next(), Some("width" | "style" | "color"))
+            });
+        if button_outline {
+            style.border = [BorderSide {
+                width: 0.5,
+                style: BorderStyle::Solid,
+                color: Color {
+                    alpha: 51,
+                    ..Color::BLACK
+                },
+            }; 4];
+        }
+        (style, button_outline)
+    }
+}
+
 impl LayoutStyle {
     /// Used border insets, in physical pixels, excluding `none` and `hidden`.
     pub fn border_insets(self) -> EdgeInsets {

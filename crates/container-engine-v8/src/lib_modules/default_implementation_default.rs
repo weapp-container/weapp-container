@@ -66,6 +66,7 @@ struct NativeV8 {
     buffer_urls: Box<std::sync::Arc<container_core::BufferUrlStore>>,
     terminal_resources: std::sync::Arc<container_core::EngineTerminalResources>,
     route_rewrite: std::rc::Rc<container_core::RouteRewriteSlot>,
+    offscreen_text: Box<container_core::offscreen_text::Slot>,
     wasm_assets: Box<SharedWasmAssets>,
     workers: Box<worker::Host>,
     #[cfg(all(feature = "native-webgl", target_os = "macos"))]

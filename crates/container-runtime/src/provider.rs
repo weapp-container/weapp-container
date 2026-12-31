@@ -245,6 +245,12 @@ pub trait HostApiProvider: Send {
         self.capabilities()
     }
 
+    /// 仅当同一轮同步快照读取不会改变能力清单时才可返回 true。
+    /// 清单不跨轮复用，安装前仍重新读取；动态宿主默认逐项校验。
+    fn stable_sync_capabilities(&self) -> bool {
+        false
+    }
+
     /// Return a deterministic snapshot for synchronous filesystem calls made
     /// inside the JavaScript isolate.  Native providers can override this
     /// when they can expose a permission-scoped snapshot; the default keeps

@@ -2,16 +2,27 @@
 
 use container_core::native_webgl::{
     encode_rgba_base64, env_composite_enabled, env_gpu_enabled, env_trace_enabled, Canvas, Layers,
-    PrewarmedSurface, Reply,
+    PrewarmedSurface, Reply, MAX_DRAW_INPUTS,
 };
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
 
-struct CanvasEntry {
-    canvas: Rc<RefCell<Canvas>>,
+// 只保存不可由应用替换的回调数据。旧函数即使由 JS 长期持有，
+// 也不能访问新画布或把已经离开的页面留在 GPU 上。
+struct Callbacks {
+    layers: Layers,
     trace: bool,
+}
+
+impl Callbacks {
+    fn canvas(scope: &v8::PinScope, data: v8::Local<v8::Value>) -> Option<(Rc<RefCell<Canvas>>, bool)> {
+        let (id, exact) = v8::Local::<v8::BigInt>::try_from(data).ok()?.u64_value();
+        let callbacks = scope.get_slot::<Self>()?;
+        exact.then_some(())?;
+        Some((callbacks.layers.lookup(id)?, callbacks.trace))
+    }
 }
 
 /// 归属于单个 `NativeV8` 实例的原生 WebGL 宿主状态；声明在 `isolate` 之后以保证回调指针有效。
@@ -20,9 +31,6 @@ pub(crate) struct Host {
     live: Rc<Cell<usize>>,
     trace: bool,
     composite: bool,
-    // Box keeps each CanvasEntry at a stable address for V8 External callbacks even if Vec grows.
-    #[allow(clippy::vec_box)]
-    canvases: RefCell<Vec<Box<CanvasEntry>>>,
     prewarm: RefCell<Option<PrewarmedSurface>>,
 }
 
@@ -33,7 +41,6 @@ impl Default for Host {
             live: Rc::new(Cell::new(0)),
             trace: env_trace_enabled(),
             composite: env_composite_enabled(),
-            canvases: RefCell::new(Vec::new()),
             prewarm: RefCell::new(None),
         }
     }
@@ -46,28 +53,41 @@ impl Host {
         scope: &mut v8::PinScope,
         context: v8::Local<v8::Context>,
     ) -> Option<()> {
-        if !env_gpu_enabled() {
+        let cpu = container_core::software_filter::enabled();
+        let gpu = env_gpu_enabled();
+        if !gpu && !cpu {
             return Some(());
         }
-        *self.prewarm.borrow_mut() = Some(PrewarmedSurface::spawn(self.composite));
-        let external = v8::External::new(scope, (self as *const Host).cast_mut().cast());
-        let open = v8::Function::builder(Self::open_callback)
-            .data(external.into())
-            .build(scope)?;
-        let encode = v8::Function::builder(Self::encode_callback).build(scope)?;
         let global = context.global(scope);
-        let open_key = v8::String::new(scope, "__container_host_webgl")?;
+        let encode = v8::Function::builder(Self::encode_callback).build(scope)?;
         let encode_key = v8::String::new(scope, "__container_host_encode")?;
-        global.define_own_property(
-            scope,
-            open_key.into(),
-            open.into(),
-            v8::PropertyAttribute::NONE,
-        )?;
         global.define_own_property(
             scope,
             encode_key.into(),
             encode.into(),
+            v8::PropertyAttribute::NONE,
+        )?;
+        if cpu {
+            let key = v8::String::new(scope, "__container_host_cpu_filter")?;
+            let callback = v8::Function::builder(Self::cpu_filter_callback).build(scope)?;
+            global.define_own_property(
+                scope, key.into(), callback.into(), v8::PropertyAttribute::NONE,
+            )?;
+        }
+        if !gpu {
+            return Some(());
+        }
+        *self.prewarm.borrow_mut() = Some(PrewarmedSurface::spawn(self.composite));
+        scope.set_slot(Callbacks { layers: self.layers.clone(), trace: self.trace });
+        let external = v8::External::new(scope, (self as *const Host).cast_mut().cast());
+        let open = v8::Function::builder(Self::open_callback)
+            .data(external.into())
+            .build(scope)?;
+        let open_key = v8::String::new(scope, "__container_host_webgl")?;
+        global.define_own_property(
+            scope,
+            open_key.into(),
+            open.into(),
             v8::PropertyAttribute::NONE,
         )?;
         Some(())
@@ -91,10 +111,9 @@ impl Host {
             .unwrap_or_default();
         let layer = args.get(1).boolean_value(scope);
         let premultiplied = args.get(2).boolean_value(scope);
-        let context = if host.composite && layer {
-            id.parse::<u64>().ok()
-        } else {
-            None
+        let Ok(context) = id.parse::<u64>() else {
+            rv.set(v8::null(scope).into());
+            return;
         };
         let mut prewarm = host.prewarm.borrow_mut().take();
         let canvas = match Canvas::open_with_prewarm(
@@ -114,17 +133,9 @@ impl Host {
         };
         let renderer_str = canvas.renderer().to_owned();
         let max_vtf = canvas.max_vertex_texture_units();
+        let max_units = canvas.max_texture_units();
         let max_tex = canvas.max_texture_size();
         let canvas = Rc::new(RefCell::new(canvas));
-        if let Some(ctx_id) = context {
-            host.layers.register(ctx_id, &canvas);
-        }
-        let mut entry = Box::new(CanvasEntry {
-            canvas,
-            trace: host.trace,
-        });
-        let entry_ptr = (&mut *entry as *mut CanvasEntry).cast();
-        host.canvases.borrow_mut().push(entry);
 
         let result = v8::Object::with_prototype_and_properties(
             scope,
@@ -141,6 +152,9 @@ impl Host {
         let Some(vtf_key) = v8::String::new(scope, "maxVertexTextureImageUnits") else {
             return;
         };
+        let Some(units_key) = v8::String::new(scope, "maxTextureImageUnits") else {
+            return;
+        };
         let Some(max_tex_key) = v8::String::new(scope, "maxTextureSize") else {
             return;
         };
@@ -153,15 +167,15 @@ impl Host {
         let Some(invoke_bin_key) = v8::String::new(scope, "invokeBin") else {
             return;
         };
-        let entry_ext = v8::External::new(scope, entry_ptr);
+        let identity = v8::BigInt::new_from_u64(scope, context);
         let Some(invoke_fn) = v8::Function::builder(Self::invoke_callback)
-            .data(entry_ext.into())
+            .data(identity.into())
             .build(scope)
         else {
             return;
         };
         let Some(invoke_bin_fn) = v8::Function::builder(Self::invoke_bin_callback)
-            .data(entry_ext.into())
+            .data(identity.into())
             .build(scope)
         else {
             return;
@@ -174,17 +188,67 @@ impl Host {
         );
         let _ = result.set(
             scope,
+            units_key.into(),
+            v8::Integer::new_from_unsigned(scope, max_units).into(),
+        );
+        let _ = result.set(
+            scope,
             max_tex_key.into(),
             v8::Integer::new_from_unsigned(scope, max_tex).into(),
         );
         let _ = result.set(
             scope,
             layer_key.into(),
-            v8::Boolean::new(scope, context.is_some()).into(),
+            v8::Boolean::new(scope, host.composite && layer).into(),
         );
         let _ = result.set(scope, invoke_key.into(), invoke_fn.into());
         let _ = result.set(scope, invoke_bin_key.into(), invoke_bin_fn.into());
+        host.layers.register(context, &canvas);
         rv.set(result.into());
+    }
+
+    fn cpu_filter_callback(
+        scope: &mut v8::PinScope,
+        args: v8::FunctionCallbackArguments,
+        mut rv: v8::ReturnValue,
+    ) {
+        let Ok(packet) = v8::Local::<v8::ArrayBuffer>::try_from(args.get(0)) else {
+            return;
+        };
+        let Ok(array) = v8::Local::<v8::Array>::try_from(args.get(1)) else {
+            return;
+        };
+        let count = array.length();
+        if !(1..=9).contains(&count) {
+            return;
+        }
+        // 完成所有可能触发 JS 的索引读取，再获取 backing store，拒绝已分离的缓冲。
+        let mut handles = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let Some(value) = array.get_index(scope, i) else {
+                return;
+            };
+            let Ok(image) = v8::Local::<v8::ArrayBuffer>::try_from(value) else {
+                return;
+            };
+            handles.push(image);
+        }
+        if packet.was_detached() || handles.iter().any(|h| h.was_detached()) {
+            return;
+        }
+        let command = packet.get_backing_store();
+        let stores = handles
+            .iter()
+            .map(|h| h.get_backing_store())
+            .collect::<Vec<_>>();
+        let inputs = stores.iter().map(backing_store_bytes).collect::<Vec<_>>();
+        if let Some(pixels) =
+            container_core::software_filter::execute(backing_store_bytes(&command), &inputs)
+        {
+            let store = v8::ArrayBuffer::new_backing_store_from_vec(pixels).make_shared();
+            let buffer = v8::ArrayBuffer::with_backing_store(scope, &store);
+            rv.set(buffer.into());
+        }
     }
 
     fn invoke_bin_callback(
@@ -192,12 +256,10 @@ impl Host {
         args: v8::FunctionCallbackArguments,
         mut rv: v8::ReturnValue,
     ) {
-        let Ok(external) = v8::Local::<v8::External>::try_from(args.data()) else {
+        let Some((canvas, trace)) = Callbacks::canvas(scope, args.data()) else {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         };
-        // SAFETY: CanvasEntry is boxed inside Host.canvases and lives until Host drops after isolate.
-        let entry = unsafe { &*external.value().cast::<CanvasEntry>() };
         let Ok(cmd_ab) = v8::Local::<v8::ArrayBuffer>::try_from(args.get(0)) else {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
@@ -215,7 +277,7 @@ impl Host {
             return;
         };
         let len = array.length();
-        if len > 25 {
+        if len as usize > MAX_DRAW_INPUTS {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         }
@@ -244,10 +306,11 @@ impl Host {
         for store in &stores {
             buffers.push(backing_store_bytes(store));
         }
-        match entry.canvas.borrow_mut().execute_binary(cmd_bytes, &buffers) {
+        let outcome = canvas.borrow_mut().execute_binary(cmd_bytes, &buffers);
+        match outcome {
             Ok(()) => rv.set(v8::Boolean::new(scope, true).into()),
             Err(error) => {
-                if entry.trace {
+                if trace {
                     eprintln!("native-webgl: rejected command: {error}");
                 }
                 rv.set(v8::Boolean::new(scope, false).into());
@@ -260,12 +323,10 @@ impl Host {
         args: v8::FunctionCallbackArguments,
         mut rv: v8::ReturnValue,
     ) {
-        let Ok(external) = v8::Local::<v8::External>::try_from(args.data()) else {
+        let Some((canvas, trace)) = Callbacks::canvas(scope, args.data()) else {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         };
-        // SAFETY: CanvasEntry is boxed inside Host.canvases and lives until Host drops after isolate.
-        let entry = unsafe { &*external.value().cast::<CanvasEntry>() };
         let Some(json_val) = args.get(0).to_string(scope) else {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
@@ -276,7 +337,7 @@ impl Host {
             return;
         };
         let len = array.length();
-        if len > 25 {
+        if len as usize > MAX_DRAW_INPUTS {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         }
@@ -301,7 +362,7 @@ impl Host {
             let slice = backing_store_bytes(store);
             buffers.push(slice);
         }
-        let outcome = entry.canvas.borrow_mut().execute(&json, &buffers);
+        let outcome = canvas.borrow_mut().execute(&json, &buffers);
         match outcome {
             Ok(Reply::Ok) => rv.set(v8::Boolean::new(scope, true).into()),
             Ok(Reply::Shader(res)) => {
@@ -318,7 +379,7 @@ impl Host {
                 rv.set(ab.into());
             }
             Err(error) => {
-                if entry.trace {
+                if trace {
                     eprintln!("native-webgl: rejected command: {error}");
                 }
                 rv.set(v8::Boolean::new(scope, false).into());

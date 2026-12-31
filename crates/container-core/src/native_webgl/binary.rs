@@ -1,7 +1,9 @@
 //! 零 JSON 热路径二进制 WebGL 命令缓冲区解码器，覆盖 `clear` 与 `draw`。
 //! 所有字段均按小端序严格边界检查解码，并复用 `Clear::valid` 与 `Draw::validate` 安全校验。
 
-use super::packet::{Attribute, BufferRef, Clear, Draw, Indices, Texture, Uniform};
+use super::packet::{
+    Attribute, BufferRef, Clear, Draw, Indices, Stencil, StencilFace, Texture, Uniform,
+};
 
 pub(super) const MAGIC: u8 = b'W';
 pub(super) const VERSION: u8 = 1;
@@ -14,6 +16,7 @@ pub(super) const FLAG_HAS_DEPTH_FUNC: u8 = 1 << 2;
 pub(super) const FLAG_DEPTH_MASK: u8 = 1 << 3;
 pub(super) const FLAG_HAS_CULL_FACE: u8 = 1 << 4;
 pub(super) const FLAG_HAS_BLEND: u8 = 1 << 5;
+pub(super) const FLAG_HAS_STENCIL: u8 = 1 << 6;
 
 pub(super) enum BinaryCommand {
     Clear(Clear),
@@ -143,7 +146,8 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             let depth_mask = r.u8()? != 0;
             let color_mask = [r.u8()? != 0, r.u8()? != 0, r.u8()? != 0, r.u8()? != 0];
             let has_scissor = r.u8()? != 0;
-            let _pad = r.u16()?;
+            let stencil = r.u8()?;
+            let stencil_mask = r.u8()?;
             let scissor = if has_scissor { Some(r.i32x4()?) } else { None };
             r.ensure_eof()?;
             Ok(BinaryCommand::Clear(Clear {
@@ -151,6 +155,8 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
                 mask,
                 color,
                 depth,
+                stencil,
+                stencil_mask,
                 depth_mask,
                 color_mask,
                 scissor,
@@ -167,6 +173,9 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             let depth_range = [r.f64()?, r.f64()?];
             let viewport = r.i32x4()?;
             let flags = r.u8()?;
+            if flags & 0x80 != 0 {
+                return Err("invalid binary draw flags".into());
+            }
             let color_bits = r.u8()?;
             let attr_count = r.u8()? as usize;
             let tex_count = r.u8()? as usize;
@@ -175,7 +184,7 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             let front_face = r.u32()?;
             if attr_count != attr_schema.len()
                 || uniform_count != uniform_schema.len()
-                || tex_count > 8
+                || tex_count > super::MAX_TEXTURE_UNITS as usize
             {
                 return Err("binary draw layout mismatch".into());
             }
@@ -215,6 +224,27 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             };
             let blend = if flags & FLAG_HAS_BLEND != 0 {
                 Some(r.u32x4()?)
+            } else {
+                None
+            };
+            let stencil = if flags & FLAG_HAS_STENCIL != 0 {
+                let reference = r.u8()?;
+                let read_mask = r.u8()?;
+                let write_mask = r.u8()?;
+                let mut face = || -> Result<StencilFace, String> {
+                    Ok(StencilFace {
+                        func: u32::from(r.u16()?),
+                        fail: u32::from(r.u16()?),
+                        depth_fail: u32::from(r.u16()?),
+                        pass: u32::from(r.u16()?),
+                    })
+                };
+                Some(Stencil {
+                    reference,
+                    read_mask,
+                    write_mask,
+                    faces: [face()?, face()?],
+                })
             } else {
                 None
             };
@@ -315,6 +345,7 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
                 scissor,
                 color_mask,
                 depth_func,
+                stencil,
                 depth_mask,
                 cull_face,
                 front_face,
@@ -356,6 +387,13 @@ mod tests {
         assert_eq!(clear.color, [0.25, 0.5, 0.75, 1.0]);
         assert!(clear.valid());
         assert_eq!(clear.target, 0);
+        let mut masked = buf.clone();
+        masked[4..8].copy_from_slice(&glow::STENCIL_BUFFER_BIT.to_le_bytes());
+        masked[34..36].copy_from_slice(&[0xa7, 0x0f]);
+        let BinaryCommand::Clear(clear) = decode(&masked, &MockSchema).unwrap() else {
+            panic!("expected stencil clear");
+        };
+        assert_eq!((clear.stencil, clear.stencil_mask), (0xa7, 0x0f));
         let mut offscreen = buf.clone();
         offscreen[3] = 1;
         assert!(decode(&offscreen, &MockSchema).is_err());
@@ -414,6 +452,35 @@ mod tests {
         assert_eq!(draw.attributes[0].name, "pos");
         assert_eq!(draw.uniforms[0].name, "uTint");
         assert_eq!(draw.uniforms[0].data, vec![1.0, 0.0, 0.0, 1.0]);
+        let mut masked = buf.clone();
+        masked[56] |= FLAG_HAS_STENCIL;
+        let mut state = vec![7, 0xff, 0x0f];
+        for op in [
+            glow::LESS,
+            glow::KEEP,
+            glow::INCR,
+            glow::REPLACE,
+            glow::ALWAYS,
+            glow::ZERO,
+            glow::KEEP,
+            glow::INVERT,
+        ] {
+            state.extend_from_slice(&(op as u16).to_le_bytes());
+        }
+        masked.splice(68..68, state);
+        let BinaryCommand::Draw(draw) = decode(&masked, &MockSchema).unwrap() else {
+            panic!("expected stencil draw");
+        };
+        let state = draw.stencil.unwrap();
+        assert_eq!(state.faces[0].depth_fail, glow::INCR);
+        assert_eq!(state.faces[1].pass, glow::INVERT);
+        assert_eq!(
+            (state.reference, state.read_mask, state.write_mask),
+            (7, 255, 15)
+        );
+        assert!(decode(&masked[..85], &MockSchema).is_err());
+        masked[56] |= 0x80;
+        assert!(decode(&masked, &MockSchema).is_err());
         // Unknown program rejected
         let mut bad_prog = buf.clone();
         bad_prog[4..8].copy_from_slice(&99u32.to_le_bytes());

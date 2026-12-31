@@ -1,7 +1,35 @@
 
+	let __container_next_bitmap = 0;
+	const __container_offscreen_text = (function() {
+		const native = globalThis.__container_host_offscreen_text;
+		delete globalThis.__container_host_offscreen_text;
+		const stringify = JSON.stringify, setPrototype = Object.setPrototypeOf, Bytes = Uint8Array;
+		return function(text, size, face, draw) {
+			if (typeof native !== "function" || text.length > 65536) return null;
+			const bold = !!face && face.bold, monospace = !!face && face.monospace;
+			if (draw) setPrototype(draw.matrix, null);
+			const result = native(stringify({
+				__proto__: null,
+				text,
+				size,
+				bold,
+				monospace,
+				draw
+			}));
+			return draw && result ? new Bytes(result) : result;
+		};
+	})();
 	const __container_canvas_intrinsics = (function() {
 		const define = Object.defineProperty;
+		const gradients = new WeakMap(), snapshots = new WeakMap();
 		return {
+			create: Object.create,
+			define,
+			defineProperties: Object.defineProperties,
+			gradient: gradients.get.bind(gradients),
+			registerGradient: gradients.set.bind(gradients),
+			paintSnapshot: snapshots.get.bind(snapshots),
+			registerPaintSnapshot: snapshots.set.bind(snapshots),
 			isArray: Array.isArray,
 			descriptor: Object.getOwnPropertyDescriptor,
 			hasOwn: Function.prototype.call.bind(Object.prototype.hasOwnProperty),
@@ -28,7 +56,6 @@
 		return __container_canvas_context_impl(id, null, __container_owned_canvases.context(id, component));
 	}
 	function __container_canvas_context_impl(canvasId, canvasSize, owner, scheduleNode, registerReadback) {
-		const gradients = registerReadback ? new WeakMap() : null;
 		let vectorReadback = false;
 		if (__container_capability("wx.createCanvasContext") === "unsupported") {
 			throw __container_error("wx.createCanvasContext", "unsupported");
@@ -46,7 +73,7 @@
 			nodeReset: 0,
 			drawing: defaults(),
 			stack: [],
-			bitmaps: Object.create(null)
+			bitmaps: __container_canvas_intrinsics.create(null)
 		};
 		const api = {};
 		function invalid(message, code) {
@@ -66,6 +93,7 @@
 				imageSmoothingEnabled: true,
 				fontSize: 10,
 				font: "10px sans-serif",
+				face: null,
 				lineCap: "butt",
 				lineJoin: "miter",
 				miterLimit: 10,
@@ -85,6 +113,7 @@
 				imageSmoothingEnabled: drawing.imageSmoothingEnabled,
 				fontSize: drawing.fontSize,
 				font: drawing.font,
+				face: drawing.face,
 				lineCap: drawing.lineCap,
 				lineJoin: drawing.lineJoin,
 				miterLimit: drawing.miterLimit,
@@ -148,10 +177,10 @@
 			const drawing = state.drawing, args = entry.args;
 			switch (entry.op) {
 				case "setFillStyle":
-					drawing.fillStyle = args[0];
+					drawing.fillStyle = __container_canvas_intrinsics.paintSnapshot(entry) || args[0];
 					break;
 				case "setStrokeStyle":
-					drawing.strokeStyle = args[0];
+					drawing.strokeStyle = __container_canvas_intrinsics.paintSnapshot(entry) || args[0];
 					break;
 				case "setLineWidth":
 					drawing.lineWidth = args[0];
@@ -168,6 +197,7 @@
 				case "setFontSize":
 					drawing.fontSize = args[0];
 					drawing.font = String(args[0]) + "px sans-serif";
+					drawing.face = null;
 					break;
 				case "setLineCap":
 					drawing.lineCap = args[0];
@@ -239,8 +269,22 @@
 			if (!match) invalid("canvas font requires a px size");
 			return Number(match[1]);
 		}
+		function setPaint(op, value) {
+			const data = __container_canvas_intrinsics.gradient(value);
+			if (data) command(op, [
+				data.color,
+				data.args,
+				data.stops
+			], data);
+			else command(op, [value]);
+		}
+		function refreshPaint(op, style) {
+			if (typeof style !== "string" && style.count !== style.data.stops.length) setPaint(op, style.data.brush);
+		}
 		function command(op, args, gradientData) {
 			if (state.recording) invalid("cannot mutate a canvas while copying command arguments");
+			if (op === "fill" || op === "fillRect" || op === "fillText") refreshPaint("setFillStyle", state.drawing.fillStyle);
+			if (op === "stroke" || op === "strokeRect" || op === "strokeText") refreshPaint("setStrokeStyle", state.drawing.strokeStyle);
 			if (state.commands.length >= (registerReadback ? 32768 : 16384)) invalid("canvas command budget exceeded", "ERR_RESOURCE_LIMIT");
 			let values;
 			state.recording = true;
@@ -257,25 +301,29 @@
 				op,
 				args: values.values
 			};
-			if (gradientData) {
-				const extra = snapshot([gradientData.args, gradientData.stops]);
-				values.bytes += extra.bytes;
-				if (values.bytes + state.commandBytes > 4194304) invalid("canvas pending byte budget exceeded", "ERR_RESOURCE_LIMIT");
-				Object.defineProperty(entry, "gradient", { value: {
-					args: extra.values[0],
-					stops: extra.values[1]
-				} });
-			}
-			if (registerReadback && (gradientData || op === "fill" || op === "stroke" || op === "clip" || op === "fillText" || op === "strokeText" || (op === "fillRect" || op === "clearRect") && !identity)) vectorReadback = true;
+			if (registerReadback && (op === "fillText" || op === "strokeText")) __container_canvas_intrinsics.define(entry, "face", {
+				__proto__: null,
+				value: state.drawing.face
+			});
+			if (gradientData) __container_canvas_intrinsics.registerPaintSnapshot(entry, {
+				data: gradientData,
+				count: entry.args[2].length
+			});
+			if (gradientData && canvasSize && !owner) vectorReadback = true;
+			if (registerReadback && (op === "fill" || op === "stroke" || op === "clip" || op === "fillText" || op === "strokeText" || (op === "fillRect" || op === "clearRect") && !identity)) vectorReadback = true;
 			schedule();
 			__container_canvas_intrinsics.append(state.commands, entry);
 			state.commandBytes += values.bytes;
 			applyState(entry);
 			return api;
 		}
+		api.setFillStyle = function(value) {
+			setPaint("setFillStyle", value);
+		};
+		api.setStrokeStyle = function(value) {
+			setPaint("setStrokeStyle", value);
+		};
 		[
-			"setFillStyle",
-			"setStrokeStyle",
 			"setLineWidth",
 			"setGlobalAlpha",
 			"setFontSize",
@@ -455,35 +503,57 @@
 				dh
 			]);
 		};
-		function gradient() {
-			let color = "#000000";
-			const data = gradients ? {
-				args: Array.from(arguments),
-				stops: []
-			} : null;
+		function gradient(args) {
+			for (let i = 0; i < args.length; i++) scalar(args[i]);
+			if (args.length === 6 && (args[2] < 0 || args[5] < 0)) invalid("gradient radii must be non-negative");
+			const data = {
+				args,
+				stops: [],
+				color: "transparent",
+				brush: null
+			};
 			const brush = {
 				addColorStop: function(offset, value) {
-					if (typeof offset !== "number" || !Number.isFinite(offset) || typeof value !== "string") {
-						throw new TypeError("Canvas gradient color stop is invalid");
-					}
-					if (data) {
-						if (data.stops.length >= 256) invalid("gradient stop budget exceeded", "ERR_RESOURCE_LIMIT");
-						data.stops.push([offset, value]);
-					}
-					color = value;
+					if (scalar(offset) < 0 || offset > 1) invalid("gradient offset must be in [0, 1]");
+					if (data.stops.length >= 256) invalid("gradient stop budget exceeded", "ERR_RESOURCE_LIMIT");
+					if (!parseColor(value, true)) invalid("invalid gradient color");
+					__container_canvas_intrinsics.append(data.stops, [offset, value]);
+					data.color = value;
 				},
 				toString: function() {
-					return color;
+					return data.color;
 				}
 			};
-			if (gradients) gradients.set(brush, data);
+			data.brush = brush;
+			__container_canvas_intrinsics.registerGradient(brush, data);
 			return brush;
 		}
+		function paintValue(style) {
+			return typeof style === "string" ? style : style.data.brush;
+		}
 		api.measureText = function(value) {
-			return { width: String(value == null ? "" : value).length * state.drawing.fontSize * .6 };
+			const text = String(value == null ? "" : value), drawing = state.drawing;
+			const width = registerReadback && __container_offscreen_text(text, drawing.fontSize, drawing.face);
+			return { width: typeof width === "number" ? width : text.length * drawing.fontSize * .6 };
 		};
-		api.createLinearGradient = gradient;
-		api.createRadialGradient = gradient;
+		api.createLinearGradient = function(x0, y0, x1, y1) {
+			return gradient([
+				x0,
+				y0,
+				x1,
+				y1
+			]);
+		};
+		api.createRadialGradient = function(x0, y0, r0, x1, y1, r1) {
+			return gradient([
+				x0,
+				y0,
+				r0,
+				x1,
+				y1,
+				r1
+			]);
+		};
 		const ClampedArray = typeof Uint8ClampedArray === "function" ? Uint8ClampedArray : Uint8Array;
 		api.createImageData = function(width, height) {
 			const w = Math.max(0, Math.floor(Number(width) || 0));
@@ -499,22 +569,36 @@
 		let pixels = null;
 		let identity = true;
 		const identityStack = [];
-		let imageSerial = 0;
-		function pixelBuffer() {
-			if (!canvasSize) return null;
+		function updatePixelSize() {
+			if (!canvasSize) return false;
 			const width = Math.max(0, Math.floor(Number(canvasSize.width) || 0));
 			const height = Math.max(0, Math.floor(Number(canvasSize.height) || 0));
-			if (width > 2048 || height > 2048) return null;
-			if (!pixels || pixelWidth !== width || pixelHeight !== height) {
+			if (width > 2048 || height > 2048) return false;
+			if (pixelWidth !== width || pixelHeight !== height) {
 				pixelWidth = width;
 				pixelHeight = height;
-				pixels = new ClampedArray(width * height * 4);
+				pixels = null;
 			}
+			return true;
+		}
+		function pixelBuffer() {
+			if (!updatePixelSize()) return null;
+			if (!pixels) pixels = new ClampedArray(pixelWidth * pixelHeight * 4);
 			return pixels;
 		}
+		const namedColors = {
+			__proto__: null,
+			transparent: "#0000",
+			black: "#000",
+			white: "#fff",
+			red: "#f00",
+			green: "#008000",
+			blue: "#00f"
+		};
 		function parseColor(color, raw) {
 			if (typeof color !== "string") return null;
-			const text = color.trim();
+			const input = color.trim().toLowerCase();
+			const text = namedColors[input] || input;
 			const hex = /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.exec(text);
 			let red = 0;
 			let green = 0;
@@ -532,12 +616,40 @@
 				blue = parseInt(body.slice(4, 6), 16);
 				alpha = body.length === 8 ? parseInt(body.slice(6, 8), 16) : 255;
 			} else {
-				const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([0-9.]+)\s*)?\)$/.exec(text);
-				if (!rgb) return null;
-				red = Math.max(0, Math.min(255, Number(rgb[1]) | 0));
-				green = Math.max(0, Math.min(255, Number(rgb[2]) | 0));
-				blue = Math.max(0, Math.min(255, Number(rgb[3]) | 0));
-				alpha = rgb[4] == null ? 255 : Math.max(0, Math.min(255, Math.round(Number(rgb[4]) * 255)));
+				const fn = /^(rgba?|hsla?)\(([^()]*)\)$/.exec(text);
+				if (!fn) return null;
+				const hsl = fn[1][0] === "h", values = fn[2].split(",");
+				if (hsl ? values.length !== fn[1].length : values.length !== 3 && values.length !== 4) return null;
+				for (let i = 0; i < values.length; i++) {
+					let part = values[i].trim();
+					if (hsl && (i === 1 || i === 2)) {
+						if (!part.endsWith("%")) return null;
+						part = part.slice(0, -1).trim();
+					}
+					if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/.test(part)) return null;
+					values[i] = Number(part);
+					if (!__container_canvas_intrinsics.finite(__container_canvas_intrinsics.fround(values[i]))) return null;
+				}
+				const byte = function(n) {
+					return Math.max(0, Math.min(255, Math.round(n)));
+				};
+				if (hsl) {
+					const hue = (values[0] % 360 + 360) % 360 / 30;
+					const light = Math.max(0, Math.min(1, values[2] / 100));
+					const amplitude = Math.max(0, Math.min(1, values[1] / 100)) * Math.min(light, 1 - light);
+					const channel = function(n) {
+						const k = (n + hue) % 12;
+						return byte(255 * (light - amplitude * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+					};
+					red = channel(0);
+					green = channel(8);
+					blue = channel(4);
+				} else {
+					red = byte(values[0]);
+					green = byte(values[1]);
+					blue = byte(values[2]);
+				}
+				if (values.length === 4) alpha = byte(values[3] * 255);
 			}
 			const factor = raw ? 1 : state.drawing.globalAlpha;
 			const scaled = !isFinite(factor) ? 0 : factor < 0 ? 0 : factor > 1 ? 1 : factor;
@@ -549,8 +661,9 @@
 			];
 		}
 		function paintRect(x, y, w, h, color) {
+			if (!identity || !color || !(w > 0) || !(h > 0)) return;
 			const buffer = pixelBuffer();
-			if (!buffer || !identity || !color || !(w > 0) || !(h > 0)) return;
+			if (!buffer) return;
 			const x0 = Math.max(0, Math.floor(Number(x)));
 			const y0 = Math.max(0, Math.floor(Number(y)));
 			const x1 = Math.min(pixelWidth, Math.ceil(Number(x) + Number(w)));
@@ -613,15 +726,44 @@
 			if (identityStack.length) identity = identityStack.pop();
 			return result;
 		};
+		function readPixels(width, height, tile) {
+			if (!vectorReadback) return pixelBuffer();
+			if (typeof __container_offscreen_rasterize !== "function") return null;
+			return __container_offscreen_rasterize(width, height, state.commands, function(value) {
+				return parseColor(value, true);
+			}, tile);
+		}
 		api.getImageData = function(sx, sy, sw, sh) {
-			const buffer = pixelBuffer();
-			if (!buffer) invalid("getImageData requires a sized canvas");
+			if (!updatePixelSize()) invalid("getImageData requires a sized canvas");
 			const width = Math.floor(Number(sw));
 			const height = Math.floor(Number(sh));
 			if (!(width > 0) || !(height > 0)) invalid("getImageData requires a positive width and height");
-			const data = new ClampedArray(width * height * 4);
 			const originX = Math.floor(Number(sx));
 			const originY = Math.floor(Number(sy));
+			let buffer = pixels;
+			if (vectorReadback && state.commands.length) {
+				if (width <= 2048 && height <= 2048 && Number.isFinite(originX) && Number.isFinite(originY)) {
+					const tile = readPixels(pixelWidth, pixelHeight, {
+						x: originX,
+						y: originY,
+						width,
+						height
+					});
+					if (tile) return {
+						width,
+						height,
+						data: new ClampedArray(tile.buffer)
+					};
+				} else {
+					buffer = readPixels(pixelWidth, pixelHeight) || pixels;
+				}
+			}
+			const data = new ClampedArray(width * height * 4);
+			if (!buffer) return {
+				width,
+				height,
+				data
+			};
 			for (let row = 0; row < height; row += 1) {
 				for (let col = 0; col < width; col += 1) {
 					const x = originX + col;
@@ -668,7 +810,7 @@
 			if (typeof encodeBase64 !== "function" || width * height > 1024 * 1024) return api;
 			const bytes = new Uint8Array(width * height * 4);
 			for (let index = 0; index < bytes.length; index += 1) bytes[index] = source[index] & 255;
-			const id = state.canvasId + ":put:" + ++imageSerial;
+			const id = ++__container_next_bitmap;
 			state.bitmaps[id] = {
 				id,
 				width,
@@ -700,21 +842,21 @@
 				return api;
 			};
 		}
-		Object.defineProperties(api, {
+		__container_canvas_intrinsics.defineProperties(api, {
 			fillStyle: {
 				get: function() {
-					return state.drawing.fillStyle;
+					return paintValue(state.drawing.fillStyle);
 				},
 				set: function(value) {
-					command("setFillStyle", [String(value)], gradients && gradients.get(value));
+					setPaint("setFillStyle", value);
 				}
 			},
 			strokeStyle: {
 				get: function() {
-					return state.drawing.strokeStyle;
+					return paintValue(state.drawing.strokeStyle);
 				},
 				set: function(value) {
-					command("setStrokeStyle", [String(value)], gradients && gradients.get(value));
+					setPaint("setStrokeStyle", value);
 				}
 			},
 			lineWidth: {
@@ -763,8 +905,13 @@
 				},
 				set: function(value) {
 					const css = String(value);
-					command("setFontSize", [fontSizeFromCss(css), css]);
+					const size = fontSizeFromCss(css);
+					command("setFontSize", scheduleNode ? [size, css] : [size]);
 					state.drawing.font = css;
+					if (registerReadback) state.drawing.face = {
+						bold: /(?:^|\s)(?:bold|[6-9]00|1000)(?=\s)/i.test(css),
+						monospace: /(?:^|[\s,])monospace(?:$|[\s,])/i.test(css)
+					};
 				}
 			},
 			textAlign: {
@@ -864,6 +1011,16 @@
 				const retained = [];
 				for (let index = count; index < state.commands.length; index += 1) __container_canvas_intrinsics.append(retained, state.commands[index]);
 				state.commands = retained;
+				if (bitmaps.length) {
+					const keep = __host_create(null);
+					for (let i = 0; i < retained.length; i += 1) {
+						const entry = retained[i];
+						if (entry.op === "drawImage" && entry.args[0] === "bitmap") {
+							keep[entry.args[1]] = state.bitmaps[entry.args[1]];
+						}
+					}
+					state.bitmaps = keep;
+				}
 				state.commandBytes -= bytes;
 				if (!scheduleNode) {
 					state.drawing = defaults();
@@ -887,7 +1044,7 @@
 			if (state.bitmapReset || state.commands.length) submit(true);
 		}
 		if (!scheduleNode) api.draw = submit;
-		Object.defineProperty(api, "__containerFlushGameFrame", {
+		__container_canvas_intrinsics.define(api, "__containerFlushGameFrame", {
 			value: function(force) {
 				if (force || state.bitmapReset || state.commands.length) api.draw();
 			},
@@ -895,10 +1052,10 @@
 			enumerable: false,
 			writable: false
 		});
-		Object.defineProperty(api, "__containerFlushCanvasSource", { value: function() {
+		__container_canvas_intrinsics.define(api, "__containerFlushCanvasSource", { value: function() {
 			api.__containerFlushGameFrame(!state.bitmapSubmitted);
 		} });
-		Object.defineProperty(api, "__containerResizeGameCanvas", {
+		__container_canvas_intrinsics.define(api, "__containerResizeGameCanvas", {
 			value: function() {
 				if (state.recording || state.admitting) invalid("cannot resize a canvas during draw admission");
 				schedule();
@@ -907,6 +1064,7 @@
 				identity = true;
 				identityStack.length = 0;
 				state.commands = [];
+				state.bitmaps = __host_create(null);
 				state.commandBytes = 0;
 				state.drawing = defaults();
 				state.stack = [];
@@ -917,13 +1075,7 @@
 			enumerable: false,
 			writable: false
 		});
-		if (registerReadback) registerReadback(function(width, height) {
-			if (!vectorReadback) return pixelBuffer();
-			if (typeof __container_offscreen_rasterize !== "function") return null;
-			return __container_offscreen_rasterize(width, height, state.commands, function(value) {
-				return parseColor(value, true);
-			});
-		});
+		if (registerReadback) registerReadback(readPixels);
 		return api;
 	}
 	function __container_canvas_context_for(canvas, kind, attributes, context2d, webgl, webgl2, current, setKind) {
@@ -934,7 +1086,7 @@
 		if (normalized !== "2d" && normalized !== "webgl" && normalized !== "webgl2") return null;
 		const existing = current();
 		if (existing && existing !== normalized) return null;
-		const created = normalized === "webgl2" ? webgl2(attributes) : normalized === "webgl" ? webgl() : context2d();
+		const created = normalized === "webgl2" ? webgl2(attributes) : normalized === "webgl" ? webgl(attributes) : context2d();
 		if (!created) return null;
 		if (!existing) setKind(normalized);
 		return created;
@@ -1026,8 +1178,8 @@
 					const value = context2d();
 					if (!value.canvas) value.canvas = canvas;
 					return value;
-				}, function() {
-					return webgl || (webgl = __container_create_webgl_context(canvas));
+				}, function(attribs) {
+					return webgl || (webgl = __container_create_webgl_context(canvas, null, false, attribs));
 				}, function(attribs) {
 					return webgl || (webgl = __container_create_webgl2_context(canvas, attribs));
 				}, function() {
@@ -1167,10 +1319,10 @@
 			}
 			return context;
 		}
-		const canvasPrototype = Object.create(Object.prototype);
-		const canvas = Object.create(canvasPrototype);
-		Object.defineProperty(canvas, "__containerCanvasId", { value: canvasId });
-		Object.defineProperties(canvas, {
+		const canvasPrototype = __container_canvas_intrinsics.create(Object.prototype);
+		const canvas = __container_canvas_intrinsics.create(canvasPrototype);
+		__container_canvas_intrinsics.define(canvas, "__containerCanvasId", { value: canvasId });
+		__container_canvas_intrinsics.defineProperties(canvas, {
 			__containerFlushGameFrame: { value: function(force) {
 				const active = webgl || context;
 				if (active) active.__containerFlushGameFrame(force);
@@ -1201,8 +1353,8 @@
 						const value = context2d();
 						if (!value.canvas) value.canvas = canvas;
 						return value;
-					}, function() {
-						return webgl || (webgl = __container_create_webgl_context(canvas));
+					}, function(attribs) {
+						return webgl || (webgl = __container_create_webgl_context(canvas, null, false, attribs));
 					}, function(attribs) {
 						return webgl || (webgl = __container_create_webgl2_context(canvas, attribs));
 					}, function() {

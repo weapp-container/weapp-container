@@ -19,7 +19,7 @@ impl SkiaRenderer {
             layout_tree_with_measurer(
                 root,
                 viewport,
-                &mut NativeTextMeasurer(&mut self.canvas.native_fonts),
+                &mut NativeTextMeasurer(&mut self.canvas.native_fonts, text::PageFont::default()),
             )
         }
         #[cfg(not(feature = "skia-backend"))]

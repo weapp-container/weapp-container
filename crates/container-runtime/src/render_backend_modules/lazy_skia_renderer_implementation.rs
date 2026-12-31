@@ -120,6 +120,15 @@ impl LazySkiaRenderer {
         )
     }
 
+    #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
+    pub(super) fn offscreen_text_provider(
+        &mut self,
+    ) -> Option<container_core::offscreen_text::Provider> {
+        // Session construction precedes any page initialization or host hook.
+        debug_assert!(self.renderer.get().is_none());
+        self.pre_page_canvas.get_mut().offscreen_text_provider()
+    }
+
     pub(super) fn commit_canvas(
         &mut self,
         frame: CanvasFrame,
@@ -160,6 +169,7 @@ impl LazySkiaRenderer {
 /// renderer. Independent Canvas operations do not initialize that page object.
 pub(super) struct SkiaPageBackend {
     pub(super) renderer: LazySkiaRenderer,
+    pub(super) text_controls: crate::text_controls::TextControls,
     image_cache: images::ImageCache,
 }
 
@@ -188,6 +198,7 @@ pub(super) struct RetainedAnimationScene {
 }
 
 struct PreparedManifestFrame {
+    input_sites: Option<crate::text_controls::InputSites>,
     page_input: Option<BrowserPageInput>,
     resources: RenderResources,
     image_cache: images::ImageCache,
@@ -281,6 +292,7 @@ impl PreparedSkiaSettings<'_> {
 pub(super) struct PreparedSkiaPage<'a> {
     picture: PreparedPageFrame<'a>,
     image_cache: &'a mut images::ImageCache,
+    text_controls: &'a mut crate::text_controls::TextControls,
     manifest: PreparedManifestFrame,
 }
 
@@ -299,6 +311,9 @@ impl PreparedSkiaPage<'_> {
         let picture = self.picture.accept();
         let candidate = self.manifest;
         let old_cache = std::mem::replace(self.image_cache, candidate.image_cache);
+        if let Some(sites) = candidate.input_sites {
+            self.text_controls.accept_sites(sites);
+        }
         let manifest = AcceptedManifestFrame {
             page_input: candidate.page_input,
             resources: candidate.resources,
@@ -343,7 +358,7 @@ impl SkiaPageBackend {
         &mut self,
         prepared: PreparedSkiaFrame,
         scale: f64,
-        canvas_bindings: Vec<CanvasOwnerKey>,
+        canvas_bindings: CanvasPresentation,
     ) -> Result<PreparedSkiaPage<'_>, BridgeError> {
         let PreparedSkiaFrame { frame, manifest } = prepared;
         let manifest = manifest.ok_or_else(|| {
@@ -352,18 +367,17 @@ impl SkiaPageBackend {
                 "developer logical resize requires a manifest scene",
             )
         })?;
-        let picture = self
-            .renderer
-            .ensure_mut()
-            .prepare_page_frame_with_canvas_bindings(
+        let picture = canvas_bindings
+            .prepare(
+                self.renderer.ensure_mut(),
                 frame,
                 PageFrameTargetPolicy::Development { scale },
-                canvas_bindings,
             )
             .map_err(render_bridge_error)?;
         Ok(PreparedSkiaPage {
             picture,
             image_cache: &mut self.image_cache,
+            text_controls: &mut self.text_controls,
             manifest,
         })
     }
@@ -371,6 +385,7 @@ impl SkiaPageBackend {
     pub(super) fn new(mode: PageRenderMode) -> Result<Self, SessionError> {
         Ok(Self {
             renderer: LazySkiaRenderer::new(mode)?,
+            text_controls: Default::default(),
             image_cache: images::ImageCache::default(),
         })
     }
@@ -379,6 +394,7 @@ impl SkiaPageBackend {
         // Accepted frames retain their own Arcs; this only retires reusable
         // decodes for a manifest whose authorization has just been replaced.
         self.image_cache = images::ImageCache::default();
+        self.text_controls = Default::default();
     }
 
     pub(super) fn preflight(
@@ -419,6 +435,7 @@ impl SkiaPageBackend {
         let styles = &preflight.styles;
         let PreparedViewDocument {
             input,
+            input_sites,
             document,
             buffer_urls,
             mut animations,
@@ -441,7 +458,7 @@ impl SkiaPageBackend {
         let mut root = RenderNode::new(format!("page:{template_id}"), viewport);
         root.tag = Some("page".into());
         root.scroll_container = scroll_enabled;
-        apply_render_declarations(&mut root, &page_declarations, viewport);
+        apply_render_declarations(&mut root, page_declarations, viewport);
         let root_style = root.style.as_mut().expect("resolved page layout");
         // The host supplies the default page border box. CSS content-box
         // dimensions must exclude its padding/borders; explicit page sizes
@@ -453,8 +470,15 @@ impl SkiaPageBackend {
         };
         root_style.width.get_or_insert(default_width);
         root_style.height.get_or_insert(default_height);
-        root.children =
-            document::materialize_nodes(&document.nodes, styles, viewport, &[page_selector])?;
+        root.children = document::materialize_nodes(
+            &document.nodes,
+            styles,
+            viewport,
+            &[page_selector],
+            &self.text_controls,
+            &input_sites,
+            page_input.as_ref().map(|input| input.page_id.0),
+        )?;
         let raw_root = animations.as_ref().map(|_| root.clone());
         if let Some(animations) = &animations {
             // Retained sampled parent properties are the inheritance context
@@ -505,6 +529,7 @@ impl SkiaPageBackend {
         Ok(PreparedSkiaFrame {
             frame,
             manifest: Some(PreparedManifestFrame {
+                input_sites: Some(input_sites),
                 page_input,
                 resources: blobs,
                 image_cache,
@@ -545,6 +570,7 @@ impl SkiaPageBackend {
         Ok(PreparedSkiaFrame {
             frame,
             manifest: Some(PreparedManifestFrame {
+                input_sites: None, // same retained declaration tree
                 page_input: retained.page_input.clone(),
                 resources: Arc::clone(&retained.resources),
                 image_cache,
@@ -597,25 +623,29 @@ impl SkiaPageBackend {
         &mut self,
         prepared: PreparedSkiaFrame,
     ) -> Result<AcceptedSkiaFrame, BridgeError> {
-        self.accept_with_canvas_bindings(prepared, Vec::new())
+        self.accept_with_canvas_bindings(prepared, CanvasPresentation::default())
     }
 
     pub(super) fn accept_with_canvas_bindings(
         &mut self,
         prepared: PreparedSkiaFrame,
-        bindings: Vec<CanvasOwnerKey>,
+        bindings: CanvasPresentation,
     ) -> Result<AcceptedSkiaFrame, BridgeError> {
         let PreparedSkiaFrame { frame, manifest } = prepared;
         let frame_id = frame.frame_id;
-        let retired_page = self
-            .renderer
-            .ensure_mut()
-            .prepare_page_frame_with_canvas_bindings(frame, PageFrameTargetPolicy::Legacy, bindings)
+        let retired_page = bindings
+            .prepare(self.renderer.ensure_mut(), frame, PageFrameTargetPolicy::Legacy)
             .map_err(render_bridge_error)?
             .accept();
         // There is no fallible operation or user code between acceptance and
         // cache publication. Failed commit drops the entire cache candidate.
+        if manifest.is_none() {
+            self.text_controls.accept_sites(Default::default());
+        }
         let manifest = manifest.map(|candidate| {
+            if let Some(sites) = candidate.input_sites {
+                self.text_controls.accept_sites(sites);
+            }
             self.image_cache = candidate.image_cache;
             AcceptedManifestFrame {
                 page_input: candidate.page_input,

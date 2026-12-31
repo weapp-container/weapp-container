@@ -129,7 +129,7 @@ impl Session {
             prepared.frame_mut(),
             generated,
         )?;
-        let canvas_bindings = self.prepare_owned_canvas_bindings(prepared.frame(), generated)?;
+        let mut canvas_bindings = self.prepare_owned_canvas_bindings(prepared.frame(), generated)?;
         if let Some(animations) = prepared.animations() {
             self.validate_prepared_animations(animations)?;
         }
@@ -139,7 +139,7 @@ impl Session {
             retired_page,
         } = self
             .skia_backend
-            .accept_with_canvas_bindings(prepared, canvas_bindings.keys.clone())?;
+            .accept_with_canvas_bindings(prepared, std::mem::take(&mut canvas_bindings.presentation))?;
         self.accept_owned_canvas_bindings(canvas_bindings);
         let (page_input, generated_document, generated_resources, animations, retained_scene) =
             match manifest {
@@ -163,6 +163,7 @@ impl Session {
         // The backend has accepted the exact frame and cache candidate. Only
         // the session can now publish input provenance and resource authority.
         // Explicit frames/data renders still carry no cloned page-input proof.
+        self.reconcile_text_controls(page_input.as_ref().map(|input| input.page_id.0));
         self.record_last_frame_input(page_input);
         self.scrolling = scrolling;
         self.accepted_skia_scene = generated_document.is_some();

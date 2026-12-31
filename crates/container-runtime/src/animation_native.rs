@@ -200,7 +200,7 @@ impl Session {
         scrolling.reconcile(Some(page), prepared.frame_mut(), true)?;
         // Retained WXML declarations keep their Canvas identities. This private
         // receiver snapshot does not evaluate View or refresh component proof.
-        let canvas_bindings = self.prepare_owned_canvas_bindings(prepared.frame(), true)?;
+        let mut canvas_bindings = self.prepare_owned_canvas_bindings(prepared.frame(), true)?;
         self.validate_prepared_animations(
             prepared
                 .animations()
@@ -214,7 +214,7 @@ impl Session {
             retired_page,
         } = self
             .skia_backend
-            .accept_with_canvas_bindings(prepared, canvas_bindings.keys.clone())?;
+            .accept_with_canvas_bindings(prepared, std::mem::take(&mut canvas_bindings.presentation))?;
         debug_assert_eq!(
             next_revision,
             self.skia_backend.renderer.snapshot_revision()

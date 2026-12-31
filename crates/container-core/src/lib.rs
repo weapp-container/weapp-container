@@ -32,9 +32,17 @@ mod engine_terminal_resources;
 pub use engine_terminal_resources::EngineTerminalResources;
 mod engine_execution;
 pub use engine_execution::{EngineExecutionBudget, EngineTurnGuard};
+mod worker_thread;
+#[doc(hidden)]
+pub use worker_thread::spawn_worker_thread;
 mod buffer_urls;
+#[doc(hidden)]
+pub mod offscreen_text;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 pub mod native_webgl;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+#[doc(hidden)]
+pub mod software_filter;
 #[cfg(feature = "conformance-observation")]
 mod conformance_observation;
 mod host_environment;

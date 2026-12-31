@@ -54,6 +54,13 @@ class RustSources {
     const identifier = /^(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*/.exec(this.source.slice(this.offset))?.[0]
     if (!identifier) unsupported(this.file, 'expected string, include_str!, facade or a string constant')
     this.offset += identifier.length
+    if (identifier === 'include_engine_source' || identifier === 'include_guest_source' || identifier === 'include_guest_bootstrap') {
+      this.take('!'); this.take('('); const path = this.string(); this.take(')')
+      const owner = /^(.*\/crates\/container-(?:core|engine-(?:quickjs|v8))\/)src\//.exec(this.file.href)
+      if (!owner || !/^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.js$/i.test(path)) unsupported(this.file, `invalid guest source ${path}`)
+      const directory = identifier === 'include_engine_source' ? '' : identifier === 'include_guest_source' ? 'src/' : 'bootstrap/'
+      const file = new URL(`generated/guest/${directory}${path}`, owner[1]); return { source: read(file), origin: file }
+    }
     if (identifier === 'include_str') {
       this.take('!'); this.take('('); const path = this.string(); this.take(')')
       const file = new URL(path, this.file); return { source: read(file), origin: file }

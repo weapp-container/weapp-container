@@ -542,16 +542,16 @@ impl Session {
         let input_lifetime = Some(work.fence.input_lifetime);
         let host_width = self.config.host.window_width;
         let host_height = self.config.host.window_height;
-        let canvas_bindings = match work.page.as_ref() {
+        let mut canvas_bindings = match work.page.as_ref() {
             Some((frame, _)) => match self.prepare_owned_canvas_bindings(frame.frame(), true) {
                 Ok(bindings) => Some(bindings),
                 Err(error) => return Err(self.fail_dev_logical_resize(error, effects, undo)),
             },
             None => None,
         };
-        let canvas_keys = canvas_bindings
-            .as_ref()
-            .map(|bindings| bindings.keys.clone())
+        let canvas_presentation = canvas_bindings
+            .as_mut()
+            .map(|bindings| std::mem::take(&mut bindings.presentation))
             .unwrap_or_default();
         if let Some(animations) = work.page.as_ref().and_then(|(frame, _)| frame.animations()) {
             if let Err(error) = self.validate_prepared_animations(animations) {
@@ -568,7 +568,7 @@ impl Session {
         let prepared_page = match work.page {
             Some((frame, scrolling)) => self
                 .skia_backend
-                .prepare_dev_page(frame, scale, canvas_keys)
+                .prepare_dev_page(frame, scale, canvas_presentation)
                 .map(|page| PreparedLogicalPage::Picture { page, scrolling }),
             None => self
                 .skia_backend

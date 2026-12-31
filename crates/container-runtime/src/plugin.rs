@@ -133,6 +133,10 @@ impl PluginHostProvider {
 }
 
 impl HostApiProvider for PluginHostProvider {
+    fn stable_sync_capabilities(&self) -> bool {
+        self.plugins.is_empty() && self.fallback.stable_sync_capabilities()
+    }
+
     fn name(&self) -> &'static str {
         if self.plugins.is_empty() {
             self.fallback.name()

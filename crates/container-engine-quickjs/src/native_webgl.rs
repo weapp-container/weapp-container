@@ -2,6 +2,7 @@
 
 use container_core::native_webgl::{
     encode_rgba_base64, env_composite_enabled, env_gpu_enabled, env_trace_enabled, Canvas, Reply,
+    MAX_DRAW_INPUTS,
 };
 use rquickjs::{
     function::MutFn, Array, ArrayBuffer, Ctx, Function, IntoJs, Object, TypedArray, Value,
@@ -14,6 +15,11 @@ use std::{
 pub(super) use container_core::native_webgl::Layers;
 
 impl super::QuickJsEngine {
+    /// 把原生上下文的所有权从待绑定表转交给页面的接收器。
+    pub fn take_webgl_lease(&self, id: u64) -> Option<container_core::native_webgl::CanvasLease> {
+        self.native.as_ref()?.webgl.take_lease(id)
+    }
+
     /// 只由已经验证接收者、页面与结点代次的宿主调用。画布纹理不会跨运行域共享。
     pub fn compose_webgl(
         &self,
@@ -34,7 +40,8 @@ fn create<'js>(
     live: &Rc<Cell<usize>>,
     trace: bool,
     layers: &Layers,
-    context: Option<u64>,
+    context: u64,
+    composite: bool,
     premultiplied: bool,
 ) -> rquickjs::Result<Value<'js>> {
     let canvas = match Canvas::open(live, trace, premultiplied) {
@@ -53,12 +60,12 @@ fn create<'js>(
         "maxVertexTextureImageUnits",
         canvas.max_vertex_texture_units(),
     )?;
+    result.set("maxTextureImageUnits", canvas.max_texture_units())?;
     result.set("maxTextureSize", canvas.max_texture_size())?;
     let canvas = Rc::new(RefCell::new(canvas));
-    result.set("layer", context.is_some())?;
-    if let Some(id) = context {
-        layers.register(id, &canvas);
-    }
+    result.set("layer", composite)?;
+    layers.register(context, &canvas);
+    let canvas = Rc::downgrade(&canvas);
     let canvas_bin = canvas.clone();
     let invoke_bin = Function::new(
         ctx.clone(),
@@ -68,7 +75,7 @@ fn create<'js>(
                   cmd_len: usize,
                   args: Array<'js>|
                   -> rquickjs::Result<Value<'js>> {
-                if args.len() > 25 {
+                if args.len() > MAX_DRAW_INPUTS {
                     return Ok(Value::new_bool(ctx, false));
                 }
                 let Some(cmd_all) = (unsafe { cmd_buf.as_bytes() }) else {
@@ -88,7 +95,11 @@ fn create<'js>(
                     };
                     buffers.push(bytes);
                 }
-                match canvas_bin.borrow_mut().execute_binary(cmd_bytes, &buffers) {
+                let Some(canvas) = canvas_bin.upgrade() else {
+                    return Ok(Value::new_bool(ctx, false));
+                };
+                let outcome = canvas.borrow_mut().execute_binary(cmd_bytes, &buffers);
+                match outcome {
                     Ok(()) => Ok(Value::new_bool(ctx, true)),
                     Err(error) => {
                         if trace {
@@ -104,7 +115,7 @@ fn create<'js>(
         ctx,
         MutFn::new(
             move |ctx: Ctx<'js>, json: String, args: Array<'js>| -> rquickjs::Result<Value<'js>> {
-                if args.len() > 25 {
+                if args.len() > MAX_DRAW_INPUTS {
                     return Ok(Value::new_bool(ctx, false));
                 }
                 let handles = args
@@ -119,6 +130,9 @@ fn create<'js>(
                     };
                     buffers.push(bytes);
                 }
+                let Some(canvas) = canvas.upgrade() else {
+                    return Ok(Value::new_bool(ctx, false));
+                };
                 let outcome = canvas.borrow_mut().execute(&json, &buffers);
                 match outcome {
                     Ok(Reply::Ok) => Ok(Value::new_bool(ctx, true)),
@@ -155,8 +169,53 @@ fn encode(
     encode_rgba_base64(bytes, premultiplied, offset, length).map_err(|_| invalid())
 }
 
+fn cpu_filter<'js>(
+    ctx: Ctx<'js>,
+    command: ArrayBuffer<'js>,
+    images: Array<'js>,
+) -> rquickjs::Result<Value<'js>> {
+    if !(1..=9).contains(&images.len()) {
+        return Ok(Value::new_null(ctx));
+    }
+    // 所有参数先完成转换。进入只读借用后不能再触发 JS 访问器或内存分离。
+    let handles = images
+        .iter::<ArrayBuffer>()
+        .collect::<rquickjs::Result<Vec<_>>>()?;
+    let pixels = {
+        let mut inputs = Vec::with_capacity(handles.len());
+        for image in &handles {
+            // SAFETY: handles remain rooted and the synchronous executor does not re-enter JS.
+            let Some(bytes) = (unsafe { image.as_bytes() }) else {
+                return Ok(Value::new_null(ctx));
+            };
+            inputs.push(bytes);
+        }
+        // SAFETY: all guest conversions have finished and the result owns independent bytes.
+        let Some(packet) = (unsafe { command.as_bytes() }) else {
+            return Ok(Value::new_null(ctx));
+        };
+        container_core::software_filter::execute(packet, &inputs)
+    };
+    match pixels {
+        Some(output) => Ok(ArrayBuffer::new(ctx, output)?.into_value()),
+        None => Ok(Value::new_null(ctx)),
+    }
+}
+
 pub(super) fn install<'js>(ctx: &Ctx<'js>, layers: &Layers) -> rquickjs::Result<()> {
-    if !env_gpu_enabled() {
+    let cpu = container_core::software_filter::enabled();
+    let gpu = env_gpu_enabled();
+    if cpu {
+        ctx.globals().set("__container_host_cpu_filter", Function::new(ctx.clone(), cpu_filter)?)?;
+    }
+    if !gpu && !cpu {
+        return Ok(());
+    }
+    ctx.globals().set(
+        "__container_host_encode",
+        Function::new(ctx.clone(), encode)?,
+    )?;
+    if !gpu {
         return Ok(());
     }
     let trace = env_trace_enabled();
@@ -166,17 +225,11 @@ pub(super) fn install<'js>(ctx: &Ctx<'js>, layers: &Layers) -> rquickjs::Result<
     let open = Function::new(
         ctx.clone(),
         move |ctx: Ctx<'js>, id: String, layer: bool, premultiplied: bool| {
-            let context = if enabled && layer {
-                id.parse::<u64>().ok()
-            } else {
-                None
+            let Ok(context) = id.parse::<u64>() else {
+                return Ok(Value::new_null(ctx));
             };
-            create(ctx, &live, trace, &layers, context, premultiplied)
+            create(ctx, &live, trace, &layers, context, enabled && layer, premultiplied)
         },
     )?;
-    ctx.globals().set("__container_host_webgl", open)?;
-    ctx.globals().set(
-        "__container_host_encode",
-        Function::new(ctx.clone(), encode)?,
-    )
+    ctx.globals().set("__container_host_webgl", open)
 }

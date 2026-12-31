@@ -23,6 +23,31 @@ fn glyph_text(plan: &TextLayout) -> String {
 }
 
 #[test]
+fn ellipsis_is_paint_only_and_never_splits_graphemes_or_changes_source_ranges() {
+    let style = flowing(WhiteSpace::Nowrap, WordBreak::Normal, TextAlign::Start);
+    for (source, edge, expected) in [
+        ("A中文超长", 20.0, "A中文…"),
+        ("ABCD", 20.0, "ABCD"),
+        ("Aq\u{301}BC", 15.0, "A…"),
+        ("A\u{1f469}\u{200d}\u{1f4bb}XYZ", 15.0, "A…"),
+        ("A\u{1f1e8}\u{1f1f3}XYZ", 15.0, "A…"),
+        ("ABC", 5.0, "…"),
+    ] {
+        let layout = plan(source, style, Some(edge));
+        let mut rendered = String::new();
+        layout.paint_glyphs(source, Some((edge, 5.0)), |g| {
+            assert!(g.x + 5.0 <= edge);
+            rendered.push(g.character)
+        });
+        assert_eq!(rendered, expected);
+        assert_eq!(layout.validate_with_style(source, style), Ok(()));
+        rendered.clear();
+        layout.paint_glyphs(source, None, |g| rendered.push(g.character));
+        assert_eq!(rendered, source);
+    }
+}
+
+#[test]
 fn flow_collapses_only_source_whitespace_and_retains_original_utf8_mapping() {
     let source = "  A\r\n\t  B\u{00a0}C\u{202f}D\u{3000}E\u{c}F  ";
     let style = flowing(WhiteSpace::Normal, WordBreak::Normal, TextAlign::Start);

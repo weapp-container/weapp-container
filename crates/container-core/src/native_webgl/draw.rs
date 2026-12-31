@@ -5,6 +5,7 @@ mod targets;
 
 use super::{Clear, Draw};
 use glow::{Context, HasContext};
+use std::cell::Cell;
 use std::collections::hash_map::{Entry, HashMap};
 
 use super::binary::{ProgramLayout, ProgramSchema};
@@ -93,6 +94,10 @@ impl Program {
                 let a = gl
                     .get_active_attribute(handle, i)
                     .ok_or("missing attribute")?;
+                // Some drivers include the read-only instance built-in in reflection.
+                if a.name == "gl_InstanceID" {
+                    continue;
+                }
                 let loc = gl
                     .get_attrib_location(handle, &a.name)
                     .ok_or("inactive attribute")?;
@@ -116,7 +121,8 @@ impl Program {
                 let key = u.name.strip_suffix("[0]").unwrap_or(&u.name);
                 if !name(key)
                     || !(1..=128).contains(&u.size)
-                    || u.size > 1 && matches!(u.utype, glow::INT | glow::BOOL | glow::SAMPLER_2D)
+                    || u.size > 1 && matches!(u.utype, glow::INT | glow::BOOL)
+                    || u.utype == glow::SAMPLER_2D && u.size as u32 > super::MAX_TEXTURE_UNITS
                 {
                     return Err("unsupported uniform layout".into());
                 }
@@ -175,7 +181,16 @@ impl Program {
                         gl.uniform_matrix_4_f32_slice(l, false, v)
                     }
                     glow::INT | glow::BOOL if v.len() == 1 => gl.uniform_1_i32(l, v[0] as i32),
-                    glow::SAMPLER_2D if v.len() == 1 => gl.uniform_1_i32(l, u.unit as i32),
+                    glow::SAMPLER_2D if v.len() == 1 && *count == 1 => {
+                        gl.uniform_1_i32(l, u.unit as i32)
+                    }
+                    glow::SAMPLER_2D if v.len() == *count => {
+                        let mut units = [0; super::MAX_TEXTURE_UNITS as usize];
+                        for (unit, value) in units.iter_mut().zip(v) {
+                            *unit = *value as i32;
+                        }
+                        gl.uniform_1_i32_slice(l, &units[..*count]);
+                    }
                     _ => return Err("uniform length mismatch".into()),
                 }
             }
@@ -189,8 +204,8 @@ struct NativeBuffer {
     version: u64,
     byte_len: usize,
     index_bytes: Option<Vec<u8>>,
-    max_u8_full: Option<usize>,
-    max_u16_full: Option<usize>,
+    // Cache only the most recent validated (type, offset, count) for these bytes.
+    max_index: Cell<Option<(u32, usize, usize, usize)>>,
 }
 
 struct NativeTexture {
@@ -271,20 +286,14 @@ impl ResourceLookup for Pipeline {
         count: usize,
     ) -> Option<usize> {
         let buffer = self.buffers.get(&id).filter(|b| b.version == version)?;
-        if offset == 0
-            && kind == glow::UNSIGNED_SHORT
-            && count.checked_mul(2) == Some(buffer.byte_len)
-        {
-            if let Some(max) = buffer.max_u16_full {
+        if let Some((ty, start, len, max)) = buffer.max_index.get() {
+            if (ty, start, len) == (kind, offset, count) {
                 return Some(max);
             }
         }
-        if offset == 0 && kind == glow::UNSIGNED_BYTE && count == buffer.byte_len {
-            if let Some(max) = buffer.max_u8_full {
-                return Some(max);
-            }
-        }
-        slice_max_index(buffer.index_bytes.as_deref()?, kind, offset, count)
+        let max = slice_max_index(buffer.index_bytes.as_deref()?, kind, offset, count)?;
+        buffer.max_index.set(Some((kind, offset, count, max)));
+        Some(max)
     }
 
     fn texture_ready(&self, t: &Texture) -> bool {
@@ -372,8 +381,7 @@ impl Pipeline {
                             version: 0,
                             byte_len: 0,
                             index_bytes: None,
-                            max_u8_full: None,
-                            max_u16_full: None,
+                            max_index: Cell::new(None),
                         })
                     }
                 };
@@ -389,27 +397,18 @@ impl Pipeline {
                         buffer.version = 0;
                         buffer.byte_len = 0;
                         buffer.index_bytes = None;
-                        buffer.max_u8_full = None;
-                        buffer.max_u16_full = None;
+                        buffer.max_index.set(None);
                         return Err(err);
                     }
                     buffer.version = buf_ref.version;
                     buffer.byte_len = bytes.len();
                     buffer.index_bytes = None;
-                    buffer.max_u8_full = None;
-                    buffer.max_u16_full = None;
+                    buffer.max_index.set(None);
                     self.stats.vbo_uploads += 1;
                 } else if first_in_draw {
                     self.stats.vbo_reuses += 1;
                 }
                 if is_index && buffer.index_bytes.is_none() {
-                    buffer.max_u16_full = bytes
-                        .len()
-                        .is_multiple_of(2)
-                        .then(|| slice_max_index(bytes, glow::UNSIGNED_SHORT, 0, bytes.len() / 2))
-                        .flatten();
-                    buffer.max_u8_full =
-                        slice_max_index(bytes, glow::UNSIGNED_BYTE, 0, bytes.len());
                     buffer.index_bytes = Some(bytes.to_vec());
                 }
             } else {
@@ -607,6 +606,21 @@ impl Pipeline {
             } else {
                 gl.disable(glow::DEPTH_TEST);
             }
+            if let Some(state) = &draw.stencil {
+                gl.enable(glow::STENCIL_TEST);
+                gl.stencil_mask(u32::from(state.write_mask));
+                for (side, face) in [glow::FRONT, glow::BACK].into_iter().zip(&state.faces) {
+                    gl.stencil_func_separate(
+                        side,
+                        face.func,
+                        i32::from(state.reference),
+                        u32::from(state.read_mask),
+                    );
+                    gl.stencil_op_separate(side, face.fail, face.depth_fail, face.pass);
+                }
+            } else {
+                gl.disable(glow::STENCIL_TEST);
+            }
             if let Some([src, dst, src_a, dst_a]) = draw.blend {
                 gl.enable(glow::BLEND);
                 gl.blend_func_separate(src, dst, src_a, dst_a);
@@ -660,6 +674,10 @@ pub(super) fn clear(gl: &Context, clear: &Clear) -> Result<(), String> {
         let [r, g, b, a] = clear.color;
         gl.clear_color(r, g, b, a);
         gl.clear_depth_f64(clear.depth.into());
+        if clear.mask & glow::STENCIL_BUFFER_BIT != 0 {
+            gl.stencil_mask(u32::from(clear.stencil_mask));
+            gl.clear_stencil(i32::from(clear.stencil));
+        }
         gl.clear(clear.mask);
     }
     check(gl, "clear")

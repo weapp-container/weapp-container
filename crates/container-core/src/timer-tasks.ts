@@ -38,6 +38,17 @@
   let nextId = 0;
   let turn = null;
 
+  // Captured and removed by owned-canvas during bootstrap. Only its one
+  // shared frame timer follows display deadlines, not business intervals.
+  let canvasTimer = null;
+  globalThis.__container_canvas_frame_clock = {
+    now: function() { return turn.now; },
+    start: function(callback) {
+      canvasTimer = schedule(callback, 16, true, []);
+      return canvasTimer;
+    }
+  };
+
   function clock(value) {
     const current = value === undefined ? Date.now() : Number(value);
     if (!Number.isSafeInteger(current) || current < 0) {
@@ -97,10 +108,12 @@
       turn.cursor += 1;
       turn.count += 1;
       // Requeue before invoking the callback so cancellation in the callback
-      // or its checkpoint wins. An interval fires at most once in this turn;
-      // missed periods coalesce and its next deadline uses this poll's clock.
-      if (timer.repeat) timer.due = addDelay(turn.now, timer.delay);
-      else timers.delete(timer.id);
+      // or its checkpoint wins. Keep small poll delays from accumulating on
+      // RAF, but rebase after half a frame rather than firing a catch-up burst.
+      if (timer.repeat) {
+        const keepPhase = timer.id === canvasTimer && turn.now - timer.due < timer.delay / 2;
+        timer.due = addDelay(keepPhase ? timer.due : turn.now, timer.delay);
+      } else timers.delete(timer.id);
       turn.fired.push(timer.id);
       try { timer.callback.apply(globalThis, timer.args); }
       catch (error) { report(error); }

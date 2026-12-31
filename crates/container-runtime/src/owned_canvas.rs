@@ -16,12 +16,15 @@ pub(super) struct OwnedCanvasState {
     declarations: BTreeMap<(u64, String), Declaration>,
     pending: VecDeque<PendingDraw>,
     pending_bytes: usize,
-    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-    gpu_layer: Option<GpuLayer>,
 }
 
 #[derive(Clone)]
 struct Context {
+    // 实际 GPU 资源随接收器及事务副本一起释放，不由 JS 对象的 GC 时机决定。
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    native: Option<container_core::native_webgl::CanvasLease>,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    layer: Option<GpuLayer>,
     canvas_id: String,
     node_generation: Option<u64>,
     owner: browser_query::QueryOwner,
@@ -38,15 +41,42 @@ struct Declaration {
     height: u32,
 }
 
+#[derive(Default)]
+pub(super) struct CanvasPresentation {
+    keys: Vec<CanvasOwnerKey>,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    transitions: Vec<(CanvasOwnerKey, Option<RenderSnapshot>)>,
+}
+
+impl CanvasPresentation {
+    pub(super) fn prepare(
+        self,
+        renderer: &mut SkiaRenderer,
+        frame: RenderFrame,
+        policy: container_render_skia::PageFrameTargetPolicy,
+    ) -> Result<container_render_skia::PreparedPageFrame<'_>, container_render_skia::RenderError>
+    {
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if !self.transitions.is_empty() {
+            return renderer.prepare_page_with_webgl_layers(
+                frame,
+                policy,
+                self.keys,
+                self.transitions,
+            );
+        }
+        renderer.prepare_page_frame_with_canvas_bindings(frame, policy, self.keys)
+    }
+}
+
 pub(super) struct PreparedCanvasBindings {
     contexts: BTreeMap<u64, Context>,
     declarations: BTreeMap<(u64, String), Declaration>,
     generation: u64,
-    pub(super) keys: Vec<CanvasOwnerKey>,
+    pub(super) presentation: CanvasPresentation,
 }
 
 pub(super) struct RetiredCanvasBindings {
-    _keys: Vec<CanvasOwnerKey>,
     _contexts: BTreeMap<u64, Context>,
     _declarations: BTreeMap<(u64, String), Declaration>,
 }
@@ -58,7 +88,6 @@ impl OwnedCanvasState {
     ) -> RetiredCanvasBindings {
         self.generation = prepared.generation;
         RetiredCanvasBindings {
-            _keys: prepared.keys,
             _contexts: std::mem::replace(&mut self.contexts, prepared.contexts),
             _declarations: std::mem::replace(&mut self.declarations, prepared.declarations),
         }
@@ -143,78 +172,8 @@ mod gpu_layer;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 use gpu_layer::GpuLayer;
 
-struct BrowserCanvasDecl<'a> {
-    occurrence_id: &'a str,
-    canvas_id: Option<&'a str>,
-    node_kind: Option<&'static str>,
-    width: u32,
-    height: u32,
-    scope_id: Option<&'a str>,
-}
-
-fn view_document_canvas_nodes<'a>(
-    nodes: &'a [container_ir::ViewNode],
-    out: &mut Vec<BrowserCanvasDecl<'a>>,
-) -> Result<(), BridgeError> {
-    for node in nodes {
-        let container_ir::ViewNode::Element {
-            occurrence_id,
-            tag,
-            attrs,
-            typed_attrs,
-            ownership,
-            children,
-            ..
-        } = node
-        else {
-            continue;
-        };
-        if tag == "canvas" {
-            let attr_str = |name: &str| -> Option<&str> {
-                typed_attrs
-                    .get(name)
-                    .and_then(Value::as_str)
-                    .or_else(|| attrs.get(name).map(String::as_str))
-            };
-            // The DOM presenter only implements 2D; WebGL nodes require the native surface path.
-            let node_kind = (attr_str("type") == Some("2d")).then_some("2d");
-            let canvas_id = attr_str("canvas-id").filter(|id| !id.is_empty());
-            if node_kind.is_some() || canvas_id.is_some() {
-                let dimension = |name: &str, fallback: u32| -> Result<u32, BridgeError> {
-                    if let Some(value) = typed_attrs.get(name) {
-                        if let Some(n) = value.as_u64() {
-                            return u32::try_from(n).map_err(|_| {
-                                BridgeError::invalid("invalid Canvas intrinsic dimensions")
-                            });
-                        }
-                        if let Some(s) = value.as_str() {
-                            return s.parse::<u32>().map_err(|_| {
-                                BridgeError::invalid("invalid Canvas intrinsic dimensions")
-                            });
-                        }
-                    }
-                    attrs.get(name).map_or(Ok(fallback), |value| {
-                        value.parse::<u32>().map_err(|_| {
-                            BridgeError::invalid("invalid Canvas intrinsic dimensions")
-                        })
-                    })
-                };
-                let width = dimension("width", 300)?;
-                let height = dimension("height", 150)?;
-                out.push(BrowserCanvasDecl {
-                    occurrence_id: occurrence_id.as_str(),
-                    canvas_id,
-                    node_kind,
-                    width,
-                    height,
-                    scope_id: ownership.event_owner.as_deref(),
-                });
-            }
-        }
-        view_document_canvas_nodes(children, out)?;
-    }
-    Ok(())
-}
+#[path = "owned_browser_canvas.rs"]
+mod browser_canvas;
 
 impl Session {
     pub(super) fn prepare_owned_canvas_bindings(
@@ -325,94 +284,10 @@ impl Session {
                 }
             }
         }
-        self.finish_owned_canvas_bindings(declarations, generation, keys)
-    }
-
-    pub(super) fn prepare_browser_owned_canvas_bindings(
-        &mut self,
-        document: &container_ir::ViewDocument,
-    ) -> Result<PreparedCanvasBindings, BridgeError> {
-        let mut declarations = self.owned_canvases.declarations.clone();
-        let mut generation = self.owned_canvases.generation;
-        let page = document.page_id;
-        let mut keys = Vec::new();
-        declarations.retain(|(owner, _), _| *owner != page);
-        if self.engine_provider_available() && !self.loaded_modules.is_empty() {
-            let mut nodes = Vec::new();
-            view_document_canvas_nodes(&document.nodes, &mut nodes)?;
-            if !nodes.is_empty() {
-                let scopes = nodes
-                    .iter()
-                    .filter_map(|node| node.scope_id.map(str::to_owned))
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect::<Vec<_>>();
-                let proof = self.owned_canvas_receiver_snapshot(page, &scopes)?;
-                let page_incarnation = token(&proof, None)?;
-                for node in nodes {
-                    if node.canvas_id.is_some_and(|id| id.len() > 256)
-                        || node.occurrence_id.len() > 4096
-                    {
-                        return Err(BridgeError::invalid(
-                            "owned Canvas declaration identity exceeds its budget",
-                        ));
-                    }
-                    let identity = node.occurrence_id.to_owned();
-                    let scope_id = node.scope_id.map(str::to_owned);
-                    let scope_incarnation = scope_id
-                        .as_deref()
-                        .map(|scope| token(&proof, Some(scope)))
-                        .transpose()?;
-                    let previous = self
-                        .owned_canvases
-                        .declarations
-                        .get(&(page, identity.clone()));
-                    let unchanged = previous.filter(|entry| {
-                        entry.canvas_id.as_deref() == node.canvas_id
-                            && entry.node_kind == node.node_kind
-                            && entry.width == node.width
-                            && entry.height == node.height
-                            && entry.key.page_incarnation == page_incarnation
-                            && entry.key.scope_id == scope_id
-                            && entry.key.scope_incarnation == scope_incarnation
-                    });
-                    let key = if let Some(previous) = unchanged {
-                        previous.key.clone()
-                    } else {
-                        generation = generation.checked_add(1).ok_or_else(|| {
-                            BridgeError::invalid("owned Canvas node generation exhausted")
-                        })?;
-                        CanvasOwnerKey {
-                            page_id: page,
-                            page_incarnation,
-                            scope_id,
-                            scope_incarnation,
-                            node_identity: identity.clone(),
-                            node_generation: generation,
-                        }
-                    };
-                    if declarations
-                        .insert(
-                            (page, identity),
-                            Declaration {
-                                key: key.clone(),
-                                canvas_id: node.canvas_id.map(str::to_owned),
-                                node_kind: node.node_kind,
-                                width: node.width,
-                                height: node.height,
-                            },
-                        )
-                        .is_some()
-                    {
-                        return Err(BridgeError::invalid(
-                            "duplicate evaluated Canvas node identity",
-                        ));
-                    }
-                    keys.push(key);
-                }
-            }
-        }
-        self.finish_owned_canvas_bindings(declarations, generation, keys)
+        let prepared = self.finish_owned_canvas_bindings(declarations, generation, keys)?;
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        let prepared = prepared.with_layers(frame)?;
+        Ok(prepared)
     }
 
     fn finish_owned_canvas_bindings(
@@ -446,7 +321,11 @@ impl Session {
             contexts,
             declarations,
             generation,
-            keys,
+            presentation: CanvasPresentation {
+                keys,
+                #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                transitions: Vec::new(),
+            },
         })
     }
 
@@ -694,10 +573,10 @@ impl Session {
             .get(&(page, identity.to_owned()))?;
         declaration.node_kind.map(|kind| {
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-            let layer = kind == "webgl"
+            let layer = matches!(kind, "webgl" | "webgl2")
                 && std::env::var_os("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref()
                     == Some(std::ffi::OsStr::new("1"))
-                && self.gpu_layer_rect(&declaration.key).is_some();
+                && self.supports_gpu_layer(&declaration.key);
             #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
             let layer = false;
             json!({
@@ -959,7 +838,7 @@ impl Session {
         let (width, height, stride, format, retired_page) = if gpu {
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
             {
-                if !typed_node || declaration.node_kind != Some("webgl") {
+                if !typed_node || !matches!(declaration.node_kind, Some("webgl" | "webgl2")) {
                     return Err(BridgeError::invalid("not a GPU canvas"));
                 }
                 let dimension = |field: &str| {
@@ -974,8 +853,8 @@ impl Session {
                 let height = dimension("height")?;
                 let stride = width * 4;
                 let format = String::from("rgba8-premultiplied");
-                self.submit_gpu_layer(context_id, key)?;
-                (width, height, stride, format, None)
+                let retired = self.submit_gpu_layer(context_id, key)?;
+                (width, height, stride, format, retired)
             }
             #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
             unreachable!()
@@ -1060,6 +939,21 @@ impl Session {
                     ));
                 }
                 self.owned_canvases.last_context = context_id;
+                // 先领取再校验，失效接收器及配额拒绝也会立即归还原生槽位。
+                #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                let native = match self.config.engine {
+                    EngineKind::Quickjs => self
+                        .quickjs_engine
+                        .as_ref()
+                        .and_then(|engine| engine.take_webgl_lease(context_id)),
+                    #[cfg(feature = "v8-native")]
+                    EngineKind::V8 => self
+                        .v8_engine
+                        .as_ref()
+                        .and_then(|engine| engine.take_webgl_lease(context_id)),
+                    #[cfg(not(feature = "v8-native"))]
+                    EngineKind::V8 => None,
+                };
                 if self
                     .canvas_receivers_live(&request.owner, &request.receivers)
                     .is_err()
@@ -1085,6 +979,10 @@ impl Session {
                 self.owned_canvases.contexts.insert(
                     context_id,
                     Context {
+                        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                        native,
+                        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                        layer: None,
                         canvas_id,
                         node_generation,
                         owner: request.owner,

@@ -7,6 +7,10 @@ pub(super) enum Command {
     Resize {
         width: i32,
         height: i32,
+        #[serde(default)]
+        antialias: bool,
+        #[serde(default)]
+        stencil: bool,
     },
     Clear(Clear),
     Draw(Box<Draw>),
@@ -24,12 +28,16 @@ pub(super) enum Command {
         rect: [i32; 4],
     },
     Depth {
+        format: PlaneFormat,
         id: u32,
         width: i32,
         height: i32,
     },
     DeleteDepth {
         id: u32,
+    },
+    Mipmap {
+        color: Texture,
     },
     PatchTexture {
         id: u32,
@@ -66,9 +74,62 @@ pub(super) struct Clear {
     pub mask: u32,
     pub color: [f32; 4],
     pub depth: f32,
+    #[serde(default)]
+    pub stencil: u8,
+    #[serde(default)]
+    pub stencil_mask: u8,
     pub depth_mask: bool,
     pub color_mask: [bool; 4],
     pub scissor: Option<[i32; 4]>,
+}
+
+// WebGL requires both faces to use the same reference and masks. The wire
+// representation cannot express a mismatched pair, even for JSON callers.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Stencil {
+    pub reference: u8,
+    pub read_mask: u8,
+    pub write_mask: u8,
+    pub faces: [StencilFace; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct StencilFace {
+    pub func: u32,
+    pub fail: u32,
+    pub depth_fail: u32,
+    pub pass: u32,
+}
+
+impl StencilFace {
+    fn valid(&self) -> bool {
+        (glow::NEVER..=glow::ALWAYS).contains(&self.func)
+            && [self.fail, self.depth_fail, self.pass]
+                .into_iter()
+                .all(|op| {
+                    matches!(
+                        op,
+                        glow::ZERO
+                            | glow::KEEP
+                            | glow::REPLACE
+                            | glow::INCR
+                            | glow::DECR
+                            | glow::INVERT
+                            | glow::INCR_WRAP
+                            | glow::DECR_WRAP
+                    )
+                })
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum PlaneFormat {
+    Depth16,
+    Stencil8,
+    Packed,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +148,7 @@ pub(super) struct Draw {
     pub scissor: Option<[i32; 4]>,
     pub color_mask: [bool; 4],
     pub depth_func: Option<u32>,
+    pub stencil: Option<Stencil>,
     pub depth_mask: bool,
     pub cull_face: Option<u32>,
     pub front_face: u32,
@@ -185,6 +247,13 @@ pub(super) fn slice_max_index(data: &[u8], kind: u32, start: usize, count: usize
             .iter()
             .map(|c| usize::from(u16::from_le_bytes(*c)))
             .max(),
+        glow::UNSIGNED_INT if start.is_multiple_of(4) => data
+            .get(start..start.checked_add(count.checked_mul(4)?)?)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c) as usize)
+            .max(),
         _ => None,
     }
 }
@@ -213,29 +282,33 @@ pub(super) fn name(s: &str) -> bool {
         && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 
-// 开发者显式信任的本地包仍限制循环：仅一段从零递增的常量有界循环。
-fn bounded_loop(tail: &str) -> bool {
-    let compact: String = tail.chars().filter(|c| !c.is_ascii_whitespace()).collect();
-    let Some((header, rest)) = compact.split_once(')') else {
-        return false;
-    };
-    let Some((index, remainder)) = header
-        .strip_prefix("(int")
-        .and_then(|h| h.split_once("=0;"))
-    else {
-        return false;
-    };
-    let Some((limit, inc)) = remainder
-        .strip_prefix(index)
-        .and_then(|r| r.strip_prefix('<'))
-        .and_then(|r| r.split_once(';'))
-    else {
-        return false;
-    };
-    name(index)
-        && limit.parse::<u32>().is_ok_and(|n| n <= 32)
-        && (inc == format!("++{index}") || inc == format!("{index}++"))
-        && rest.starts_with('{')
+// 仅支持常量上界整数循环。函数内按嵌套乘积计费，独立函数共享 32 次静态展开预算。
+fn bounded_loop(tail: &str) -> Option<u32> {
+    let (header, rest) = tail.split_once(')')?;
+    if !rest.trim_start().starts_with('{') {
+        return None;
+    }
+    let compact: String = header
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    let (index, remainder) = compact.strip_prefix("(int")?.split_once('=')?;
+    let (start, cond) = remainder.split_once(';')?;
+    let (limit, inc) = cond
+        .strip_prefix(index)?
+        .strip_prefix('<')?
+        .split_once(';')?;
+    let inclusive = limit.strip_prefix('=');
+    let end = inclusive.unwrap_or(limit).parse::<i32>().ok()?;
+    let start = start.parse::<i32>().ok()?;
+    let steps = i64::from(end) - i64::from(start) + i64::from(inclusive.is_some());
+    if !name(index)
+        || !(0..=32).contains(&steps)
+        || (inc != format!("++{index}") && inc != format!("{index}++"))
+    {
+        return None;
+    }
+    Some(steps as u32)
 }
 
 // 来宾已展开预处理器。限定符按完整标识符转换，保留 GLSL 内建函数和局部变量名。
@@ -248,7 +321,11 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
     {
         return Err("invalid native shader source".into());
     }
-    let mut loop_seen = false;
+    let mut depth = 0usize;
+    let mut budget = 32;
+    let mut loops = 0;
+    let mut expansion = 1;
+    let mut guard = String::new();
     let mut guard_start = None;
     let mut guard_end = None;
     let mut result = String::from("#version 150 core\n");
@@ -259,12 +336,22 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
     let mut i = 0;
     while i < bytes.len() {
         if guard_start == Some(i) {
-            result.push_str("wc_loop_guard++ < 32 && (");
+            result.push_str(&guard);
         }
         if guard_end == Some(i) {
             result.push(')');
         }
         if !bytes[i].is_ascii_alphabetic() && bytes[i] != b'_' {
+            if bytes[i] == b'{' {
+                depth += 1;
+            } else if bytes[i] == b'}' {
+                depth = depth.checked_sub(1).ok_or("unbalanced shader braces")?;
+                if depth == 0 && loops > 0 {
+                    budget -= expansion;
+                    loops = 0;
+                    expansion = 1;
+                }
+            }
             result.push(bytes[i] as char);
             i += 1;
             continue;
@@ -273,25 +360,33 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
         while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
             i += 1;
         }
-        result.push_str(match &source[start..i] {
+        let token = match &source[start..i] {
             "lowp" | "mediump" | "highp" => "",
             "attribute" if vertex => "in",
             "varying" if vertex => "out",
             "varying" => "in",
             "gl_FragColor" if !vertex => "wc_frag_color",
             "texture2D" => "texture",
-            "for" if !loop_seen && bounded_loop(&source[i..]) => {
-                // 宿主独立计数，来宾即使在循环内修改原计数器也不能无限绘制。
+            "gl_PointCoord" if !vertex => "gl_PointCoord",
+            "gl_InstanceID" if vertex => "gl_InstanceID",
+            "for" if depth > 0 && loops < 2 => {
+                // 独立计数器不能被来宾变量的写入重置，两个循环的保护变量互不遮蔽。
+                let steps = bounded_loop(&source[i..]).ok_or("unbounded native shader loop")?;
+                expansion *= steps.max(1);
+                if expansion > budget {
+                    return Err("native shader loop budget exceeded".into());
+                }
                 let mut semis = source[i..].match_indices(';');
                 guard_start = Some(i + semis.next().ok_or("missing loop condition")?.0 + 1);
                 guard_end = Some(i + semis.next().ok_or("missing loop update")?.0);
-                loop_seen = true;
-                "int wc_loop_guard=0; for"
+                guard = format!("wc_loop_guard{loops}++ < {steps} && (");
+                result.push_str(&format!("int wc_loop_guard{loops}=0; "));
+                loops += 1;
+                "for"
             }
-            "for" | "do" | "while" | "switch" | "layout" | "buffer" | "wc_loop_guard"
-            | "wc_frag_color" | "in" | "out" | "inout" => {
-                return Err("unsupported native GLSL token".into())
-            }
+            s if s.starts_with("wc_loop_guard") => return Err("reserved loop guard".into()),
+            "for" | "do" | "while" | "switch" | "layout" | "buffer" | "wc_frag_color" | "in"
+            | "out" | "inout" => return Err("unsupported native GLSL token".into()),
             s if s.starts_with("gl_")
                 && !matches!(
                     s,
@@ -301,7 +396,8 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
                 return Err("unsupported native GLSL built-in".into())
             }
             s => s,
-        });
+        };
+        result.push_str(token);
     }
     Ok(result)
 }
@@ -316,11 +412,19 @@ impl Texture {
         let expected = (self.width as usize)
             .checked_mul(self.height as usize)
             .and_then(|px| px.checked_mul(bpp));
-        if self.unit >= 8
+        if self.unit >= super::MAX_TEXTURE_UNITS
             || !(1..=4096).contains(&self.width)
             || !(1..=4096).contains(&self.height)
             || expected.is_none_or(|n| n > 16 * 1024 * 1024)
-            || !matches!(self.min, glow::NEAREST | glow::LINEAR)
+            || !matches!(
+                self.min,
+                glow::NEAREST
+                    | glow::LINEAR
+                    | glow::NEAREST_MIPMAP_NEAREST
+                    | glow::LINEAR_MIPMAP_NEAREST
+                    | glow::NEAREST_MIPMAP_LINEAR
+                    | glow::LINEAR_MIPMAP_LINEAR
+            )
             || !matches!(self.mag, glow::NEAREST | glow::LINEAR)
             || (self.float && (self.min != glow::NEAREST || self.mag != glow::NEAREST))
             || [self.wrap_s, self.wrap_t].iter().any(|v| {
@@ -370,14 +474,14 @@ impl Draw {
     pub fn validate(&self, buffers: &[&[u8]], lookup: &dyn ResourceLookup) -> Result<(), String> {
         if !matches!(
             self.mode,
-            glow::TRIANGLES | glow::TRIANGLE_STRIP | glow::TRIANGLE_FAN
+            glow::POINTS | glow::TRIANGLES | glow::TRIANGLE_STRIP | glow::TRIANGLE_FAN
         ) || self.first < 0
             || self.count < 1
             || self.instances < 1
             || i64::from(self.count) * i64::from(self.instances) > 4_194_304
             || self.attributes.len() > 16
             || self.uniforms.len() > 128
-            || self.textures.len() > 8
+            || self.textures.len() > super::MAX_TEXTURE_UNITS as usize
             || !rect(self.viewport)
             || !self.scissor.is_none_or(rect)
             || !matches!(self.front_face, glow::CW | glow::CCW)
@@ -385,6 +489,10 @@ impl Draw {
                 self.cull_face,
                 None | Some(glow::FRONT | glow::BACK | glow::FRONT_AND_BACK)
             )
+            || self
+                .stencil
+                .as_ref()
+                .is_some_and(|state| state.faces.iter().any(|face| !face.valid()))
             || self
                 .depth_func
                 .is_some_and(|f| !(glow::NEVER..=glow::ALWAYS).contains(&f))
@@ -465,7 +573,21 @@ impl Draw {
                 "mat2" => 4,
                 "mat3" => 9,
                 "mat4" => 16,
-                "sampler2D" if u.unit < 8 && units & (1 << u.unit) != 0 => 1,
+                "sampler2D" => {
+                    let bound =
+                        |unit: u32| unit < super::MAX_TEXTURE_UNITS && units & (1 << unit) != 0;
+                    if !bound(u.unit)
+                        || u.data.len() > super::MAX_TEXTURE_UNITS as usize
+                        || (u.data.len() > 1
+                            && u.data.iter().any(|&value| {
+                                let unit = value as u32;
+                                value != unit as f32 || !bound(unit)
+                            }))
+                    {
+                        return Err("invalid sampler binding".into());
+                    }
+                    1
+                }
                 _ => return Err("unsupported uniform type or missing texture".into()),
             };
             if !name(&u.name)
@@ -512,6 +634,29 @@ mod tests {
         draw
     }
     #[test]
+    fn validates_both_stencil_faces_before_driver_submission() {
+        let mut draw = triangle();
+        let buffers: &[&[u8]] = &[&[0; 24], &[0, 0, 1, 0, 2, 0]];
+        draw.stencil = Some(Stencil {
+            reference: 5,
+            read_mask: 255,
+            write_mask: 15,
+            faces: [glow::ALWAYS, glow::LESS].map(|func| StencilFace {
+                func,
+                fail: glow::KEEP,
+                depth_fail: glow::ZERO,
+                pass: glow::REPLACE,
+            }),
+        });
+        assert!(draw.validate(buffers, &EmptyLookup).is_ok());
+        draw.stencil.as_mut().unwrap().faces[1].pass = glow::ALWAYS;
+        assert!(draw.validate(buffers, &EmptyLookup).is_err());
+        draw.stencil.as_mut().unwrap().faces[1].pass = glow::INCR_WRAP;
+        draw.stencil.as_mut().unwrap().faces[0].func = glow::REPLACE;
+        assert!(draw.validate(buffers, &EmptyLookup).is_err());
+    }
+
+    #[test]
     fn rejects_short_element_buffers_large_indices_and_instance_overruns() {
         let mut draw = triangle();
         let vertices = [0; 24];
@@ -530,6 +675,42 @@ mod tests {
         assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_err());
         draw.attributes[0].offset = i32::MAX;
         assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_err());
+    }
+    #[test]
+    fn uint_indices_check_alignment_range_and_high_bits_before_drawing() {
+        let mut draw = triangle();
+        let vertices = [0; 24];
+        let indices = [0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0];
+        let elements = draw.indices.as_mut().unwrap();
+        elements.kind = glow::UNSIGNED_INT;
+        elements.offset = 4;
+        assert!(draw.validate(&[&vertices, &indices], &EmptyLookup).is_ok());
+        assert!(draw
+            .validate(&[&vertices, &indices[..15]], &EmptyLookup)
+            .is_err());
+        draw.indices.as_mut().unwrap().offset = 2;
+        assert!(draw.validate(&[&vertices, &[0; 16]], &EmptyLookup).is_err());
+        draw.indices.as_mut().unwrap().offset = 0;
+        // The leading index is 65536, not 0 as a truncated u16 read would give.
+        assert!(draw.validate(&[&vertices, &indices], &EmptyLookup).is_err());
+    }
+
+    #[test]
+    fn bounded_filter_kernels_keep_fragment_inputs_and_iteration_limits() {
+        let kernel = "void main(){for(int y=-1;y<=1;++y){for(int x=-1;x<=1;x++){gl_FragColor=vec4(gl_PointCoord,0.,1.);}}}";
+        let shader = desktop(kernel, false).unwrap();
+        assert_eq!(shader.matches("++ < 3 &&").count(), 2);
+        assert!(desktop(kernel, true).is_err());
+        assert!(desktop(&kernel.replace("<=1", "<=4"), false).is_err());
+        assert!(desktop(&kernel.replace("x++", "x--"), false).is_err());
+        assert!(desktop(&kernel.replace("gl_FragColor", "wc_loop_guard1"), false).is_err());
+        // The light loop and the shadow helper do not share a lexical scope.
+        let helper = "float shadow(){float s=0.;for(int i=0;i<3;i++){for(int j=0;j<3;j++){s+=1.;}}return s;}";
+        let scene = format!(
+            "{helper}void main(){{for(int i=0;i<6;++i){{if(i==0)gl_FragColor=vec4(shadow());}}}}"
+        );
+        assert_eq!(desktop(&scene, false).unwrap().matches("++ < ").count(), 3);
+        assert!(desktop(&scene.replace("i<6", "i<24"), false).is_err());
     }
     #[test]
     fn rejects_unbounded_control_and_invalid_texture_lengths() {
@@ -563,6 +744,19 @@ mod tests {
         assert!(draw
             .validate(&[&[0; 24], &[0; 6], &[0; 4]], &EmptyLookup)
             .is_ok());
+        let buffers: &[&[u8]] = &[&[0; 24], &[0; 6], &[0; 4]];
+        draw.uniforms.push(Uniform {
+            name: "sources".into(),
+            kind: "sampler2D".into(),
+            unit: 0,
+            data: vec![0.0, 0.0],
+        });
+        assert!(draw.validate(buffers, &EmptyLookup).is_ok());
+        for invalid in [-1.0, 0.5, 1.0, 16.0, f32::NAN] {
+            draw.uniforms[0].data[1] = invalid;
+            assert!(draw.validate(buffers, &EmptyLookup).is_err());
+        }
+        draw.uniforms.clear();
         // Float RGBA32F texture requires 16 bytes per texel and NEAREST filtering.
         draw.textures.push(Texture {
             unit: 1,

@@ -276,6 +276,7 @@ impl FlowStyle {
 struct TextContext {
     text: String,
     style: TextStyle,
+    font: crate::text::PageFont,
     replaced_image: Option<ReplacedImageContext>,
 }
 
@@ -509,6 +510,7 @@ fn build(
     let context = || TextContext {
         text: node.text.clone().unwrap_or_default(),
         style: node.text_style.unwrap_or_default(),
+        font: node.page_font(),
         replaced_image: node
             .style
             .and_then(|style| style.flow)
@@ -627,6 +629,7 @@ fn apply(
             .text_box
             .map(|id| tree.layout(id).map_err(taffy_error))
             .transpose()?;
+        measurer.select_page_font(node.page_font());
         let mut plan = layout_text(
             text,
             node.text_style.unwrap_or_default(),
@@ -751,6 +754,7 @@ pub(super) fn layout(
                         },
                         crate::text::TextMeasureConstraint::Definite,
                     );
+                    measurer.select_page_font(context.font);
                     let (metrics, measured_baselines) = crate::text::measure_with_constraint(
                         &context.text,
                         context.style,

@@ -22,8 +22,7 @@
 		const nodes = new WeakMap();
 		const nodeCacheLimit = 256;
 		const delivered = __host_create(null), deliveredOrder = setPrototype([], null);
-		const rafHandles = __host_create(null);
-		let session = false, retired = false, sequence = 0n, contextSequence = 0n, rafSequence = 0;
+		let session = false, retired = false, sequence = 0n, contextSequence = 0n;
 		let bytes = 0, items = 0, count = 0;
 		const MAX_PENDING = 256, MAX_BYTES = 16 * 1024 * 1024, MAX_ITEMS = 1e6;
 		const envelopeMeasurements = setPrototype([], null);
@@ -130,6 +129,67 @@
 			bytes += entry.bytes;
 			items += entry.items;
 		}
+		const scheduleImage = globalThis.setTimeout;
+		const cancelFrameTimer = globalThis.clearInterval;
+		const frameClock = globalThis.__container_canvas_frame_clock;
+		delete globalThis.__container_canvas_frame_clock;
+		const frames = __host_create(null);
+		let frameTimer = null, frameCount = 0, frameSequence = 0, visible = true;
+		let frameOrigin = null, lastFrameTime = 0, delivering = false;
+		function frameTime() {
+			const now = frameClock.now();
+			if (frameOrigin === null) frameOrigin = now - __host_scheduler_clock();
+			const elapsed = now - frameOrigin;
+			if (elapsed < lastFrameTime) frameOrigin = now - lastFrameTime;
+			else lastFrameTime = elapsed;
+			return lastFrameTime;
+		}
+		function stopFrameTimer() {
+			if (frameTimer !== null) {
+				cancelFrameTimer(frameTimer);
+				frameTimer = null;
+			}
+		}
+		function scheduleFrame() {
+			if (frameTimer === null && visible && frameCount && !retired) {
+				frameTimer = frameClock.start(deliverFrame);
+			}
+		}
+		function cancelFrame(canvas, id) {
+			if (typeof id !== "number" || !frames[id] || frames[id].canvas !== canvas) return;
+			delete frames[id];
+			if (--frameCount === 0 && !delivering) stopFrameTimer();
+		}
+		function deliverFrame() {
+			if (!visible || retired) return;
+			const ids = __host_keys(frames);
+			const timestamp = frameTime();
+			delivering = true;
+			try {
+				for (let i = 0; i < ids.length; i++) {
+					const id = ids[i], entry = frames[id];
+					if (!entry) continue;
+					delete frames[id];
+					frameCount--;
+					if (!live(entry.owner) || !entry.current()) continue;
+					try {
+						__container_turn_scheduler.withOwner(entry.owner.receiver, function() {
+							apply(entry.callback, entry.canvas, [timestamp]);
+						});
+					} catch (error) {
+						__container_report_error(error);
+					}
+				}
+			} finally {
+				delivering = false;
+				if (!frameCount) stopFrameTimer();
+			}
+		}
+		function visibility(value) {
+			visible = value;
+			if (visible) scheduleFrame();
+			else stopFrameTimer();
+		}
 		function context(canvasId, receiver, generation) {
 			if (!session) return null;
 			if (retired) return {
@@ -208,6 +268,10 @@
 				if (ctx) ctx.__containerResizeGameCanvas();
 				size[axis] = number;
 			}
+			function current() {
+				const entry = __receiver_value(cache.values, key);
+				return entry && entry.canvas === canvas;
+			}
 			const canvas = {
 				get width() {
 					return size.width;
@@ -220,6 +284,37 @@
 				},
 				set height(value) {
 					resize("height", value);
+				},
+				createImage: function() {
+					if (retired || !live(captured) || !current()) throw fail("retired Canvas");
+					return __container_new_image(function(callback) {
+						scheduleImage(function() {
+							if (!retired && live(captured) && current()) {
+								__container_turn_scheduler.withOwner(captured.receiver, callback);
+							}
+						}, 0);
+					}, function() {
+						return !retired && live(captured) && current();
+					});
+				},
+				requestAnimationFrame: function(callback) {
+					if (typeof callback !== "function") throw new TypeError("requestAnimationFrame requires a function");
+					if (retired || !live(captured) || !current()) throw fail("retired Canvas");
+					if (frameCount >= MAX_PENDING) throw fail("frame callback limit exceeded", "ERR_RESOURCE_LIMIT");
+					const id = ++frameSequence;
+					frames[id] = {
+						__proto__: null,
+						canvas,
+						callback,
+						owner: captured,
+						current
+					};
+					frameCount++;
+					scheduleFrame();
+					return id;
+				},
+				cancelAnimationFrame: function(id) {
+					cancelFrame(canvas, id);
 				},
 				getContext: function(kind, attributes) {
 					if (!live(captured)) return null;
@@ -252,37 +347,6 @@
 					}
 					selected = kind;
 					return ctx;
-				},
-				requestAnimationFrame: function(callback) {
-					if (typeof callback !== "function") throw new TypeError("requestAnimationFrame requires a function");
-					if (retired || !live(captured)) return 0;
-					const scheduleTimer = globalThis.setTimeout;
-					if (typeof scheduleTimer !== "function") return 0;
-					const handleId = ++rafSequence;
-					const key = __host_string(handleId);
-					const timerId = scheduleTimer(function() {
-						delete rafHandles[key];
-						if (retired || !live(captured)) return;
-						try {
-							__container_turn_scheduler.withOwner(captured.receiver, function() {
-								apply(callback, undefined, [Date.now()]);
-							});
-						} catch (error) {
-							try {
-								__container_report_error(error);
-							} catch (_) {}
-						}
-					}, 16);
-					put(rafHandles, key, timerId);
-					return handleId;
-				},
-				cancelAnimationFrame: function(handleId) {
-					const key = __host_string(handleId);
-					const timerId = __receiver_value(rafHandles, key);
-					if (timerId === undefined) return;
-					delete rafHandles[key];
-					const clearTimer = globalThis.clearTimeout;
-					if (typeof clearTimer === "function") clearTimer(timerId);
 				}
 			};
 			if (!stored) {
@@ -415,6 +479,10 @@
 			bytes = 0;
 			items = 0;
 			splice(dirty, 0, dirty.length);
+			visibility(false);
+			const ids = __host_keys(frames);
+			for (let i = 0; i < ids.length; i++) delete frames[ids[i]];
+			frameCount = 0;
 			const keys = __host_keys(pending);
 			for (let i = 0; i < keys.length; i++) {
 				const record = __receiver_value(pending, keys[i]);
@@ -425,13 +493,6 @@
 			const receipts = __host_keys(delivered);
 			for (let i = 0; i < receipts.length; i++) delete delivered[receipts[i]];
 			splice(deliveredOrder, 0, deliveredOrder.length);
-			const rafKeys = __host_keys(rafHandles);
-			const clearTimer = globalThis.clearTimeout;
-			for (let i = 0; i < rafKeys.length; i++) {
-				const timerId = __receiver_value(rafHandles, rafKeys[i]);
-				delete rafHandles[rafKeys[i]];
-				if (typeof clearTimer === "function") clearTimer(timerId);
-			}
 		}
 		return {
 			context,
@@ -440,6 +501,7 @@
 			capture,
 			deliver,
 			retire,
+			visibility,
 			enable: function() {
 				session = true;
 			}

@@ -98,6 +98,7 @@ impl NativeV8 {
             buffer_urls: Box::new(buffer_urls),
             terminal_resources,
             route_rewrite: std::rc::Rc::new(container_core::RouteRewriteSlot::default()),
+            offscreen_text: Box::default(),
             wasm_assets: Box::new(std::cell::RefCell::new(std::sync::Arc::new(
                 std::collections::BTreeMap::new(),
             ))),
@@ -111,6 +112,7 @@ impl NativeV8 {
         native.install_log_manager()?;
         native.install_buffer_url_callback()?;
         native.install_route_rewrite_callback()?;
+        native.install_offscreen_text_callback()?;
         native.install_wasm_asset_callback()?;
         native.install_native_workers()?;
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
@@ -306,6 +308,44 @@ impl NativeV8 {
                 let store = v8::ArrayBuffer::new_backing_store_from_vec(bytes).make_shared();
                 let ab = v8::ArrayBuffer::with_backing_store(scope, &store);
                 result.set(ab.into());
+            }
+            None => result.set(v8::null(scope).into()),
+        }
+    }
+
+    fn install_offscreen_text_callback(&mut self) -> Option<()> {
+        let pointer = self.offscreen_text.as_ref() as *const container_core::offscreen_text::Slot;
+        let mut isolate = self.isolate.lock();
+        v8::scope!(let scope, &mut *isolate);
+        let context = v8::Local::new(scope, &self.context);
+        v8::scope_with_context!(let scope, scope, context);
+        let external = v8::External::new(scope, pointer.cast_mut().cast());
+        let function = v8::Function::builder(Self::offscreen_text_callback)
+            .data(external.into())
+            .build(scope)?;
+        let key = v8::String::new(scope, "__container_host_offscreen_text")?;
+        context
+            .global(scope)
+            .define_own_property(scope, key.into(), function.into(), v8::PropertyAttribute::DONT_ENUM)?
+            .then_some(())
+    }
+
+    fn offscreen_text_callback(
+        scope: &mut v8::PinScope,
+        arguments: v8::FunctionCallbackArguments,
+        mut result: v8::ReturnValue,
+    ) {
+        use container_core::offscreen_text::{Reply, Slot};
+        let Ok(external) = v8::Local::<v8::External>::try_from(arguments.data()) else { return };
+        let Ok(request) = v8::Local::<v8::String>::try_from(arguments.get(0)) else { return };
+        // SAFETY: NativeV8 owns the boxed slot at a stable address until after
+        // isolate disposal. The provider has no reference back into the VM.
+        let slot = unsafe { &*external.value().cast::<Slot>() };
+        match slot.invoke(&request.to_rust_string_lossy(scope)) {
+            Some(Reply::Width(width)) => result.set_double(f64::from(width)),
+            Some(Reply::Coverage(mask)) => {
+                let store = v8::ArrayBuffer::new_backing_store_from_vec(mask).make_shared();
+                result.set(v8::ArrayBuffer::with_backing_store(scope, &store).into());
             }
             None => result.set(v8::null(scope).into()),
         }

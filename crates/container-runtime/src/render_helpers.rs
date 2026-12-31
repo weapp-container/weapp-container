@@ -325,7 +325,7 @@ pub(super) fn wxml_nodes_to_render(
     Ok(nodes)
 }
 
-// Resolve foreground and explicit border inheritance after component projection.
+// Resolve foreground, font face and explicit border inheritance after component projection.
 // Text, currentColor borders and selector reads must observe the same parent
 // chain; geometry/compositing do not become implicitly inherited properties.
 pub(super) fn resolve_render_color_inheritance(node: &mut RenderNode, inherited: Option<&str>) {
@@ -357,6 +357,16 @@ pub(super) fn resolve_render_paint_inheritance(
     style_borders::resolve_inherited_borders(node, inherited_style);
     let style = node.style;
     for child in &mut node.children {
+        for property in ["font-family", "font-weight"] {
+            let specified = child.computed_style.get(property);
+            if specified.is_none_or(|value| {
+                value.eq_ignore_ascii_case("inherit") || value.eq_ignore_ascii_case("unset")
+            }) {
+                if let Some(value) = node.computed_style.get(property) {
+                    child.computed_style.insert(property.into(), value.clone());
+                }
+            }
+        }
         resolve_render_paint_inheritance(child, color.as_deref(), style);
     }
 }
@@ -524,8 +534,13 @@ pub(super) fn wxml_node_to_render(
                 .get("style")
                 .map(|style| parse_inline_wxss(style))
                 .unwrap_or_default();
-            let declarations =
-                resolve_wxss_style_for_node_with_inline(styles, &selector_node, ancestors, &inline);
+            let declarations = container_ir::markup::resolve_wxss_style_for_element(
+                styles,
+                &selector_node,
+                ancestors,
+                &inline,
+                Some(attrs),
+            );
             let mut render = RenderNode::new(
                 id,
                 Rect {
@@ -551,15 +566,7 @@ pub(super) fn wxml_node_to_render(
             render.dataset = dataset;
             render.attributes = attrs.clone();
             render.mark = mark;
-            apply_render_declarations(&mut render, &declarations, viewport);
-            if attrs
-                .get("hidden")
-                .is_some_and(|value| value.is_empty() || value.eq_ignore_ascii_case("true"))
-            {
-                if let Some(style) = render.style.as_mut() {
-                    style.display = DisplayMode::None;
-                }
-            }
+            apply_render_declarations(&mut render, declarations, viewport);
             let mut child_ancestors = ancestors.to_vec();
             if tag != "block" {
                 child_ancestors.push(selector_node);
@@ -585,16 +592,88 @@ pub(super) fn wxml_node_to_render(
     }
 }
 
+// Expand component shorthands once, using the same rules as author WXSS.
+fn component_defaults(source: &str) -> BTreeMap<String, WxssDeclaration> {
+    container_ir::resolve_wxss_style_for_node_with_inline(
+        &Default::default(),
+        &Default::default(),
+        &[],
+        &container_ir::parse_inline_wxss(source),
+    )
+}
+
+static BUTTON_DEFAULTS: std::sync::LazyLock<BTreeMap<String, WxssDeclaration>> =
+    std::sync::LazyLock::new(|| {
+        component_defaults(concat!(
+            "box-sizing:border-box;border-radius:5px;text-align:center;overflow:hidden;",
+            "margin-left:auto;margin-right:auto;padding-left:14px;padding-right:14px"
+        ))
+    });
+
+static INPUT_DEFAULTS: std::sync::LazyLock<BTreeMap<String, WxssDeclaration>> =
+    std::sync::LazyLock::new(|| component_defaults("height:1.4em;min-width:0"));
+
+static SLIDER_DEFAULTS: std::sync::LazyLock<BTreeMap<String, WxssDeclaration>> =
+    std::sync::LazyLock::new(|| component_defaults("margin:10px 18px"));
+
 pub(super) fn apply_render_declarations(
     render: &mut RenderNode,
-    declarations: &BTreeMap<String, WxssDeclaration>,
+    mut declarations: BTreeMap<String, WxssDeclaration>,
     viewport: Rect,
 ) {
-    render.computed_style = declarations
-        .iter()
-        .map(|(property, declaration)| (property.clone(), declaration.value.clone()))
-        .collect();
-    render.style = Some(render_layout_style(declarations, viewport));
+    let slider = render.slider();
+    if !declarations.contains_key("height") {
+        if let Some(height) = slider
+            .map(|s| s.block_size)
+            .or_else(|| render.progress_stroke())
+        {
+            declarations.insert(
+                "height".into(),
+                WxssDeclaration {
+                    property: "height".into(),
+                    value: format!("{height}px"),
+                    important: false,
+                },
+            );
+        }
+    }
+    let defaults = if render.tag.as_deref() == Some("button") {
+        Some(&*BUTTON_DEFAULTS)
+    } else if render.tag.as_deref() == Some("input") {
+        Some(&*INPUT_DEFAULTS)
+    } else if slider.is_some() {
+        Some(&*SLIDER_DEFAULTS)
+    } else {
+        None
+    };
+    if let Some(defaults) = defaults {
+        // Fill only missing properties: even an explicit zero wins.
+        for (property, declaration) in defaults {
+            if !declarations.contains_key(property) {
+                declarations.insert(property.clone(), declaration.clone());
+            }
+        }
+    }
+    let mut style = render_layout_style(&declarations, viewport);
+    // 微信原生 WebGL 显式声明 display 后，hidden 切换的是表面而非布局框。
+    let native_box = cfg!(all(feature = "native-webgl", target_os = "macos"))
+        && render.tag.as_deref() == Some("canvas")
+        && matches!(
+            render.attributes.get("type").map(String::as_str),
+            Some("webgl" | "webgl2")
+        )
+        && declarations.contains_key("display")
+        && std::env::var_os("WEAPP_CONTAINER_WEBGL_COMPOSITE").as_deref()
+            == Some(std::ffi::OsStr::new("1"));
+    if !native_box
+        && render
+            .attributes
+            .get("hidden")
+            .is_some_and(|v| v.is_empty() || v.eq_ignore_ascii_case("true"))
+    {
+        style.display = DisplayMode::None;
+    }
+    render.style = Some(style);
     render.background = declarations
         .get("background-color")
         .or_else(|| declarations.get("background"))
@@ -616,6 +695,10 @@ pub(super) fn apply_render_declarations(
         .get("z-index")
         .and_then(|declaration| declaration.value.trim().parse::<i32>().ok())
         .unwrap_or(0);
+    render.computed_style = declarations
+        .into_iter()
+        .map(|(property, declaration)| (property, declaration.value))
+        .collect();
 }
 
 pub(super) fn render_layout_style(
@@ -716,6 +799,47 @@ pub(super) fn render_layout_style(
     }
 }
 
+const CORNERS: [&str; 4] = [
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-right-radius",
+    "border-bottom-left-radius",
+];
+
+// Percent radii depend on the final border box, not the page or the
+// containing block. Keep previously resolved px/rpx values on mixed axes.
+pub(super) fn finish_border_radii(
+    style: &mut LayoutStyle,
+    computed: &BTreeMap<String, String>,
+    bounds: Rect,
+) {
+    for (corner, key) in style.border_radius.iter_mut().zip(CORNERS) {
+        let Some(value) = computed.get(key).filter(|s| s.contains('%')) else {
+            continue;
+        };
+        let mut tokens = value.split_ascii_whitespace();
+        let Some(x) = tokens.next() else { continue };
+        let y = tokens.next().unwrap_or(x);
+        if tokens.next().is_some() {
+            continue;
+        }
+        for (part, side, radius) in [
+            (x, bounds.width, &mut corner.x),
+            (y, bounds.height, &mut corner.y),
+        ] {
+            let Ok(length) = parse_wxss_length(part) else {
+                continue;
+            };
+            if length.unit == WxssLengthUnit::Percent {
+                let px = (length.value / 100.0) * side;
+                if px.is_finite() {
+                    *radius = px.max(0.0);
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn parse_border_radii(
     declarations: &BTreeMap<String, WxssDeclaration>,
     viewport: Rect,
@@ -724,15 +848,7 @@ pub(super) fn parse_border_radii(
         .get("border-radius")
         .and_then(|declaration| parse_border_radius_shorthand(&declaration.value, viewport))
         .unwrap_or([CornerRadius::ZERO; 4]);
-    for (index, property) in [
-        "border-top-left-radius",
-        "border-top-right-radius",
-        "border-bottom-right-radius",
-        "border-bottom-left-radius",
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (index, property) in CORNERS.into_iter().enumerate() {
         if let Some(radius) = declarations
             .get(property)
             .and_then(|declaration| parse_border_radius_corner(&declaration.value, viewport))
@@ -753,11 +869,11 @@ pub(super) fn parse_border_radius_shorthand(
         .unwrap_or((value.trim(), value.trim()));
     let x_values = x_values
         .split_ascii_whitespace()
-        .map(|token| parse_radius_length(token, viewport, true))
+        .map(|token| parse_radius_length(token, viewport))
         .collect::<Option<Vec<_>>>()?;
     let y_values = y_values
         .split_ascii_whitespace()
-        .map(|token| parse_radius_length(token, viewport, false))
+        .map(|token| parse_radius_length(token, viewport))
         .collect::<Option<Vec<_>>>()?;
     let x_values = expand_radius_values(x_values)?;
     let y_values = expand_radius_values(y_values)?;
@@ -770,14 +886,11 @@ pub(super) fn parse_border_radius_shorthand(
 pub(super) fn parse_border_radius_corner(value: &str, viewport: Rect) -> Option<CornerRadius> {
     let values = value
         .split_ascii_whitespace()
-        .map(|token| parse_radius_length(token, viewport, true))
+        .map(|token| parse_radius_length(token, viewport))
         .collect::<Option<Vec<_>>>()?;
     match values.as_slice() {
         [x] => Some(CornerRadius { x: *x, y: *x }),
-        [x, _] => Some(CornerRadius {
-            x: *x,
-            y: parse_radius_length(value.split_ascii_whitespace().nth(1)?, viewport, false)?,
-        }),
+        [x, y] => Some(CornerRadius { x: *x, y: *y }),
         _ => None,
     }
 }
@@ -792,23 +905,14 @@ pub(super) fn expand_radius_values(values: Vec<f32>) -> Option<[f32; 4]> {
     }
 }
 
-pub(super) fn parse_radius_length(value: &str, viewport: Rect, horizontal: bool) -> Option<f32> {
+pub(super) fn parse_radius_length(value: &str, viewport: Rect) -> Option<f32> {
     let length = parse_wxss_length(value).ok()?;
     let value = match length.unit {
-        WxssLengthUnit::Percent => {
-            length.value
-                * if horizontal {
-                    viewport.width
-                } else {
-                    viewport.height
-                }
-                / 100.0
-        }
+        WxssLengthUnit::Percent => 0.0, // resolved by finish_border_radii after layout
         _ => length.to_px(viewport.width, viewport.height, 16.0)?,
     };
     value.is_finite().then_some(value.max(0.0))
 }
-
 pub(super) fn parse_edge_insets(value: &str, viewport: Rect) -> Option<EdgeInsets> {
     let values = value
         .split_whitespace()

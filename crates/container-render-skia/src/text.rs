@@ -2,11 +2,12 @@ use crate::{RenderError, TextMetrics};
 use serde::{Deserialize, Serialize};
 use unicode_linebreak::{break_property, linebreaks, BreakClass};
 use unicode_segmentation::UnicodeSegmentation;
+#[cfg(any(test, feature = "skia-backend"))]
+mod overflow;
 mod sfnt;
 pub use sfnt::{
     PortableFontData, PortableFontIdentity, PortableFontProfile, MAX_PORTABLE_FONT_BYTES,
 };
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum WhiteSpace {
@@ -243,13 +244,50 @@ impl TextLayout {
 
 #[derive(Clone, Copy)]
 pub(crate) struct GlyphMetrics {
-    advance: f32,
+    pub(crate) advance: f32,
     ascent: f32,
     descent: f32,
     leading: f32,
 }
+// Keep face selection local to page layout. TextStyle and the serialized
+// glyph plan are also used by external painters with their own font policy.
+#[cfg(feature = "skia-backend")]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PageFont {
+    pub(crate) monospace: bool,
+    pub(crate) bold: bool,
+}
+
+#[cfg(not(feature = "skia-backend"))]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PageFont;
+
+impl crate::RenderNode {
+    #[cfg(not(feature = "skia-backend"))]
+    pub(crate) fn page_font(&self) -> PageFont {
+        PageFont
+    }
+
+    #[cfg(feature = "skia-backend")]
+    pub(crate) fn page_font(&self) -> PageFont {
+        let monospace = self.computed_style.get("font-family").is_some_and(|value| {
+            value
+                .split(',')
+                .any(|family| family.trim().eq_ignore_ascii_case("monospace"))
+        });
+        let bold = self.computed_style.get("font-weight").is_some_and(|value| {
+            let value = value.trim();
+            value.eq_ignore_ascii_case("bold")
+                || value
+                    .parse::<f32>()
+                    .is_ok_and(|weight| (600.0..=1000.0).contains(&weight))
+        });
+        PageFont { monospace, bold }
+    }
+}
 
 pub(crate) trait TextMeasurer {
+    fn select_page_font(&mut self, _font: PageFont) {}
     fn glyph(&mut self, character: char, size: f32) -> GlyphMetrics;
     fn measurement(&self) -> TextMeasurement;
 }
@@ -271,20 +309,24 @@ impl TextMeasurer for FallbackTextMeasurer {
 }
 
 #[cfg(feature = "skia-backend")]
-pub(crate) struct NativeTextMeasurer<'a>(pub(crate) &'a mut crate::NativeFonts);
+pub(crate) struct NativeTextMeasurer<'a>(pub(crate) &'a mut crate::NativeFonts, pub(crate) PageFont);
 
 #[cfg(feature = "skia-backend")]
 impl TextMeasurer for NativeTextMeasurer<'_> {
+    fn select_page_font(&mut self, font: PageFont) {
+        self.1 = font;
+    }
+
     fn glyph(&mut self, character: char, size: f32) -> GlyphMetrics {
         // Measured positions must later paint with the same font provider,
         // including candidates that fail after measuring their text.
         self.0.begin_render();
-        if let Some(font) = self.0.for_character(character, size) {
+        if let Some((font, cell)) = self.0.page_glyph(character, size, self.1) {
             let (_, metrics) = font.metrics();
             let mut encoded = [0; 4];
             let text: &str = character.encode_utf8(&mut encoded);
             GlyphMetrics {
-                advance: font.measure_str(text, None).0.max(0.0),
+                advance: cell.unwrap_or_else(|| font.measure_str(text, None).0.max(0.0)),
                 ascent: (-metrics.ascent).max(0.0),
                 descent: metrics.descent.max(0.0),
                 leading: metrics.leading.max(0.0),

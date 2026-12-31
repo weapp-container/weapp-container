@@ -122,7 +122,7 @@ impl Session {
             prepared.frame_mut(),
             true,
         )?;
-        let canvas_bindings = self.prepare_owned_canvas_bindings(prepared.frame(), true)?;
+        let mut canvas_bindings = self.prepare_owned_canvas_bindings(prepared.frame(), true)?;
         let component_indexes = self.prepare_dev_component_indexes(candidate)?;
         // Preview preparation does not stage animation playback. Its immutable
         // component snapshots retain JS state, while a new stylesheet begins a
@@ -130,7 +130,7 @@ impl Session {
         debug_assert!(prepared.animations().is_none());
         let accepted = self
             .skia_backend
-            .accept_with_canvas_bindings(prepared, canvas_bindings.keys.clone())?;
+            .accept_with_canvas_bindings(prepared, std::mem::take(&mut canvas_bindings.presentation))?;
         let manifest = accepted.manifest.expect("development manifest candidate");
 
         // Every fallible validation, View evaluation, image decode, layout and

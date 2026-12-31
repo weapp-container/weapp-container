@@ -770,7 +770,7 @@
 			if (ArrayBuffer.isView(source)) return new Uint8Array(source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength));
 			throw new TypeError("WebAssembly expects a BufferSource");
 		}
-		function compileBytes(ctx, source) {
+		function compileBytes(ctx, source, metadataOnly = false) {
 			const bytes = toBytes(source, ctx);
 			if (bytes.length > MAX_BYTES) ctx.fail("module exceeds the 16 MiB software WebAssembly limit");
 			if (bytes.length < 8 || bytes[0] !== 0 || bytes[1] !== 97 || bytes[2] !== 115 || bytes[3] !== 109 || bytes[4] !== 1 || bytes[5] !== 0 || bytes[6] !== 0 || bytes[7] !== 0) {
@@ -1352,15 +1352,15 @@
 					} else if (id === 12) {
 						dataCount = u32(body);
 					} else if (id === 10) {
-						const defined = funcTypes.length - imports.filter(function(item) {
+						const imported = imports.filter(function(item) {
 							return item.kind === "function";
 						}).length;
+						const defined = funcTypes.length - imported;
 						const bodies = readVec(body, function(r, index) {
 							const size = u32(r);
 							const fnBody = r.sub(size);
-							const type = types[funcTypes[imports.filter(function(item) {
-								return item.kind === "function";
-							}).length + index]];
+							if (metadataOnly) return null;
+							const type = types[funcTypes[imported + index]];
 							return decodeFunction(type, fnBody);
 						});
 						if (bodies.length !== defined) fail("function and code counts differ");
@@ -1883,6 +1883,9 @@
 			if (required.max != null && (actualMax == null || actualMax > required.max)) return false;
 			return true;
 		}
+		const linkNumeric = globalThis.__container_link_numeric_wasm;
+		delete globalThis.__container_link_numeric_wasm;
+		const numericLoaders = new WeakMap();
 		function createApi() {
 			const ctx = {
 				CompileError: makeError("CompileError"),
@@ -2227,9 +2230,107 @@
 					importFuncCount
 				};
 			}
+			const nativeModules = new WeakMap();
+			function numericPackage(bytes, imports) {
+				if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > 4 * 1024 * 1024) return null;
+				const info = compileBytes(ctx, bytes, true);
+				if (!info.imports.length || info.imports.length > 128 || info.start != null || info.memories.length !== 1 || info.memories[0].min > MAX_PAGES || info.exports.length > 256 || !info.exports.some((item) => item.kind === "memory") || info.imports.some((item) => item.kind !== "function") || info.exports.some((item) => item.kind !== "function" && item.kind !== "memory")) return null;
+				const module = Object.create(Module.prototype);
+				const binary = bytes.slice(0);
+				const invoke = linkNumeric(binary);
+				if (!invoke) return null;
+				Object.defineProperty(module, "__module", { value: info });
+				nativeModules.set(module, binary);
+				return {
+					module,
+					instance: numericInstance(info, imports, invoke)
+				};
+			}
+			function numericInstance(info, imports, invoke) {
+				const funcs = info.imports.map((item) => {
+					const namespace = imports && imports[item.module];
+					const fn = namespace && namespace[item.name];
+					if (typeof fn !== "function") ctx.link("function import " + item.module + "." + item.name);
+					return {
+						fn,
+						type: info.types[item.typeIndex]
+					};
+				});
+				const limits = info.memories[0];
+				const memory = new Memory({
+					initial: limits.min,
+					maximum: limits.max
+				});
+				const exports = Object.create(null);
+				const wrappers = [];
+				let active = false, needsDownload = false;
+				function call(index, args) {
+					if (active) ctx.trap("cannot re-enter the same native WebAssembly instance from an import");
+					let failed = false, failure;
+					function relay(i, values) {
+						try {
+							if (i === -1) {
+								if (failed && needsDownload) return null;
+								const delta = values - memory.buffer.byteLength / PAGE;
+								if (delta > 0 && memory.grow(delta) < 0) throw new RangeError("native WebAssembly memory growth failed");
+								return memory.buffer;
+							}
+							return callImport(funcs[i], values)[0];
+						} catch (error) {
+							if (i === -1) needsDownload = true;
+							if (!failed) failure = error;
+							failed = true;
+							return null;
+						}
+					}
+					active = true;
+					try {
+						if (needsDownload) {
+							const restored = invoke(-1, [], relay);
+							if (failed) throw failure;
+							if (restored === null) ctx.trap("native WebAssembly memory synchronization failed");
+							needsDownload = false;
+						}
+						const result = invoke(index, args, relay);
+						if (failed) throw failure;
+						if (result === null) ctx.trap("native WebAssembly trap or execution limit exceeded");
+						return result;
+					} finally {
+						active = false;
+					}
+				}
+				call(-1, []);
+				for (let i = 0; i < info.exports.length; i++) {
+					const item = info.exports[i];
+					if (item.kind === "memory") {
+						exports[item.name] = memory;
+						continue;
+					}
+					const type = info.types[info.funcTypes[item.index]];
+					if (!wrappers[item.index]) wrappers[item.index] = function() {
+						const args = [];
+						for (let n = 0; n < type.params.length; n++) args.push(fromJs(arguments[n], type.params[n]));
+						return call(i, args);
+					};
+					exports[item.name] = wrappers[item.index];
+				}
+				const instance = Object.create(Instance.prototype);
+				Object.defineProperty(instance, "exports", {
+					value: exports,
+					enumerable: true
+				});
+				Object.defineProperty(instance, "nativeBackend", { value: "wasmtime" });
+				return instance;
+			}
 			function Instance(moduleObject, importObject) {
 				if (!(this instanceof Instance)) throw new TypeError("WebAssembly.Instance must be called with new");
-				const compiled = moduleOf(moduleObject);
+				let compiled = moduleOf(moduleObject);
+				const binary = nativeModules.get(moduleObject);
+				if (binary) {
+					const invoke = linkNumeric(binary);
+					if (invoke) return numericInstance(compiled, importObject, invoke);
+					compiled = compileBytes(ctx, binary);
+				}
 				let linked;
 				try {
 					linked = link(compiled, importObject);
@@ -2279,6 +2380,7 @@
 				compile,
 				instantiate
 			};
+			if (typeof linkNumeric === "function") numericLoaders.set(api, numericPackage);
 			return api;
 		}
 		function readPackage(path, api) {
@@ -2321,6 +2423,11 @@
 				instantiate: function(source, importObject) {
 					return Promise.resolve().then(function() {
 						const bytes = typeof source === "string" ? readPackage(source, api) : source;
+						const numeric = typeof source === "string" && numericLoaders.get(api);
+						if (numeric) {
+							const linked = numeric(bytes, importObject);
+							if (linked) return linked;
+						}
 						if (typeof __container_try_native_wasm === "function") {
 							const native = __container_try_native_wasm(api, bytes, importObject);
 							if (native) return native;

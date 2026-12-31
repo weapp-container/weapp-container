@@ -128,6 +128,7 @@ fn intrinsic_layout_width(node: &RenderNode, measurer: &mut dyn TextMeasurer) ->
         .text
         .as_deref()
         .map(|text| {
+            measurer.select_page_font(node.page_font());
             measure_with_measurer(text, node.text_style.unwrap_or_default(), None, measurer).width
         })
         .unwrap_or(0.0);
@@ -233,6 +234,7 @@ fn measure_layout_sizes(
                 child.bounds.height = child_style.outer_height(height);
             } else if let Some(text) = child.text.as_deref() {
                 let width = child_style.content_box(child.bounds).width;
+                measurer.select_page_font(child.page_font());
                 child.bounds.height = measure_with_measurer(
                     text,
                     child.text_style.unwrap_or_default(),
@@ -271,6 +273,7 @@ fn measure_layout_sizes(
             .text
             .as_deref()
             .map(|text| {
+                measurer.select_page_font(node.page_font());
                 measure_with_measurer(
                     text,
                     node.text_style.unwrap_or_default(),
@@ -311,6 +314,7 @@ fn layout_node(
         node.text_style.get_or_insert_with(TextStyle::default);
     }
     node.text_layout = node.text.as_deref().map(|text| {
+        measurer.select_page_font(node.page_font());
         layout_text(
             text,
             node.text_style.unwrap_or_default(),
@@ -377,6 +381,7 @@ fn layout_node(
                 .text
                 .as_deref()
                 .map(|text| {
+                    measurer.select_page_font(child.page_font());
                     measure_with_measurer(
                         text,
                         child.text_style.unwrap_or_default(),

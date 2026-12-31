@@ -15,17 +15,68 @@ pub fn matches_wxss_selector(
         child_index: None,
         sibling_count: None,
     };
-    matches_wxss_compound_selector(selector, &node)
+    matches_wxss_compound_selector(selector, &node, None)
 }
+fn matches_wxss_attribute(expression: &str, attrs: Option<&BTreeMap<String, String>>) -> bool {
+    let (name, expected) = match expression.split_once('=') {
+        Some((name, token)) => {
+            let expected = match token.chars().next() {
+                Some(quote @ ('\'' | '"')) => {
+                    let Some(value) = token[1..].strip_suffix(quote) else {
+                        return false;
+                    };
+                    if value.contains([quote, '\\']) {
+                        return false;
+                    }
+                    value
+                }
+                Some(_)
+                    if token
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) =>
+                {
+                    token
+                }
+                _ => return false,
+            };
+            (name, Some(expected))
+        }
+        None => (expression, None),
+    };
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':'))
+    {
+        return false;
+    }
+    let Some(value) = attrs.and_then(|a| a.get(name)) else {
+        return false;
+    };
+    // WXML false bindings are absent, but a bare boolean attribute is true.
+    if matches!(
+        name,
+        "disabled" | "checked" | "hidden" | "selected" | "readonly"
+    ) && matches!(value.as_str(), "false" | "0")
+    {
+        return false;
+    }
+    expected.is_none_or(|text| value == text)
+}
+
 /// Match a simple selector against a node carrying positional information.
 /// This is kept separate from [`matches_wxss_selector`] so existing callers
 /// that only have tag/id/class identity retain the v1 API while renderers can
 /// opt into structural pseudo-classes.
-fn matches_wxss_compound_selector(selector: &str, node: &WxssSelectorNode) -> bool {
+fn matches_wxss_compound_selector(
+    selector: &str,
+    node: &WxssSelectorNode,
+    attrs: Option<&BTreeMap<String, String>>,
+) -> bool {
     let selector = selector.trim();
     if selector.is_empty()
         || selector.chars().any(|character| {
-            character.is_whitespace() || matches!(character, '>' | '+' | '~' | '[' | ']' | ',')
+            character.is_whitespace() || matches!(character, '>' | '+' | '~' | ',')
         })
     {
         return false;
@@ -51,6 +102,16 @@ fn matches_wxss_compound_selector(selector: &str, node: &WxssSelectorNode) -> bo
     let mut pseudo_matches = Vec::new();
     while index < bytes.len() {
         let prefix = bytes[index];
+        if prefix == b'[' {
+            let Some((expression, _)) = selector[index + 1..].split_once(']') else {
+                return false;
+            };
+            if !matches_wxss_attribute(expression, attrs) {
+                return false;
+            }
+            index += expression.len() + 2;
+            continue;
+        }
         if prefix != b'#' && prefix != b'.' && prefix != b':' {
             return false;
         }
@@ -95,7 +156,7 @@ fn matches_wxss_compound_selector(selector: &str, node: &WxssSelectorNode) -> bo
     }
     pseudo_matches
         .into_iter()
-        .all(|(pseudo, argument)| matches_wxss_pseudo(pseudo, argument, node))
+        .all(|(pseudo, argument)| matches_wxss_pseudo(pseudo, argument, node, attrs))
 }
 
 fn find_selector_function_end(selector: &str, open: usize) -> Option<usize> {
@@ -128,10 +189,15 @@ fn find_selector_function_end(selector: &str, open: usize) -> Option<usize> {
     None
 }
 
-fn matches_wxss_pseudo(pseudo: &str, argument: Option<&str>, node: &WxssSelectorNode) -> bool {
+fn matches_wxss_pseudo(
+    pseudo: &str,
+    argument: Option<&str>,
+    node: &WxssSelectorNode,
+    attrs: Option<&BTreeMap<String, String>>,
+) -> bool {
     let pseudo = pseudo.to_ascii_lowercase();
     if pseudo == "not" {
-        return argument.is_some_and(|value| !matches_wxss_compound_selector(value, node));
+        return argument.is_some_and(|value| !matches_wxss_compound_selector(value, node, attrs));
     }
     let Some(index) = node.child_index else {
         // Positional matching requires a render-tree context. Callers that
@@ -259,8 +325,9 @@ fn matches_wxss_chain_part(
     compounds: &[String],
     combinators: &[WxssSelectorCombinator],
     part: usize,
+    attrs: Option<&BTreeMap<String, String>>,
 ) -> bool {
-    if !matches_wxss_compound_selector(&compounds[part], current) {
+    if !matches_wxss_compound_selector(&compounds[part], current, attrs) {
         return false;
     }
     if part == 0 {
@@ -274,6 +341,7 @@ fn matches_wxss_chain_part(
                 compounds,
                 combinators,
                 part - 1,
+                None,
             )
         }),
         WxssSelectorCombinator::Descendant => {
@@ -284,6 +352,7 @@ fn matches_wxss_chain_part(
                     compounds,
                     combinators,
                     part - 1,
+                    None,
                 )
             })
         }
@@ -298,6 +367,15 @@ pub fn matches_wxss_selector_with_ancestors(
     current: &WxssSelectorNode,
     ancestors: &[WxssSelectorNode],
 ) -> bool {
+    match_subject(selector, current, ancestors, None)
+}
+
+fn match_subject(
+    selector: &str,
+    current: &WxssSelectorNode,
+    ancestors: &[WxssSelectorNode],
+    attrs: Option<&BTreeMap<String, String>>,
+) -> bool {
     let Some((compounds, combinators)) = parse_wxss_selector_chain(selector) else {
         return false;
     };
@@ -307,6 +385,7 @@ pub fn matches_wxss_selector_with_ancestors(
         &compounds,
         &combinators,
         compounds.len() - 1,
+        attrs,
     )
 }
 
@@ -362,8 +441,33 @@ pub fn resolve_wxss_style_for_node_with_inline(
     ancestors: &[WxssSelectorNode],
     inline: &[WxssDeclaration],
 ) -> BTreeMap<String, WxssDeclaration> {
+    resolve_wxss_style_for_element(ir, current, ancestors, inline, None)
+}
+
+/// Resolve evaluated element styles with presence and equality selectors on the matched
+/// element. Ancestors and the identity-only API retain their original shape.
+pub fn resolve_wxss_style_for_element(
+    ir: &WxssIr,
+    current: &WxssSelectorNode,
+    ancestors: &[WxssSelectorNode],
+    inline: &[WxssDeclaration],
+    attrs: Option<&BTreeMap<String, String>>,
+) -> BTreeMap<String, WxssDeclaration> {
+    let [element, _, _] = resolve_wxss_style_with_generated(ir, current, ancestors, inline, attrs, &[]);
+    element
+}
+
+/// 同一次选择器匹配分别层叠元素、前置和后置生成内容。行内样式只作用于宿主。
+pub fn resolve_wxss_style_with_generated(
+    ir: &WxssIr,
+    current: &WxssSelectorNode,
+    ancestors: &[WxssSelectorNode],
+    inline: &[WxssDeclaration],
+    attrs: Option<&BTreeMap<String, String>>,
+    defaults: &[WxssRule],
+) -> [BTreeMap<String, WxssDeclaration>; 3] {
     type CascadeEntry = (bool, bool, (usize, usize, usize), usize, WxssDeclaration);
-    let mut winners: BTreeMap<String, CascadeEntry> = BTreeMap::new();
+    let mut winners = Default::default();
     let mut order = 0usize;
     fn insert(
         winners: &mut BTreeMap<String, CascadeEntry>,
@@ -393,10 +497,11 @@ pub fn resolve_wxss_style_for_node_with_inline(
     }
     fn visit(
         rules: &[WxssRule],
-        winners: &mut BTreeMap<String, CascadeEntry>,
+        winners: &mut [BTreeMap<String, CascadeEntry>; 3],
         order: &mut usize,
         current: &WxssSelectorNode,
         ancestors: &[WxssSelectorNode],
+        attrs: Option<&BTreeMap<String, String>>,
     ) {
         for rule in rules {
             // Hosts evaluate conditional/import semantics before cascading.
@@ -405,30 +510,64 @@ pub fn resolve_wxss_style_for_node_with_inline(
             if rule.at_rule.is_some() {
                 continue;
             }
-            if let Some(specificity) = rule
-                .selectors
-                .iter()
-                .filter(|selector| {
-                    matches_wxss_selector_with_ancestors(selector, current, ancestors)
-                })
-                .map(|selector| selector_specificity(selector))
-                .max()
-            {
-                for declaration in &rule.declarations {
-                    insert(winners, declaration, false, specificity, *order);
-                    *order += 1;
+            // All selectors in a list share one source position. The pseudo
+            // element contributes the same specificity within its own group.
+            let mut best = [None; 3];
+            for selector in &rule.selectors {
+                let (group, subject) = generated_subject(selector);
+                let universal = group != 0 && matches!(subject, "" | "*");
+                if universal || match_subject(subject, current, ancestors, attrs) {
+                    best[group] = best[group].max(Some(selector_specificity(subject)));
                 }
             }
-            visit(&rule.nested, winners, order, current, ancestors);
+            for (target, specificity) in winners.iter_mut().zip(best) {
+                if let Some(specificity) = specificity {
+                    for declaration in &rule.declarations {
+                        insert(target, declaration, false, specificity, *order);
+                        *order += 1;
+                    }
+                }
+            }
+            visit(&rule.nested, winners, order, current, ancestors, attrs);
         }
     }
-    visit(&ir.rules, &mut winners, &mut order, current, ancestors);
+    if !defaults.is_empty() {
+        visit(defaults, &mut winners, &mut order, current, ancestors, attrs);
+    }
+    visit(
+        &ir.rules,
+        &mut winners,
+        &mut order,
+        current,
+        ancestors,
+        attrs,
+    );
     for declaration in inline {
-        insert(&mut winners, declaration, true, (0, 0, 0), order);
+        insert(&mut winners[0], declaration, true, (0, 0, 0), order);
         order += 1;
     }
-    winners
-        .into_iter()
-        .map(|(property, (_, _, _, _, declaration))| (property, declaration))
-        .collect()
+    winners.map(|group| {
+        group
+            .into_iter()
+            .map(|(property, (_, _, _, _, declaration))| (property, declaration))
+            .collect()
+    })
+}
+
+fn generated_subject(selector: &str) -> (usize, &str) {
+    let Some((prefix, name)) = selector.trim_end().rsplit_once(':') else {
+        return (0, selector);
+    };
+    let group = if name.eq_ignore_ascii_case("before") {
+        1
+    } else if name.eq_ignore_ascii_case("after") {
+        2
+    } else {
+        return (0, selector);
+    };
+    let subject = prefix.strip_suffix(':').unwrap_or(prefix);
+    if subject.ends_with(char::is_whitespace) || subject.ends_with('>') {
+        return (0, selector);
+    }
+    (group, subject)
 }

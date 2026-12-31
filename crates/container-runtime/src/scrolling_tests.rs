@@ -428,6 +428,62 @@ fn resolved_host_frame_offsets_are_authoritative_and_not_wxml_commands() {
 }
 
 #[test]
+fn canvas_drag_uses_viewport_delta_unless_disable_scroll_is_enabled() {
+    for (flag, capture, expected) in [
+        ("true", true, 10.),
+        ("", false, 10.),
+        ("false", true, 23.),
+        ("0", false, 23.),
+    ] {
+        let mut session = session();
+        let mut rendered = frame();
+        let canvas = &mut rendered.root.children[0].children[0];
+        canvas.tag = Some("canvas".into());
+        canvas
+            .attributes
+            .insert("disable-scroll".into(), flag.into());
+        let route = capture.then(|| TouchRoute {
+            page: None,
+            nodes: vec![TouchRouteNode::from_render(canvas)],
+        });
+        session
+            .scrolling
+            .reconcile(None, &mut rendered, true)
+            .unwrap();
+        session
+            .skia_backend
+            .renderer
+            .ensure_mut()
+            .commit(rendered)
+            .unwrap();
+        session.observer_frame_valid = true;
+        for (kind, client, local) in [("touchstart", 25, 35), ("touchmove", 12, 19)] {
+            let event = EventInput {
+                event_type: kind.into(),
+                target: "content".into(),
+                ..Default::default()
+            };
+            let payload = json!({"changedTouches":[{"identifier":1,"x":4,"y":local,"clientX":4,"clientY":client}]});
+            session
+                .apply_scroll_default(&payload, &event, &[], None, route.as_ref())
+                .unwrap();
+        }
+        let view = &session
+            .skia_backend
+            .renderer
+            .last_frame()
+            .unwrap()
+            .root
+            .children[0];
+        assert_eq!(
+            view.scroll_offset.unwrap().scroll_top,
+            expected,
+            "flag {flag:?}"
+        );
+    }
+}
+
+#[test]
 fn catch_touchmove_uses_dispatch_occurrence_not_duplicate_public_id() {
     let session = session();
     let mut rendered = frame();

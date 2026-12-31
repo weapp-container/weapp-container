@@ -2,30 +2,15 @@
 	function __container_create_webgl2_context(canvas, attributes, presentation) {
 		const options = attributes && typeof attributes === "object" ? attributes : {};
 		if (options.failIfMajorPerformanceCaveat) return null;
-		const gl = __container_create_webgl_context(canvas, presentation, true, attributes);
-		const depthRequested = options.depth !== false;
-		const stencilRequested = options.stencil === true;
-		const fail = gl.__webgl2Fail;
-		const compare = {};
-		[
-			gl.NEVER,
-			gl.LESS,
-			gl.EQUAL,
-			gl.LEQUAL,
-			gl.GREATER,
-			gl.NOTEQUAL,
-			gl.GEQUAL,
-			gl.ALWAYS
-		].forEach(function(value) {
-			compare[value] = true;
-		});
+		return __container_create_webgl_context(canvas, presentation, true, options);
+	}
+	function __container_install_webgl2(gl, fail, native, clearBuffers, boundTexture) {
 		const extra = {
 			RGBA8: 32856,
 			RGB8: 32849,
 			RG8: 33322,
 			R8: 33321,
 			RGB565: 36194,
-			RGBA4: 32854,
 			RGB5_A1: 32855,
 			RG: 33319,
 			RED: 6403,
@@ -49,6 +34,7 @@
 			MAX_COMBINED_UNIFORM_BLOCKS: 35374,
 			INVALID_INDEX: 0xffffffff,
 			VERTEX_ARRAY_BINDING: 34229,
+			VERTEX_ATTRIB_ARRAY_DIVISOR: 35070,
 			MAX_DRAW_BUFFERS: 34852,
 			MAX_COLOR_ATTACHMENTS: 36063,
 			MAX_SAMPLES: 36183,
@@ -59,48 +45,125 @@
 			COLOR: 6144,
 			DEPTH: 6145,
 			STENCIL: 6146,
-			DEPTH_STENCIL: 34041,
+			DEPTH24_STENCIL8: 35056,
 			BACK: 1029,
 			NONE: 0,
 			COLOR_ATTACHMENT0: 36064,
+			PACK_ROW_LENGTH: 3330,
+			PACK_SKIP_ROWS: 3331,
+			PACK_SKIP_PIXELS: 3332,
 			UNPACK_ROW_LENGTH: 3314,
 			UNPACK_SKIP_ROWS: 3315,
 			UNPACK_SKIP_PIXELS: 3316,
-			KEEP: 7680,
-			REPLACE: 7681,
-			INCR: 7682,
-			DECR: 7683,
-			INVERT: 5386,
-			INCR_WRAP: 34055,
-			DECR_WRAP: 34056,
 			TEXTURE_3D: 32879,
 			TEXTURE_2D_ARRAY: 35866,
 			HALF_FLOAT: 5131,
 			FLOAT: 5126
 		};
+		extra.READ_FRAMEBUFFER = 36008;
+		extra.DRAW_FRAMEBUFFER = 36009;
+		extra.READ_FRAMEBUFFER_BINDING = 36010;
+		extra.DRAW_FRAMEBUFFER_BINDING = gl.FRAMEBUFFER_BINDING;
 		Object.keys(extra).forEach(function(name) {
-			gl[name] = extra[name];
+			if (native) {
+				if (gl[name] === undefined) Object.defineProperty(gl, name, {
+					value: extra[name],
+					enumerable: true
+				});
+			} else gl[name] = extra[name];
 		});
-		gl.__webgl2UintIndices = true;
-		let depthBuffer = null;
-		let stencilBuffer = null;
-		let bufferWidth = -1;
-		let bufferHeight = -1;
-		let depthTest = false;
-		let depthFunc = gl.LESS;
-		let depthMask = true;
-		let depthClear = 1;
-		let depthNear = 0;
-		let depthFar = 1;
-		let stencilTest = false;
-		let stencilFunc = gl.ALWAYS;
-		let stencilRef = 0;
-		let stencilCompareMask = 255;
-		let stencilWriteMask = 255;
-		let stencilClear = 0;
-		let stencilFail = gl.KEEP;
-		let stencilDepthFail = gl.KEEP;
-		let stencilPass = gl.KEEP;
+		gl.clearBufferfv = function(buffer, index, values, offset = 0) {
+			if (buffer !== gl.COLOR && buffer !== gl.DEPTH) return fail(gl.INVALID_ENUM);
+			const color = buffer === gl.COLOR;
+			if (index !== 0 || !values || !Number.isInteger(offset) || offset < 0 || offset + (color ? 4 : 1) > values.length) return fail(gl.INVALID_VALUE);
+			if (color) {
+				const rgba = [
+					values[offset],
+					values[offset + 1],
+					values[offset + 2],
+					values[offset + 3]
+				];
+				clearBuffers(gl.COLOR_BUFFER_BIT, rgba, 1);
+			} else {
+				clearBuffers(gl.DEPTH_BUFFER_BIT, null, values[offset]);
+			}
+		};
+		gl.clearBufferfi = function(buffer, drawbuffer, depth, stencil) {
+			if (buffer !== gl.DEPTH_STENCIL) return fail(gl.INVALID_ENUM);
+			if ((drawbuffer | 0) !== 0) return fail(gl.INVALID_VALUE);
+			clearBuffers(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT, null, depth, stencil | 0);
+		};
+		gl.clearBufferiv = function(buffer, index, values, offset = 0) {
+			if (buffer !== gl.STENCIL) return fail(gl.INVALID_ENUM);
+			if (index !== 0 || !values || !Number.isInteger(offset) || offset < 0 || offset >= values.length) return fail(gl.INVALID_VALUE);
+			clearBuffers(gl.STENCIL_BUFFER_BIT, null, 1, values[offset] | 0);
+		};
+		const unsupported = () => fail(gl.INVALID_OPERATION);
+		[
+			"texImage3D",
+			"texSubImage3D",
+			"texStorage2D",
+			"texStorage3D",
+			"compressedTexImage3D",
+			"compressedTexSubImage3D",
+			"copyTexSubImage3D",
+			"copyBufferSubData",
+			"blitFramebuffer",
+			"framebufferTextureLayer",
+			"invalidateFramebuffer",
+			"invalidateSubFramebuffer",
+			"renderbufferStorageMultisample",
+			"vertexAttribIPointer",
+			"vertexAttribI4i",
+			"vertexAttribI4ui",
+			"createQuery",
+			"beginQuery",
+			"endQuery",
+			"deleteQuery",
+			"createSampler",
+			"bindSampler",
+			"deleteSampler",
+			"createTransformFeedback",
+			"bindTransformFeedback",
+			"beginTransformFeedback",
+			"endTransformFeedback",
+			"transformFeedbackVaryings",
+			"fenceSync",
+			"deleteSync",
+			"clientWaitSync",
+			"waitSync"
+		].forEach(function(name) {
+			gl[name] = unsupported;
+		});
+		if (native) {
+			const get = gl.getParameter;
+			gl.getParameter = function(name) {
+				if (name === gl.VERSION) return "WebGL 2.0 (weapp-container native)";
+				if (name === gl.SHADING_LANGUAGE_VERSION) return "WebGL GLSL ES 3.00 (weapp-container native subset)";
+				if (name === gl.MAX_DRAW_BUFFERS || name === gl.MAX_COLOR_ATTACHMENTS) return 1;
+				if (name === gl.MAX_ELEMENT_INDEX) return 0xfffffffe;
+				return get(name);
+			};
+			[
+				"bindBufferBase",
+				"bindBufferRange",
+				"getIndexedParameter",
+				"uniformBlockBinding",
+				"getActiveUniformBlockName",
+				"getActiveUniformBlockParameter",
+				"drawBuffers",
+				"readBuffer",
+				"clearBufferuiv",
+				"polygonOffset"
+			].forEach(function(name) {
+				gl[name] = unsupported;
+			});
+			gl.getUniformBlockIndex = function() {
+				unsupported();
+				return gl.INVALID_INDEX;
+			};
+			return null;
+		}
 		let unpackAlignment = 4;
 		let unpackFlipY = false;
 		let unpackPremultiply = false;
@@ -110,64 +173,6 @@
 		let uniformTarget = null;
 		const uniformBindings = [];
 		for (let i = 0; i < 24; i += 1) uniformBindings.push(null);
-		function blankAttrib() {
-			return {
-				enabled: false,
-				buffer: null,
-				size: 4,
-				type: gl.FLOAT,
-				normalized: false,
-				stride: 0,
-				offset: 0,
-				divisor: 0,
-				value: [
-					0,
-					0,
-					0,
-					1
-				]
-			};
-		}
-		function blankVertexArray() {
-			const attribs = [];
-			for (let i = 0; i < 16; i += 1) attribs.push(blankAttrib());
-			return {
-				__kind: "vertex-array",
-				elementBuffer: null,
-				attribs,
-				deleted: false
-			};
-		}
-		const defaultVertexArray = blankVertexArray();
-		let boundVertexArray = defaultVertexArray;
-		function syncTargets() {
-			const width = gl.drawingBufferWidth;
-			const height = gl.drawingBufferHeight;
-			if (width === bufferWidth && height === bufferHeight && (!depthRequested || depthBuffer) && (!stencilRequested || stencilBuffer)) return;
-			bufferWidth = width;
-			bufferHeight = height;
-			const count = width * height;
-			if (depthRequested) {
-				depthBuffer = new Float32Array(count);
-				const clear = __webgl_depth_quantize(depthClear);
-				for (let i = 0; i < count; i += 1) depthBuffer[i] = clear;
-			}
-			if (stencilRequested) {
-				stencilBuffer = new Uint8Array(count);
-				const clear = stencilClear & 255;
-				for (let i = 0; i < count; i += 1) stencilBuffer[i] = clear;
-			}
-		}
-		function fillDepth(value) {
-			if (!depthBuffer) return;
-			const sample = __webgl_depth_quantize(value);
-			for (let i = 0; i < depthBuffer.length; i += 1) depthBuffer[i] = sample;
-		}
-		function fillStencil(value) {
-			if (!stencilBuffer) return;
-			const sample = value & 255;
-			for (let i = 0; i < stencilBuffer.length; i += 1) stencilBuffer[i] = sample;
-		}
 		function readF32(bytes, offset) {
 			if (offset < 0 || offset + 4 > bytes.length) return 0;
 			return __webgl_f32(bytes, offset);
@@ -201,75 +206,10 @@
 				}
 			}
 		}
-		gl.__webgl2Annotate = function(state) {
-			syncTargets();
-			state.depthBuffer = depthBuffer;
-			state.stencilBuffer = stencilBuffer;
-			state.depthTest = depthTest;
-			state.depthFunc = depthFunc;
-			state.depthMask = depthMask;
-			state.depthNear = depthNear;
-			state.depthFar = depthFar;
-			state.stencilTest = stencilTest;
-			state.stencilFunc = stencilFunc;
-			state.stencilRef = stencilRef;
-			state.stencilCompareMask = stencilCompareMask;
-			state.stencilWriteMask = stencilWriteMask;
-			state.stencilFail = stencilFail;
-			state.stencilDepthFail = stencilDepthFail;
-			state.stencilPass = stencilPass;
-			for (let i = 0; i < state.attribs.length; i += 1) {
-				const attrib = boundVertexArray.attribs[i];
-				state.attribs[i].divisor = attrib ? attrib.divisor | 0 : 0;
-			}
-			unpackBlocks(state);
-			const slot = state.uniforms && state.uniforms.__container_instance_id;
-			if (slot) slot.data = [state.instanceId | 0];
-		};
-		const originalCompile = gl.compileShader;
-		gl.compileShader = function(shader) {
-			if (!shader || shader.__kind !== "shader") return originalCompile(shader);
-			const stage = shader.type === gl.VERTEX_SHADER ? "vertex" : "fragment";
-			const lowered = __container_webgl_lower_glsl300(stage, shader.source);
-			if (lowered.error) {
-				shader.compiled = {
-					ok: false,
-					log: lowered.error,
-					kind: stage,
-					attributes: [],
-					uniforms: [],
-					varyings: [],
-					statements: []
-				};
-				shader.log = lowered.error;
-				return;
-			}
-			const authored = shader.source;
-			shader.source = lowered.source;
-			originalCompile(shader);
-			shader.source = authored;
-			if (shader.compiled && shader.compiled.ok) {
-				shader.compiled.attribLocations = lowered.attribLocations;
-				shader.compiled.uniformBlocks = lowered.blocks;
-			}
-		};
 		const originalLink = gl.linkProgram;
 		gl.linkProgram = function(prog) {
 			if (!prog || prog.__kind !== "program") return originalLink(prog);
-			const saved = prog.attribBindings;
-			const merged = Object.create(null);
-			const savedNames = Object.keys(saved);
-			for (let i = 0; i < savedNames.length; i += 1) merged[savedNames[i]] = saved[savedNames[i]];
-			for (let i = 0; i < prog.shaders.length; i += 1) {
-				const compiled = prog.shaders[i].compiled;
-				const locations = compiled && compiled.attribLocations;
-				if (!locations) continue;
-				const names = Object.keys(locations);
-				for (let n = 0; n < names.length; n += 1) if (!Object.prototype.hasOwnProperty.call(merged, names[n])) merged[names[n]] = locations[names[n]];
-			}
-			prog.attribBindings = merged;
 			originalLink(prog);
-			prog.attribBindings = saved;
 			if (!prog.linked) return;
 			const blocks = [];
 			let failed = "";
@@ -299,40 +239,21 @@
 			}
 			if (blocks.length) prog.linked.uniformBlocks = blocks;
 		};
-		const originalGetContextAttributes = gl.getContextAttributes;
-		gl.getContextAttributes = function() {
-			const attributes = originalGetContextAttributes();
-			attributes.depth = depthRequested;
-			attributes.stencil = stencilRequested;
-			return attributes;
-		};
 		const originalGetParameter = gl.getParameter;
 		gl.getParameter = function(name) {
 			switch (name) {
 				case gl.VERSION: return "WebGL 2.0 (weapp-container software)";
 				case gl.SHADING_LANGUAGE_VERSION: return "WebGL GLSL ES 3.00 (weapp-container software subset)";
-				case gl.DEPTH_BITS: return depthRequested ? 24 : 0;
-				case gl.STENCIL_BITS: return stencilRequested ? 8 : 0;
-				case gl.DEPTH_CLEAR_VALUE: return depthClear;
-				case gl.DEPTH_FUNC: return depthFunc;
-				case gl.DEPTH_WRITEMASK: return depthMask;
-				case gl.DEPTH_RANGE: return new Float32Array([depthNear, depthFar]);
-				case gl.STENCIL_CLEAR_VALUE: return stencilClear;
-				case gl.STENCIL_FUNC: return stencilFunc;
-				case gl.STENCIL_REF: return stencilRef;
-				case gl.STENCIL_VALUE_MASK: return stencilCompareMask;
-				case gl.STENCIL_WRITEMASK: return stencilWriteMask;
-				case gl.STENCIL_FAIL: return stencilFail;
-				case gl.STENCIL_PASS_DEPTH_FAIL: return stencilDepthFail;
-				case gl.STENCIL_PASS_DEPTH_PASS: return stencilPass;
 				case gl.MAX_UNIFORM_BUFFER_BINDINGS: return 24;
 				case gl.MAX_VERTEX_UNIFORM_BLOCKS: return 12;
 				case gl.MAX_FRAGMENT_UNIFORM_BLOCKS: return 12;
 				case gl.MAX_COMBINED_UNIFORM_BLOCKS: return 24;
 				case gl.MAX_UNIFORM_BLOCK_SIZE: return 16384;
 				case gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT: return 256;
+				case gl.UNPACK_ROW_LENGTH: return unpackRowLength;
+				case gl.UNPACK_SKIP_ROWS: return unpackSkipRows;
+				case gl.UNPACK_SKIP_PIXELS: return unpackSkipPixels;
 				case gl.UNIFORM_BUFFER_BINDING: return uniformTarget;
-				case gl.VERTEX_ARRAY_BINDING: return boundVertexArray === defaultVertexArray ? null : boundVertexArray;
 				case gl.MAX_DRAW_BUFFERS: return 4;
 				case gl.MAX_COLOR_ATTACHMENTS: return 4;
 				case gl.MAX_SAMPLES: return 4;
@@ -355,161 +276,6 @@
 			fail(gl.INVALID_ENUM);
 			return null;
 		};
-		const originalEnable = gl.enable;
-		const originalDisable = gl.disable;
-		gl.enable = function(cap) {
-			originalEnable(cap);
-			if (cap === gl.DEPTH_TEST) depthTest = true;
-			else if (cap === gl.STENCIL_TEST) stencilTest = true;
-		};
-		gl.disable = function(cap) {
-			originalDisable(cap);
-			if (cap === gl.DEPTH_TEST) depthTest = false;
-			else if (cap === gl.STENCIL_TEST) stencilTest = false;
-		};
-		gl.depthFunc = function(func) {
-			if (!compare[func]) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			depthFunc = func;
-		};
-		gl.depthMask = function(flag) {
-			depthMask = !!flag;
-		};
-		gl.depthRange = function(near, far) {
-			const zNear = Number(near);
-			const zFar = Number(far);
-			if (!isFinite(zNear) || !isFinite(zFar) || zNear > zFar) {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			depthNear = zNear;
-			depthFar = zFar;
-		};
-		gl.clearDepth = function(value) {
-			depthClear = Number(value);
-			if (!isFinite(depthClear)) depthClear = 0;
-		};
-		function stencilOpValue(op) {
-			return op === gl.KEEP || op === 0 || op === gl.REPLACE || op === gl.INCR || op === gl.DECR || op === gl.INVERT || op === gl.INCR_WRAP || op === gl.DECR_WRAP;
-		}
-		gl.stencilFunc = function(func, ref, mask) {
-			if (!compare[func]) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			stencilFunc = func;
-			stencilRef = ref | 0;
-			stencilCompareMask = mask | 0;
-		};
-		gl.stencilOp = function(failOp, zFail, zPass) {
-			if (!stencilOpValue(failOp) || !stencilOpValue(zFail) || !stencilOpValue(zPass)) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			stencilFail = failOp;
-			stencilDepthFail = zFail;
-			stencilPass = zPass;
-		};
-		gl.stencilMask = function(mask) {
-			stencilWriteMask = mask | 0;
-		};
-		gl.clearStencil = function(value) {
-			stencilClear = value | 0;
-		};
-		function faceOk(face) {
-			return face === gl.FRONT || face === gl.BACK || face === gl.FRONT_AND_BACK;
-		}
-		gl.stencilFuncSeparate = function(face, func, ref, mask) {
-			if (!faceOk(face)) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			gl.stencilFunc(func, ref, mask);
-		};
-		gl.stencilOpSeparate = function(face, failOp, zFail, zPass) {
-			if (!faceOk(face)) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			gl.stencilOp(failOp, zFail, zPass);
-		};
-		const originalClear = gl.clear;
-		gl.clear = function(mask) {
-			if (mask & gl.COLOR_BUFFER_BIT) originalClear(mask);
-			syncTargets();
-			if (mask & gl.DEPTH_BUFFER_BIT && depthBuffer) fillDepth(depthClear);
-			if (mask & gl.STENCIL_BUFFER_BIT && stencilBuffer) fillStencil(stencilClear);
-		};
-		gl.clearBufferfv = function(buffer, drawbuffer, values) {
-			if (!values || values.length < 1) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			if (buffer === gl.COLOR && (drawbuffer | 0) === 0 && values.length >= 4) {
-				gl.clearColor(values[0], values[1], values[2], values[3]);
-				gl.clear(gl.COLOR_BUFFER_BIT);
-				return;
-			}
-			if (buffer === gl.DEPTH && (drawbuffer | 0) === 0) {
-				gl.clearDepth(values[0]);
-				gl.clear(gl.DEPTH_BUFFER_BIT);
-				return;
-			}
-			fail(gl.INVALID_ENUM);
-		};
-		gl.clearBufferfi = function(buffer, drawbuffer, depth, stencil) {
-			if (buffer !== gl.DEPTH_STENCIL || (drawbuffer | 0) !== 0) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			gl.clearDepth(depth);
-			gl.clearStencil(stencil);
-			gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-		};
-		function drawMany(mode, first, count, instanceCount, type, offset) {
-			const instances = instanceCount | 0;
-			if (instances < 0 || (first | 0) < 0 || (count | 0) < 0) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			for (let i = 0; i < instances; i += 1) {
-				gl.__webgl2InstanceId = i;
-				if (type == null) gl.drawArrays(mode, first, count);
-				else gl.drawElements(mode, count, type, offset);
-			}
-			gl.__webgl2InstanceId = 0;
-		}
-		gl.drawArraysInstanced = function(mode, first, count, instanceCount) {
-			drawMany(mode, first, count, instanceCount, null, 0);
-		};
-		gl.drawElementsInstanced = function(mode, count, type, offset, instanceCount) {
-			drawMany(mode, 0, count, instanceCount, type, offset);
-		};
-		gl.vertexAttribDivisor = function(index, divisor) {
-			const slot = index | 0;
-			const step = divisor | 0;
-			if (slot < 0 || slot >= 16 || step < 0) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			boundVertexArray.attribs[slot].divisor = step;
-		};
-		function applyVertexArray(vao) {
-			const arrayBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
-			gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, vao.elementBuffer);
-			for (let i = 0; i < 16; i += 1) {
-				const attrib = vao.attribs[i];
-				gl.vertexAttrib4f(i, attrib.value[0], attrib.value[1], attrib.value[2], attrib.value[3]);
-				if (attrib.enabled && attrib.buffer) {
-					gl.bindBuffer(gl.ARRAY_BUFFER, attrib.buffer);
-					gl.vertexAttribPointer(i, attrib.size, attrib.type, attrib.normalized, attrib.stride, attrib.offset);
-					gl.enableVertexAttribArray(i);
-				} else gl.disableVertexAttribArray(i);
-			}
-			gl.bindBuffer(gl.ARRAY_BUFFER, arrayBuffer);
-		}
 		const originalBindBuffer = gl.bindBuffer;
 		gl.bindBuffer = function(target, buffer) {
 			if (target === gl.UNIFORM_BUFFER) {
@@ -520,82 +286,7 @@
 				uniformTarget = buffer && buffer.__kind === "buffer" ? buffer : null;
 				return;
 			}
-			if (target === gl.ELEMENT_ARRAY_BUFFER) boundVertexArray.elementBuffer = buffer && buffer.__kind === "buffer" ? buffer : null;
 			originalBindBuffer(target, buffer);
-		};
-		const originalPointer = gl.vertexAttribPointer;
-		gl.vertexAttribPointer = function(index, size, type, normalized, stride, offset) {
-			originalPointer(index, size, type, normalized, stride, offset);
-			const slot = index | 0;
-			if (slot < 0 || slot >= 16) return;
-			const attrib = boundVertexArray.attribs[slot];
-			attrib.buffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
-			attrib.size = size | 0;
-			attrib.type = type;
-			attrib.normalized = !!normalized;
-			attrib.stride = stride | 0;
-			attrib.offset = offset | 0;
-		};
-		const originalEnableAttrib = gl.enableVertexAttribArray;
-		const originalDisableAttrib = gl.disableVertexAttribArray;
-		gl.enableVertexAttribArray = function(index) {
-			originalEnableAttrib(index);
-			if ((index | 0) >= 0 && (index | 0) < 16) boundVertexArray.attribs[index | 0].enabled = true;
-		};
-		gl.disableVertexAttribArray = function(index) {
-			originalDisableAttrib(index);
-			if ((index | 0) >= 0 && (index | 0) < 16) boundVertexArray.attribs[index | 0].enabled = false;
-		};
-		function rememberValue(index, values) {
-			const slot = index | 0;
-			if (slot < 0 || slot >= 16) return;
-			const current = boundVertexArray.attribs[slot].value;
-			for (let i = 0; i < 4; i += 1) current[i] = i < values.length ? Number(values[i]) : i === 3 ? 1 : 0;
-		}
-		const originalAttrib4 = gl.vertexAttrib4f;
-		gl.vertexAttrib4f = function(index, x, y, z, w) {
-			originalAttrib4(index, x, y, z, w);
-			rememberValue(index, [
-				x,
-				y,
-				z,
-				w
-			]);
-		};
-		gl.vertexAttrib1f = function(index, x) {
-			originalAttrib4(index, x, 0, 0, 1);
-			rememberValue(index, [x]);
-		};
-		gl.vertexAttrib2f = function(index, x, y) {
-			originalAttrib4(index, x, y, 0, 1);
-			rememberValue(index, [x, y]);
-		};
-		gl.vertexAttrib3f = function(index, x, y, z) {
-			originalAttrib4(index, x, y, z, 1);
-			rememberValue(index, [
-				x,
-				y,
-				z
-			]);
-		};
-		gl.createVertexArray = function() {
-			return blankVertexArray();
-		};
-		gl.bindVertexArray = function(vao) {
-			if (vao && (vao.__kind !== "vertex-array" || vao.deleted)) {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			boundVertexArray = vao || defaultVertexArray;
-			applyVertexArray(boundVertexArray);
-		};
-		gl.deleteVertexArray = function(vao) {
-			if (!vao || vao.__kind !== "vertex-array") return;
-			vao.deleted = true;
-			if (boundVertexArray === vao) gl.bindVertexArray(null);
-		};
-		gl.isVertexArray = function(vao) {
-			return !!(vao && vao.__kind === "vertex-array" && !vao.deleted);
 		};
 		function usageOk(usage) {
 			return usage === gl.STATIC_DRAW || usage === gl.DYNAMIC_DRAW || usage === gl.STREAM_DRAW || usage === 35041 || usage === 35042 || usage === 35045 || usage === 35046 || usage === 35049 || usage === 35050;
@@ -904,7 +595,7 @@
 				fail(gl.INVALID_ENUM);
 				return;
 			}
-			const texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+			const texture = boundTexture();
 			if (!texture || !texture.data) {
 				fail(gl.INVALID_OPERATION);
 				return;
@@ -917,20 +608,15 @@
 			let sourceType = type;
 			let sourceWidth = width | 0;
 			let sourceHeight = height | 0;
-			let source = pixels;
-			let dx = xoffset | 0;
-			let dy = yoffset | 0;
-			if (arguments.length <= 7) {
+			const dx = xoffset | 0;
+			const dy = yoffset | 0;
+			const image = arguments.length === 7 ? __webgl_image_bytes(format, copyBytes) : null;
+			if (arguments.length === 7) {
+				if (!image) return fail(gl.INVALID_OPERATION);
 				sourceFormat = width;
 				sourceType = height;
-				source = format;
-				if (!source || !(source.width > 0)) {
-					fail(gl.INVALID_OPERATION);
-					return;
-				}
-				sourceWidth = source.width | 0;
-				sourceHeight = source.height | 0;
-				source = source.data;
+				sourceWidth = image.width;
+				sourceHeight = image.height;
 			}
 			const pixelFormat = baseFormat(sourceFormat);
 			if (!pixelFormat) {
@@ -941,7 +627,7 @@
 				fail(gl.INVALID_VALUE);
 				return;
 			}
-			const expanded = expandTexels(pixelFormat, sourceType, sourceWidth, sourceHeight, source ? copyBytes(source) : null);
+			const expanded = expandTexels(pixelFormat, sourceType, sourceWidth, sourceHeight, image ? image.bytes : copyBytes(pixels));
 			if (!expanded) {
 				fail(gl.INVALID_OPERATION);
 				return;
@@ -968,43 +654,5 @@
 		gl.readBuffer = function(src) {
 			if (src !== gl.BACK && src !== gl.COLOR_ATTACHMENT0 && src !== gl.NONE) fail(gl.INVALID_OPERATION);
 		};
-		[
-			"texImage3D",
-			"texSubImage3D",
-			"texStorage2D",
-			"texStorage3D",
-			"compressedTexImage3D",
-			"compressedTexSubImage3D",
-			"copyTexSubImage3D",
-			"copyBufferSubData",
-			"blitFramebuffer",
-			"framebufferTextureLayer",
-			"invalidateFramebuffer",
-			"invalidateSubFramebuffer",
-			"renderbufferStorageMultisample",
-			"vertexAttribIPointer",
-			"vertexAttribI4i",
-			"vertexAttribI4ui",
-			"createQuery",
-			"beginQuery",
-			"endQuery",
-			"deleteQuery",
-			"createSampler",
-			"bindSampler",
-			"deleteSampler",
-			"createTransformFeedback",
-			"bindTransformFeedback",
-			"beginTransformFeedback",
-			"endTransformFeedback",
-			"transformFeedbackVaryings",
-			"fenceSync",
-			"deleteSync",
-			"clientWaitSync",
-			"waitSync"
-		].forEach(function(name) {
-			gl[name] = function() {
-				fail(gl.INVALID_OPERATION);
-			};
-		});
-		return gl;
+		return unpackBlocks;
 	}

@@ -276,6 +276,57 @@ impl Session {
         }
     }
 
+    // Input is in logical viewport units. Use the same committed transform as
+    // hit testing, including ancestor scrolling and fixed-position resets.
+    pub(super) fn pointer_inverse(&self, path: &[&RenderNode]) -> Option<Transform2D> {
+        let node = *path.last()?;
+        if !path.iter().any(|ancestor| {
+            ancestor.style.is_some_and(|style| style.transform.is_some())
+                || (ancestor.scroll_container
+                    && ancestor.scroll_offset.is_some_and(|offset| offset != Default::default()))
+        }) {
+            return Some(Transform2D::IDENTITY);
+        }
+        self.skia_backend
+            .renderer
+            .last_frame()?
+            .node_geometries()
+            .into_iter()
+            .find(|entry| std::ptr::eq(entry.node, node))?
+            .world_transform
+            .inverse()
+    }
+
+    fn localize_canvas_touches(&self, event: &mut Map<String, Value>, path: &[&RenderNode]) {
+        let Some(canvas) = path.last().filter(|node| node.tag.as_deref() == Some("canvas")) else {
+            return;
+        };
+        if !event.contains_key("touches") && !event.contains_key("changedTouches") {
+            return;
+        }
+        let Some(inverse) = self.pointer_inverse(path) else {
+            return;
+        };
+        // Keep viewport and page fields intact, including on captured drags
+        // beyond the canvas. Backing-store dimensions and DPR do not apply.
+        for key in ["touches", "changedTouches"] {
+            let Some(points) = event.get_mut(key).and_then(Value::as_array_mut) else {
+                continue;
+            };
+            for point in points.iter_mut().filter_map(Value::as_object_mut) {
+                let Some(client) = scrolling::client_coordinates(point) else {
+                    continue;
+                };
+                let (x, y) = inverse.apply(client);
+                let (x, y) = (x - canvas.bounds.x, y - canvas.bounds.y);
+                if x.is_finite() && y.is_finite() {
+                    point.insert("x".into(), Value::from(x));
+                    point.insert("y".into(), Value::from(y));
+                }
+            }
+        }
+    }
+
     /// Identified native contacts opt into capture by beginning with a
     /// touchstart. Standalone/legacy taps (including Web/desktop taps without
     /// changedTouches) keep the existing coordinate/explicit-route protocol.
@@ -300,12 +351,7 @@ impl Session {
                 "touchstart" | "touchmove" | "touchend" | "touchcancel" | "tap" | "longpress"
             )
         }) else {
-            return Ok(self
-                .resolve_pointer_event(value)?
-                .map(|value| ResolvedTouchInput {
-                    value,
-                    captured: None,
-                }));
+            return self.resolve_pointer_event(value, false);
         };
         if kind == "touchstart" {
             if self.touch_contacts.contains_key(&id) {
@@ -322,7 +368,9 @@ impl Session {
                     "active touch contact limit exceeded (64)",
                 ));
             }
-            let Some(value) = self.resolve_pointer_event(value)? else {
+            let Some(ResolvedTouchInput { mut value, slider, .. }) =
+                self.resolve_pointer_event(value, true)?
+            else {
                 return Ok(None);
             };
             let event: EventInput = serde_json::from_value(value.clone())
@@ -346,6 +394,9 @@ impl Session {
                 // Unqualified explicit legacy events keep their own path.
                 return Ok(None);
             };
+            if let Some(object) = value.as_object_mut() {
+                self.localize_canvas_touches(object, &path);
+            }
             let route = Arc::new(TouchRoute {
                 page,
                 nodes: path.into_iter().map(TouchRouteNode::from_render).collect(),
@@ -356,12 +407,14 @@ impl Session {
                 CapturedTouch {
                     route: Arc::clone(&route),
                     last_input: object_payload(&value)?.clone(),
+                    slider_active: slider.is_some(),
                     ended: false,
                 },
             );
             return Ok(Some(ResolvedTouchInput {
                 value,
                 captured: Some(route),
+                slider,
             }));
         }
         let Some(contact) = self.touch_contacts.get(&id) else {
@@ -370,10 +423,10 @@ impl Session {
             return Ok(None);
         };
         let route = Arc::clone(&contact.route);
-        if !self.touch_route_valid(&route) {
+        let Some(path) = self.valid_touch_path(&route) else {
             self.cancel_touch_ids(&[id], "route-invalidated")?;
             return Ok(None);
-        }
+        };
         if contact.ended && kind != "tap" {
             return Ok(None);
         }
@@ -400,14 +453,33 @@ impl Session {
                 }
             }
         }
-        let value = pin_touch_route(value, &route)?;
+        let mut value = pin_touch_route(value, &route)?;
+        if let Some(object) = value.as_object_mut() {
+            self.localize_canvas_touches(object, &path);
+        }
+        // A platform tap following touchend is still a real tap, but the
+        // slider has already committed once on that contact's release.
+        let slider = if contact.slider_active && matches!(kind.as_str(), "touchmove" | "touchend") {
+            let event = if kind == "touchmove" {
+                "changing"
+            } else {
+                "change"
+            };
+            scrolling::coordinate(&value)
+                .or_else(|| scrolling::coordinate(&value["changedTouches"][0]))
+                .and_then(|point| self.slider_action(&path, event, point))
+        } else {
+            None
+        };
         let contact = self
             .touch_contacts
             .get_mut(&id)
             .expect("contact remains owned");
         contact.last_input = object_payload(&value)?.clone();
         match kind.as_str() {
+            "touchmove" => contact.slider_active = slider.is_some(),
             "touchend" => {
+                contact.slider_active = false;
                 contact.ended = true;
                 self.ended_touch_contacts.push_back(id);
                 // A drag may have no tap. Bound the retained terminal leases;
@@ -427,6 +499,7 @@ impl Session {
         Ok(Some(ResolvedTouchInput {
             value,
             captured: Some(route),
+            slider,
         }))
     }
 
@@ -434,23 +507,21 @@ impl Session {
     /// keyed occurrence, listener owner or ancestor chain invalidates it;
     /// dataset/mark/listener values remain the immutable down-time snapshot.
     pub(super) fn touch_route_valid(&self, route: &TouchRoute) -> bool {
+        self.valid_touch_path(route).is_some()
+    }
+
+    fn valid_touch_path(&self, route: &TouchRoute) -> Option<Vec<&RenderNode>> {
         if route.page != self.app_service.pages().current().map(|page| page.id) {
-            return false;
+            return None;
         }
-        let Some(frame) = self.skia_backend.renderer.last_frame() else {
-            return false;
-        };
-        let Some(target) = route.nodes.last() else {
-            return false;
-        };
-        let Some(path) = find_render_path(&frame.root, &target.identity) else {
-            return false;
-        };
-        path.len() == route.nodes.len()
-            && route.nodes.iter().zip(path).all(|(captured, node)| {
+        let frame = self.skia_backend.renderer.last_frame()?;
+        let path = find_render_path(&frame.root, &route.nodes.last()?.identity)?;
+        (path.len() == route.nodes.len()
+            && route.nodes.iter().zip(&path).all(|(captured, node)| {
                 captured.same_identity(node)
                     && node.style.unwrap_or_default().display != DisplayMode::None
-            })
+            }))
+        .then_some(path)
     }
 
     pub(super) fn cancel_invalid_touches(&mut self) -> Result<(), BridgeError> {
@@ -555,10 +626,19 @@ impl Session {
     /// node and its dataset in one local traversal. A valid coordinate event
     /// without a recipient is an accepted no-op on every host, not a malformed
     /// bridge request. Explicit routes retain their normal validation path.
-    pub(super) fn resolve_pointer_event(&self, value: Value) -> Result<Option<Value>, BridgeError> {
+    fn resolve_pointer_event(
+        &self,
+        value: Value,
+        capturing_start: bool,
+    ) -> Result<Option<ResolvedTouchInput>, BridgeError> {
+        let unresolved = |value| ResolvedTouchInput {
+            value,
+            captured: None,
+            slider: None,
+        };
         let mut object = match value {
             Value::Object(object) => object,
-            other => return Ok(Some(other)),
+            other => return Ok(Some(unresolved(other))),
         };
         let target_present = object
             .get("target")
@@ -569,7 +649,7 @@ impl Session {
                 .get("path")
                 .is_some_and(|path| path.as_array().is_some_and(|items| !items.is_empty()))
         {
-            return Ok(Some(Value::Object(object)));
+            return Ok(Some(unresolved(Value::Object(object))));
         }
         let x = object
             .get("x")
@@ -580,7 +660,7 @@ impl Session {
             .or_else(|| object.get("clientY"))
             .and_then(Value::as_f64);
         let (Some(x), Some(y)) = (x, y) else {
-            return Ok(Some(Value::Object(object)));
+            return Ok(Some(unresolved(Value::Object(object))));
         };
         let (x, y) = (x as f32, y as f32);
         if !x.is_finite() || !y.is_finite() {
@@ -620,6 +700,23 @@ impl Session {
         let Some(target) = path.last() else {
             return Ok(None);
         };
+        // Identified starts are mapped after resolving the capture path, which
+        // also covers hosts supplying an explicit target. Legacy batches use
+        // this hit path directly.
+        if !capturing_start {
+            self.localize_canvas_touches(&mut object, &path);
+        }
+        let mut slider = None;
+        if target.tag.as_deref() == Some("slider") {
+            // Standalone coordinate taps need the same receiver protection
+            // as identified touches, even if the control is disabled.
+            pin_event_receiver(&mut object, self.app_service.pages().current().map(|page| page.id));
+            if capturing_start {
+                slider = self.slider_action(&path, "changing", (x, y));
+            } else if validated.event_type == "tap" {
+                slider = self.slider_action(&path, "change", (x, y));
+            }
+        }
         object.insert(
             "target".into(),
             Value::String(target.event_identity.as_ref().unwrap_or(&target.id).clone()),
@@ -644,7 +741,11 @@ impl Session {
                     .collect(),
             ),
         );
-        Ok(Some(Value::Object(object)))
+        Ok(Some(ResolvedTouchInput {
+            value: Value::Object(object),
+            captured: None,
+            slider,
+        }))
     }
 
     /// Build a render frame directly from the content-addressed WXML/WXSS
@@ -1024,8 +1125,8 @@ impl Session {
             )?
         };
 
-        let mut document =
-            view_document::project_view_document(view_document::ViewDocumentInput {
+        let (mut document, input_sites) =
+            view_document::project_with_input_sites(view_document::ViewDocumentInput {
                 ast: &ast,
                 ownership: &ownership,
                 manifest: &self.manifest,
@@ -1064,6 +1165,7 @@ impl Session {
         };
 
         Ok(PreparedViewDocument {
+            input_sites,
             buffer_urls: component_buffer_urls,
             input: input.render,
             document,

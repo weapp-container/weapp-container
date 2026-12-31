@@ -406,8 +406,8 @@ impl SoftwareRenderer {
             let entry = &plan.nodes[command.node];
             match command.op {
                 paint::Op::Begin => {
-                    let alpha = (entry.paint_active && entry.node.opacity < 1.0)
-                        .then(|| compositing::alpha(entry.node.opacity));
+                    let alpha = (entry.paint_active && entry.opacity < 1.0)
+                        .then(|| compositing::alpha(entry.opacity));
                     groups.push(alpha.map(|alpha| {
                         let parent = std::mem::replace(&mut pixels, layers.take());
                         (parent, alpha)
@@ -471,12 +471,29 @@ impl SoftwareRenderer {
                 );
             }
             Self::draw_border(pixels, surface, node, transform, 1.0, clips);
-        } else if let Some(resource) = node
-            .image
-            .as_ref()
-            .and_then(|image| images.get(&image.resource))
-        {
-            images::draw_software(pixels, surface, node, resource, transform, 1.0, clips);
+        } else {
+            paint::control(node, |bounds, radius, color| {
+                let corner = CornerRadius {
+                    x: radius,
+                    y: radius,
+                };
+                Self::draw_transformed_rect(
+                    pixels,
+                    surface,
+                    bounds,
+                    transform,
+                    [corner; 4],
+                    color,
+                    clips,
+                );
+            });
+            if let Some(resource) = node
+                .image
+                .as_ref()
+                .and_then(|image| images.get(&image.resource))
+            {
+                images::draw_software(pixels, surface, node, resource, transform, 1.0, clips);
+            }
         }
     }
 
@@ -488,7 +505,20 @@ impl SoftwareRenderer {
         opacity: f32,
         clips: &RasterClipState,
     ) {
-        let style = node.style.unwrap_or_default();
+        let (mut style, button_outline) = node.border_paint_style();
+        if button_outline {
+            // Center sampling would drop half-pixel edges at 1x. Preserve
+            // coverage in one device pixel until the edge spans a full pixel.
+            let x = transform.a.hypot(transform.b);
+            let y = transform.c.hypot(transform.d);
+            for (side, scale) in style.border.iter_mut().zip([y, x, y, x]) {
+                let coverage = side.width * scale;
+                if coverage > 0.0 && coverage < 1.0 {
+                    side.color.alpha = (f32::from(side.color.alpha) * coverage).round() as u8;
+                    side.width = scale.recip();
+                }
+            }
+        }
         let geometry = BorderGeometry::new(node.bounds, style);
         if !geometry.has_border() || node.bounds.width <= 0.0 || node.bounds.height <= 0.0 {
             return;

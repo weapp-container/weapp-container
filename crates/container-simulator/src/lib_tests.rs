@@ -223,6 +223,62 @@ fn install_app_modules(path: &Path, app_source: &str, page_source: &str) {
     .unwrap();
 }
 
+#[cfg(all(
+    target_os = "macos",
+    any(feature = "native-webgl", feature = "v8-native-webgl")
+))]
+#[test]
+fn native_webgl_page_underlay_rasterizes_distinct_button_labels_and_text() {
+    let (root, _) = test_pack();
+    render_pack(
+        &root,
+        "pages/index/index",
+        r#"<view><canvas type="webgl" id="scene"/><button>{{title}}</button><text class="letter">A</text><text class="digit">7</text></view>"#,
+        "canvas { display: block; width: 16px; height: 16px; }
+         button, text { display: block; font-size: 28px; line-height: 44px; }
+         button { color: #ff0000; background: #ffffff; }
+         .letter { color: #00ff00; } .digit { color: #0000ff; }",
+    );
+    for engine in [
+        #[cfg(feature = "native-webgl")]
+        EngineKind::Quickjs,
+        #[cfg(feature = "v8-native-webgl")]
+        EngineKind::V8,
+    ] {
+        // Capture the page before a GL context exists, just as the compositor
+        // needs it. No hardware device or process-wide GPU flags are required.
+        let render = |title: &str| {
+            let mut simulator = Simulator::from_pack_dir(
+                &root,
+                SimulatorConfig {
+                    engine,
+                    viewport: Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 160.0,
+                        height: 200.0,
+                    },
+                    initial_data: json!({"title": title}),
+                    ..SimulatorConfig::default()
+                },
+            )
+            .unwrap();
+            simulator.run().unwrap();
+            let snapshot = simulator.host().render_snapshot().unwrap();
+            let pixels = snapshot.pixels.as_chunks::<4>().0;
+            assert!(pixels.contains(&[255, 0, 0, 255]), "missing button label");
+            assert!(pixels.contains(&[0, 255, 0, 255]), "missing Latin text");
+            assert!(pixels.contains(&[0, 0, 255, 255]), "missing digit");
+            snapshot.pixels
+        };
+        assert!(
+            render("中") != render("文"),
+            "different Chinese labels must not both paint the same missing-glyph box"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
 fn assert_coordinate_taps_invoke_wxml_handler_once_and_repaint(engine: EngineKind) {
     let (root, _) = test_pack();

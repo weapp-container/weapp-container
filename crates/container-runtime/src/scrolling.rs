@@ -43,7 +43,11 @@ struct ScrollChange {
 }
 
 fn enabled(node: &RenderNode, name: &str) -> bool {
-    node.attributes
+    enabled_attribute(&node.attributes, name)
+}
+
+fn enabled_attribute(attributes: &BTreeMap<String, String>, name: &str) -> bool {
+    attributes
         .get(name)
         .is_some_and(|value| value.is_empty() || value == "true" || value == "1")
 }
@@ -461,7 +465,7 @@ fn find_node_mut<'a>(node: &'a mut RenderNode, identity: &str) -> Option<&'a mut
         .find_map(|child| find_node_mut(child, identity))
 }
 
-fn default_prevented(result: Option<&Value>) -> bool {
+pub(super) fn default_prevented(result: Option<&Value>) -> bool {
     match result {
         Some(Value::Array(values)) => values.iter().any(|value| default_prevented(Some(value))),
         Some(Value::Object(object)) => {
@@ -472,7 +476,13 @@ fn default_prevented(result: Option<&Value>) -> bool {
     }
 }
 
-fn coordinate(value: &Value) -> Option<(f32, f32)> {
+pub(super) fn client_coordinates(point: &Map<String, Value>) -> Option<(f32, f32)> {
+    let x = point.get("clientX")?.as_f64()? as f32;
+    let y = point.get("clientY")?.as_f64()? as f32;
+    (x.is_finite() && y.is_finite()).then_some((x, y))
+}
+
+pub(super) fn coordinate(value: &Value) -> Option<(f32, f32)> {
     let x = value.get("x").or_else(|| value.get("clientX"))?.as_f64()? as f32;
     let y = value.get("y").or_else(|| value.get("clientY"))?.as_f64()? as f32;
     (x.is_finite() && y.is_finite()).then_some((x, y))
@@ -538,8 +548,12 @@ impl Session {
             .and_then(Value::as_i64);
         let mut touch_delta = None;
         if let Some(id) = touch_id {
-            if let Some(position) = coordinate(value).or_else(|| changed_touch.and_then(coordinate))
-            {
+            // Canvas x/y follow the painted element, not the scrolling viewport.
+            let position = coordinate(value).or_else(|| {
+                let point = changed_touch?;
+                client_coordinates(point.as_object()?).or_else(|| coordinate(point))
+            });
+            if let Some(position) = position {
                 match kind {
                     "touchstart" => {
                         self.scrolling.touch_positions.insert(id, position);
@@ -558,7 +572,9 @@ impl Session {
             }
         }
         if default_prevented(result)
-            || (kind == "touchmove" && self.catch_touch_move_consumed(result, dispatches, captured))
+            || (kind == "touchmove"
+                && (self.canvas_disables_scroll(&event.target, captured)
+                    || self.catch_touch_move_consumed(result, dispatches, captured)))
         {
             return Ok(());
         }
@@ -623,6 +639,20 @@ impl Session {
         Ok(())
     }
 
+    fn canvas_disables_scroll(&self, target: &str, captured: Option<&TouchRoute>) -> bool {
+        if let Some(route) = captured {
+            return route.nodes.last().is_some_and(|node| {
+                node.tag.as_deref() == Some("canvas")
+                    && enabled_attribute(&node.attributes, "disable-scroll")
+            });
+        }
+        self.skia_backend
+            .renderer
+            .last_frame()
+            .and_then(|frame| find_render_node(&frame.root, target))
+            .is_some_and(|node| node.tag.as_deref() == Some("canvas") && enabled(node, "disable-scroll"))
+    }
+
     fn catch_touch_move_consumed(
         &self,
         result: Option<&Value>,
@@ -665,11 +695,14 @@ impl Session {
         let page_input = self
             .last_frame_input(self.skia_backend.renderer.snapshot_revision())
             .cloned();
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        self.commit_scrolled_canvas_frame(frame)?;
+        #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
         self.skia_backend
             .renderer
             .ensure_mut()
-            .commit(frame)
-            .map_err(|error| BridgeError::new(BridgeErrorCode::Render, error.to_string()))?;
+            .commit_retained_page_frame(frame)
+            .map_err(render_bridge_error)?;
         // Scrolling repaints retained layout; it consumes no newer page data.
         self.record_last_frame_input(page_input);
         self.carry_retained_skia_frame_authority(authority);

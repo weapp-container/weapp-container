@@ -117,6 +117,89 @@ fn paint_node(renderer: &mut SkiaRenderer, key: &CanvasOwnerKey, frame: CanvasFr
 }
 
 #[test]
+fn owned_node_bitmap_full_clear_releases_previous_pixels_without_losing_paint_or_path() {
+    let key = owner(1);
+    let mut renderer = SkiaRenderer::new();
+    bind(&mut renderer, &key);
+    let mut start = node_frame(
+        &[
+            ("setFillStyle", json!(["red"])),
+            ("beginPath", json!([])),
+            ("rect", json!([2, 0, 1, 1])),
+            ("clearRect", json!([0, 0, 3, 2])),
+            ("drawImage", json!(["bitmap", 1, 0, 0, 1, 1, 0, 0, 1, 1])),
+        ],
+        false,
+    );
+    start.bitmaps.push(canvas_image::DecodedBitmap {
+        id: 1,
+        width: 1,
+        height: 1,
+        rgba: vec![0, 255, 0, 255],
+    });
+    paint_node(&mut renderer, &key, start);
+    let mut next = node_frame(
+        &[
+            ("clearRect", json!([0, 0, 3, 2])),
+            ("drawImage", json!(["bitmap", 1, 0, 0, 1, 1, 1, 0, 1, 1])),
+            ("fill", json!([])),
+        ],
+        true,
+    );
+    // Reusing the id with new pixels is legal only once the old draw is gone.
+    next.bitmaps.push(canvas_image::DecodedBitmap {
+        id: 1,
+        width: 1,
+        height: 1,
+        rgba: vec![0, 0, 255, 255],
+    });
+    paint_node(&mut renderer, &key, next);
+    let frame = renderer.owned_canvas_snapshot(&key).unwrap();
+    assert_eq!(sample(&frame, 0, 0), [0, 0, 0, 0]);
+    assert_eq!(sample(&frame, 1, 0), [0, 0, 255, 255]);
+    assert_eq!(sample(&frame, 2, 0), [255, 0, 0, 255]);
+}
+
+#[test]
+fn owned_node_bitmap_replay_is_local_and_immutable() {
+    let mut renderer = SkiaRenderer::new();
+    let key = owner(1);
+    bind(&mut renderer, &key);
+    let mut upload = node_frame(
+        &[("drawImage", json!(["bitmap", 1, 0, 0, 1, 1, 0, 0, 1, 1]))],
+        true,
+    );
+    upload.bitmaps.push(canvas_image::DecodedBitmap {
+        id: 1,
+        width: 1,
+        height: 1,
+        rgba: vec![0, 255, 0, 255],
+    });
+    paint_node(&mut renderer, &key, upload.clone());
+    paint_node(
+        &mut renderer,
+        &key,
+        node_frame(&[("fillRect", json!([2, 0, 1, 1]))], true),
+    );
+    let snapshot = renderer.owned_canvas_snapshot(&key).unwrap();
+    assert_eq!(sample(&snapshot, 0, 0), [0, 255, 0, 255]);
+    assert_eq!(sample(&snapshot, 2, 0), [0, 0, 0, 255]);
+    upload.bitmaps[0].rgba = vec![255, 0, 0, 255];
+    assert!(renderer
+        .prepare_owned_canvas_node_draw(&key, upload.clone())
+        .is_err());
+    paint_node(
+        &mut renderer,
+        &key,
+        node_frame(&[("clearRect", json!([0, 0, 3, 2]))], false),
+    );
+    upload.bitmaps.clear();
+    assert!(renderer
+        .prepare_owned_canvas_node_draw(&key, upload)
+        .is_err());
+}
+
+#[test]
 fn owned_node_canvas_continues_path_and_saved_state_until_resize() {
     let key = owner(1);
     let mut renderer = SkiaRenderer::new();
@@ -865,6 +948,7 @@ fn live_hidden_pages_survive_retirement_and_exact_retired_generation_is_denied()
 fn seeded_surface(bytes: usize) -> Arc<OwnedCanvasSurface> {
     Arc::new(OwnedCanvasSurface {
         history: Vec::new(),
+        bitmaps: BTreeMap::new(),
         batch_starts: Vec::new(),
         snapshot: RenderSnapshot {
             frame_id: 0,

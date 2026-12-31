@@ -4,6 +4,17 @@ use wasmtime::{
     Config, Engine, Func, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, Val, ValType,
 };
 
+pub(super) const DEFAULT_FUEL: u64 = 500_000_000;
+
+// 只有可信本地开发进程可显式申请额外预算，两个 Wasmtime 通道共用相同上限。
+pub(super) fn call_budget() -> u64 {
+    if std::env::var_os("WEAPP_CONTAINER_WASM_HIGH_BUDGET").as_deref() == Some(OsStr::new("1")) {
+        1_000_000_000
+    } else {
+        DEFAULT_FUEL
+    }
+}
+
 pub(super) struct Machine {
     store: Store<StoreLimits>,
     functions: Vec<Option<Func>>,
@@ -17,7 +28,7 @@ pub(super) struct Machine {
     received: usize,
 }
 
-fn sync(from: &[u8], to: &mut [u8]) -> usize {
+pub(super) fn sync(from: &[u8], to: &mut [u8]) -> usize {
     let mut bytes = 0;
     for (a, b) in from.chunks(4096).zip(to.chunks_mut(4096)) {
         if a != b {
@@ -60,7 +71,7 @@ impl Machine {
                 .build(),
         );
         store.limiter(|s| s);
-        store.set_fuel(500_000_000).ok()?;
+        store.set_fuel(DEFAULT_FUEL).ok()?;
         let guest = wasmtime::Instance::new(&mut store, &module, &[]).ok()?;
         let mut memory = None;
         let mut functions = Vec::new();
@@ -87,14 +98,7 @@ impl Machine {
             functions,
             live: live.clone(),
             trace,
-            // 大型本地压测显式申请额外预算，普通模块保留默认上限。
-            call_budget: if std::env::var_os("WEAPP_CONTAINER_WASM_HIGH_BUDGET").as_deref()
-                == Some(OsStr::new("1"))
-            {
-                1_000_000_000
-            } else {
-                500_000_000
-            },
+            call_budget: call_budget(),
             peak_fuel: 0,
             calls: 0,
             sent: 0,
