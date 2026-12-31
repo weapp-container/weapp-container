@@ -477,3 +477,34 @@ impl Session {
         result["inputLifetimeRevision"] = json!(proof.input_lifetime.to_string());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::matches_staged_render;
+    use serde_json::json;
+
+    #[test]
+    fn matches_staged_render_accepts_integral_js_viewport_coordinates_and_rejects_mismatches() {
+        let rust_expected = json!({
+            "viewport": { "x": 0.0, "y": 0.0, "width": 375.0, "height": 667.0 },
+            "useSessionResources": true
+        });
+        let js_actual = json!({
+            "viewport": { "x": 0, "y": 0, "width": 375, "height": 667 },
+            "useSessionResources": true
+        });
+        assert!(matches_staged_render(&rust_expected, &js_actual));
+
+        let mismatched = json!({
+            "viewport": { "x": 0, "y": 0, "width": 376, "height": 667 },
+            "useSessionResources": true
+        });
+        assert!(!matches_staged_render(&rust_expected, &mismatched));
+
+        let string_coerced = json!({
+            "viewport": { "x": "0", "y": 0, "width": 375, "height": 667 },
+            "useSessionResources": true
+        });
+        assert!(!matches_staged_render(&rust_expected, &string_coerced));
+    }
+}
