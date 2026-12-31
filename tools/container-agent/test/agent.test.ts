@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { packContainer } from '@weapp-container/container-manifest'
 import { test } from 'vitest'
+import { processRunning } from '../src/preview-process.ts'
 import { JobStore, PreviewStore, buildProject, callTool, commitRelease, createProject, digestDirectory, initProject, inspectProject, listProjectFiles, listReleases, prepareRelease, publishRelease, readProjectFile, rollbackRelease, runScenario, serveMcp, toolCatalog, writeProjectFile } from '../src/index.ts'
 
 const errorCode = (error: unknown) => (error as { code?: string } | null)?.code
@@ -330,7 +331,10 @@ server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web s
 test.each([false, true])('PreviewStore preserves unexpected simulator exit evidence after announcement=%s', async announced => {
   const root = await fixture()
   const simulator = join(root, 'exiting-simulator.mjs')
-  await writeFile(simulator, announced ? `import { createServer } from 'node:http'
+  const identity = `import { writeFileSync } from 'node:fs'
+writeFileSync('preview-pids.json', JSON.stringify([process.pid, process.ppid]))
+`
+  await writeFile(simulator, identity + (announced ? `import { createServer } from 'node:http'
 const server = createServer((_request, response) => {
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(JSON.stringify({ status: 'starting' }))
@@ -339,11 +343,13 @@ server.listen(0, '127.0.0.1', () => {
   process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n')
   setTimeout(() => process.exit(23), 300)
 })
-` : `process.stdout.end(); setTimeout(() => { process.stderr.write('fixture simulator failed\\n'); process.exit(23) }, 50)`)
+` : `process.stdout.end(); setTimeout(() => { process.stderr.write('fixture simulator failed\\n'); process.exit(23) }, 50)`))
   const preview = new PreviewStore(root)
   try {
     await assert.rejects(() => preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
       error => errorCode(error) === 'ERR_PREVIEW_PROCESS_EXIT' && /code 23/.test(error.message))
+    const pids = JSON.parse(await readFile(join(root, 'preview-pids.json'), 'utf8'))
+    assert.deepEqual(await Promise.all(pids.map(pid => processRunning(pid))), [false, false])
     const failure = JSON.parse(await readFile(`${preview.file}.error`, 'utf8'))
     assert.equal(failure.code, 'ERR_PREVIEW_PROCESS_EXIT')
     const logs = await (await import('node:fs/promises')).readdir(join(root, '.weapp-container', 'preview'))
@@ -354,6 +360,27 @@ server.listen(0, '127.0.0.1', () => {
     }
   } finally {
     await preview.stop()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('PreviewStore leaves a replacement session intact when the original daemon exits', async () => {
+  const root = await fixture()
+  const simulator = join(root, 'replaced-simulator.mjs')
+  await writeFile(simulator, `import { createServer } from 'node:http'
+import { writeFileSync } from 'node:fs'
+const server = createServer(() => {
+  writeFileSync('.weapp-container/preview.json', JSON.stringify({ token: 'replacement' }))
+  process.exit(23)
+})
+server.listen(0, '127.0.0.1', () => process.stdout.write('weapp-simulator: web surface http://127.0.0.1:' + server.address().port + '\\n'))
+`)
+  const preview = new PreviewStore(root)
+  try {
+    await assert.rejects(preview.start({ simulatorCommand: process.execPath, simulatorPrefix: [simulator], timeoutMs: 5000 }),
+      error => errorCode(error) === 'ERR_PREVIEW_PROCESS_EXIT' && /code 23/.test(error.message))
+    assert.deepEqual(JSON.parse(await readFile(preview.file, 'utf8')), { token: 'replacement' })
+  } finally {
     await rm(root, { recursive: true, force: true })
   }
 })
