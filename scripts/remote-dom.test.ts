@@ -11,7 +11,7 @@ const node = { kind: 'element', occurrenceId: 'root', tag: 'view', attrs: {}, ty
 const submission = (revision = '1', epoch = '1', sessionId = 'session') => ({ version: '1.0', key: { sessionId, pageId: '1', documentRevision: revision, presentationRevision: revision, surfaceGeneration: epoch, profile: 'webview' }, viewport: { width: 375, height: 667 }, document: { version: '1.0', sessionId, pageId: 1, revision: Number(revision), routePath: 'pages/home', profile: 'webview', nodes: [node], styleRoots: [], styles: [], resources: [] } })
 const state = (revision = '1', epoch = '1', owner = 'tab-one') => ({ webRenderer: 'webview', sessionId: 'session', preview: lease(epoch, owner), viewAuthority: authority(epoch), viewRequest: { version: '1.0', revision, render: { templateId: 'template:pages/home.wxml', useSessionResources: true, token: revision, viewport: { x: 0, y: 0, width: 375, height: 667 } } } })
 
-function harness(t) {
+function harness(t, container = {}) {
   const bridge = [], controls = [], diagnostics = [], metrics = [], surfaces = [], timers = new Map(), held = new Map(), failures = new Map()
   let remote, epoch = 0, now = 0
   const respond = envelope => {
@@ -56,7 +56,7 @@ function harness(t) {
     }
     surfaces.push(presenter); return presenter
   }
-  remote = new RemoteDomSurface({}, { fetch, clientId: 'tab-one', createPresenter, onDiagnostic: value => diagnostics.push(value), onMetrics: value => metrics.push(value), clock: () => ++now, setInterval: callback => { timers.set(1, callback); return 1 }, clearInterval: id => timers.delete(id) })
+  remote = new RemoteDomSurface(container, { fetch, clientId: 'tab-one', createPresenter, onDiagnostic: value => diagnostics.push(value), onMetrics: value => metrics.push(value), clock: () => ++now, setInterval: callback => { timers.set(1, callback); return 1 }, clearInterval: id => timers.delete(id) })
   t.after(() => remote.dispose())
   const connect = async (value = state()) => {
     remote.updateState(value)
@@ -300,6 +300,28 @@ test('readonly accepted documents never issue view operations or acquire native 
   assert.equal(h.bridge.length, 0); assert.equal(h.surfaces[0].confirmations.length, 2)
 })
 
+test('a hidden WebView waits for visible startup geometry and resumes only the latest request', async t => {
+  const ownerDocument = Object.assign(new EventTarget(), { hidden: true })
+  const h = harness(t, { ownerDocument })
+  const visible = value => {
+    ownerDocument.hidden = !value
+    ownerDocument.dispatchEvent(new Event('visibilitychange'))
+  }
+  await h.connect()
+  h.remote.updateState(state('2'))
+  assert.deepEqual(h.bridge, [])
+  visible(true); await tick()
+  assert.deepEqual(h.metrics.map(m => m.key.presentationRevision), ['2'])
+
+  h.held.set('view.prepare', [])
+  h.remote.updateState(state('3')); await tick()
+  const late = h.held.get('view.prepare').shift()
+  h.held.delete('view.prepare')
+  visible(false); visible(true); late()
+  await tick(); await tick()
+  assert.deepEqual(h.metrics.map(m => m.key.presentationRevision), ['2', '3'])
+  assert.deepEqual(h.diagnostics, [])
+})
 test('latest render requests coalesce, ignore regressions and density-only updates do not evaluate View again', async t => {
   const h = harness(t)
   await h.connect()
@@ -344,6 +366,29 @@ test('a delayed transport callback keeps its captured request revision and never
   const manual = h.remote.fence({ messages: [{ op: 'view.prepare' }] })
   assert.equal(manual.preview.requestRevision, '3')
   assert.deepEqual(h.remote.fence({ logicalWidth: 420 }).preview, { clientId: 'tab-one', epoch: '1' })
+})
+
+test('retired geometry requires a fresh presentation even without a render revision change', async t => {
+  const h = harness(t)
+  await h.connect()
+  const presenter = h.surfaces[0], previous = presenter.current
+  const geometry = () => presenter.onGeometry({ version: '1.0', key: presenter.current.key, epoch: '2', nodes: [] })
+  h.failures.set('view.geometry', { code: 'ERR_CANCELLED', message: 'browser geometry awaits presentation' })
+  h.held.set('view.presented', [])
+  await assert.rejects(geometry(), /awaits presentation/)
+  await tick()
+  assert.equal(previous.inputEnabled, false)
+  assert.notEqual(presenter.current, previous)
+  assert.equal(h.held.get('view.presented').length, 1)
+  assert.notEqual(presenter.current.inputEnabled, true)
+  h.held.get('view.presented').shift()()
+  await tick(); await tick()
+  assert.equal(presenter.current.inputEnabled, true)
+  await assert.rejects(geometry(), /awaits presentation/)
+  await tick()
+  assert.equal(presenter.current.inputEnabled, false)
+  assert.equal(h.bridge.filter(value => value.op === 'view.prepare').length, 2, 'persistent rejection cannot spin')
+  assert.equal(h.bridge.some(value => value.op === 'view.events'), false)
 })
 
 test('lease loss freezes input; reconnect waits for a new epoch and fresh presentation', async t => {

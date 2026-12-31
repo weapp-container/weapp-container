@@ -232,6 +232,123 @@ function selectorQuery(key, sequence = 1, { afterEpoch = '0', occurrenceIds = ['
       deadlineNs: '18446744073709551615', occurrenceIds, ...(includeViewportExtent ? { includeViewportExtent: true } : {}) } }
 }
 
+function canvasHarness(t) {
+  const h = harness(t), drawn = []
+  h.hooks.set('view.prepare', ({ respond }) => {
+    const result = respond(), doc = result.submission.document
+    for (const [occurrenceId, attrs, eventOwner] of [
+      ['stage', { id: 'art', type: '2d' }, null], ['component', { id: 'art', type: '2d' }, 'scope'],
+      ['legacy', { 'canvas-id': 'art' }, null],
+      ['gpu', { id: 'gpu', type: 'webgl' }, null],
+    ]) doc.nodes.push({ kind: 'element', occurrenceId, tag: 'canvas', attrs, events: [], children: [],
+      ownership: { documentId: 'pages/home.wxml', eventOwner } })
+    return result
+  })
+  const createCandidate = h.presenter.createCandidate
+  h.presenter.createCandidate = async () => {
+    const candidate = await createCandidate()
+    candidate.drawCanvas = draw => { drawn.push([draw.occurrenceId, draw.frameId, candidate.interactive]); return true }
+    return candidate
+  }
+  const event = (frameId, occurrenceId = 'stage', key = h.client.accepted.key) => ({
+    protocolVersion: '1.0', sessionId: 'session', kind: 'event', op: 'view.canvas.draw', payload: {
+      version: '1.0', key, occurrenceId, frameId, width: 672, height: 464, reserve: false,
+      commands: [{ op: 'fillRect', args: [0, 0, 336, 232] }], bitmaps: [],
+    },
+  })
+  return { ...h, drawn, event }
+}
+
+test('WebGL coalesces replacement downloads, recovers from bad bytes and drops a retired presentation', async t => {
+  const { client, event, drawn } = canvasHarness(t)
+  const requests = [], diagnostics = []
+  client.onDiagnostic = error => diagnostics.push(error.message)
+  client.fetchCanvas = (url, { signal }) => {
+    const request = deferred()
+    const abort = () => request.reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    requests.push({ url, signal, ...request })
+    return request.promise.finally(() => signal.removeEventListener('abort', abort))
+  }
+  await client.present({})
+  const send = id => {
+    const frame = event(String(id), 'gpu')
+    Object.assign(frame.payload, { webgl: true, width: 1, height: 1, rgbaBytes: 4 })
+    return client.receiveQueryBatch(frame)
+  }
+  const respond = (index, size = 4) => requests[index].resolve(new Response(new Uint8Array(size), { headers: { 'Content-Length': '4' } }))
+  assert.equal(send(1), 1)
+  send(2); send(3)
+  assert.equal(requests.length, 1)
+  respond(0, 2)
+  await tick()
+  assert.equal(diagnostics.length, 1)
+  assert.match(diagnostics[0], /truncated WebGL frame/)
+  assert.match(requests[1].url, /^\/api\/canvas-frames\/3\?key=/)
+  respond(1)
+  await tick()
+  assert.deepEqual(drawn, [['gpu', '3', true]])
+  send(4)
+  assert.equal(requests.length, 3)
+  client.disconnect()
+  assert.equal(requests[2].signal.aborted, true)
+  respond(2)
+  await tick()
+  assert.deepEqual(drawn, [['gpu', '3', true]])
+})
+
+test('canvas frames require a live exact presentation, typed occurrence and increasing per-node u64', async t => {
+  const { client, event, drawn, presenter } = canvasHarness(t)
+  await client.present({})
+  const key = client.accepted.key, send = value => client.receiveQueryBatch(value)
+  const first = event('9007199254740993')
+  for (const message of [{ ...first, kind: 'response' }, { ...first, sessionId: 'forged' }, { ...first, protocolVersion: '2.0' },
+    event('1', 'root'), event('1', 'legacy'), event('1', 'art'), event('01'), event('18446744073709551616'),
+    ...Object.keys(key).map(field => event('1', 'stage', { ...key, [field]: 'other' }))]) assert.equal(send(message), 0)
+  assert.equal(send({ messages: [first, first, event('9007199254740992'), event('1', 'component')] }), 2)
+  assert.equal(send(event('9007199254740994')), 1)
+  const pending = await client.prepareTemplate({})
+  assert.equal(send(event('9007199254740995')), 0)
+  await client.presentPrepared(pending)
+  assert.equal(send(event('9007199254740995', 'stage', key)), 0)
+  assert.equal(presenter.drawCanvas(first.payload), false)
+  client.updateAuthority({ ...identity, revision: '2' })
+  assert.equal(send(event('9007199254740996')), 0)
+  assert.deepEqual(drawn, [['stage', '9007199254740993', true], ['component', '1', true], ['stage', '9007199254740994', true]])
+})
+
+test('canvas draws delivered with the ACK wait for confirmation but precede later incremental query draws', async t => {
+  const { client, event, drawn, hooks } = canvasHarness(t)
+  client.queryScope = 'presentation'
+  hooks.set('view.query.enable', ({ payload }) => {
+    client.receiveQueryBatch(event('2'))
+    return { ok: true, ...payload, enabled: true }
+  })
+  hooks.set('view.presented', ({ payload, respond }) => {
+    const frame = event('1', 'stage', payload.key)
+    assert.equal(client.receiveQueryBatch(event('1', '', payload.key)), 0)
+    assert.equal(client.receiveQueryBatch(frame), 1)
+    frame.payload.occurrenceId = 'component'
+    assert.deepEqual(drawn, [])
+    return respond()
+  })
+  await client.present({}, { releaseMode: 'strict' })
+  await client.turn
+  assert.deepEqual(drawn, [['stage', '1', true], ['stage', '2', true]])
+})
+
+test('a rejected ACK cannot transfer queued canvas draws to its successor', async t => {
+  const { client, event, drawn, hooks } = canvasHarness(t)
+  hooks.set('view.presented', ({ payload }) => {
+    assert.equal(client.receiveQueryBatch(event('1', 'stage', payload.key)), 1)
+    throw new Error('presentation rejected')
+  })
+  await assert.rejects(client.present({}, { releaseMode: 'strict' }), /presentation rejected/)
+  hooks.delete('view.presented')
+  await client.present({}, { releaseMode: 'strict' })
+  assert.deepEqual(drawn, [])
+})
+
 test('selector queries sample fresh complete browser geometry once and leave input geometry unchanged', async t => {
   const h = harness(t)
   await h.client.present({}); await tick(); await h.client.turn
@@ -1264,32 +1381,16 @@ test('strict final disposal validates exact versioned shutdown outcome and still
 })
 
 test('view.canvas.draw bridge events route to the active DOM presenter for the matching session', async t => {
-  const h = harness(t)
-  await h.client.present({ revision: 1 })
+  const { client, candidates, event } = canvasHarness(t)
+  await client.present({ revision: 1 })
   const drawn = []
-  h.presenter.drawCanvas = payload => { drawn.push(payload); return true }
-  const admitted = h.client.receiveQueryBatch({
-    messages: [{
-      protocolVersion: '1.0',
-      sessionId: 'session',
-      kind: 'event',
-      op: 'view.canvas.draw',
-      payload: {
-        version: '1.0',
-        key: h.client.accepted.key,
-        occurrenceId: 'node:stageCanvas',
-        frameId: '1',
-        width: 672,
-        height: 464,
-        reserve: false,
-        commands: [{ op: 'fillRect', args: [0, 0, 10, 10] }],
-        bitmaps: [],
-      },
-    }],
-  })
-  assert.equal(admitted, 1)
+  candidates[0].drawCanvas = payload => { drawn.push(payload); return true }
+  const frame = event('1')
+  assert.equal(client.receiveQueryBatch({ messages: [{ ...frame, sessionId: 'other' }] }), 0)
+  assert.equal(client.receiveQueryBatch({ messages: [frame] }), 1)
   assert.equal(drawn.length, 1)
-  assert.equal(drawn[0].occurrenceId, 'node:stageCanvas')
+  assert.equal(drawn[0].occurrenceId, 'stage')
   assert.equal(drawn[0].width, 672)
   assert.equal(drawn[0].height, 464)
+  assert.deepEqual(drawn[0].commands, [{ op: 'fillRect', args: [0, 0, 336, 232] }])
 })

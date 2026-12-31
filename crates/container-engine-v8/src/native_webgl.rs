@@ -2,7 +2,7 @@
 
 use container_core::native_webgl::{
     encode_rgba_base64, env_composite_enabled, env_gpu_enabled, env_trace_enabled, Canvas, Layers,
-    PrewarmedSurface, Reply,
+    PrewarmedSurface, Reply, MAX_UPLOADS,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -126,12 +126,8 @@ impl Host {
         let entry_ptr = (&mut *entry as *mut CanvasEntry).cast();
         host.canvases.borrow_mut().push(entry);
 
-        let result = v8::Object::with_prototype_and_properties(
-            scope,
-            v8::null(scope).into(),
-            &[],
-            &[],
-        );
+        let result =
+            v8::Object::with_prototype_and_properties(scope, v8::null(scope).into(), &[], &[]);
         let Some(renderer_key) = v8::String::new(scope, "renderer") else {
             return;
         };
@@ -187,6 +183,33 @@ impl Host {
         rv.set(result.into());
     }
 
+    fn upload_stores(
+        scope: &mut v8::PinScope,
+        array: v8::Local<v8::Array>,
+        limit: usize,
+    ) -> Option<Vec<v8::SharedRef<v8::BackingStore>>> {
+        let len = array.length() as usize;
+        if len > limit {
+            return None;
+        }
+        // 读取数组元素可能触发来宾 getter。先收集句柄，再校验所有缓冲并借用字节。
+        let mut handles = [None; MAX_UPLOADS];
+        for (i, slot) in handles[..len].iter_mut().enumerate() {
+            *slot = Some(
+                v8::Local::<v8::ArrayBuffer>::try_from(array.get_index(scope, i as u32)?).ok()?,
+            );
+        }
+        let mut stores = Vec::with_capacity(len);
+        for handle in &handles[..len] {
+            let buffer = (*handle)?;
+            if buffer.was_detached() {
+                return None;
+            }
+            stores.push(buffer.get_backing_store());
+        }
+        Some(stores)
+    }
+
     fn invoke_bin_callback(
         scope: &mut v8::PinScope,
         args: v8::FunctionCallbackArguments,
@@ -202,10 +225,6 @@ impl Host {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         };
-        if cmd_ab.was_detached() {
-            rv.set(v8::Boolean::new(scope, false).into());
-            return;
-        }
         let Some(cmd_len) = args.get(1).uint32_value(scope) else {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
@@ -214,8 +233,11 @@ impl Host {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         };
-        let len = array.length();
-        if len > 25 {
+        let Some(stores) = Self::upload_stores(scope, array, MAX_UPLOADS) else {
+            rv.set(v8::Boolean::new(scope, false).into());
+            return;
+        };
+        if cmd_ab.was_detached() {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         }
@@ -224,27 +246,12 @@ impl Host {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         };
-        let mut stores = Vec::with_capacity(len as usize);
-        for i in 0..len {
-            let Some(item) = array.get_index(scope, i) else {
-                rv.set(v8::Boolean::new(scope, false).into());
-                return;
-            };
-            let Ok(ab) = v8::Local::<v8::ArrayBuffer>::try_from(item) else {
-                rv.set(v8::Boolean::new(scope, false).into());
-                return;
-            };
-            if ab.was_detached() {
-                rv.set(v8::Boolean::new(scope, false).into());
-                return;
-            }
-            stores.push(ab.get_backing_store());
-        }
-        let mut buffers = Vec::with_capacity(stores.len());
-        for store in &stores {
-            buffers.push(backing_store_bytes(store));
-        }
-        match entry.canvas.borrow_mut().execute_binary(cmd_bytes, &buffers) {
+        let buffers: Vec<_> = stores.iter().map(backing_store_bytes).collect();
+        match entry
+            .canvas
+            .borrow_mut()
+            .execute_binary(cmd_bytes, &buffers)
+        {
             Ok(()) => rv.set(v8::Boolean::new(scope, true).into()),
             Err(error) => {
                 if entry.trace {
@@ -275,32 +282,11 @@ impl Host {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
         };
-        let len = array.length();
-        if len > 25 {
+        let Some(stores) = Self::upload_stores(scope, array, 1) else {
             rv.set(v8::Boolean::new(scope, false).into());
             return;
-        }
-        let mut stores = Vec::with_capacity(len as usize);
-        for i in 0..len {
-            let Some(item) = array.get_index(scope, i) else {
-                rv.set(v8::Boolean::new(scope, false).into());
-                return;
-            };
-            let Ok(ab) = v8::Local::<v8::ArrayBuffer>::try_from(item) else {
-                rv.set(v8::Boolean::new(scope, false).into());
-                return;
-            };
-            if ab.was_detached() {
-                rv.set(v8::Boolean::new(scope, false).into());
-                return;
-            }
-            stores.push(ab.get_backing_store());
-        }
-        let mut buffers = Vec::with_capacity(stores.len());
-        for store in &stores {
-            let slice = backing_store_bytes(store);
-            buffers.push(slice);
-        }
+        };
+        let buffers: Vec<_> = stores.iter().map(backing_store_bytes).collect();
         let outcome = entry.canvas.borrow_mut().execute(&json, &buffers);
         match outcome {
             Ok(Reply::Ok) => rv.set(v8::Boolean::new(scope, true).into()),

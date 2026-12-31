@@ -191,6 +191,23 @@ impl Session {
     #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
     fn environment_capabilities(&self) -> BTreeMap<String, String> {
         let mut negotiated = self.effective_capabilities();
+        // Both AppService engines consume this mirror. A tag alone is not
+        // enough: the host must be able to return a node and accept its draws.
+        let enabled = |name: &str| {
+            negotiated
+                .get(name)
+                .is_some_and(|value| *value != CapabilitySupport::Unsupported)
+        };
+        if self.browser_route_active()
+            && self.browser_queries_enabled()
+            && enabled("wx.createSelectorQuery")
+            && enabled("wx.createCanvasContext")
+            && enabled("wx.canvas.draw")
+            && (enabled("wx.timer") || enabled("setTimeout"))
+        {
+            negotiated.insert("canvas.type.2d".into(), CapabilitySupport::Partial);
+            negotiated.insert("canvas.type.webgl".into(), CapabilitySupport::Partial);
+        }
         for name in [
             "wx.fs.readFileSync",
             "wx.fs.writeFileSync",
@@ -263,16 +280,16 @@ impl Session {
         self.ensure_engine_environment_current()
     }
 
-    /// Record a navigation timing interval through the retained performance
-    /// transport. This path never resolves a guest global and becomes a
-    /// no-op when the session does not advertise wx.getPerformance.
+    /// Navigation and preview lifecycle observers share the retained route
+    /// transaction; neither resolves an application-replaceable global.
     pub(super) fn performance_navigation(
         &mut self,
         phase: &str,
         entry: &Value,
     ) -> Result<(), BridgeError> {
         if !matches!(phase, "begin" | "finish" | "cancel")
-            || self.effective_capability("wx.getPerformance") == CapabilitySupport::Unsupported
+            || (self.preview_wx.is_none()
+                && self.effective_capability("wx.getPerformance") == CapabilitySupport::Unsupported)
             || !self.selected_environment_provider_compiled()
         {
             return Ok(());
@@ -403,7 +420,7 @@ impl Session {
     ) -> Result<(), BridgeError> {
         self.ensure_engine_execution_healthy()?;
         let stamp = self.app_service.storage().stamp();
-        let snapshot = container_core::HostEnvironmentSnapshot {
+        let mut snapshot = container_core::HostEnvironmentSnapshot {
             version: "1.0".into(),
             capabilities: self.environment_capabilities(),
             dom_query: self.browser_route_active(),
@@ -413,6 +430,11 @@ impl Session {
                 .then(|| self.app_service.storage().snapshot_state()),
             files,
         };
+        if let Some(installation) = self.preview_wx.as_mut().and_then(|p| p.installation.take()) {
+            snapshot
+                .sync_api_values
+                .insert("__previewWx".into(), installation);
+        }
         let installed = match self.config.engine {
             EngineKind::Quickjs => {
                 #[cfg(feature = "quickjs-native")]

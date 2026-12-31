@@ -67,7 +67,7 @@ fn dom_basic_results_preserve_public_identity_typed_dataset_and_viewport_boundar
         &geometry,
         ViewPoint { x: 0.0, y: 0.0 },
         None,
-        &no_canvas,
+        no_canvas,
     )
     .unwrap();
     assert_eq!(rect["id"], json!(""));
@@ -86,7 +86,7 @@ fn dom_basic_results_preserve_public_identity_typed_dataset_and_viewport_boundar
             &geometry,
             ViewPoint { x: 0.0, y: 0.0 },
             None,
-            &no_canvas,
+            no_canvas,
         )
         .unwrap(),
         json!({"id":"","dataset":node.dataset,"scrollLeft":4.0,"scrollTop":9.0,"scrollWidth":80.0,"scrollHeight":100.0})
@@ -99,7 +99,7 @@ fn dom_basic_results_preserve_public_identity_typed_dataset_and_viewport_boundar
             &geometry,
             ViewPoint { x: 0.0, y: 0.0 },
             None,
-            &no_canvas,
+            no_canvas,
         )
         .is_err(),
         "viewport content cannot be inferred from its displayed size"
@@ -117,7 +117,7 @@ fn dom_basic_results_preserve_public_identity_typed_dataset_and_viewport_boundar
         &geometry,
         ViewPoint { x: 0.0, y: 0.0 },
         None,
-        &no_canvas,
+        no_canvas,
     )
     .unwrap();
     assert_eq!(legacy_bounds["width"], json!(320.0));
@@ -134,7 +134,7 @@ fn dom_basic_results_preserve_public_identity_typed_dataset_and_viewport_boundar
                 width: 900.0,
                 height: 1200.0
             }),
-            &no_canvas,
+            no_canvas,
         )
         .unwrap(),
         json!({"id":"","dataset":{},"scrollLeft":2.0,"scrollTop":3.0,"scrollWidth":900.0,"scrollHeight":1200.0})
@@ -165,24 +165,33 @@ fn dom_basic_results_preserve_public_identity_typed_dataset_and_viewport_boundar
         fields: canvas_fields,
         matches: vec![Some("node:path:canvas".into())],
     };
+    let canvas_geometry = BrowserGeometryBatch {
+        nodes: vec![BrowserNodeGeometry {
+            occurrence_id: canvas_node.occurrence_id.clone(),
+            ..measured
+        }],
+        ..geometry
+    };
     let canvas_lookup = |id: &str| {
         (id == "node:path:canvas").then(|| {
             json!({
+                "kind": "2d",
                 "generation": "1",
                 "scopeId": null,
                 "width": 300,
-                "height": 150
+                "height": 150,
+                "gpuLayer": false
             })
         })
     };
     let projected = project_node(
         &canvas_op,
         Some(&canvas_node),
-        Some(&measured),
-        &geometry,
+        canvas_geometry.nodes.first(),
+        &canvas_geometry,
         ViewPoint { x: 0.0, y: 0.0 },
         None,
-        &canvas_lookup,
+        canvas_lookup,
     )
     .unwrap();
     assert_eq!(projected["width"], json!(40.0));
@@ -195,10 +204,12 @@ fn dom_basic_results_preserve_public_identity_typed_dataset_and_viewport_boundar
             "type": "canvas",
             "id": "stageCanvas",
             "canvas2d": {
+                "kind": "2d",
                 "generation": "1",
                 "scopeId": null,
                 "width": 300,
-                "height": 150
+                "height": 150,
+                "gpuLayer": false
             }
         })
     );

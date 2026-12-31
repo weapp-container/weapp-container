@@ -658,7 +658,7 @@
 					wx[key] = function() {
 						return createNativeObject(name, Array.prototype.slice.call(arguments));
 					};
-				} else if (descriptor.kind === "async" && typeof wx[key] !== "function") {
+				} else if (descriptor.kind === "async" && (typeof wx[key] !== "function" || descriptor.owner === "host" && (name === "wx.sendSocketMessage" || name === "wx.closeSocket"))) {
 					wx[key] = function(options) {
 						return invokeNative(name, options);
 					};

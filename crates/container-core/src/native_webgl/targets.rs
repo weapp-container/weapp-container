@@ -22,6 +22,10 @@ struct Depth {
     initialized: bool,
 }
 
+fn depth_bytes([w, h]: [i32; 2]) -> usize {
+    w as usize * h as usize * 2
+}
+
 impl Targets {
     pub(super) fn detach(&mut self, gl: &Context, matches: impl Fn(u32, Option<u32>) -> bool) {
         self.frames.retain(|_, frame| {
@@ -52,6 +56,7 @@ impl Pipeline {
     pub(in super::super) fn delete_depth(&mut self, gl: &Context, id: u32) {
         self.targets.detach(gl, |_, depth| depth == Some(id));
         if let Some(depth) = self.targets.depths.remove(&id) {
+            self.storage_bytes -= depth_bytes(depth.size);
             unsafe { gl.delete_renderbuffer(depth.handle) };
         }
     }
@@ -72,6 +77,14 @@ impl Pipeline {
         if self.targets.depths.len() >= MAX_TEXTURES && !self.targets.depths.contains_key(&id) {
             return Err("too many native depth buffers".into());
         }
+        let old = self
+            .targets
+            .depths
+            .get(&id)
+            .map_or(0, |d| depth_bytes(d.size));
+        if self.storage_bytes - old + depth_bytes(size) > super::MAX_STORAGE_BYTES {
+            return Err("WebGL depth storage budget exceeded".into());
+        }
         unsafe {
             let handle = gl.create_renderbuffer()?;
             gl.bind_renderbuffer(glow::RENDERBUFFER, Some(handle));
@@ -87,6 +100,7 @@ impl Pipeline {
                 return Err(error);
             }
             self.delete_depth(gl, id);
+            self.storage_bytes += depth_bytes(size);
             self.targets.depths.insert(
                 id,
                 Depth {
@@ -108,12 +122,7 @@ impl Pipeline {
         buffers: &[&[u8]],
     ) -> Result<(), String> {
         color.validate(buffers, self)?;
-        if id == 0
-            || color.id == 0
-            || color.float
-            || color.alloc_version == 0
-            || color.data_version == 0
-        {
+        if id == 0 || color.id == 0 || color.float {
             return Err("expected RGBA8 color attachment".into());
         }
         let size = [color.width, color.height];

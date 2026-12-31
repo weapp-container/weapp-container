@@ -7,7 +7,7 @@ use super::{Clear, Draw};
 use glow::{Context, HasContext};
 use std::collections::hash_map::{Entry, HashMap};
 
-use super::binary::{ProgramLayout, ProgramSchema};
+use super::binary::ProgramLayout;
 use super::packet::{desktop, name, slice_max_index, BufferRef, ResourceLookup, Texture};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -15,11 +15,12 @@ use std::collections::BTreeMap;
 const MAX_PROGRAMS: usize = 32;
 const MAX_BUFFERS: usize = 1024;
 const MAX_TEXTURES: usize = 256;
+const MAX_STORAGE_BYTES: usize = 128 * 1024 * 1024;
 
 struct Program {
     handle: glow::Program,
-    bindings: Vec<(String, u32)>,
-    uniforms: Vec<(String, u32, usize, glow::UniformLocation)>,
+    layout: ProgramLayout,
+    locations: Vec<glow::UniformLocation>,
 }
 
 fn shader(gl: &Context, vertex: bool, source: &str) -> Result<glow::Shader, String> {
@@ -47,18 +48,18 @@ pub(super) fn compile(gl: &Context, vertex: bool, source: &str) -> Result<Value,
     Ok(json!({"ok":true}))
 }
 
-fn glsl(kind: u32) -> Result<&'static str, String> {
+fn glsl(kind: u32) -> Result<(&'static str, usize), String> {
     Ok(match kind {
-        glow::FLOAT => "float",
-        glow::FLOAT_VEC2 => "vec2",
-        glow::FLOAT_VEC3 => "vec3",
-        glow::FLOAT_VEC4 => "vec4",
-        glow::FLOAT_MAT2 => "mat2",
-        glow::FLOAT_MAT3 => "mat3",
-        glow::FLOAT_MAT4 => "mat4",
-        glow::INT => "int",
-        glow::BOOL => "bool",
-        glow::SAMPLER_2D => "sampler2D",
+        glow::FLOAT => ("float", 1),
+        glow::FLOAT_VEC2 => ("vec2", 2),
+        glow::FLOAT_VEC3 => ("vec3", 3),
+        glow::FLOAT_VEC4 => ("vec4", 4),
+        glow::FLOAT_MAT2 => ("mat2", 4),
+        glow::FLOAT_MAT3 => ("mat3", 9),
+        glow::FLOAT_MAT4 => ("mat4", 16),
+        glow::INT => ("int", 1),
+        glow::BOOL => ("bool", 1),
+        glow::SAMPLER_2D => ("sampler2D", 1),
         _ => return Err("unsupported native shader type".into()),
     })
 }
@@ -88,15 +89,24 @@ impl Program {
                 return Err(gl.get_program_info_log(handle));
             }
             let mut attributes = Vec::new();
-            let mut slots = Vec::new();
+            if gl.get_active_attributes(handle) > 18 || gl.get_active_uniforms(handle) > 128 {
+                return Err("native program layout exceeds limits".into());
+            }
+            let mut layout = ProgramLayout::default();
             for i in 0..gl.get_active_attributes(handle) {
                 let a = gl
                     .get_active_attribute(handle, i)
                     .ok_or("missing attribute")?;
+                // Some macOS drivers list these vertex-stage built-ins as
+                // active but they have no buffer location or guest binding.
+                if matches!(a.name.as_str(), "gl_InstanceID" | "gl_VertexID") {
+                    continue;
+                }
                 let loc = gl
                     .get_attrib_location(handle, &a.name)
                     .ok_or("inactive attribute")?;
                 if loc >= 16
+                    || layout.attributes.contains(&loc)
                     || a.size != 1
                     || !name(&a.name)
                     || !matches!(
@@ -106,10 +116,10 @@ impl Program {
                 {
                     return Err("invalid vertex input".into());
                 }
-                attributes.push(json!({"name":a.name,"type":glsl(a.atype)?,"location":loc}));
-                slots.push((a.name, loc));
+                attributes.push(json!({"name":a.name,"type":glsl(a.atype)?.0,"location":loc}));
+                layout.attributes.push(loc);
             }
-            let mut uniforms = Vec::new();
+            let mut locations = Vec::new();
             let mut metadata = Vec::new();
             for i in 0..gl.get_active_uniforms(handle) {
                 let u = gl.get_active_uniform(handle, i).ok_or("missing uniform")?;
@@ -123,15 +133,19 @@ impl Program {
                 let loc = gl
                     .get_uniform_location(handle, &u.name)
                     .ok_or("uniform location")?;
-                metadata.push(json!({"name":key,"type":glsl(u.utype)?,"size":u.size}));
-                uniforms.push((key.to_owned(), u.utype, u.size as usize, loc));
+                let (kind, width) = glsl(u.utype)?;
+                let len = width * u.size as usize;
+                layout.uniforms.push((u.utype, len));
+                layout.uniform_floats += len;
+                metadata.push(json!({"name":key,"type":kind,"size":u.size}));
+                locations.push(loc);
             }
             check(gl, "link")?;
             Ok((
                 Self {
                     handle,
-                    bindings: slots,
-                    uniforms,
+                    layout,
+                    locations,
                 },
                 json!({"ok":true,"attributes":attributes,"uniforms":metadata}),
             ))
@@ -139,44 +153,25 @@ impl Program {
     }
 
     fn bind(&self, gl: &Context, draw: &Draw) -> Result<(), String> {
-        if !self
-            .bindings
-            .iter()
-            .map(|(s, i)| (s, *i))
-            .eq(draw.attributes.iter().map(|a| (&a.name, a.location)))
-        {
-            return Err("attribute binding mismatch".into());
-        }
+        // The decoder consumed exactly this layout in order. No JS or relink can
+        // run between decode and binding on this private context.
+        let mut values = draw.uniforms.as_slice();
         unsafe {
             gl.use_program(Some(self.handle));
-            for (key, kind, count, loc) in &self.uniforms {
-                let u = draw
-                    .uniforms
-                    .iter()
-                    .find(|u| &u.name == key)
-                    .ok_or("missing uniform")?;
-                if glsl(*kind)? != u.kind {
-                    return Err("uniform type mismatch".into());
-                }
+            for (&(kind, len), loc) in self.layout.uniforms.iter().zip(&self.locations) {
+                let (v, rest) = values.split_at(len);
+                values = rest;
                 let l = Some(loc);
-                let v = &u.data;
-                match *kind {
-                    glow::FLOAT if v.len() == *count => gl.uniform_1_f32_slice(l, v),
-                    glow::FLOAT_VEC2 if v.len() == 2 * count => gl.uniform_2_f32_slice(l, v),
-                    glow::FLOAT_VEC3 if v.len() == 3 * count => gl.uniform_3_f32_slice(l, v),
-                    glow::FLOAT_VEC4 if v.len() == 4 * count => gl.uniform_4_f32_slice(l, v),
-                    glow::FLOAT_MAT2 if v.len() == 4 * count => {
-                        gl.uniform_matrix_2_f32_slice(l, false, v)
-                    }
-                    glow::FLOAT_MAT3 if v.len() == 9 * count => {
-                        gl.uniform_matrix_3_f32_slice(l, false, v)
-                    }
-                    glow::FLOAT_MAT4 if v.len() == 16 * count => {
-                        gl.uniform_matrix_4_f32_slice(l, false, v)
-                    }
-                    glow::INT | glow::BOOL if v.len() == 1 => gl.uniform_1_i32(l, v[0] as i32),
-                    glow::SAMPLER_2D if v.len() == 1 => gl.uniform_1_i32(l, u.unit as i32),
-                    _ => return Err("uniform length mismatch".into()),
+                match kind {
+                    glow::FLOAT => gl.uniform_1_f32_slice(l, v),
+                    glow::FLOAT_VEC2 => gl.uniform_2_f32_slice(l, v),
+                    glow::FLOAT_VEC3 => gl.uniform_3_f32_slice(l, v),
+                    glow::FLOAT_VEC4 => gl.uniform_4_f32_slice(l, v),
+                    glow::FLOAT_MAT2 => gl.uniform_matrix_2_f32_slice(l, false, v),
+                    glow::FLOAT_MAT3 => gl.uniform_matrix_3_f32_slice(l, false, v),
+                    glow::FLOAT_MAT4 => gl.uniform_matrix_4_f32_slice(l, false, v),
+                    glow::INT | glow::BOOL | glow::SAMPLER_2D => gl.uniform_1_i32(l, v[0] as i32),
+                    _ => return Err("unsupported uniform type".into()),
                 }
             }
         }
@@ -200,6 +195,7 @@ struct NativeTexture {
     width: i32,
     height: i32,
     is_float: bool,
+    byte_len: usize,
 }
 
 #[derive(Default)]
@@ -237,21 +233,9 @@ pub(super) struct Pipeline {
     buffers: HashMap<u32, NativeBuffer>,
     textures: HashMap<u32, NativeTexture>,
     targets: targets::Targets,
+    storage_bytes: usize,
     enabled: Vec<u32>,
     pub(super) stats: PipelineStats,
-}
-
-impl ProgramSchema for Pipeline {
-    fn schema(&self, program: u32) -> Option<ProgramLayout> {
-        let prog = self.programs.get(&program)?;
-        let uniforms = prog
-            .uniforms
-            .iter()
-            .map(|(name, kind, _, _)| Ok((name.clone(), glsl(*kind)?)))
-            .collect::<Result<Vec<_>, String>>()
-            .ok()?;
-        Some((prog.bindings.clone(), uniforms))
-    }
 }
 
 impl ResourceLookup for Pipeline {
@@ -303,6 +287,10 @@ impl Pipeline {
         Self::default()
     }
 
+    pub(super) fn layout(&self, id: u32) -> Option<&ProgramLayout> {
+        self.programs.get(&id).map(|program| &program.layout)
+    }
+
     pub(super) fn link(
         &mut self,
         gl: &Context,
@@ -336,6 +324,7 @@ impl Pipeline {
 
     pub(super) fn delete_buffer(&mut self, gl: &Context, id: u32) {
         if let Some(buffer) = self.buffers.remove(&id) {
+            self.storage_bytes -= buffer.byte_len;
             unsafe { gl.delete_buffer(buffer.handle) }
         }
     }
@@ -343,6 +332,7 @@ impl Pipeline {
     pub(super) fn delete_texture(&mut self, gl: &Context, id: u32) {
         self.targets.detach(gl, |color, _| color == id);
         if let Some(texture) = self.textures.remove(&id) {
+            self.storage_bytes -= texture.byte_len;
             unsafe { gl.delete_texture(texture.handle) }
         }
     }
@@ -378,7 +368,13 @@ impl Pipeline {
                     }
                 };
                 gl.bind_buffer(target, Some(buffer.handle));
-                if buffer.version != buf_ref.version {
+                // A supplied upload is authoritative even if an untrusted version is
+                // reused: range checks (including max_index) inspected THESE bytes.
+                if first_in_draw {
+                    let total = self.storage_bytes - buffer.byte_len + bytes.len();
+                    if total > MAX_STORAGE_BYTES {
+                        return Err("WebGL buffer storage budget exceeded".into());
+                    }
                     if buffer.version != 0 {
                         // 对逐帧更新的动态 VBO 使用 STREAM_DRAW 孤立重分配，避免驱动等待上一帧 GPU 读取完成产生尖峰停顿。
                         gl.buffer_data_u8_slice(target, bytes, glow::STREAM_DRAW);
@@ -387,20 +383,18 @@ impl Pipeline {
                     }
                     if let Err(err) = check(gl, "buffer upload") {
                         buffer.version = 0;
-                        buffer.byte_len = 0;
                         buffer.index_bytes = None;
                         buffer.max_u8_full = None;
                         buffer.max_u16_full = None;
                         return Err(err);
                     }
+                    self.storage_bytes = total;
                     buffer.version = buf_ref.version;
                     buffer.byte_len = bytes.len();
                     buffer.index_bytes = None;
                     buffer.max_u8_full = None;
                     buffer.max_u16_full = None;
                     self.stats.vbo_uploads += 1;
-                } else if first_in_draw {
-                    self.stats.vbo_reuses += 1;
                 }
                 if is_index && buffer.index_bytes.is_none() {
                     buffer.max_u16_full = bytes
@@ -489,6 +483,7 @@ impl Pipeline {
                             width: 0,
                             height: 0,
                             is_float: false,
+                            byte_len: 0,
                         })
                     }
                 };
@@ -510,6 +505,10 @@ impl Pipeline {
                         || pixels.len() != t.width as usize * t.height as usize * bpp
                     {
                         return Err("invalid WebGL texture extent".into());
+                    }
+                    let total = self.storage_bytes - tex.byte_len + pixels.len();
+                    if total > MAX_STORAGE_BYTES {
+                        return Err("WebGL texture storage budget exceeded".into());
                     }
                     let (internal, pixel_type) = if t.float {
                         (glow::RGBA32F as i32, glow::FLOAT)
@@ -561,6 +560,8 @@ impl Pipeline {
                             tex.height = 0;
                             return Err(err);
                         }
+                        self.storage_bytes = total;
+                        tex.byte_len = pixels.len();
                         tex.alloc_version = t.alloc_version;
                         tex.data_version = t.data_version;
                         tex.width = t.width;

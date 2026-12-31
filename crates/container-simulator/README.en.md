@@ -34,7 +34,7 @@ acceptance. See the [strict wire, limits and lifecycle](../../docs/dev-raster-ht
 
 ## Native WebGL 1 on macOS (experimental)
 
-Use only with trusted local packs. Shaders are compiled by the system driver in an accelerated OpenGL 4.1 context. Both build and runtime opt-in are required:
+Use only with trusted local packs. Shaders are compiled by the system driver in an accelerated OpenGL 4.1 context. The default simulator build tries hardware first with QuickJS. V8 requires `v8-native-webgl` and `WEAPP_CONTAINER_WEBGL_GPU=1`. To build only the QuickJS native path and enable tracing:
 
 ```bash
 cargo build --locked -p container-simulator --no-default-features --features native-webgl
@@ -45,7 +45,7 @@ The optional trace reports the device, first draw and final counters. `gl.getPar
 
 The page WebGL 1 subset supports triangles, instancing, indices, depth, blending, scissor and restricted GLSL ES 1.00 translation. Attach a level-zero RGBA / UNSIGNED_BYTE `TEXTURE_2D` at `COLOR_ATTACHMENT0`, optionally with a matching `DEPTH_COMPONENT16` renderbuffer. Check completeness and set the viewport to the target size. Offscreen writes remain on the GPU for subsequent passes, without publishing a page frame. Sampling the active attachment in a draw is invalid. `readPixels` reads the bound target. Bind `null` to return to the canvas.
 
-Limits: four live native contexts per realm, 32 programs, 256 textures and 256 offscreen framebuffers per context, 2048×2048 drawing and depth buffers, 16 MiB per color texture. No floating-point color attachments, multiple color outputs, stencil test or arbitrary shader control flow. Unset `WEAPP_CONTAINER_WEBGL_GPU` to disable. Unavailable hardware, context exhaustion and stencil requests select software at creation. Draw errors never switch backing stores. Games, WebGL 2 and other platforms retain their existing paths.
+Limits: four live native contexts per realm, 32 programs, 256 textures and 256 offscreen framebuffers per context, 2048×2048 drawing and depth buffers, 16 MiB per color texture. No floating-point color attachments, multiple color outputs, stencil test or arbitrary shader control flow. Set `WEAPP_CONTAINER_WEBGL_GPU=0` to force software rendering. Unavailable hardware, context exhaustion and stencil requests select software at creation. Draw errors never switch backing stores. QuickJS previews on macOS also support the game canvas and a WebGL 2 subset.
 
 Hardware check: `WEAPP_CONTAINER_WEBGL_GPU=1 cargo test --locked -p weapp-container-runtime --features native-webgl --test canvas_owned_page native_webgl_hardware -- --ignored --nocapture`.
 <a id="浏览器运行时嵌入准备"></a>
@@ -273,6 +273,11 @@ cargo run --release -p container-simulator -- \
   --browser-runtime-pins /absolute/independent-pins.json \
   --node-bin /absolute/node --port 0 --open
 ```
+
+In WebView preview, check `wx.canIUse('canvas.type.2d')` before querying
+`<canvas type="2d" id="stage">` with `wx.createSelectorQuery().select('#stage').fields({ node: true, size: true })`.
+The node supports `getContext('2d')`, `requestAnimationFrame` and `cancelAnimationFrame`.
+Cancel the animation when leaving the page. Callbacks use simulator timers, not display vsync.
 
 Use the same CLI with `--renderer skia` to select Worker + CanvasKit/WebGL2.
 Skia requires a completed Worker producer whose independent pins specify

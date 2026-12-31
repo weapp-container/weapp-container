@@ -230,6 +230,7 @@ struct Candidate {
     geometry: Option<BrowserGeometryBatch>,
     permit: Option<BrowserCommitPermit>,
     live: Option<LiveCandidate>,
+    observer_receivers: Option<Box<Value>>,
     animations: Option<PreparedAnimations>,
     animation_baseline: Option<Value>,
     development: Option<DevBrowserPresentation>,
@@ -246,6 +247,9 @@ struct Presented {
     // prepare or an application-writable scope table. V1 retains its existing
     // dispatch boundary; negotiated live documents always carry this proof.
     receiver_snapshot: Option<Arc<Value>>,
+    // Opt-in v1 observations bind at evaluation without changing v1 input.
+    // Live documents already carry the full receiver proof above.
+    observer_receivers: Option<Box<Value>>,
 }
 
 /// Captured only when a down event is consumed. Cancellation retains the

@@ -64,6 +64,76 @@ test('clear and readPixels still write the drawing buffer', () => {
   assert.equal(gl.getParameter(gl.DEPTH_BITS), 0)
 })
 
+test('linked shader plans keep simultaneous swizzles and refresh uniforms between draws', () => {
+  const gl = context(4, 4)
+  const linked = program(gl, vertex, `uniform vec4 tint;
+    void main(){vec4 c=tint; c.xy=c.yx; gl_FragColor=c;}`)
+  const tint = gl.getUniformLocation(linked, 'tint')
+  gl.uniform4f(tint, 1, 0, 0, 1)
+  triangle(gl)
+  assert.deepEqual(pixel(gl, 1, 1), [0, 255, 0, 255])
+  gl.uniform4f(tint, 0, 1, 0.5, 1)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 1, 1), [255, 0, 128, 255])
+})
+
+test('a cached shader reselects nested branches and keeps mat2 scalar constructors diagonal', () => {
+  const gl = context(2, 2)
+  const linked = program(gl, vertex, `uniform float mode;
+    void main(){
+      vec2 c = mat2(0.5) * vec2(1., 0.);
+      gl_FragColor = mode < 0. ? vec4(c, 0., 1.) : (mode == 0. ? vec4(0., 1., 0., 1.) : vec4(0., 0., 1., 1.));
+    }`)
+  const mode = gl.getUniformLocation(linked, 'mode')
+  gl.uniform1f(mode, -1)
+  triangle(gl)
+  assert.deepEqual(pixel(gl, 1, 1), [128, 0, 0, 255])
+  gl.uniform1f(mode, 0)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 1, 1), [0, 255, 0, 255])
+  gl.uniform1f(mode, 1)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 1, 1), [0, 0, 255, 255])
+})
+
+test('strips and fans preserve winding and the first fan vertex when the vertex ring wraps', () => {
+  const gl = context(8, 8)
+  program(gl, vertex, red)
+  gl.enable(gl.CULL_FACE)
+  gl.cullFace(gl.BACK)
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+  const loc = gl.getAttribLocation(gl.getParameter(gl.CURRENT_PROGRAM), 'a_position')
+  gl.enableVertexAttribArray(loc)
+  for (const [mode, coords] of [
+    [gl.TRIANGLE_STRIP, [-1, 1, -1, -1, 0, 1, 0, -1, 1, 1, 1, -1]],
+    [gl.TRIANGLE_FAN, [0, 0, -1, -1, 1, -1, 1, 1, -1, 1, -1, -1]],
+  ]) {
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(coords), gl.STATIC_DRAW)
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
+    gl.drawArrays(mode, 0, coords.length / 2)
+    assert.equal(gl.getError(), gl.NO_ERROR)
+    for (const x of [1, 6]) for (const y of [1, 6]) assert.deepEqual(pixel(gl, x, y), [255, 0, 0, 255])
+  }
+})
+
+test('an out-of-range final vertex rejects the whole draw before painting any triangles', () => {
+  const gl = context(4, 4)
+  program(gl, vertex, red)
+  triangle(gl)
+  gl.clearColor(0, 0, 1, 1)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.drawArrays(gl.TRIANGLES, 0, 6)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+  assert.deepEqual(pixel(gl, 1, 1), [0, 0, 255, 255])
+  const indices = gl.createBuffer()
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 1, 2, 3]), gl.STATIC_DRAW)
+  gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+  assert.deepEqual(pixel(gl, 1, 1), [0, 0, 255, 255])
+})
+
 test('control flow is rejected and does not draw', () => {
   const gl = context(4, 4)
   gl.clearColor(0, 0, 1, 1)

@@ -122,7 +122,8 @@ impl Composite {
             if self.size != size {
                 self.size = (0, 0);
                 self.revision = None;
-                rgba_texture(gl, self.output, width, height, None);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.output));
+                rgba_texture(gl, width, height, None);
                 gl.framebuffer_texture_2d(
                     glow::DRAW_FRAMEBUFFER,
                     glow::COLOR_ATTACHMENT0,
@@ -137,13 +138,12 @@ impl Composite {
                 }
                 self.size = size;
             }
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.background));
             if self.revision != Some(revision) {
                 self.revision = None;
-                rgba_texture(gl, self.background, width, height, Some(pixels));
+                rgba_texture(gl, width, height, Some(pixels));
                 check(gl)?;
                 self.revision = Some(revision);
-            } else {
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.background));
             }
         }
         Ok(())
@@ -165,13 +165,7 @@ impl Surface {
             page.ready = false;
         }
         let [x, y, w, h, rx, ry] = rect;
-        if self.size.0 == 0
-            || !rect.into_iter().all(f32::is_finite)
-            || w <= 0.0
-            || h <= 0.0
-            || rx < 0.0
-            || ry < 0.0
-        {
+        if !rect.into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 || rx < 0.0 || ry < 0.0 {
             return Err("Invalid canvas extent for page composition".into());
         }
         let gl = &self.gl;
@@ -209,7 +203,7 @@ impl Surface {
                 let page = self.composite.as_mut().unwrap();
                 page.prepare(gl, size, background, revision)?;
                 gl.active_texture(glow::TEXTURE1);
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.color));
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.attachments.color));
                 gl.bind_vertex_array(Some(page.vao));
                 gl.use_program(Some(page.program));
                 gl.uniform_4_f32(Some(&page.rect), x, y, w, h);

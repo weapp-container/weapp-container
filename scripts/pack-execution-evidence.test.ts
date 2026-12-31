@@ -13,7 +13,7 @@ import { isValidatedRgbaSnapshot } from './lib/mobile-smoke-checks.ts'
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
 const expectedCommit = git(['rev-parse', 'HEAD'])
-const expectedCompilerCommit = '0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e'
+const expectedCompilerCommit = '5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076'
 const options = { root, expectedCommit, expectedCompilerCommit }
 const digest = 'a'.repeat(64)
 const canonical = value => Array.isArray(value) ? `[${value.map(canonical).join(',')}]`

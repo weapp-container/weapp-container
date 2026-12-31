@@ -653,6 +653,9 @@ struct Shared {
     render_presented: VecDeque<Value>,
     confirmed_render_presented: Option<Value>,
     events: VecDeque<WebEvent>,
+    // At most one replayable WebView state. Its id must remain in the SSE
+    // window for a trace-only update to have a base.
+    webview_state: Option<(u64, Value)>,
     event_bytes: usize,
     next_event_id: u64,
     bridge_requests: VecDeque<QueuedWebBridgeRequest>,
@@ -696,6 +699,7 @@ impl Default for Shared {
             render_presented: VecDeque::new(),
             confirmed_render_presented: None,
             events: VecDeque::new(),
+            webview_state: None,
             event_bytes: 0,
             next_event_id: 1,
             bridge_requests: VecDeque::new(),

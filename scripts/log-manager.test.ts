@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { catalogApi } from './lib/host-api-catalog-fixture.ts'
 import { createAppServiceTestRealm } from './app-service-test-realm.ts'
 
 const names = ['wx.getLogManager', ...['debug','info','log','warn'].map(x=>'object:LogManager.'+x)]
@@ -164,13 +164,10 @@ for(const engine of ['quickjs','v8']){
 }
 
 test('catalog runtime ownership is reproducible and does not implicitly grant LogManager',()=>{
- const catalog=JSON.parse(readFileSync(new URL('../crates/container-runtime/src/host-api-catalog.json',import.meta.url)))
- for(const name of names)assert.equal(catalog.apis.find(x=>x.name===name).owner,'runtime')
- const generator=readFileSync(new URL('./generate-host-api-catalog.ts',import.meta.url),'utf8')
- assert(generator.includes('canIUse getLogManager getRandomValues'))
- for(const engine of ['quickjs','v8']){
-  const source=readFileSync(new URL(`../crates/container-engine-${engine}/src/lib.rs`,import.meta.url),'utf8')
-  const defaults=source.slice(source.indexOf('let __container_capabilities = {'),source.indexOf('function __container_capability('))
-  assert(!defaults.includes('getLogManager'));assert(!defaults.includes('LogManager.'))
+ for (const name of names) assert.equal(catalogApi(name).owner, 'runtime', name)
+ for (const engine of ['quickjs', 'v8']) {
+  const realm = createAppServiceTestRealm(engine, { __container_host_log_manager_write: () => true })
+  assert.equal(realm.run("wx.canIUse('getLogManager')"), false)
+  assert.throws(() => realm.run('wx.getLogManager()'), error => error.code === 'ERR_UNSUPPORTED_CAPABILITY')
  }
 })

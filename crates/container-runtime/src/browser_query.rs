@@ -2,6 +2,7 @@
 //! fresh observation of its exact currently visible browser presentation.
 //! Measurements never replace input geometry or invoke the View evaluator.
 use super::*;
+mod canvas;
 use crate::view_query::{ViewDocumentQuery, ViewQueryNode};
 use crate::view_topology::{ViewTopology, ViewTopologyNode};
 use container_ir::{
@@ -39,9 +40,9 @@ impl BrowserQueryState {
 }
 
 enum QueryLease {
-    /// Only a real Worker recipient negotiates this before application code.
+    /// A Worker or dev Web surface negotiates this before application code.
     Session,
-    /// Remote previews negotiate after ACK; ownership cannot cross a new key.
+    /// Presentation-only recipients negotiate after ACK for one exact key.
     Presentation(PresentationKey),
 }
 
@@ -428,11 +429,14 @@ impl Session {
                 operation,
                 "boundingClientRect" | "scrollOffset" | "fields" | "node"
             ) {
-                return Err(unsupported(
-                    "DOM query context handles are not implemented",
-                ));
+                return Err(unsupported("unsupported DOM query operation"));
             }
             let fields = parse_selector_fields(value.get("fields"))?;
+            let wants_node =
+                operation == "node" || fields.as_ref().is_some_and(|fields| fields.node);
+            if wants_node && (target != "node" || api_id < private_selector::FIRST_PRIVATE_ID) {
+                return Err(unsupported("Canvas nodes require a private element query"));
+            }
             if fields.as_ref().is_some_and(|fields| {
                 fields.context
                     || !fields.computed_style.is_empty()
@@ -441,7 +445,7 @@ impl Session {
                         .iter()
                         .any(|name| !matches!(name.as_str(), "id" | "class"))
             }) {
-                return Err(unsupported("DOM query supports declaration id/class properties and canvas 2d node handles; computedStyle, context and live platform properties are not implemented"));
+                return Err(unsupported("DOM query supports declaration id/class properties and Canvas 2D or WebGL nodes; computedStyle, context and live platform properties are not implemented"));
             }
             let all = value.get("all").and_then(Value::as_bool).unwrap_or(false);
             let scope = match value.get("scopeId") {
@@ -473,11 +477,18 @@ impl Session {
                     .query(selector, all, scope)
                     .map_err(|error| BridgeError::invalid(error.to_string()))?
                     .into_iter()
-                    .map(|node| match node {
-                        ViewQueryNode::Page(_) => None,
-                        ViewQueryNode::Occurrence(node) => Some(node.occurrence_id().to_owned()),
+                    .map(|node| {
+                        if wants_node {
+                            canvas::validate_selection(self, node, scope)?;
+                        }
+                        Ok(match node {
+                            ViewQueryNode::Page(_) => None,
+                            ViewQueryNode::Occurrence(node) => {
+                                Some(node.occurrence_id().to_owned())
+                            }
+                        })
                     })
-                    .collect::<Vec<_>>()
+                    .collect::<Result<Vec<_>, BridgeError>>()?
             };
             matched = matched.saturating_add(matches.len());
             if matched > MAX_MATCHES {
@@ -584,6 +595,8 @@ impl Session {
             if !self.config.browser_view_enabled {
                 return Err(unsupported("browser presentation is not enabled"));
             }
+            // A presentation handshake may arrive after onReady has already
+            // submitted a query through the same session recipient.
             let keep_session_lease = enable.scope == "presentation"
                 && matches!(self.browser_queries.lease, Some(QueryLease::Session));
             let lease = match enable.scope.as_str() {
@@ -681,12 +694,7 @@ impl Session {
                     }
                     (
                         Ok(project_query(
-                            pending,
-                            topology,
-                            &geometry,
-                            scroll,
-                            extent,
-                            &|occurrence_id| self.browser_canvas_node_descriptor(occurrence_id),
+                            self, pending, topology, &geometry, scroll, extent,
                         )?),
                         Some(geometry.epoch),
                     )
@@ -861,12 +869,12 @@ impl Session {
 }
 
 fn project_query(
+    session: &Session,
     pending: &PendingQuery,
     topology: &ViewTopology,
     geometry: &BrowserGeometryBatch,
     viewport_scroll: ViewPoint,
     viewport_extent: Option<ViewSize>,
-    canvas_node: &dyn Fn(&str) -> Option<Value>,
 ) -> Result<Value, BridgeError> {
     let nodes = geometry
         .nodes
@@ -900,7 +908,7 @@ fn project_query(
                 geometry,
                 viewport_scroll,
                 viewport_extent,
-                canvas_node,
+                |id| session.canvas_descriptor_for_identity(id),
             )?);
         }
         result.push(if operation.all {
@@ -912,26 +920,6 @@ fn project_query(
     Ok(Value::Array(result))
 }
 
-fn project_node_handle(
-    metadata: Option<&ViewTopologyNode>,
-    id: &str,
-    canvas_node: &dyn Fn(&str) -> Option<Value>,
-) -> Value {
-    let Some(metadata) = metadata else {
-        return Value::Null;
-    };
-    let tag = metadata.tag.as_deref().unwrap_or("unknown");
-    let mut descriptor = Map::new();
-    descriptor.insert("type".into(), json!(tag));
-    descriptor.insert("id".into(), json!(id));
-    if tag == "canvas" {
-        if let Some(canvas2d) = canvas_node(&metadata.occurrence_id) {
-            descriptor.insert("canvas2d".into(), canvas2d);
-        }
-    }
-    Value::Object(descriptor)
-}
-
 fn project_node(
     operation: &QueryOperation,
     metadata: Option<&ViewTopologyNode>,
@@ -939,7 +927,7 @@ fn project_node(
     geometry: &BrowserGeometryBatch,
     viewport_scroll: ViewPoint,
     viewport_extent: Option<ViewSize>,
-    canvas_node: &dyn Fn(&str) -> Option<Value>,
+    canvas_node: impl FnOnce(&str) -> Option<Value>,
 ) -> Result<Value, BridgeError> {
     let rect = measured.map(|node| node.border_box).unwrap_or(ViewRect {
         x: 0.0,
@@ -961,19 +949,15 @@ fn project_node(
             "DOM viewport scroll query requires an actual content extent",
         ));
     }
-    let rect_fields = json!({"left":rect.x,"top":rect.y,"right":rect.x+rect.width,"bottom":rect.y+rect.height,
-        "width":rect.width,"height":rect.height,"x":rect.x,"y":rect.y});
     let id = metadata
         .and_then(|node| node.public_id.as_deref())
         .unwrap_or("");
     let mut result = Map::new();
+    if operation.operation == "node" || operation.fields.as_ref().is_some_and(|f| f.node) {
+        result.insert("node".into(), canvas::project_handle(metadata, canvas_node));
+    }
     let Some(fields) = &operation.fields else {
-        if operation.operation == "node" {
-            return Ok(json!({
-                "node": project_node_handle(metadata, id, canvas_node),
-            }));
-        }
-        if operation.operation == "fields" {
+        if matches!(operation.operation.as_str(), "fields" | "node") {
             return Ok(Value::Object(result));
         }
         return Ok(selector_geometry::basic_selector_geometry(
@@ -1003,17 +987,25 @@ fn project_node(
                 .unwrap_or_else(|| json!({})),
         );
     }
-    if fields.rect {
-        result.extend(rect_fields.as_object().expect("rect object").clone());
+    if fields.rect || !fields.geometry.is_empty() {
+        for (name, value) in [
+            ("left", rect.x),
+            ("top", rect.y),
+            ("right", rect.x + rect.width),
+            ("bottom", rect.y + rect.height),
+            ("width", rect.width),
+            ("height", rect.height),
+            ("x", rect.x),
+            ("y", rect.y),
+        ] {
+            if fields.rect || fields.geometry.iter().any(|field| field == name) {
+                result.insert(name.into(), json!(value));
+            }
+        }
     }
-    if fields.size {
+    if fields.size && !fields.rect {
         result.insert("width".into(), json!(rect.width));
         result.insert("height".into(), json!(rect.height));
-    }
-    for name in &fields.geometry {
-        if let Some(value) = rect_fields.get(name) {
-            result.insert(name.clone(), value.clone());
-        }
     }
     if fields.scroll_offset {
         result.insert("scrollLeft".into(), json!(scroll.x));
@@ -1037,9 +1029,6 @@ fn project_node(
                 .unwrap_or(Value::Null)
         };
         result.insert(name.clone(), value);
-    }
-    if fields.node {
-        result.insert("node".into(), project_node_handle(metadata, id, canvas_node));
     }
     Ok(Value::Object(result))
 }

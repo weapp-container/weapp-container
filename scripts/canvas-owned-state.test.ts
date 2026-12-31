@@ -24,6 +24,58 @@ function events(r) {
   return batch.events;
 }
 for(const engine of ['quickjs','v8']) {
+  test(`${engine}: DOM canvas frames keep their receiver and respect cancellation and unload`,async()=>{
+    const r=fixture(engine);
+    r.transports.installHostEnvironment({kind:'dom-query',enabled:true});
+    r.run(`globalThis.trace=[];
+      globalThis.request=wx.createSelectorQuery().in(second).select('#stage').fields({node:true,size:true}).exec()`);
+    const {requests:[query]}=JSON.parse(r.transports.captureReceiverIncarnations({kind:'selector-query-requests',after:'0'}));
+    const descriptor={type:'canvas',id:'stage',canvas2d:{generation:'3',scopeId:null,width:200,height:100}};
+    r.transports.dispatchLifecycleNotification('selectorQuery',{ticket:query.ticket,result:[{node:descriptor,width:200,height:100}]});
+    const [{node}]=await r.run('request');
+    r.context.stage=node;
+    r.run(`const cancelled=stage.requestAnimationFrame(()=>trace.push('cancelled'));
+      stage.cancelAnimationFrame(cancelled);
+      stage.requestAnimationFrame(time=>{
+        trace.push([Number.isFinite(time),__container_capture_api_owner()===second]);
+        const ctx=stage.getContext('2d');
+        ctx.beginPath();ctx.ellipse(10,20,4,2,0,0,Math.PI*2);ctx.fill();
+        stage.requestAnimationFrame(()=>trace.push('retired'));
+      });`);
+    const advance=offset=>r.run(`__container_timer_begin(Date.now()+${offset},10);while(__container_timer_task()){}__container_timer_end()`);
+    advance(1000);
+    assert.deepEqual(r.json('trace'),[[true,true]]);
+    const [registration,draw]=r.capture();
+    assert.equal(registration.nodeGeneration,'3');
+    assert.equal(draw.owner.pageId,'12');
+    assert.deepEqual(draw.options.commands.map(c=>c.op),['beginPath','save','translate','scale','arc','restore','fill']);
+    r.run(`__container_invoke_page_instance(12,1,'onUnload',[])`);
+    advance(2000);
+    assert.deepEqual(r.json('trace'),[[true,true]]);
+  });
+  test(`${engine}: delayed WebGL bitmap delivery retains only the latest draw across resize`,async()=>{
+    const r=fixture(engine);
+    r.transports.installHostEnvironment({kind:'dom-query',enabled:true});
+    r.run(`globalThis.request=wx.createSelectorQuery().in(second).select('#stage').fields({node:true}).exec()`);
+    const {requests:[query]}=JSON.parse(r.transports.captureReceiverIncarnations({kind:'selector-query-requests',after:'0'}));
+    const descriptor={type:'canvas',id:'stage',canvas2d:{kind:'webgl',generation:'3',scopeId:null,width:2,height:2}};
+    r.transports.dispatchLifecycleNotification('selectorQuery',{ticket:query.ticket,result:[{node:descriptor}]});
+    const [{node}]=await r.run('request');
+    r.context.stage=node;
+    r.run(`const gl=stage.getContext('webgl');gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT)`);
+    const [,first]=r.capture();
+    r.run(`gl.clearColor(0,1,0,1);gl.clear(gl.COLOR_BUFFER_BIT)`);
+    assert.deepEqual(r.capture(first.sequence),[]);
+    r.run(`stage.width=1;gl.clearColor(0,0,1,1);gl.clear(gl.COLOR_BUFFER_BIT)`);
+    assert.deepEqual(r.capture(first.sequence),[]);
+    r.deliver(first.ticket);
+    const [latest]=r.capture(first.sequence);
+    assert.equal(latest.context,first.context);
+    assert.equal(latest.options.width,1);
+    assert.deepEqual([...Buffer.from(latest.options.bitmaps[0].rgba,'base64')],[0,0,255,255,0,0,255,255]);
+    r.deliver(latest.ticket);
+    assert.deepEqual(r.capture(latest.sequence),[]);
+  });
   test(`${engine}: Canvas captures real receivers and exact private incarnation proof`,()=>{
     const r=fixture(engine);
     r.run(`globalThis.a=wx.createCanvasContext('shared',component);globalThis.b=wx.createCanvasContext('shared');
@@ -93,6 +145,23 @@ for(const engine of ['quickjs','v8']) {
     for(const request of batch.filter(item=>item.kind==='draw'))assert.equal(r.deliver(request.ticket),true);
     assert.deepEqual(r.capture(batch.at(-1).sequence),[]);r.run('ctx.draw()');
     assert.deepEqual(r.capture()[0].options.commands,[{op:'fillRect',args:[0,0,1,1]}]);
+  });
+  test(`${engine}: nested command data stays immutable across captures without calling inherited serializers`,()=>{
+    const r=fixture(engine);
+    r.run(`const ctx=wx.createCanvasContext('shared',first);
+      const dash=[2,3];
+      globalThis.hooks=0;
+      Object.defineProperty(Array.prototype,'toJSON',{get(){hooks++;throw Error('guest hook')}});
+      ctx.setLineDash(dash,1);
+      ctx.fillText('a"b\\n中',2,3);
+      dash[0]=99; ctx.draw();`);
+    const [registration,draw]=r.capture();
+    assert.deepEqual(draw.options.commands,[
+      {op:'setLineDash',args:[[2,3],1]}, {op:'fillText',args:['a"b\n中',2,3]},
+    ]);
+    assert.deepEqual(r.capture(registration.sequence),[draw]);
+    assert.deepEqual(r.capture(draw.sequence),[]);
+    assert.equal(r.run('hooks'),0);
   });
   test(`${engine}: prototype and serializer poisoning never exposes private Canvas records`,()=>{
     const r=fixture(engine);r.run(`globalThis.hooks=0;const define=Object.defineProperty;const poison=function(){hooks++;throw Error('guest hook')};

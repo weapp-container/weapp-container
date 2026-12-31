@@ -87,6 +87,8 @@ mod owned_process;
 mod dev_density;
 mod dev_logical_resize;
 mod dev_reload;
+#[cfg(target_os = "macos")]
+mod display_clock;
 
 /// Shared reload scope used by native SDKs and development surfaces.
 pub use container_runtime::dev_reload::DevReloadKind;
@@ -296,6 +298,9 @@ mod dev_network_status;
 mod dev_network_transfer;
 mod dev_permission;
 mod dev_scan;
+#[cfg(feature = "quickjs-native")]
+mod dev_worker;
+mod dev_wx;
 use dev_network::{DevNetworkProvider, DevNetworkRuntime};
 
 #[derive(Clone, Debug)]
@@ -647,6 +652,9 @@ pub struct Simulator {
     dev_console: Vec<Value>,
     /// Live HTTP owner and request history for interactive development.
     dev_network: Option<DevNetworkRuntime>,
+    dev_wx: dev_wx::BrowserCalls,
+    #[cfg(feature = "quickjs-native")]
+    dev_workers: dev_worker::DevWorkers,
     /// Development media picker waiting for a local file selection.
     pending_media: Option<dev_media::PendingMediaPick>,
     /// Development scan waiting for a submitted result.
@@ -668,6 +676,8 @@ pub struct Simulator {
     /// Unix time of the last host-clock pump. Headless scripts advance this
     /// explicitly; live surfaces keep their own event-loop clock.
     host_clock_ns: u64,
+    #[cfg(target_os = "macos")]
+    display_clock: Option<display_clock::DisplayClock>,
     /// Identity and View revision used for the last manifest-backed frame.
     /// Checking this small token avoids cloning page data on every idle tick.
     rendered_state: Option<RenderStateIdentity>,

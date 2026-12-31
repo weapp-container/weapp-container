@@ -19,7 +19,7 @@ it('templates install the local agent and the supported compiler with runnable c
   assert.equal(JSON.parse(starterFiles('Example')['package.json']).devDependencies['weapp-vite'], compiler.installedCompiler.version)
   const agent = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(agent.dependencies['weapp-vite'], compiler.installedCompiler.version)
-  assert.equal(compiler.installedCompiler.name, 'weapp-vite')
+  assert.deepEqual(compiler.installedCompiler, { name: compiler.name, version: compiler.version, commit: compiler.commit })
   assert.match(compiler.installedCompiler.commit, /^[a-f0-9]{40}$/)
 })
 

@@ -92,6 +92,42 @@ fn fixture_with_browser_sources(
     app: &str,
     page: &str,
 ) -> (Session, Value) {
+    fixture_with_browser_capabilities(
+        engine,
+        route_profile,
+        session_query,
+        wxml_source,
+        app,
+        page,
+        BTreeMap::new(),
+    )
+}
+fn fixture_with_browser_capabilities(
+    engine: EngineKind,
+    route_profile: bool,
+    session_query: bool,
+    wxml_source: &str,
+    app: &str,
+    page: &str,
+    capabilities: BTreeMap<String, CapabilitySupport>,
+) -> (Session, Value) {
+    fixture_with_browser_modules(
+        engine,
+        route_profile,
+        session_query,
+        (wxml_source, app, page),
+        capabilities,
+        None,
+    )
+}
+fn fixture_with_browser_modules(
+    engine: EngineKind,
+    route_profile: bool,
+    session_query: bool,
+    (wxml_source, app, page): (&str, &str, &str),
+    capabilities: BTreeMap<String, CapabilitySupport>,
+    panel: Option<(&str, &str)>,
+) -> (Session, Value) {
     let wxml = parse_wxml(wxml_source).unwrap().canonical_json().unwrap();
     // This valid browser CSS must not be reduced by the Rust layout engine.
     let wxss = parse_wxss(FIXTURE_WXSS).unwrap().canonical_json().unwrap();
@@ -119,6 +155,7 @@ fn fixture_with_browser_sources(
                 CapabilitySupport::Full,
             ),
             ("wx.pageScrollTo".into(), CapabilitySupport::Full),
+            ("wx.shareAppMessage".into(), CapabilitySupport::Partial),
             ("wx.canvas.draw".into(), CapabilitySupport::Partial),
             ("wx.createCanvasContext".into(), CapabilitySupport::Partial),
             ("getCurrentPages".into(), CapabilitySupport::Partial),
@@ -126,10 +163,19 @@ fn fixture_with_browser_sources(
         ]),
         ..Default::default()
     };
-    for (id, source, scope) in [
+    let mut modules = Vec::new();
+    let sources = [
         ("module:app.js", app, ModuleScope::App),
         ("module:pages/index/index.js", page, ModuleScope::Page),
-    ] {
+    ];
+    for (id, source, scope) in sources.into_iter().chain(panel.map(|(_, source)| {
+        (
+            "module:components/panel/index.js",
+            source,
+            ModuleScope::Component,
+        )
+    })) {
+        modules.push(json!({"id":id,"source":source}));
         manifest.modules.push(Module {
             id: id.into(),
             sha256: hex_digest(source.as_bytes()),
@@ -151,6 +197,27 @@ fn fixture_with_browser_sources(
         wxss_ir: style_hash.clone(),
         scope: StyleScope::App,
     });
+    let mut blobs = BTreeMap::from([(template_hash, wxml), (style_hash, wxss)]);
+    if let Some((markup, _)) = panel {
+        manifest
+            .capabilities
+            .insert("Page.selectComponent".into(), CapabilitySupport::Full);
+        manifest.components.push(Component {
+            id: "components:pages/index/index.json".into(),
+            owner: "pages/index/index.json".into(),
+            using_components: BTreeMap::from([("panel".into(), "components/panel/index".into())]),
+            multiple_slots: None,
+        });
+        let bytes = parse_wxml(markup).unwrap().canonical_json().unwrap();
+        let pointer = format!("sha256:{}", hex_digest(&bytes));
+        manifest.templates.push(Template {
+            id: "template:components/panel/index.wxml".into(),
+            wxml_ast: pointer.clone(),
+            bindings: vec![],
+            wxs_modules: Default::default(),
+        });
+        blobs.insert(pointer, bytes);
+    }
     if route_profile {
         manifest.schema_version = RENDERING_MANIFEST_SCHEMA_VERSION;
         manifest.rendering = Some(RendererProfiles {
@@ -166,6 +233,7 @@ fn fixture_with_browser_sources(
             engine,
             renderer_override: (!route_profile).then_some(RendererProfile::WebView),
             browser_view_enabled: true,
+            capabilities,
             // This fixture checks protocol authority, not rendering latency.
             // Explicit bridge deadlines still shorten this finite allowance.
             view_execution: ViewExecutionPolicy {
@@ -185,7 +253,7 @@ fn fixture_with_browser_sources(
     dispatch(
         &mut session,
         op::APP_INIT,
-        json!({"modules":[{"id":"module:app.js","source":app},{"id":"module:pages/index/index.js","source":page}],"blobs":{template_hash:wxml,style_hash:wxss}}),
+        json!({"modules":modules,"blobs":blobs}),
     );
     dispatch(&mut session, op::APP_LIFECYCLE, json!({"event":"launch"}));
     dispatch(
@@ -257,6 +325,75 @@ fn target(submission: &BrowserViewSubmission) -> String {
 }
 fn input(submission: &BrowserViewSubmission) -> Value {
     json!({"version":"1.0","key":submission.key,"epoch":"0","events":[{"type":"tap","targetOccurrenceId":target(submission),"detail":{}}]})
+}
+
+#[test]
+fn share_button_uses_presented_ancestor_and_current_page_without_a_tap_listener() {
+    use container_runtime::{HostApiProvider, ProviderContext, ProviderError, SandboxProvider};
+    use std::sync::{Arc, Mutex};
+
+    struct ShareProvider(Arc<Mutex<SandboxProvider>>);
+    impl HostApiProvider for ShareProvider {
+        fn name(&self) -> &'static str {
+            "share-preview"
+        }
+        fn capabilities(&self) -> BTreeMap<String, CapabilitySupport> {
+            self.0.lock().unwrap().capabilities()
+        }
+        fn call(
+            &mut self,
+            name: &str,
+            payload: &serde_json::Map<String, Value>,
+            context: &ProviderContext,
+        ) -> Result<Value, ProviderError> {
+            self.0.lock().unwrap().call(name, payload, context)
+        }
+    }
+
+    for engine in engines() {
+        for disabled in [false, true] {
+            let (mut session, payload) = fixture_with_browser_sources(
+                engine,
+                false,
+                false,
+                r#"<button id="send" open-type="{{action}}" data-item="{{42}}" disabled="{{blocked}}"><text id="tap">Share</text></button>"#,
+                "App({shares:[]});",
+                &format!(
+                    r#"Page({{data:{{action:"share",blocked:{disabled}}},
+                    onShareAppMessage(event) {{
+                        getApp().shares.push([this.data.action, event.from, event.target.id, event.target.dataset.item]);
+                        return {{title:"Share item",path:"/pages/index/index?item=42"}};
+                    }}
+                }}); exports.inspect=()=>({{shares:getApp().shares}});"#
+                ),
+            );
+            let provider = Arc::new(Mutex::new(SandboxProvider::new()));
+            session.set_provider(Box::new(ShareProvider(provider.clone())));
+            let submission = present_for_query(&mut session, &payload);
+            let mut tap = input(&submission);
+            tap["events"][0]["detail"] = json!({"id":"forged","dataset":{"item":0}});
+            let result = session.dispatch_browser_events(tap);
+            if disabled {
+                assert!(result.unwrap_err().message.contains("disabled button"));
+                assert_eq!(inspect(&mut session)["shares"], json!([]));
+                assert!(provider.lock().unwrap().last_share().is_none());
+            } else {
+                let batch = result.unwrap();
+                assert!(
+                    !batch.messages.iter().any(|message| message.op == op::ERROR),
+                    "{batch:?}"
+                );
+                assert_eq!(
+                    inspect(&mut session)["shares"],
+                    json!([["share", "button", "send", 42]])
+                );
+                let provider = provider.lock().unwrap();
+                let request = provider.last_share().unwrap();
+                assert_eq!(request.title.as_deref(), Some("Share item"));
+                assert_eq!(request.path.as_deref(), Some("/pages/index/index?item=42"));
+            }
+        }
+    }
 }
 
 mod text_control_input {
@@ -595,6 +732,260 @@ fn dom_selector_requires_explicit_recipient_and_does_not_enable_intersection() {
     }
 }
 
+fn intersection_fixture(engine: EngineKind, wxml: &str, page: &str) -> (Session, Value) {
+    fixture_with_browser_capabilities(
+        engine,
+        false,
+        true,
+        wxml,
+        "App({events:[]});",
+        page,
+        BTreeMap::from([(
+            "wx.createIntersectionObserver".into(),
+            CapabilitySupport::Partial,
+        )]),
+    )
+}
+
+fn intersection_events(session: &mut Session) -> Value {
+    inspect(session)["events"].take()
+}
+
+#[test]
+fn dom_intersection_tracks_accepted_scroll_boxes_by_occurrence_and_drains_callbacks() {
+    let wxml = r#"<scroll-view id="root" scroll-y="{{true}}"><view id="tap" class="item" data-row="{{1}}"/><view id="tap" class="item" data-row="{{2}}"/></scroll-view>"#;
+    let page = r#"Page({data:{seen:0},onLoad(){
+        const observer=wx.createIntersectionObserver(this,{observeAll:true,thresholds:[0.5]});
+        getApp().observer=observer;
+        observer.relativeTo('#root',{bottom:8}).relativeToViewport({top:-32})
+          .observe('.item',value=>{getApp().events.push(value);this.setData({seen:value.dataset.row})});
+        wx.createIntersectionObserver(this).relativeTo('#absent',{bottom:500,right:500})
+          .observe('.item',()=>getApp().events.push('missing root'));
+    }});
+    exports.disconnect=()=>{getApp().observer.disconnect();return true};
+    exports.inspect=()=>({events:getApp().events});"#;
+    for engine in engines() {
+        let (mut session, render) = intersection_fixture(engine, wxml, page);
+        let submission = session.prepare_browser_view(&render, 1).unwrap();
+        let ViewNode::Element { children, .. } = &submission.document.nodes[0] else {
+            panic!("expected scroll container");
+        };
+        let sample = |epoch: u64, offset: f64| {
+            let mut batch = geometry(&submission);
+            batch.epoch = epoch;
+            for node in &mut batch.nodes {
+                if node.occurrence_id == children[0].occurrence_id() {
+                    node.border_box.y = 40.0 - offset;
+                } else if node.occurrence_id == children[1].occurrence_id() {
+                    node.border_box.y = 56.0 - offset;
+                } else {
+                    node.scroll_extent.height = 128.0;
+                    node.scroll_offset.y = offset;
+                }
+            }
+            batch
+        };
+        let permit = session.prepare_browser_commit(sample(0, 0.0)).unwrap();
+        session.poll_timers(now_ns());
+        assert_eq!(
+            intersection_events(&mut session),
+            json!([]),
+            "{engine:?}: hidden candidate"
+        );
+        session.acknowledge_browser_presentation(&permit).unwrap();
+        session.acknowledge_browser_presentation(&permit).unwrap();
+        let events = intersection_events(&mut session);
+        assert_eq!(events.as_array().unwrap().len(), 1, "{engine:?}: {events}");
+        assert_eq!(events[0]["id"], "tap");
+        assert_eq!(events[0]["dataset"]["row"], 1);
+        assert_eq!(events[0]["intersectionRatio"], 0.75);
+        assert_eq!(events[0]["relativeRect"]["top"], 32.0);
+        assert_eq!(events[0]["relativeRect"]["bottom"], 64.0);
+        assert_eq!(events[0]["intersectionRect"]["height"], 24.0);
+        assert_eq!(
+            session.app_service().pages().current().unwrap().data["seen"],
+            1
+        );
+
+        let mut incomplete = sample(1, 16.0);
+        incomplete.nodes.pop();
+        assert!(session.update_browser_geometry(incomplete).is_err());
+        assert!(session.update_browser_geometry(sample(0, 16.0)).is_err());
+        session.poll_timers(now_ns());
+        assert_eq!(
+            intersection_events(&mut session),
+            events,
+            "rejected measurement advanced state"
+        );
+        for (epoch, offset) in [(1, 16.0), (1, 16.0), (2, 32.0)] {
+            dispatch(
+                &mut session,
+                op::VIEW_GEOMETRY,
+                json!(sample(epoch, offset)),
+            );
+        }
+        let events = intersection_events(&mut session);
+        assert_eq!(events.as_array().unwrap().len(), 3, "{engine:?}: {events}");
+        assert_eq!(events[1]["dataset"]["row"], 2);
+        assert_eq!(events[1]["intersectionRatio"], 0.75);
+        assert_eq!(events[2]["dataset"]["row"], 1);
+        assert_eq!(events[2]["intersectionRatio"], 0.25);
+        assert_eq!(events[2]["boundingClientRect"]["top"], 8.0);
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"disconnect","args":[]}),
+        );
+        dispatch(&mut session, op::VIEW_GEOMETRY, json!(sample(3, 0.0)));
+        assert_eq!(intersection_events(&mut session), events);
+        assert!(session.renderer_if_initialized().is_none());
+    }
+}
+
+#[test]
+fn dom_intersection_late_registration_requires_both_host_opt_in_and_a_current_lease() {
+    let page = r#"Page({data:{count:1}});
+    exports.start=()=>{
+        wx.createIntersectionObserver().relativeToViewport().observe('#tap',
+            value=>getApp().events.push(value.intersectionRatio));
+        return true;
+    };
+    exports.inspect=()=>({enabled:wx.canIUse('createIntersectionObserver'),events:getApp().events});"#;
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_capabilities(
+            engine,
+            false,
+            false,
+            FIXTURE_WXML,
+            "App({events:[]});",
+            page,
+            BTreeMap::from([(
+                "wx.createIntersectionObserver".into(),
+                CapabilitySupport::Partial,
+            )]),
+        );
+        let submission = present_for_query(&mut session, &render);
+        assert_eq!(inspect(&mut session)["enabled"], false);
+        dispatch(
+            &mut session,
+            op::VIEW_QUERY_ENABLE,
+            json!({"version":"1.0","scope":"presentation","key":submission.key}),
+        );
+        assert_eq!(inspect(&mut session)["enabled"], true);
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"start","args":[]}),
+        );
+        session.poll_timers(now_ns());
+        assert_eq!(intersection_events(&mut session), json!([1]));
+        dispatch(
+            &mut session,
+            op::VIEW_QUERY_ENABLE,
+            json!({"version":"1.0","scope":"disabled"}),
+        );
+        let mut scrolled = geometry(&submission);
+        scrolled.epoch = 1;
+        for node in &mut scrolled.nodes {
+            node.border_box.y = -100.0;
+        }
+        dispatch(&mut session, op::VIEW_GEOMETRY, json!(scrolled));
+        assert_eq!(inspect(&mut session), json!({"enabled":false,"events":[1]}));
+    }
+}
+
+#[test]
+fn dom_intersection_resize_waits_for_new_viewport_ack_then_observes_owner_poll() {
+    let page = r#"Page({data:{count:1},onReady(){
+        this.createIntersectionObserver({initialRatio:1,thresholds:[0.5]})
+          .relativeToViewport({bottom:4}).observe('#tap',value=>{
+              getApp().events.push([value.relativeRect.bottom,value.intersectionRatio]);
+          });
+    }});
+    exports.inspect=()=>({events:getApp().events});"#;
+    for engine in engines() {
+        let (mut session, mut render) = intersection_fixture(engine, FIXTURE_WXML, page);
+        let old = present_for_query(&mut session, &render);
+        session.notify_viewport_resize(375, 32).unwrap();
+        assert!(session.update_browser_geometry(geometry(&old)).is_err());
+        assert_eq!(intersection_events(&mut session), json!([]));
+        render["viewport"]["height"] = json!(32);
+        let resized = present_for_query(&mut session, &render);
+        assert_eq!(intersection_events(&mut session), json!([[36, 0.375]]));
+        let mut changed = geometry(&resized);
+        changed.epoch = 1;
+        for node in &mut changed.nodes {
+            node.border_box.y = 4.0;
+        }
+        session.update_browser_geometry(changed).unwrap();
+        session.poll_timers(now_ns());
+        assert_eq!(
+            intersection_events(&mut session),
+            json!([[36, 0.375], [36, 1]])
+        );
+        assert!(session.renderer_if_initialized().is_none());
+    }
+}
+
+#[test]
+fn dom_intersection_recreated_receiver_cannot_observe_an_older_document() {
+    let page = r#"function watch(label){
+        wx.createIntersectionObserver(getCurrentPages()[0]).relativeToViewport()
+          .observe('#tap',()=>getApp().events.push(label));
+    }
+    Page({data:{count:1},onReady(){watch('original')}});
+    exports.recreate=()=>{
+        __container_invoke_page_instance(1,0,'onUnload',[]);
+        delete __container_page_instances['1'];
+        __container_set_current_pages([0],[{index:0,instanceId:1}]);
+        watch('replacement');
+        return true;
+    };
+    exports.inspect=()=>({events:getApp().events});"#;
+    for engine in engines() {
+        for live in [false, true] {
+            let (mut session, render) = intersection_fixture(engine, FIXTURE_WXML, page);
+            let old = if live {
+                present_live_for_input(&mut session, render.clone())
+            } else {
+                present_for_query(&mut session, &render)
+            };
+            assert_eq!(intersection_events(&mut session), json!(["original"]));
+            dispatch(
+                &mut session,
+                op::MODULE_CALL,
+                json!({"moduleId":"module:pages/index/index.js","export":"recreate","args":[]}),
+            );
+            let mut changed = geometry(&old);
+            changed.epoch = 1;
+            dispatch(&mut session, op::VIEW_GEOMETRY, json!(changed));
+            session.poll_timers(now_ns());
+            assert_eq!(
+                intersection_events(&mut session),
+                json!(["original"]),
+                "{engine:?} {live}"
+            );
+            if live {
+                let submission = live_prepare(&mut session, "fresh", render);
+                let permit = live_permit(&mut session, "fresh-permit", &submission);
+                live_ok(
+                    &mut session,
+                    "fresh-ack",
+                    op::VIEW_LIVE_PRESENTED,
+                    json!({"version":"2.0","inputLifetimeRevision":submission.input_lifetime_revision,
+                           "permit":permit,"geometry":live_geometry(&submission)}),
+                );
+            } else {
+                present_for_query(&mut session, &render);
+            }
+            assert_eq!(
+                intersection_events(&mut session),
+                json!(["original", "replacement"])
+            );
+        }
+    }
+}
+
 #[test]
 fn dom_selector_batches_declarations_and_waits_for_fresh_measurement() {
     for engine in engines() {
@@ -866,6 +1257,9 @@ fn dom_selector_rejects_handles_computed_style_and_live_dom_properties() {
         let (mut session, payload) = fixture_with_query_contract(engine, false, true);
         present_for_query(&mut session, &payload);
         for query in [
+            json!({"selector":"#tap","operation":"node"}),
+            json!({"selector":"#tap","operation":"fields","fields":{"node":true}}),
+            json!({"target":"viewport","operation":"node"}),
             json!({"selector":"#tap","operation":"fields","fields":{"context":true}}),
             json!({"selector":"#tap","operation":"fields","fields":{"computedStyle":["width"]}}),
             json!({"selector":"#tap","operation":"fields","fields":{"properties":["value"]}}),
@@ -880,6 +1274,390 @@ fn dom_selector_rejects_handles_computed_style_and_live_dom_properties() {
                 "ERR_UNSUPPORTED_CAPABILITY"
             );
         }
+    }
+}
+
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+#[test]
+#[ignore = "requires a macOS accelerated CGL device with IOSurface sharing"]
+fn native_metal_presentation_requires_a_current_webgl_declaration() {
+    use container_runtime::{MetalDisposition, MetalPresentation, MetalPreview};
+    let window = MetalPreview::enter().unwrap();
+    let page = r#"
+        Page({data:{kind:'webgl'}});
+        exports.query=()=>{
+          wx.createSelectorQuery().select('#stage').fields({node:true,size:true}).exec(([{node}])=>{
+            const gl=node.getContext('webgl2');
+            gl.clearColor(1,0,0,1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            getApp().state=gl.getParameter(gl.RENDERER);
+          });
+          return true;
+        };
+        exports.inspect=()=>getApp().state;
+        exports.replace=()=>{getCurrentPages()[0].setData({kind:'2d'});return true;};
+    "#;
+    let (mut session, render) = fixture_with_browser_modules(
+        EngineKind::Quickjs,
+        false,
+        true,
+        (
+            r#"<canvas id="stage" type="{{kind}}" width="1" height="1"/>"#,
+            "App({});",
+            page,
+        ),
+        BTreeMap::new(),
+        None,
+    );
+    let submission = present_for_query(&mut session, &render);
+    let pending = query_request(&schedule_query(&mut session, json!([])));
+    let occurrence = pending["occurrenceIds"][0].as_str().unwrap();
+    let result = session.dispatch(request(
+        op::VIEW_QUERY_RESULT,
+        fresh_query_result(&pending, &submission),
+    ));
+    assert_ne!(inspect(&mut session), "software-canvas");
+    assert!(!result
+        .messages
+        .iter()
+        .any(|msg| msg.op == op::VIEW_CANVAS_DRAW));
+    let frame =
+        |session: &mut Session, key: &container_ir::PresentationKey, id: &str, last, accept| {
+            session
+                .present_metal_canvas(Some(key), id, last, |surface, _| {
+                    assert_eq!((surface.width(), surface.height()), (1, 1));
+                    Ok(if accept {
+                        MetalDisposition::Presented
+                    } else {
+                        MetalDisposition::Bitmap
+                    })
+                })
+                .unwrap()
+        };
+    assert!(frame(&mut session, &submission.key, "not-the-node", 0, true).is_none());
+    assert!(matches!(
+        session
+            .present_metal_canvas(Some(&submission.key), occurrence, 0, |_, _| {
+                Ok(MetalDisposition::Cancelled)
+            })
+            .unwrap(),
+        Some(MetalPresentation::Current)
+    ));
+    let lost = session.present_metal_canvas(Some(&submission.key), occurrence, 0, |_, _| {
+        Err("lost GPU completion".into())
+    });
+    assert!(matches!(lost, Err(message) if message == "lost GPU completion"));
+    let Some(MetalPresentation::Composited(revision, None)) =
+        frame(&mut session, &submission.key, occurrence, 0, true)
+    else {
+        panic!("missing shared frame")
+    };
+    assert!(matches!(
+        frame(&mut session, &submission.key, occurrence, revision, true),
+        Some(MetalPresentation::Current)
+    ));
+    let Some(MetalPresentation::PageBitmap(_, event)) =
+        frame(&mut session, &submission.key, occurrence, 0, false)
+    else {
+        panic!("missing fallback")
+    };
+    assert_eq!(event.payload["bitmaps"][0]["rgba"], "/wAA/w==");
+    let retained = present_for_query(&mut session, &render);
+    assert!(frame(&mut session, &submission.key, occurrence, 0, true).is_none());
+    let Some(MetalPresentation::Composited(_, Some(reset))) =
+        frame(&mut session, &retained.key, occurrence, 0, true)
+    else {
+        panic!("retained browser bitmap would leak under the transparent native layer")
+    };
+    assert_eq!(reset.payload["commands"], json!([]));
+    assert_eq!(reset.payload["reserve"], false);
+    assert_eq!(reset.payload["key"], json!(retained.key));
+    assert!(matches!(
+        frame(&mut session, &retained.key, occurrence, 0, true),
+        Some(MetalPresentation::Composited(_, None))
+    ));
+    dispatch(
+        &mut session,
+        op::MODULE_CALL,
+        json!({"moduleId":"module:pages/index/index.js","export":"replace","args":[]}),
+    );
+    let changed = present_for_query(&mut session, &render);
+    assert!(frame(&mut session, &changed.key, occurrence, 0, true).is_none());
+    drop(window);
+}
+
+#[test]
+fn browser_webgl_node_presents_pixels_and_retires_on_type_change() {
+    let page = r#"
+        Page({data:{kind:'webgl'}});
+        exports.query=()=>{
+          wx.createSelectorQuery().select('#stage').fields({node:true,size:true}).exec(([{node}])=>{
+            const gl=node.getContext('webgl');
+            gl.clearColor(1,0,0,1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            const pixel=new Uint8Array(4);
+            gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+            getApp().state={pixel:Array.from(pixel),error:gl.getError(),supported:wx.canIUse('canvas.type.webgl'),
+              same:gl===node.getContext('experimental-webgl'),exclusive:node.getContext('2d')===null};
+            getCurrentPages()[0].gl=gl;
+          });
+          return true;
+        };
+        exports.inspect=()=>getApp().state;
+        exports.replace=()=>{getCurrentPages()[0].setData({kind:'2d'});return true;};
+        exports.paint=()=>{const gl=getCurrentPages()[0].gl;gl.clear(gl.COLOR_BUFFER_BIT);return true;};
+    "#;
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_modules(
+            engine,
+            false,
+            true,
+            (
+                r#"<canvas id="stage" type="{{kind}}" width="1" height="1"/>"#,
+                "App({});",
+                page,
+            ),
+            BTreeMap::new(),
+            None,
+        );
+        let submission = present_for_query(&mut session, &render);
+        let pending = query_request(&schedule_query(&mut session, json!([])));
+        let batch = session.dispatch(request(
+            op::VIEW_QUERY_RESULT,
+            fresh_query_result(&pending, &submission),
+        ));
+        assert_eq!(
+            inspect(&mut session),
+            json!({"pixel":[255,0,0,255],"error":0,
+            "supported":true,"same":true,"exclusive":true}),
+            "{batch:?}"
+        );
+        let draw = &batch
+            .messages
+            .iter()
+            .find(|msg| msg.op == op::VIEW_CANVAS_DRAW)
+            .unwrap()
+            .payload;
+        assert_eq!(draw["webgl"], true);
+        assert_eq!(draw["key"], json!(submission.key));
+        assert_eq!(draw["bitmaps"][0]["rgba"], "/wAA/w==");
+        let id = draw["frameId"].as_str().unwrap().parse::<u64>().unwrap();
+        assert!(session.retains_webgl_frame(&submission.key, id));
+        let unchanged = present_for_query(&mut session, &render);
+        assert!(session.retains_webgl_frame(&unchanged.key, id));
+        assert!(!session.retains_webgl_frame(&submission.key, id));
+        assert_eq!(draw["commands"][2]["args"][0], "bitmap");
+        let call = |session: &mut Session, name: &str| {
+            session.dispatch(request(
+                op::MODULE_CALL,
+                json!({"moduleId":"module:pages/index/index.js","export":name,"args":[]}),
+            ))
+        };
+        call(&mut session, "replace");
+        let changed = present_for_query(&mut session, &render);
+        assert!(!session.retains_webgl_frame(&changed.key, id));
+        assert!(call(&mut session, "paint")
+            .messages
+            .iter()
+            .all(|msg| msg.op != op::VIEW_CANVAS_DRAW));
+    }
+}
+
+#[test]
+fn browser_canvas_2d_nodes_draw_to_their_own_scoped_occurrences() {
+    let page = r#"
+        Page({data:{stageId:'stage'}});
+        exports.query=()=>{
+          const page=getCurrentPages()[0], panel=page.selectComponent('#panel');
+          const q=wx.createSelectorQuery();
+          q.in(page).select('#stage').fields({node:true,size:true,rect:true});
+          q.select('#stage').node();
+          q.in(panel).select('#stage').node();
+          q.exec(([rect,again,child])=>{
+            const node=rect.node, other=child.node;
+            const ctx=node.getContext('2d');
+            getApp().state={
+              supported:wx.canIUse('canvas.type.2d'),
+              same:node===again.node && ctx===again.node.getContext('2d'),
+              distinct:node!==other, rect:[rect.left,rect.top,rect.width,rect.height],
+              backing:[node.width,node.height,other.width,other.height],
+              cancel:typeof node.cancelAnimationFrame,
+              scheduled:node.requestAnimationFrame(()=>{})>0
+            };
+            page.ctx=ctx;
+            node.width=672; node.height=464;
+            ctx.fillStyle='#fff8eb'; ctx.fillRect(0,0,672,464);
+            ctx.font='900 20px "PingFang SC", sans-serif'; ctx.fillText('Na+',120,180);
+            other.getContext('2d').fillRect(0,0,4,2);
+          });
+          return true;
+        };
+        exports.draw=()=>{getCurrentPages()[0].ctx.fillRect(2,1,3,4);return true;};
+        exports.rename=()=>{getCurrentPages()[0].setData({stageId:'replacement'});return true;};
+        exports.inspect=()=>getApp().state;
+    "#;
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_modules(
+            engine,
+            false,
+            true,
+            (
+                r#"<view><canvas id="{{stageId}}" type="2d"/><panel id="panel"/></view>"#,
+                "App({state:{}});",
+                page,
+            ),
+            BTreeMap::new(),
+            Some((
+                r#"<canvas id="stage" type="2d" width="4" height="2"/>"#,
+                "Component({});",
+            )),
+        );
+        let submission = present_for_query(&mut session, &render);
+        let pending = query_request(&schedule_query(&mut session, json!([])));
+        assert_eq!(pending["occurrenceIds"].as_array().unwrap().len(), 2);
+        let batch = session.dispatch(request(
+            op::VIEW_QUERY_RESULT,
+            fresh_query_result(&pending, &submission),
+        ));
+        assert_eq!(batch.messages[0].payload["ok"], true, "{batch:?}");
+        assert_eq!(
+            inspect(&mut session),
+            json!({
+                "supported":true,"same":true,"distinct":true,"rect":[41,24,90,32],
+                "backing":[300,150,4,2],"cancel":"function","scheduled":true
+            }),
+            "{engine:?}"
+        );
+        let draws = batch
+            .messages
+            .iter()
+            .filter(|message| message.op == op::VIEW_CANVAS_DRAW)
+            .map(|message| &message.payload)
+            .collect::<Vec<_>>();
+        assert_eq!(draws.len(), 2, "{batch:?}");
+        let mut nodes = submission.document.nodes.iter().collect::<Vec<_>>();
+        while let Some(node) = nodes.pop() {
+            let ViewNode::Element {
+                tag,
+                ownership,
+                children,
+                occurrence_id,
+                ..
+            } = node
+            else {
+                continue;
+            };
+            nodes.extend(children);
+            if tag != "canvas" {
+                continue;
+            }
+            let draw = draws
+                .iter()
+                .find(|item| item["occurrenceId"].as_str() == Some(occurrence_id.as_str()))
+                .unwrap();
+            assert_eq!(draw["version"], "1.0");
+            assert_eq!(draw["key"], json!(submission.key));
+            assert!(draw["frameId"].as_str().unwrap().parse::<u64>().unwrap() > 0);
+            assert_eq!(draw["bitmaps"], json!([]));
+            assert!(draw["reserve"].is_boolean());
+            let commands = draw["commands"].as_array().unwrap();
+            assert!(commands.iter().any(|cmd| cmd["op"] == "fillRect"));
+            if ownership.event_owner.is_some() {
+                assert_eq!((&draw["width"], &draw["height"]), (&json!(4), &json!(2)));
+            } else {
+                assert_eq!(
+                    (&draw["width"], &draw["height"]),
+                    (&json!(672), &json!(464))
+                );
+                assert!(commands
+                    .iter()
+                    .any(|cmd| cmd["op"] == "fillText" && cmd["args"][0] == "Na+"));
+                assert!(commands.iter().any(|cmd| cmd["op"] == "setFontSize"
+                    && cmd["args"][1] == "900 20px \"PingFang SC\", sans-serif"));
+            }
+        }
+        let call = |session: &mut Session, export: &str| {
+            session.dispatch(request(
+                op::MODULE_CALL,
+                json!({"moduleId":"module:pages/index/index.js","export":export,"args":[]}),
+            ))
+        };
+        let next = present_for_query(&mut session, &render);
+        let redraw = call(&mut session, "draw");
+        let event = redraw
+            .messages
+            .iter()
+            .find(|message| message.op == op::VIEW_CANVAS_DRAW)
+            .unwrap();
+        assert_eq!(event.payload["key"], json!(next.key));
+        assert_eq!(event.payload["width"], 672);
+        call(&mut session, "rename");
+        present_for_query(&mut session, &render);
+        let retired = call(&mut session, "draw");
+        assert!(retired
+            .messages
+            .iter()
+            .all(|message| message.op != op::VIEW_CANVAS_DRAW));
+        assert!(session.renderer_if_initialized().is_none());
+    }
+}
+
+#[test]
+fn browser_canvas_id_replacement_retires_the_old_context_at_the_same_occurrence() {
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_sources(
+            engine,
+            false,
+            true,
+            r#"<canvas canvas-id="{{board}}" width="3" height="2"/>"#,
+            "App({results:[]});",
+            r#"
+                Page({data:{board:'first'}});
+                exports.draw=fresh=>{
+                  const page=getCurrentPages()[0];
+                  if(fresh)page.ctx=wx.createCanvasContext(page.data.board,page);
+                  page.ctx.fillRect(0,0,3,2);
+                  page.ctx.draw(false).then(
+                    result=>getApp().results.push(result.canvasId),
+                    error=>getApp().results.push(error.code));
+                  return true;
+                };
+                exports.rename=()=>{getCurrentPages()[0].setData({board:'second'});return true;};
+                exports.inspect=()=>({board:getCurrentPages()[0].data.board,results:getApp().results});
+            "#,
+        );
+        let draw = |session: &mut Session, fresh: bool| {
+            let batch = session.dispatch(request(
+                op::MODULE_CALL,
+                json!({"moduleId":"module:pages/index/index.js","export":"draw","args":[fresh]}),
+            ));
+            assert_eq!(batch.messages[0].payload["ok"], true, "{batch:?}");
+            batch
+                .messages
+                .into_iter()
+                .find(|message| message.op == op::VIEW_CANVAS_DRAW)
+                .map(|message| message.payload)
+        };
+        let first = present_for_query(&mut session, &render);
+        let original = draw(&mut session, true).unwrap();
+        assert_eq!(original["key"], json!(first.key));
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"rename","args":[]}),
+        );
+        let second = present_for_query(&mut session, &render);
+        assert!(draw(&mut session, false).is_none());
+        let current = draw(&mut session, true).unwrap();
+        assert_eq!(current["key"], json!(second.key));
+        assert_eq!(current["occurrenceId"], original["occurrenceId"]);
+        // The first following engine turn drains the last draw's Promise jobs.
+        assert_eq!(inspect(&mut session)["board"], "second");
+        assert_eq!(
+            inspect(&mut session)["results"],
+            json!(["first", "ERR_CANCELLED", "second"])
+        );
+        assert!(session.renderer_if_initialized().is_none());
     }
 }
 
@@ -2003,6 +2781,39 @@ fn live_input_rejects_an_old_page_incarnation_before_the_first_callback() {
 }
 
 #[test]
+fn live_share_button_cannot_target_a_replacement_page_without_a_tap_listener() {
+    for engine in engines() {
+        let (mut session, render) = fixture_with_browser_sources(
+            engine,
+            false,
+            false,
+            r#"<button id="tap" open-type="share"/>"#,
+            "App({shares:0});",
+            r#"Page({onShareAppMessage(){getApp().shares++}});
+            exports.recreate=()=>{
+                __container_invoke_page_instance(1,0,'onUnload',[]);
+                delete __container_page_instances['1'];
+                __container_set_current_pages([0],[{index:0,instanceId:1}]);
+            };
+            exports.inspect=()=>({shares:getApp().shares});"#,
+        );
+        let submission = present_live_for_input(&mut session, render);
+        dispatch(
+            &mut session,
+            op::MODULE_CALL,
+            json!({"moduleId":"module:pages/index/index.js","export":"recreate","args":[]}),
+        );
+        let batch = session.dispatch_browser_events(input(&submission)).unwrap();
+        assert!(batch
+            .messages
+            .iter()
+            .any(|message| message.payload["error"]["code"] == "ERR_CANCELLED"));
+        assert_eq!(inspect(&mut session)["shares"], 0);
+        assert!(!session.is_browser_view_presented());
+    }
+}
+
+#[test]
 fn live_input_retires_authority_after_a_microtask_destroys_the_receiver() {
     for engine in engines() {
         let (mut session, render) = fixture_with_browser_sources(
@@ -2432,26 +3243,22 @@ exports.state = () => getApp().state;
         let submission = session.prepare_browser_view(&payload, 1)?;
         let permit = session.prepare_browser_commit(geometry(&submission))?;
         session.acknowledge_browser_presentation(&permit)?;
+        let triggered = session.dispatch(request(
+            op::MODULE_CALL,
+            json!({"moduleId": "module:pages/index/index.js", "export": "init", "args": []}),
+        ));
+        let query_req = query_request(&triggered);
+        let request_id = query_req["requestId"].as_str().unwrap();
+        let canvas_occ_id = query_req["occurrenceIds"][0].as_str().unwrap();
+
+        // The pre-init session lease covers onReady and the first query.
+        // Confirming this presentation must not cancel that in-flight request.
         let enable = session.dispatch(request(
             op::VIEW_QUERY_ENABLE,
             json!({"version": "1.0", "scope": "presentation", "key": submission.key}),
         ));
         assert_eq!(enable.messages[0].payload["ok"], true);
-
-        let triggered = session.dispatch(request(
-            op::MODULE_CALL,
-            json!({"moduleId": "module:pages/index/index.js", "export": "init", "args": []}),
-        ));
-        let query_req = triggered
-            .messages
-            .iter()
-            .find(|message| message.op == op::VIEW_QUERY_REQUEST)
-            .expect("expected view.query.request event");
-        let request_id = query_req.payload["requestId"].as_str().unwrap().to_owned();
-        let canvas_occ_id = query_req.payload["occurrenceIds"][0]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        assert_eq!(enable.messages[0].payload["enabled"], true);
 
         let mut measured = geometry(&submission);
         measured.epoch = 2;
@@ -2483,7 +3290,9 @@ exports.state = () => getApp().state;
             .find(|message| message.op == op::VIEW_CANVAS_DRAW)
             .expect("expected view.canvas.draw bridge event");
         assert_eq!(draw_event.payload["version"], "1.0");
+        assert_eq!(draw_event.payload["key"], json!(submission.key));
         assert_eq!(draw_event.payload["occurrenceId"], canvas_occ_id);
+        assert!(draw_event.payload.get("webgl").is_none());
         assert_eq!(draw_event.payload["width"], 672);
         assert_eq!(draw_event.payload["height"], 464);
         let commands = draw_event.payload["commands"].as_array().unwrap();

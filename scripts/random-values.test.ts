@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
+import { catalogApi } from './lib/host-api-catalog-fixture.ts';
 import { createAppServiceTestRealm } from './app-service-test-realm.ts';
 
 // Deterministic TEST DOUBLES below exercise wire decoding and delivery only.
@@ -142,11 +142,9 @@ for (const engine of ['quickjs', 'v8']) {
   });
 }
 
-test('fixed catalog and generator declare cryptographic wx generation runtime-owned',()=>{
-  const catalog=JSON.parse(readFileSync(new URL('../crates/container-runtime/src/host-api-catalog.json',import.meta.url),'utf8'));
-  assert.equal(catalog.apis.find(api=>api.name==='wx.getRandomValues').owner,'runtime');
-  const source=readFileSync(new URL('./generate-host-api-catalog.ts',import.meta.url),'utf8');
-  const globals=/const runtimeGlobals = new Set\(\('([^']+)'\)/.exec(source)?.[1].split(' ');
-  assert(globals?.includes('getRandomValues'));
-  assert.equal(catalog.apis.find(api=>api.name==='object:UserCryptoManager.getRandomValues').owner,'host');
+test('wx.getRandomValues is runtime-owned while the object method stays host-owned',()=>{
+  const api = catalogApi('wx.getRandomValues');
+  assert.equal(api.owner, 'runtime');
+  assert.equal(api.kind, 'async');
+  assert.equal(catalogApi('object:UserCryptoManager.getRandomValues').owner, 'host');
 });

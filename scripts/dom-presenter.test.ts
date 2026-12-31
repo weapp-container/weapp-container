@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { DomPointerContacts, DomViewPresenter, domTextControlState, replayCanvas2dCommands, restoreDomTextControlState, prepareDomDocument, planDomEvent, scopeDomSelector, validateDomInputFacts, validateDomPresentationKey, validateDomViewDocument } from '../examples/hosts/web-wasm/dom-presenter.mjs'
+import { DOM_BASE_CSS, DomPointerContacts, DomViewPresenter, domTextControlState, replayCanvas2dCommands, restoreDomTextControlState, prepareDomDocument, planDomEvent, scopeDomSelector, validateDomInputFacts, validateDomPresentationKey, validateDomViewDocument } from '../examples/hosts/web-wasm/dom-presenter.mjs'
 import { readCoreBootstrap } from './lib/core-bootstrap-source.ts'
 
 const owner = (eventOwner = null, documentId = 'pages/home.wxml') => ({ eventOwner, documentId })
@@ -111,7 +111,7 @@ test('consumed animation directives require exact typed occurrence metadata and 
   assert.equal(Object.hasOwn(plan.nodes[0].attrs, 'animation'), false)
   assert.equal(Object.hasOwn(plan.nodes[0].typedAttrs, 'animation'), false)
   assert.deepEqual(plan.nodes[0].domAttributes, {})
-  assert.equal(plan.nodes[0].inlineStyle, 'opacity:.7;')
+  assert.match(plan.nodes[0].inlineStyle, /opacity:\.7;/)
   assert.equal(plan.css, '')
   assert.equal(plan.allElements.get('root'), plan.nodes[0])
   plan.dispose()
@@ -142,40 +142,164 @@ test('raw, missing, mismatched or styles-only animation authority cannot consume
   await assert.rejects(prepareDomDocument(value, viewport, { animation: { ...metadata, version: '2.0' } }), /invalid animation baseline request/)
 })
 
-test('authored CSS animation, transition, keyframes, filter, pointer-events and font-variant-numeric work while runtime animation metadata stays separate', async () => {
+test('authored WXSS animations use scoped keyframes and preserve delays, lists and timing functions', async () => {
+  const value = document([element('dot', 'view', { attrs: { style: 'animation-delay:-250ms, 0s; animation-name:bounce, none' } }),
+    element('component-dot', 'view', { ownership: owner('card', 'card.wxml'), attrs: { style: 'animation: 1s steps(2, end) infinite bounce' } })])
+  const steps = [{ ...rule('from', { transform: 'translateX(4rpx)' }), selectors: ['from', '12.5%'] }, rule('to', { transform: 'none' })]
+  const frames = { atRule: '@keyframes bounce', selectors: [], declarations: [], nested: steps }
+  value.styleRoots = ['style:app.wxss', 'style:card.wxss']
+  value.styles = [sheet('app.wxss', [rule('view', { animation: 'bounce 1s linear infinite, none', 'animation-delay': '150ms' }), frames]),
+    sheet('card.wxss', [{ ...frames, atRule: '@-webkit-keyframes bounce' }], 'card')]
+  const plan = await prepareDomDocument(value, viewport)
+  assert.match(plan.nodes[0].inlineStyle, /animation-delay:-250ms, 0s;/)
+  assert.match(plan.nodes[1].inlineStyle, /1s steps\(2, end\) infinite /)
+  const names = [...plan.css.matchAll(/@keyframes ([\w-]+)\{from,12\.5%\{transform:translateX\(2px\);\}/g)].map(match => match[1])
+  assert.equal(new Set(names).size, 2)
+  assert.ok(plan.css.includes(`animation:${names[0]} 1s linear infinite, none;animation-delay:150ms;`))
+  assert.ok(plan.nodes[0].inlineStyle.includes(`animation-name:${names[0]}, none;`))
+  assert.ok(plan.nodes[1].inlineStyle.endsWith(` ${names[1]};`))
+  plan.dispose()
+  for (const step of ['view', '101%', '0%} body {']) {
+    frames.nested = [rule(step, { opacity: '0' })]
+    await assert.rejects(prepareDomDocument(value, viewport), /invalid WXSS keyframe step/)
+  }
+  frames.nested = [rule('from', { 'background-image': 'url(https://external.invalid/a.webp)' })]
+  await assert.rejects(prepareDomDocument(value, viewport), /resource reference/)
+})
+
+test('runtime samples keep a stable baseline without blocking CSS animations on siblings', async () => {
+  const payload = { actions: [] }
+  const value = document([element('sampled', 'view', { typedAttrs: { animation: payload }, attrs: { style: 'animation: pulse 1s' } }),
+    element('other', 'view', { attrs: { style: 'animation-delay:100ms' } })])
+  const animation = { version: '1.0', requestId: 'animation:1', baselines: [{ occurrenceId: 'sampled', opacity: true, transform: false }], styles: [] }
+  const plan = await prepareDomDocument(value, viewport, { animation })
+  assert.match(plan.nodes[0].inlineStyle, /animation-name:none!important;$/)
+  assert.equal(plan.nodes[1].inlineStyle, 'animation-delay:100ms;')
+  plan.dispose()
+})
+
+test('WXSS and inline transitions coexist with runtime animation samples on a different occurrence', async () => {
   const payload = { actions: [] }
   const animation = { version: '1.0', requestId: 'animation:1', baselines: [{ occurrenceId: 'root', opacity: false, transform: false }], styles: [] }
-  for (const [property, propValue] of [
-    ['animation', 'bqBreathe 4.2s ease-in-out infinite'],
-    ['animation-delay', '0.35s'],
-    ['transition', 'transform 0.2s ease'],
-    ['filter', 'drop-shadow(0 8rpx 16rpx rgba(0,0,0,0.1))'],
-    ['pointer-events', 'none'],
-    ['font-variant-numeric', 'tabular-nums'],
-  ]) {
-    const value = document([element('root', 'view', { attrs: { animation: JSON.stringify(payload), 'wx:if': '{{visible}}', style: `${property}:${propValue}` }, typedAttrs: { animation: payload } })])
-    const plan = await prepareDomDocument(value, viewport, { animation })
-    assert.equal(Object.hasOwn(plan.nodes[0].attrs, 'animation'), false)
-    assert.match(plan.nodes[0].inlineStyle, new RegExp(`${property}:`))
-    value.nodes[0].attrs.style = ''
-    value.styleRoots = ['style:pages/home.wxss']
-    value.styles = [sheet('pages/home.wxss', [
-      { atRule: '@keyframes bqBreathe', selectors: [], declarations: [], nested: [
-        { atRule: null, selectors: ['0%', '100%'], declarations: [{ property: 'transform', value: 'translateY(0)', important: false }], nested: [] },
-        { atRule: null, selectors: ['50%'], declarations: [{ property: 'transform', value: 'translateY(-6rpx)', important: false }], nested: [] },
-      ] },
-      rule('view', { [property]: propValue }),
-    ])]
-    const sheetPlan = await prepareDomDocument(value, viewport, { animation })
-    assert.match(sheetPlan.css, /@keyframes bqBreathe\{0%,100%\{transform:translateY\(0\);\}50%\{transform:translateY\(-3px\);\}\}/)
-    assert.match(sheetPlan.css, new RegExp(`${property}:`))
+  const value = document([
+    element('root', 'view', { attrs: { animation: JSON.stringify(payload), style: 'transition:all .2s!important' }, typedAttrs: { animation: payload } }),
+    element('other', 'view', { attrs: { style: 'transition-property:opacity, transform;transition-duration:.2s, 150ms;transition-delay:-50ms;transition-timing-function:cubic-bezier(.1,.2,.8,1)' } }),
+  ])
+  value.styleRoots = ['style:pages/home.wxss']
+  value.styles = [sheet('pages/home.wxss', [rule('view', { transition: 'opacity .2s ease, transform .3s linear' }),
+    rule('view:active', { transform: 'translateX(12rpx)' }), rule('view:before', {opacity:'.5'})])]
+  const plan = await prepareDomDocument(value, viewport, { animation })
+  assert.match(plan.nodes[0].inlineStyle, /transition-property:none!important;animation-name:none!important;$/)
+  assert.match(plan.nodes[1].inlineStyle, /^transition-property:opacity, transform;transition-duration:\.2s, 150ms;transition-delay:-50ms;transition-timing-function:cubic-bezier\(\.1,\.2,\.8,1\);$/)
+  assert.match(plan.css, /transition:opacity \.2s ease, transform \.3s linear;/)
+  assert.match(plan.css, /translateX\(6px\)/)
+  assert.match(plan.css, /:before\{opacity:\.5;/)
+  plan.dispose()
+})
+
+test('browser capability checks accept real fallback stacks, not unsafe or unrecognized declarations', async () => {
+  const value = document([element('box', 'view', {attrs:{style:'-webkit-transition:opacity .3s;display:-webkit-box;display:flex'}})])
+  const supports = (name, value) => name === 'transition' || (name === 'display' && value === 'flex')
+  const plan = await prepareDomDocument(value, viewport, {supports})
+  assert.equal(plan.nodes[0].inlineStyle, 'transition:opacity .3s;display:flex;')
+  plan.dispose()
+  for (const bad of ['transition:expression(js)', 'transition:url(https://invalid.example/a)', 'behavior:bad', 'transition-duration:wrong']) {
+    value.nodes[0].attrs.style = bad
+    await assert.rejects(prepareDomDocument(value, viewport, {supports}), /ERR_UNSUPPORTED_CAPABILITY/)
   }
-  const badKeyframes = document([element('root', 'view')])
-  badKeyframes.styleRoots = ['style:pages/home.wxss']
-  badKeyframes.styles = [sheet('pages/home.wxss', [{ atRule: '@keyframes bad', selectors: [], declarations: [], nested: [
-    { atRule: null, selectors: ['view'], declarations: [{ property: 'opacity', value: '1', important: false }], nested: [] },
-  ] }])]
-  await assert.rejects(prepareDomDocument(badKeyframes, viewport), /WXSS @keyframes stop/)
+})
+
+test('authored effects survive scoped WXSS and inline projection alongside consumed runtime metadata', async () => {
+  const payload = { actions: [] }
+  const animation = { version: '1.0', requestId: 'animation:1', baselines: [{ occurrenceId: 'root', opacity: false, transform: false }], styles: [] }
+  const effects = {
+    animation: 'bqBreathe 4.2s ease-in-out infinite', 'animation-delay': '0.35s',
+    transition: 'transform 0.2s ease', filter: 'drop-shadow(0 8rpx 16rpx rgba(0,0,0,0.1))',
+    'pointer-events': 'none', 'font-variant-numeric': 'tabular-nums',
+  }
+  const style = Object.entries(effects).map(([key, value]) => `${key}:${value}`).join(';')
+  const value = document([element('root', 'view', { attrs: { animation: JSON.stringify(payload), 'wx:if': '{{visible}}', style }, typedAttrs: { animation: payload } })])
+  value.styleRoots = ['style:pages/home.wxss']
+  value.styles = [sheet('pages/home.wxss', [
+    { atRule: '@keyframes bqBreathe', selectors: [], declarations: [], nested: [
+      { ...rule('0%', { transform: 'translateY(0)' }), selectors: ['0%', '100%'] },
+      rule('50%', { transform: 'translateY(-6rpx)' }),
+    ] },
+    rule('view', effects),
+  ])]
+  const plan = await prepareDomDocument(value, viewport, { animation })
+  assert.equal(Object.hasOwn(plan.nodes[0].attrs, 'animation'), false)
+  const frames = /@keyframes (wc-[\w-]+-bqBreathe)\{0%,100%\{transform:translateY\(0\);\}50%\{transform:translateY\(-3px\);\}\}/.exec(plan.css)
+  assert.ok(frames)
+  for (const css of [plan.css, plan.nodes[0].inlineStyle]) {
+    assert.ok(css.includes(`animation:${frames[1]} 4.2s ease-in-out infinite;`))
+    for (const property of Object.keys(effects)) assert.ok(css.includes(`${property}:`), property)
+  }
+  plan.dispose()
+})
+
+test('mobile WXSS compatibility preserves safe strings, aliases, arithmetic, and unrelated styles', async () => {
+  const warnings = []
+  const value = document([element('box', 'view', { attrs: { style: String.raw`content:'\e606';-webkit-touch-callout:none;padding:calc(4RPX+constant(safe-area-inset-bottom));width:calc(100%-40rpx);font-weight:medium;box-decoration-break:clone;position:-webkit-sticky;color:blue` } })])
+  value.styleRoots = ['style:app.wxss']
+  value.styles = [sheet('app.wxss', [rule(':root', { '--brand': 'red' }),
+    rule('.label:not(:empty)::after', { content: String.raw`'\00a0'`, 'border-radius': '4rpx / 2' }),
+    rule('.unrelated', { 'border-radius': '4rpx / 2rpx', 'line-clamp': '2', '-moz-user-select': 'none' })])]
+  const supports = (property, raw) => !['-webkit-touch-callout', 'touch-callout', 'box-decoration-break', 'line-clamp', '-moz-user-select'].includes(property)
+    && !['-webkit-sticky', 'medium', '2px / 2'].includes(raw)
+  const plan = await prepareDomDocument(value, viewport, { supports, onUnsupportedCss: (...args) => warnings.push(args) })
+  assert.deepEqual(warnings, [['-webkit-touch-callout', 'pages/home.wxml']])
+  assert.equal(plan.nodes[0].inlineStyle, String.raw`content:'\e606';padding:calc(2px + env(safe-area-inset-bottom));width:calc(100% - 20px);font-weight:500;-webkit-box-decoration-break:clone;position:sticky;color:blue;`)
+  assert.ok(plan.css.includes(String.raw`content:'\00a0';border-radius:calc(2px / 2);`))
+  assert.match(plan.css, /border-radius:2px \/ 1px;/)
+  assert.match(plan.css, /display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2;user-select:none;/)
+  plan.dispose()
+})
+
+test('logical selectors stay within each owner and conditional rules keep their nested scope', async () => {
+  const value = document([element('a', 'view', { ownership: owner('card') })])
+  const layer = { atRule: '@layer widgets', selectors: [], declarations: [], nested: [
+    { atRule: '@container (min-width: 320rpx)', selectors: [], declarations: [],
+      nested: [rule(':is(view, button):not(.hidden):where(:first-child)', { 'margin-inline': '12rpx' })] },
+  ] }
+  value.styleRoots = ['style:card.wxss']
+  value.styles = [sheet('card.wxss', [rule(':root', { '--brand': '#fff' }), layer], 'card')]
+  const plan = await prepareDomDocument(value, viewport)
+  assert.ok(plan.css.startsWith('[data-wc-owner="o1"]'))
+  assert.ok(plan.css.includes('@layer wc-o1-widgets{@container (min-width: 160px)'))
+  assert.ok(plan.css.includes(':is(wx-view:where([data-wc-owner="o1"]), button:where([data-wc-owner="o1"]))'))
+  assert.ok(plan.css.includes(':not(.hidden:where([data-wc-owner="o1"]))'))
+  assert.ok(plan.css.includes('margin-inline:6px;'))
+  assert.equal(plan.css.includes(':root'), false)
+  plan.dispose()
+  assert.throws(() => scopeDomSelector(':not(:has(.leak))', 'p'), /selector fragment/)
+  assert.throws(() => scopeDomSelector(':not('.repeat(10) + 'view' + ')'.repeat(10), 'p'), /nesting limit/)
+})
+
+test('browser fallback never admits executable values, escaped resource names or declaration injection', async () => {
+  for (const [property, raw] of [['behavior','none'], ['-moz-binding','none'], ['color','expression(alert(1))'],
+    ['background', String.raw`u\72l(https://invalid.example)`], ['content', String.raw`'a\';color:red`],
+    ['unknown-hint','f;behavior:bad'], ['-x','url(https://invalid.example/x)']]) {
+    const value = document()
+    value.styleRoots = ['style:app.wxss']
+    value.styles = [sheet('app.wxss', [rule('view', { [property]: raw })])]
+    await assert.rejects(prepareDomDocument(value, viewport, { supports: () => false, onUnsupportedCss: assert.fail }), /ERR_/)
+  }
+})
+
+test('feature-gated declarations cannot block fallback styles or bypass resource validation', async () => {
+  const value = document()
+  const gated = { atRule: '@supports (transition-behavior: allow-discrete)', selectors: [], declarations: [],
+    nested: [rule('view', { 'transition-behavior': 'allow-discrete' })] }
+  value.styleRoots = ['style:app.wxss']
+  value.styles = [sheet('app.wxss', [gated, rule('view', { transition: 'opacity .3s ease' })])]
+  const supports = property => property === 'transition'
+  const plan = await prepareDomDocument(value, viewport, { supports })
+  assert.match(plan.css, /transition:opacity \.3s ease;/)
+  assert.doesNotMatch(plan.css, /\{transition-behavior:/)
+  plan.dispose()
+  gated.nested = [rule('view', { 'background-image': 'url(https://remote.invalid/image.png)' })]
+  await assert.rejects(prepareDomDocument(value, viewport, { supports }), /resource reference/)
 })
 
 test('scoped browser selectors preserve specificity while preventing descendant scope leaks', () => {
@@ -210,6 +334,33 @@ test('basic buttons retain evaluated children and use typed booleans with bounde
     prepareDomDocument(document([element('button', 'button', { typedAttrs: { [name]: {} } })]), viewport), /must be a scalar attribute/)
 })
 
+test('view and button hover settings accept evaluated classes and times but never become native attributes', async () => {
+  for (const tag of ['view', 'button']) {
+    const value = document([element('press', tag, { attrs: { 'hover-class': 'none', 'hover-start-time': '200' },
+      typedAttrs: { 'hover-class': 'selected  pressed', 'hover-start-time': 0, 'hover-stay-time': 80, 'hover-stop-propagation': false } })])
+    const plan = await prepareDomDocument(value, viewport)
+    assert.deepEqual(plan.nodes[0].hover, { classes: ['selected', 'pressed'], start: 0, stay: 80, stop: false })
+    assert.deepEqual(plan.nodes[0].domAttributes, {})
+    plan.dispose()
+    for (const [name, bad] of [['hover-start-time', -1], ['hover-stay-time', 'NaN'], ['hover-stay-time', 60001], ['hover-class', {}], ['hover-class', 'not.a.class']]) {
+      await assert.rejects(prepareDomDocument(document([element('bad', tag, { typedAttrs: { [name]: bad } })]), viewport), new RegExp(name))
+    }
+  }
+  await assert.rejects(prepareDomDocument(document([element('other', 'image', { attrs: { 'hover-class': 'pressed' } })]), viewport), /image attribute hover-class/)
+})
+
+test('enable-flex respects typed false and CSS filter lengths use the logical viewport', async () => {
+  const value = document([element('row', 'scroll-view', { attrs: { 'scroll-x': 'true', 'enable-flex': '', style: 'filter:brightness(.92) blur(2rpx)' } }),
+    element('column', 'scroll-view', { attrs: { 'enable-flex': '' }, typedAttrs: { 'enable-flex': false } })])
+  const plan = await prepareDomDocument(value, viewport)
+  assert.equal(plan.nodes[0].domAttributes['enable-flex'], '')
+  assert.equal(Object.hasOwn(plan.nodes[1].domAttributes, 'enable-flex'), false)
+  assert.equal(plan.nodes[0].inlineStyle, 'filter:brightness(.92) blur(1px);')
+  plan.dispose()
+  value.nodes[0].attrs.style = 'filter:url(https://external.invalid/filter.svg)'
+  await assert.rejects(prepareDomDocument(value, viewport), /resource reference/)
+})
+
 test('button host abilities and unknown appearances reject rather than submit, reset or fake success', async () => {
   for (const attrs of [{ 'open-type': 'getUserInfo' }, { 'open-type': '' }, { 'form-type': 'submit' }, { 'form-type': 'reset' },
     { 'session-from': 'fixture' }, { 'data-wc-button-source-type': 'submit' },
@@ -231,18 +382,20 @@ test('view and button hover-class, scroll-view enable-flex, canvas, webp images 
   ])
   value.resources = [{ path: 'assets/bloom.webp', sha256: 'b'.repeat(64), size: 128, mime: 'image/webp' }]
   const plan = await prepareDomDocument(value, viewport, { resolveResource: async d => ({ url: `blob:https://example.invalid/${d.sha256}`, release() {} }) })
-  assert.deepEqual(plan.nodes[0].hover, { classes: ['is-pressed'], stopPropagation: true, startTime: 10, stayTime: 120 })
+  assert.deepEqual(plan.nodes[0].hover, { classes: ['is-pressed'], stop: true, start: 10, stay: 120 })
+  assert.equal(plan.nodes[1].domAttributes['enable-flex'], '')
   assert.equal(plan.nodes[2].imageUrl, `blob:https://example.invalid/${'b'.repeat(64)}`)
-  assert.deepEqual(plan.nodes[3].hover, { classes: ['btn-pressed'], stopPropagation: false, startTime: 20, stayTime: 70 })
-  assert.equal(plan.nodes[4].domTag, 'wx-canvas')
-  assert.equal(plan.nodes[4].canvas.type, '2d')
+  assert.deepEqual(plan.nodes[3].hover, { classes: ['btn-pressed'], stop: false, start: 20, stay: 70 })
+  assert.equal(plan.nodes[4].domTag, 'canvas')
+  assert.equal(plan.nodes[4].domAttributes['data-wc-canvas-type'], '2d')
+  plan.dispose()
 
   // Clicking a button[open-type="share"] without bindtap must still forward tap to runtime.
   const h = fakePresenter()
   const shareDoc = document([element('share', 'button', { attrs: { 'open-type': 'share' } })])
   await h.presenter.submit(shareDoc, { viewport, presentationKey: key(shareDoc) })
   h.candidates[0].send('share', 'tap', { x: 10, y: 10 })
-  await new Promise(resolve => setTimeout(resolve, 0))
+  await tick()
   assert.equal(h.output.length, 1)
   assert.equal(h.output[0].events[0].type, 'tap')
   assert.equal(h.output[0].events[0].targetOccurrenceId, 'share')
@@ -257,6 +410,7 @@ test('clickable nodes with tap bindings or hover-class are marked for zero-speci
     element('plainView', 'view'),
     element('noneHoverView', 'view', { attrs: { 'hover-class': 'none' } }),
     element('disabledBtn', 'button', { typedAttrs: { disabled: true }, attrs: { 'hover-class': 'btn-pressed' }, events: [binding('onTap', 'bubble', false, 'tap')] }),
+    element('tapImage', 'image', { events: [binding('onImage')] }),
   ])
   const plan = await prepareDomDocument(value, viewport)
   assert.equal(plan.nodes[0].clickable, true)
@@ -265,7 +419,8 @@ test('clickable nodes with tap bindings or hover-class are marked for zero-speci
   assert.equal(Boolean(plan.nodes[3].clickable), false)
   assert.equal(Boolean(plan.nodes[4].clickable), false)
   assert.equal(Boolean(plan.nodes[5].clickable), false)
-  const { DOM_BASE_CSS } = await import('../examples/hosts/web-wasm/dom-presenter-support.mjs')
+  assert.equal(plan.nodes[6].clickable, true)
+  plan.dispose()
   assert.match(DOM_BASE_CSS, /:where\(\[data-wc-clickable="true"\]\)\{cursor:pointer;\}/)
   assert.match(DOM_BASE_CSS, /:where\(\[data-wc-clickable="true"\]:disabled,\[data-wc-clickable="true"\]\[aria-disabled="true"\]\)\{cursor:default;\}/)
 })
@@ -309,10 +464,34 @@ test('raw WXSS imports inherit scope, convert rpx once and resolve only manifest
   plan.dispose(); assert.equal(releases.length, 1)
 })
 
+test('WebP hints and encoded local image URLs resolve through the same manifest lease as WXSS', async () => {
+  const value = document([element('photo', 'image', { attrs: { webp: '', src: '../assets/a%20b.webp?v=2#photo' }, typedAttrs: { webp: true } })])
+  value.resources = [{ ...resource('assets/a b.webp'), mime: 'image/webp' }]
+  value.styleRoots = ['style:app.wxss']
+  value.styles = [sheet('app.wxss', [rule('view', { background: 'url("/assets/a%20b.webp#other")' })])]
+  const resolved = []
+  const resolveResource = descriptor => { resolved.push(descriptor); return 'blob:webp' }
+  const plan = await prepareDomDocument(value, viewport, { resolveResource })
+  assert.deepEqual(resolved, value.resources)
+  assert.equal(plan.nodes[0].imageUrl, 'blob:webp')
+  assert.match(plan.css, /background:url\("blob:webp"\)/)
+  assert.equal(Object.hasOwn(plan.nodes[0].domAttributes, 'webp'), false)
+  plan.dispose()
+  for (const src of ['/missing.webp', '/%2e%2e/assets/a%20b.webp', '%2f%2fexternal.invalid/a.webp', 'https%3A//external.invalid/a.webp', '/invalid%a.webp']) {
+    value.nodes[0].attrs.src = src
+    await assert.rejects(prepareDomDocument(value, viewport, { resolveResource }), /ERR_UNSUPPORTED_CAPABILITY|ERR_RENDER/)
+  }
+  value.nodes[0].attrs.src = '/assets/a%20b.webp'
+  value.resources[0].mime = 'text/html'
+  await assert.rejects(prepareDomDocument(value, viewport, { resolveResource }), /unsupported image/)
+  assert.equal(resolved.length, 1)
+})
+
 test('failed preparation releases resolved assets and unsupported capabilities never disappear silently', async () => {
   const cases = [
     value => value.nodes[0].attrs.src = 'https://external.invalid/file.png',
     value => value.nodes[0].attrs.mode = 'widthFix',
+    value => value.nodes[0].attrs.style = 'animation-delay:expression(bad)',
     value => value.nodes[0].attrs.style = 'behavior:url(a)',
     value => value.nodes[0].attrs['data-wc-owner'] = 'p',
     value => value.nodes[0].attrs.style = 'height:10px; -moz-binding:url(a)',
@@ -506,6 +685,23 @@ test('native event policy is immediate and listener calls cross the host once pe
   presenter.dispose()
   candidates[0].send('root', 'tap', {}, native)
   await tick(); assert.equal(output.length, 1)
+})
+
+test('supported open types send one ordinary descendant tap without a listener and never send disabled taps', async t => {
+  const h = fakePresenter()
+  t.after(() => h.presenter.disposeAsync())
+  await h.presenter.submit(document([
+    element('share', 'button', { typedAttrs: { 'open-type': 'share' }, children: [element('label', 'text')] }),
+    element('phone', 'button', { attrs: { 'open-type': 'getPhoneNumber' }, children: [element('phone-label', 'text')] }),
+    element('disabled', 'button', { attrs: { 'open-type': 'share', disabled: '' } }),
+    element('plain', 'button'),
+  ]), { viewport })
+  for (const id of ['label', 'phone-label', 'disabled', 'plain']) h.candidates[0].send(id, 'tap', {})
+  await tick()
+  assert.deepEqual(h.output.flatMap(batch => batch.events), [
+    { type: 'tap', targetOccurrenceId: 'label', detail: {}, timeStamp: 0 },
+    { type: 'tap', targetOccurrenceId: 'phone-label', detail: {}, timeStamp: 0 },
+  ])
 })
 
 test('disabled button ancestors synchronously block descendant activation before event batching', async () => {
@@ -1134,7 +1330,7 @@ test('invalid asynchronous disposer result is a failed barrier rather than clean
 
 // The real built-in browser candidate runs against an owned DOM/RAF shim.
 // These are unit contracts, not real-browser evidence or GPU acceptance.
-function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promise.resolve() } = {}) {
+function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promise.resolve(), allowEvents = () => true, canvasFallback = false } = {}) {
   const images = [], requested = new Map(), canceled = [], allFrames = [], documentListeners = new Map()
   let rafSequence = 0, fontsObserved = 0
   const node = tag => {
@@ -1149,19 +1345,28 @@ function ownedBrowserProvider({ decode = () => Promise.resolve(), fonts = Promis
       getBoundingClientRect: () => ({ x: 0, y: 0, width: 100, height: 20 }),
       focus() { browserDocument.activeElement = value },
     }
+    if (tag === 'span') value.getClientRects = () => canvasFallback ? [value.getBoundingClientRect()] : []
+    if (tag === 'canvas') {
+      const paint = { save() {}, restore() {}, drawImage(source) { value.published = source; value.draws++ } }
+      Object.assign(value, { width: 300, height: 150, draws: 0, ownerDocument: browserDocument, getContext: () => paint })
+    }
     if (tag === 'img') { value.decode = () => decode(value); images.push(value) }
     return value
   }
   const browserDocument = { head: node('head'), body: node('body'), fonts: { get ready() { fontsObserved++; return fonts } }, createElement: node,
     createTextNode: text => ({ nodeType: 3, textContent: text }), querySelector() {},
     createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ x: 0, y: 0, width: 80, height: 20 }) }),
+    dispatchEvent(event) {
+      if (allowEvents(allFrames.at(-1))) for (const listener of documentListeners.get(event.type) ?? []) listener(event)
+      return true
+    },
     addEventListener(name, listener) { const list = documentListeners.get(name) ?? []; list.push(listener); documentListeners.set(name, list) },
     removeEventListener(name, listener) { documentListeners.set(name, (documentListeners.get(name) ?? []).filter(value => value !== listener)) } }
-  const browserWindow = { CSS: { supports: () => true },
+  const browserWindow = Object.assign(new EventTarget(), { CSS: { supports: () => true },
     requestAnimationFrame(callback) { const id = ++rafSequence; requested.set(id, callback); return id },
     cancelAnimationFrame(id) { canceled.push(id); requested.delete(id) },
-  }
-  const ownerDocument = { createElement(tag) {
+  })
+  const ownerDocument = { defaultView: browserWindow, createElement(tag) {
     assert.equal(tag, 'iframe')
     const frame = node('iframe'); frame.contentDocument = browserDocument; frame.contentWindow = browserWindow; allFrames.push(frame); return frame
   } }
@@ -1216,6 +1421,153 @@ async function submitOwnedButton(owned, presenter, value) {
   const [id, callback] = [...owned.requested][0]; owned.requested.delete(id); callback()
   return submitting
 }
+
+for (const canvasFallback of [false, true]) test(`2D canvas publishes to ${canvasFallback ? 'otherwise blank scriptless fallback content' : 'native pixels without encoding'} across setData`, async t => {
+  const owned = ownedBrowserProvider({ canvasFallback }), presenter = new DomViewPresenter(owned.container)
+  t.after(() => presenter.disposeAsync())
+  const create = owned.container.ownerDocument.createElement, fills = []
+  let encoded = 0
+  owned.container.ownerDocument.createElement = tag => {
+    if (tag !== 'canvas') return create(tag)
+    const paint = { fillStyle: '#000000', save() { this.saved = this.fillStyle }, restore() { this.fillStyle = this.saved },
+      fillRect(...args) { fills.push([this.fillStyle, ...args]) } }
+    return { width: 300, height: 150, getContext: () => paint, toDataURL() { encoded++; return 'data:image/png;base64,AA==' } }
+  }
+  const canvas = () => owned.browserDocument.body.children.at(-1).children[0]
+  const submit = (revision, eventOwner) => submitOwnedButton(owned, presenter, document([element('stage', 'canvas', {
+    attrs: { type: '2d', id: 'stageCanvas', style: 'width:336px;height:232px', 'disable-scroll': 'true' }, ownership: owner(eventOwner),
+  })], revision))
+  const first = await submit(1, 'chart')
+  const draw = { version: '1.0', key: first.key, occurrenceId: 'stage', frameId: '1', width: 672, height: 464, reserve: false,
+    commands: [{ op: 'setFillStyle', args: ['#123456'] }, { op: 'fillRect', args: [0, 0, 10, 10] }], bitmaps: [] }
+  assert.equal(presenter.drawCanvas(draw), true)
+  const original = canvas()
+  assert.equal(original.attrs.get('data-wc-disable-scroll'), '')
+  assert.equal(original.width, 672); assert.equal(original.height, 464)
+  assert.equal(original.draws, 1)
+  assert.equal(encoded, Number(canvasFallback))
+  assert.match(original.style.cssText, /width:336px;height:232px/)
+  assert.throws(() => presenter.drawCanvas({ ...draw, frameId: '2', width: 12, commands: [
+    { op: 'setFillStyle', args: ['#abcdef'] }, { op: 'fillRect', args: [0, 0, 5, 5] }, { op: 'constructor', args: [] },
+  ] }), /unsupported canvas command/)
+  assert.equal(original.published.width, 672)
+  const second = await submit(2, 'chart')
+  assert.equal(canvas().published, original.published)
+  assert.equal(presenter.drawCanvas(draw), false)
+  assert.equal(presenter.drawCanvas({ ...draw, key: second.key, frameId: '2', reserve: true, commands: [{ op: 'fillRect', args: [5, 6, 7, 8] }] }), true)
+  assert.deepEqual(fills, [['#123456', 0, 0, 10, 10], ['#123456', 5, 6, 7, 8]])
+  assert.equal(encoded, canvasFallback ? 2 : 0)
+  assert.equal(owned.images.at(-1)?.src, canvasFallback ? 'data:image/png;base64,AA==' : undefined)
+  await submit(3, 'other')
+  assert.equal(canvas().draws, 0, 'a reused occurrence may not inherit another component’s bitmap')
+})
+
+test('standalone resize preserves only compatible editors, not surface resources or another owner’s text', async t => {
+  const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container)
+  t.after(() => presenter.disposeAsync())
+  const submit = async (value, configGeneration, width, explicit = false) => {
+    const next = presenter.submit(value, { viewport: { ...viewport, width }, configGeneration,
+      presentationKey: explicit ? key(value, String(value.revision), String(configGeneration)) : undefined })
+    await untilOwned(() => owned.requested.size === 1)
+    const [id, callback] = [...owned.requested][0]
+    owned.requested.delete(id); callback()
+    await next
+    return owned.browserDocument.body.children.at(-1).children
+  }
+  const page = (revision, source = 'initial', scope = 'a') => document([
+    element('edit', 'textarea', { typedAttrs: { value: source }, ownership: owner(scope) }),
+    element('list', 'scroll-view'),
+  ], revision)
+  const [editor, list] = await submit(page(1), 0, 375)
+  editor.value = 'local draft'; editor.scrollTop = 21; editor.focus(); list.scrollTop = 42
+  const [resized, newList] = await submit(page(2), 1, 550)
+  assert.equal(resized.value, 'local draft')
+  assert.equal(resized.scrollTop, 21)
+  assert.equal(owned.browserDocument.activeElement, resized)
+  assert.equal(newList.scrollTop, 0)
+  const [controlled] = await submit(page(3, 'replacement'), 2, 375)
+  assert.equal(controlled.value, 'replacement')
+  controlled.value = 'private'
+  const [changed] = await submit(page(4, 'replacement', 'b'), 3, 500)
+  assert.equal(changed.value, 'replacement')
+  assert.notEqual(owned.browserDocument.activeElement, changed)
+  changed.value = 'private'
+  const [retired] = await submit(page(5, 'replacement', 'b'), 4, 375, true)
+  assert.equal(retired.value, 'replacement')
+  retired.value = 'another draft'
+  const [otherPage] = await submit({ ...page(6, 'replacement', 'b'), pageId: 2 }, 5, 600)
+  assert.equal(otherPage.value, 'replacement')
+  otherPage.value = 'suspended draft'
+  presenter.suspendInput()
+  const [resumed] = await submit({ ...page(7, 'replacement', 'b'), pageId: 2 }, 6, 375)
+  assert.equal(resumed.value, 'replacement')
+  resumed.scrollTop = 12; resumed.focus()
+  const [button] = await submit({ ...document([element('edit', 'button')], 8), pageId: 2 }, 7, 500)
+  assert.notEqual(owned.browserDocument.activeElement, button)
+  assert.equal(button.scrollTop, 0)
+})
+
+test('iframe viewport offsets survive a page redraw but not a new surface owner', async t => {
+  const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container)
+  t.after(() => presenter.disposeAsync())
+  async function present(revision, generation) {
+    const value = document(undefined, revision)
+    const preparing = presenter.prepare(value, { viewport, presentationKey: key(value, String(revision), generation) })
+    await untilOwned(() => owned.requested.size === 1)
+    // The shim reuses its document: install a fresh scrolling element for the
+    // newly created iframe after the outgoing snapshot, before its layout RAF.
+    const scroller = owned.browserDocument.scrollingElement = { scrollLeft: 0, scrollTop: 0 }
+    const [id, callback] = [...owned.requested][0]; owned.requested.delete(id); callback()
+    const handle = await preparing
+    presenter.confirm(presenter.commit(handle, permit(handle)))
+    return scroller
+  }
+  const first = await present(1, '1')
+  first.scrollLeft = 7; first.scrollTop = 121.5
+  assert.deepEqual(await present(2, '1'), { scrollLeft: 7, scrollTop: 121.5 })
+  assert.deepEqual(await present(3, '2'), { scrollLeft: 0, scrollTop: 0 })
+})
+
+test('iframe viewport scroll publishes changed client rectangles without a WXML target', async t => {
+  const owned = ownedBrowserProvider(), geometries = [], events = []
+  const presenter = new DomViewPresenter(owned.container, {
+    onGeometry: batch => geometries.push(batch), onEventBatch: batch => events.push(batch),
+  })
+  t.after(() => presenter.disposeAsync())
+  await submitOwnedButton(owned, presenter, document())
+  await tick()
+  const prior = geometries.at(-1), row = owned.browserDocument.body.children[0].children[0]
+  row.getBoundingClientRect = () => ({ x: 0, y: -12.5, width: 100, height: 20 })
+  owned.dispatchNative('scroll', { target: owned.browserDocument, composedPath: () => [owned.browserDocument, owned.browserWindow] })
+  await tick()
+  const scrolled = geometries.at(-1)
+  assert.ok(BigInt(scrolled.epoch) > BigInt(prior.epoch))
+  assert.deepEqual(scrolled.key, prior.key)
+  assert.equal(scrolled.nodes[0].borderBox.y, -12.5)
+  assert.deepEqual(events, [])
+})
+
+test('a WebView suppressing sandbox listeners gets a fresh functional surface, not a dead input lease', async t => {
+  const owned = ownedBrowserProvider({ allowEvents: frame => frame.attrs.get('sandbox').split(' ').includes('allow-scripts') })
+  const batches = [], presenter = new DomViewPresenter(owned.container, { onEventBatch: batch => batches.push(batch) })
+  t.after(() => presenter.disposeAsync())
+  await submitOwnedButton(owned, presenter, document([element('row', 'view', { events: [binding('select')] })]))
+  assert.equal(owned.allFrames[0].isConnected, false)
+  const row = owned.browserDocument.body.children[0].children[0]
+  owned.dispatchNative('click', { target: row, composedPath: () => [row], timeStamp: 1 })
+  await tick()
+  assert.deepEqual(batches.flatMap(batch => batch.events.map(event => event.targetOccurrenceId)), ['row'])
+  await submitOwnedButton(owned, presenter, document([element('next')], 2))
+  assert.equal(owned.allFrames.length, 3, 'a second render need not load the incompatible sandbox again')
+})
+
+test('a host that cannot deliver events never publishes an interactive surface', async () => {
+  const owned = ownedBrowserProvider({ allowEvents: () => false }), presenter = new DomViewPresenter(owned.container)
+  await assert.rejects(presenter.submit(document(), { viewport }), /embedded DOM event delivery/)
+  assert.equal(presenter.current, null)
+  assert.ok(owned.allFrames.every(frame => !frame.isConnected))
+  await presenter.disposeAsync()
+})
 
 test('built-in button provider uses native type, accessibility state and zero-specificity defaults', async () => {
   const owned = ownedBrowserProvider(), presenter = new DomViewPresenter(owned.container)
@@ -1414,11 +1766,19 @@ test('canvas type="2d" is presentable with bounded attributes, zero-specificity 
   })
   const doc = document([canvasNode])
   const plan = await prepareDomDocument(doc, viewport)
-  assert.equal(plan.nodes[0].domTag, 'wx-canvas')
-  assert.deepEqual(plan.nodes[0].canvas, { type: '2d', canvasId: '', disableScroll: true, width: 672, height: 464 })
+  assert.equal(plan.nodes[0].domTag, 'canvas')
+  assert.deepEqual(plan.nodes[0].domAttributes, { 'data-wc-canvas-type': '2d', 'data-wc-disable-scroll': '', width: '672', height: '464' })
+  assert.match(plan.nodes[0].inlineStyle, /--wc-canvas-width:672px;--wc-canvas-height:464px;/)
+  assert.match(DOM_BASE_CSS, /:where\(canvas\[data-wc-disable-scroll\]\)\{touch-action:none;/)
+  plan.dispose()
 
-  const unsupportedTypeDoc = document([element('gl', 'canvas', { attrs: { type: 'webgl' } })])
-  await assert.rejects(prepareDomDocument(unsupportedTypeDoc, viewport), /ERR_UNSUPPORTED_CAPABILITY: canvas type webgl/)
+  const gl = await prepareDomDocument(document([element('gl', 'canvas', { attrs: { type: 'webgl' } })]), viewport)
+  assert.equal(gl.nodes[0].domAttributes['data-wc-canvas-type'], 'webgl')
+  gl.dispose()
+  const unsupportedTypeDoc = document([element('gpu', 'canvas', { attrs: { type: 'webgpu' } })])
+  await assert.rejects(prepareDomDocument(unsupportedTypeDoc, viewport), /ERR_UNSUPPORTED_CAPABILITY: canvas type webgpu/)
+  assert.throws(() => validateDomViewDocument(document([element('bad', 'canvas', { typedAttrs: { 'disable-scroll': {} } })])), /canvas disable-scroll/)
+  assert.throws(() => validateDomViewDocument(document([element('bad', 'canvas', { attrs: { width: '4097' } })])), /invalid canvas width/)
 
   const recorded = []
   const ctx = {
@@ -1439,8 +1799,8 @@ test('canvas type="2d" is presentable with bounded attributes, zero-specificity 
     strokeText: (...a) => recorded.push(['strokeText', ...a]),
   }
   const fakeCanvas = { width: 300, height: 150, getContext: kind => kind === '2d' ? ctx : null }
-  const ok = replayCanvas2dCommands(fakeCanvas, {
-    width: 672, height: 464, reserve: false,
+  const depth = replayCanvas2dCommands(fakeCanvas, {
+    width: 672, height: 464, reserve: false, bitmaps: [],
     commands: [
       { op: 'save', args: [] },
       { op: 'scale', args: [2, 2] },
@@ -1458,7 +1818,7 @@ test('canvas type="2d" is presentable with bounded attributes, zero-specificity 
       { op: 'restore', args: [] },
     ],
   })
-  assert.equal(ok, true)
+  assert.equal(depth, 0)
   assert.equal(fakeCanvas.width, 672)
   assert.equal(fakeCanvas.height, 464)
   assert.equal(ctx.fillStyle, '#fff8eb')

@@ -1,4 +1,6 @@
 fn usage() {
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    eprintln!("  dev --metal-window  macOS QuickJS WebView or game preview in a native Metal window (loopback only)");
     eprintln!("Web dev host fixtures: --host-fixtures <json-file> (loopback only)");
     eprintln!("Portable game packs run with: weapp-simulator dev --pack <dir> [--host <address>] [--port <number>]");
     eprintln!("Usage: weapp-simulator <run|dispatch> --pack <dir> [options]\n       weapp-simulator dev --project <dir> [options]\n\nRun/dispatch options:\n  --pack <dir>       container-pack output directory\n  --engine <name>    quickjs (default) or v8\n  --route <path>     initial page route\n  --viewport <WxH>   logical viewport (default 375x667)\n  --data-json <json> initial WXML data object\n  --trace <file>     write normalized JSON bridge trace\n  --snapshot <file>  write RGBA snapshot JSON\n  --report <file>    write simulator report JSON\n  --script <file>    JSONL bridge fixture; run executes after startup, dispatch is complete input; '-' reads stdin\n\nDev options:\n  --project <dir>    weapp-vite project root\n  --surface <name>   web, desktop, both, or devices\n  --engine <name>    quickjs (default) or v8\n  --route <path>     initial page route\n  --viewport <WxH>   logical viewport (default 375x667)\n  --data-json <json> initial WXML data object\n  --render-scale <value> auto (display DPR, explicit target budget), 1, 1.5, 2, 3 or 4\n  --renderer <name> auto (default), skia or webview\n  --web-runtime <name> remote (default) or browser\n  --browser-runtime-dir <dir> completed, independently pinned Worker producer\n  --browser-runtime-pins <file> independent producer pins (required with browser)\n  --renderer-assets <dir> pinned CanvasKit/font asset bundle\n  --software         explicitly use legacy CPU raster + RGBA preview\n  --fps <number>    automatic presentation target: 15, 30, 60 (default), 120\n  --host <address>   Web surface bind address (default: 127.0.0.1)\n  --port <number>    Web surface port (default: 5179)\n  --device-host <ip> native device bind (default: 0.0.0.0)\n  --device-port <n> native device TLS port (default: 5180)\n  --device-advertise-host <host> LAN/VPN address for pairing\n  --toolchain-manifest <file> installed packer, watch adapter and compiler paths\n  --wv-bin <path>    wv executable (default: wv)\n  --node-bin <path>  node executable (default: node)\n  --out-dir <dir>    pack generations directory\n  --open             open the Web surface in the default browser\n\nThe desktop surface requires `--features desktop-window` and also publishes the\nloopback control surface. `both` requires the same feature and shares one\nsimulator session with the Web surface.\nBrowser development requires web + quickjs + explicit webview or skia and IPv4\nloopback. Skia requires an independently pinned CanvasKit runtime producer. It uses --viewport/default 375x667, not saved remote presentation\npreferences. Skia accepts --render-scale (default auto, display DPR with explicit target budget); DOM uses browser density. It rejects --software, --wv-bin, renderer assets and FPS.\nKeep its original preview open until Stop reports closed; page loss has no takeover.\nA run --script JSONL file may include {{\"simulatorControl\":\"advance\",\"advanceMs\":N}} to pump the host clock after startup. N is an integer from 0 through 60000 and is not a guest API.");
@@ -167,6 +169,7 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     let mut device_port: u16 = 5180;
     let mut device_advertise_host = None;
     let mut open = false;
+    let mut metal_window = false;
     let mut software = false;
     let mut renderer_assets = env::var_os("WEAPP_CONTAINER_RENDERER_ASSETS").map(PathBuf::from);
     let mut web_runtime = "remote".to_owned();
@@ -258,6 +261,7 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
                 );
             }
             "--open" => open = true,
+            "--metal-window" => metal_window = true,
             "--software" => software = true,
             "--renderer-assets" => {
                 renderer_assets = Some(PathBuf::from(
@@ -327,6 +331,27 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
     if pack.is_some() && project.is_some() {
         return Err("dev accepts either --pack or --project".into());
     }
+    if metal_window {
+        #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
+        return Err("--metal-window requires a macOS build with native-webgl".into());
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if open || !host.is_loopback() || web_runtime != "remote" || surface != "web"
+            || config.engine != EngineKind::Quickjs || software || renderer_assets.is_some()
+            || (pack.is_none() && renderer != "webview") {
+            return Err("--metal-window requires local QuickJS dev --renderer webview or dev --pack, without --open or --software".into());
+        }
+    }
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    let metal_target = if metal_window {
+        Some(metal_window::Target::Standalone)
+    } else if !open && host == std::net::Ipv4Addr::LOCALHOST
+        && web_runtime == "remote" && surface == "web" && config.engine == EngineKind::Quickjs
+        && !software && (pack.is_some() || renderer == "webview")
+    {
+        env::var("WEAPP_CONTAINER_METAL_HOST").ok().map(metal_window::Target::Embedded)
+    } else {
+        None
+    };
     if let Some(pack) = pack {
         if surface != "web"
             || config.engine != EngineKind::Quickjs
@@ -342,7 +367,11 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
         {
             return Err("ERR_UNSUPPORTED_CAPABILITY: dev --pack currently requires the QuickJS Web surface with automatic software presentation".into());
         }
-        return run_game_web(pack, host, port, open, config);
+        return run_game_web(
+            pack, host, port, open, config,
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            metal_target,
+        );
     }
     let project = project.ok_or("dev requires --project <path>")?;
     if let Some(path) = host_fixtures {
@@ -571,6 +600,11 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             web.configure_canvaskit_assets(&asset_path)?;
         }
     }
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    let metal = match web_surface.as_ref() {
+        Some(web) => metal_window::Window::open(&web.url(), metal_target)?,
+        None => None,
+    };
     let mut dev = DevConfig::new(project, config);
     dev.toolchain = toolchain.clone();
     if let Some(path) = wv_bin {
@@ -597,7 +631,11 @@ fn run_dev_cli(arguments: Vec<String>) -> Result<(), Box<dyn std::error::Error>>
             if open {
                 open_browser(&url);
             }
-            run_web_dev(supervisor, web, first_event, shutdown, presentation)
+            run_web_dev(
+                supervisor, web, first_event, shutdown, presentation,
+                #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                metal,
+            )
         }
         "desktop" => {
             #[cfg(feature = "desktop-window")]

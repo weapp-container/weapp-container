@@ -912,6 +912,32 @@ impl Session {
         })
     }
 
+    // A dev presentation is evaluated on an isolated candidate. The live
+    // provider must still prepare that program before its next evaluation,
+    // which may be component discovery on page.push rather than a frame.
+    pub(super) fn prepare_render_view_program(
+        &mut self,
+        blobs: &RenderResources,
+    ) -> Result<(), BridgeError> {
+        if !self.view_execution.borrow().is_available() {
+            return Ok(());
+        }
+        let budget = self.view_execution_budget();
+        let prepared = if self.render_resources_verified && Arc::ptr_eq(blobs, &self.render_blobs) {
+            self.view_execution.borrow_mut().prepare_verified_modules(
+                &self.manifest,
+                blobs,
+                &budget,
+            )
+        } else {
+            self.view_execution
+                .borrow_mut()
+                .prepare_modules(&self.manifest, blobs, &budget)
+        };
+        self.retire_faulted_view_authority();
+        prepared
+    }
+
     pub(super) fn evaluate_manifest_view_input(
         &mut self,
         input: ManifestViewInput,
@@ -946,23 +972,7 @@ impl Session {
         if let (Some(page), Some(snapshot)) = (page, animation_snapshot) {
             self.set_animation_root_snapshot(page, Arc::clone(snapshot));
         }
-        if self.view_execution.borrow().is_available() {
-            let budget = self.view_execution_budget();
-            let prepared =
-                if self.render_resources_verified && Arc::ptr_eq(blobs, &self.render_blobs) {
-                    self.view_execution.borrow_mut().prepare_verified_modules(
-                        &self.manifest,
-                        blobs,
-                        &budget,
-                    )
-                } else {
-                    self.view_execution
-                        .borrow_mut()
-                        .prepare_modules(&self.manifest, blobs, &budget)
-                };
-            self.retire_faulted_view_authority();
-            prepared?;
-        }
+        self.prepare_render_view_program(blobs)?;
         let evaluated_ast = match (live_preview, page) {
             (Some(live), Some(page)) => {
                 self.preview_page_template(live, page, template_id, ast, data, template_map)?

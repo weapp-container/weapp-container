@@ -544,6 +544,9 @@ fn publish_simulator_report_with_runtime(
             "pageChrome".into(),
             json!(simulator.and_then(|simulator| simulator.page_chrome_state())),
         );
+        if let Some(session) = simulator.and_then(|sim| sim.host().session()) {
+            object.insert("previewChrome".into(), session.preview_chrome_snapshot());
+        }
         object.insert(
             "network".into(),
             json!(simulator
@@ -606,7 +609,7 @@ fn publish_simulator_report_with_runtime(
         }
         synchronize_browser_retained_state(handle, simulator);
     }
-    handle.set_state_json(state.clone());
+    handle.set_state_json(state);
     handle.publish("state", handle.state());
     if let Some(simulator) = simulator {
         if simulator.current_renderer_profile() == RendererProfile::WebView {

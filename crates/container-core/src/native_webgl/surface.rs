@@ -1,9 +1,14 @@
+use super::metal::{MetalFrame, MetalSurface};
 use glow::HasContext;
+use objc2_io_surface::IOSurfaceRef;
 use std::ffi::{c_char, c_void};
 use std::ptr::null_mut;
 
 #[path = "composite.rs"]
 mod composite;
+#[cfg(test)]
+#[path = "metal_tests.rs"]
+mod metal_tests;
 
 type Handle = *mut c_void;
 
@@ -21,6 +26,17 @@ unsafe extern "C" {
     fn CGLReleaseContext(context: Handle);
     fn CGLGetCurrentContext() -> Handle;
     fn CGLSetCurrentContext(context: Handle) -> i32;
+    fn CGLTexImageIOSurface2D(
+        context: Handle,
+        target: u32,
+        internal_format: u32,
+        width: i32,
+        height: i32,
+        format: u32,
+        pixel_type: u32,
+        surface: *const IOSurfaceRef,
+        plane: u32,
+    ) -> i32;
     fn dlopen(path: *const c_char, mode: i32) -> Handle;
     fn dlsym(handle: Handle, symbol: *const c_char) -> Handle;
     fn dlclose(handle: Handle) -> i32;
@@ -129,6 +145,52 @@ fn check(gl: &glow::Context) -> Result<(), String> {
     }
 }
 
+// Only the unattached CGL context may cross from the prewarm thread. The host
+// creates the framebuffer and its attachments, including any IOSurface.
+pub(super) struct PrewarmedContext {
+    context: Context,
+    gl: glow::Context,
+    composite: Option<composite::Composite>,
+}
+
+// SAFETY: new() creates an unshared context, restores the prewarm thread's
+// binding and checks detachment before returning. Only into_surface() binds it
+// again, consuming the handle on the receiving thread.
+unsafe impl Send for PrewarmedContext {}
+
+impl PrewarmedContext {
+    pub(super) fn new(prewarm_composite: bool) -> Result<Self, String> {
+        let context = Context::new()?;
+        let guard = context.current()?;
+        let gl = load_gl()?;
+        let composite = if prewarm_composite {
+            let page = composite::Composite::new(&gl)?;
+            unsafe {
+                gl.use_program(None);
+                gl.flush();
+            }
+            check(&gl)?;
+            Some(page)
+        } else {
+            None
+        };
+        drop(guard);
+        if unsafe { CGLGetCurrentContext() } == context.0 {
+            return Err("Failed to detach prewarmed CGL context".into());
+        }
+        Ok(Self {
+            context,
+            gl,
+            composite,
+        })
+    }
+
+    pub(super) fn into_surface(self) -> Result<Surface, String> {
+        let _guard = self.context.current()?;
+        Surface::from_current(self.context, self.gl, self.composite)
+    }
+}
+
 pub(super) struct Surface {
     pub(super) gl: glow::Context,
     pub(super) renderer: String,
@@ -137,23 +199,35 @@ pub(super) struct Surface {
     context: Context,
     vao: glow::VertexArray,
     framebuffer: glow::Framebuffer,
-    color: glow::Texture,
+    attachments: Attachments,
     composite: Option<composite::Composite>,
+}
+
+// Keep the complete old pair until the replacement is attached, validated and cleared.
+struct Attachments {
+    color: glow::Texture,
     depth: glow::Renderbuffer,
     size: (i32, i32),
+    metal: Option<MetalSurface>,
 }
 
 impl Surface {
     pub(super) fn new() -> Result<Self, String> {
-        Self::new_with_options(false)
-    }
-
-    pub(super) fn new_with_options(prewarm_composite: bool) -> Result<Self, String> {
         let context = Context::new()?;
         let _guard = context.current()?;
-        let gl = load_gl()?;
+        Self::from_current(context, load_gl()?, None)
+    }
+
+    fn from_current(
+        context: Context,
+        gl: glow::Context,
+        composite: Option<composite::Composite>,
+    ) -> Result<Self, String> {
         unsafe {
             let renderer = gl.get_parameter_string(glow::RENDERER);
+            if renderer.is_empty() || renderer.to_ascii_lowercase().contains("software") {
+                return Err("hardware OpenGL renderer not available".into());
+            }
             let max_vertex_texture_units = gl
                 .get_parameter_i32(glow::MAX_VERTEX_TEXTURE_IMAGE_UNITS)
                 .clamp(0, 8) as u32;
@@ -165,26 +239,9 @@ impl Surface {
             let framebuffer = gl.create_framebuffer()?;
             gl.bind_vertex_array(Some(vao));
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-            let color = gl.create_texture()?;
-            let depth = gl.create_renderbuffer()?;
-            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(depth));
-            gl.framebuffer_renderbuffer(
-                glow::FRAMEBUFFER,
-                glow::DEPTH_ATTACHMENT,
-                glow::RENDERBUFFER,
-                Some(depth),
-            );
             check(&gl)?;
-            let composite = if prewarm_composite {
-                let comp = composite::Composite::new(&gl)?;
-                gl.use_program(None);
-                gl.bind_vertex_array(Some(vao));
-                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-                Some(comp)
-            } else {
-                None
-            };
-            let mut surface = Self {
+            let attachments = Attachments::new(&gl, &context, (1, 1), None)?;
+            Ok(Self {
                 gl,
                 renderer,
                 max_vertex_texture_units,
@@ -192,13 +249,9 @@ impl Surface {
                 context,
                 vao,
                 framebuffer,
-                color,
+                attachments,
                 composite,
-                depth,
-                size: (0, 0),
-            };
-            surface.resize(1, 1)?;
-            Ok(surface)
+            })
         }
     }
 
@@ -206,52 +259,71 @@ impl Surface {
         self.context.current()
     }
 
+    pub(super) fn enable_metal_surface(&mut self) -> Result<(), String> {
+        if self.has_metal_surface() {
+            return Ok(());
+        }
+        let _guard = self.current()?;
+        self.install_shared(self.attachments.size)
+    }
+
+    pub(super) fn has_metal_surface(&self) -> bool {
+        self.attachments.metal.is_some()
+    }
+
+    pub(super) fn metal_frame(&self) -> Result<MetalFrame<'_>, String> {
+        let metal = self
+            .attachments
+            .metal
+            .as_ref()
+            .ok_or("No shared Metal surface")?;
+        let _guard = self.current()?;
+        // GL and Metal do not share a command queue. Flush alone is not a fence.
+        unsafe { self.gl.finish() };
+        check(&self.gl)?;
+        Ok(MetalFrame(metal))
+    }
+
     pub(super) fn resize(&mut self, width: i32, height: i32) -> Result<(), String> {
         if !(1..=2048).contains(&width) || !(1..=2048).contains(&height) {
             return Err("Invalid OpenGL surface dimensions".into());
         }
         self.context.require_current()?;
-        let gl = &self.gl;
-        unsafe {
-            if self.size != (width, height) {
-                self.size = (0, 0);
-                let previous = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
-                rgba_texture(gl, self.color, width, height, None);
-                gl.bind_texture(glow::TEXTURE_2D, previous);
-                gl.framebuffer_texture_2d(
-                    glow::FRAMEBUFFER,
-                    glow::COLOR_ATTACHMENT0,
-                    glow::TEXTURE_2D,
-                    Some(self.color),
-                    0,
-                );
-                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.depth));
-                gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, width, height);
-                check(gl)?;
-                let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-                if status != glow::FRAMEBUFFER_COMPLETE {
-                    return Err(format!("Incomplete OpenGL framebuffer 0x{status:04x}"));
-                }
-            }
-            gl.viewport(0, 0, width, height);
-            gl.disable(glow::SCISSOR_TEST);
-            gl.color_mask(true, true, true, true);
-            gl.depth_mask(true);
-            gl.clear_color(0.0, 0.0, 0.0, 0.0);
-            gl.clear_depth_f64(1.0);
-            gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
-            check(gl)?;
+        let size = (width, height);
+        if self.attachments.size == size {
+            return self.attachments.clear(&self.gl);
         }
-        self.size = (width, height);
-        Ok(())
+        if self.has_metal_surface() && self.install_shared(size).is_ok() {
+            return Ok(());
+        }
+        // A surface unavailable at the new extent must not disable explicit GL reads.
+        self.replace_attachments(size, None)
+    }
+
+    fn install_shared(&mut self, size: (i32, i32)) -> Result<(), String> {
+        self.replace_attachments(size, Some(MetalSurface::new(size)?))
+    }
+
+    fn replace_attachments(
+        &mut self,
+        size: (i32, i32),
+        metal: Option<MetalSurface>,
+    ) -> Result<(), String> {
+        match Attachments::new(&self.gl, &self.context, size, metal) {
+            Ok(new) => {
+                std::mem::replace(&mut self.attachments, new).dispose(&self.gl);
+                Ok(())
+            }
+            Err(error) => {
+                self.attachments.attach(&self.gl);
+                Err(error)
+            }
+        }
     }
 
     pub(super) fn read(&self) -> Result<Vec<u8>, String> {
         self.context.require_current()?;
-        let (width, height) = self.size;
-        if width == 0 {
-            return Err("OpenGL framebuffer not initialized".into());
-        }
+        let (width, height) = self.attachments.size;
         self.read_rgba(width, height)
     }
 
@@ -279,7 +351,7 @@ impl Surface {
     }
 
     pub(super) fn read_canvas_region(&self, rect: [i32; 4]) -> Result<Vec<u8>, String> {
-        self.read_region(self.size.into(), rect)
+        self.read_region(self.attachments.size.into(), rect)
     }
 
     pub(super) fn read_region(
@@ -322,24 +394,23 @@ fn rgba_len(width: i32, height: i32) -> Result<usize, String> {
         .ok_or_else(|| "Invalid RGBA extent".into())
 }
 
-// 私有上下文使用默认 UNPACK 状态，RGBA8 行宽总是四字节对齐。
-fn rgba_texture(
-    gl: &glow::Context,
-    texture: glow::Texture,
-    width: i32,
-    height: i32,
-    pixels: Option<&[u8]>,
-) {
+fn texture_parameters(gl: &glow::Context, target: u32) {
     unsafe {
-        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
         for (key, value) in [
             (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
             (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
             (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
             (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
         ] {
-            gl.tex_parameter_i32(glow::TEXTURE_2D, key, value as i32);
+            gl.tex_parameter_i32(target, key, value as i32);
         }
+    }
+}
+
+// The private context uses default UNPACK state and tightly packed RGBA8 rows.
+fn rgba_texture(gl: &glow::Context, width: i32, height: i32, pixels: Option<&[u8]>) {
+    texture_parameters(gl, glow::TEXTURE_2D);
+    unsafe {
         gl.tex_image_2d(
             glow::TEXTURE_2D,
             0,
@@ -351,5 +422,136 @@ fn rgba_texture(
             glow::UNSIGNED_BYTE,
             glow::PixelUnpackData::Slice(pixels),
         );
+    }
+}
+
+impl Attachments {
+    fn new(
+        gl: &glow::Context,
+        context: &Context,
+        size: (i32, i32),
+        metal: Option<MetalSurface>,
+    ) -> Result<Self, String> {
+        unsafe {
+            let color = gl.create_texture()?;
+            let depth = gl
+                .create_renderbuffer()
+                .inspect_err(|_| gl.delete_texture(color))?;
+            let pair = Self {
+                color,
+                depth,
+                size,
+                metal,
+            };
+            if let Err(error) = pair.initialize(gl, context) {
+                pair.dispose(gl);
+                return Err(error);
+            }
+            Ok(pair)
+        }
+    }
+
+    fn dispose(self, gl: &glow::Context) {
+        unsafe {
+            gl.delete_texture(self.color);
+            gl.delete_renderbuffer(self.depth);
+        }
+    }
+
+    fn color_target(&self) -> u32 {
+        if self.metal.is_some() {
+            glow::TEXTURE_RECTANGLE
+        } else {
+            glow::TEXTURE_2D
+        }
+    }
+
+    fn initialize(&self, gl: &glow::Context, context: &Context) -> Result<(), String> {
+        let (width, height) = self.size;
+        let target = self.color_target();
+        unsafe {
+            // Only guest TEXTURE_2D bindings may need restoring on this private context.
+            let previous = if self.metal.is_some() {
+                None
+            } else {
+                gl.get_parameter_texture(glow::TEXTURE_BINDING_2D)
+            };
+            gl.bind_texture(target, Some(self.color));
+            let result = check(gl).and_then(|_| self.allocate_color(gl, context));
+            gl.bind_texture(target, previous);
+            result?;
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.depth));
+            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, width, height);
+            gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+            self.attach(gl);
+            check(gl)?;
+            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+            if status != glow::FRAMEBUFFER_COMPLETE {
+                return Err(format!("Incomplete OpenGL framebuffer 0x{status:04x}"));
+            }
+        }
+        self.clear(gl)
+    }
+
+    fn allocate_color(&self, gl: &glow::Context, context: &Context) -> Result<(), String> {
+        let (width, height) = self.size;
+        let target = self.color_target();
+        unsafe {
+            if let Some(metal) = &self.metal {
+                texture_parameters(gl, target);
+                // CGLIOSurface.h: rectangle plane 0, four bytes per pixel, no conversion.
+                let code = CGLTexImageIOSurface2D(
+                    context.0,
+                    target,
+                    glow::RGBA8,
+                    width,
+                    height,
+                    glow::BGRA,
+                    glow::UNSIGNED_INT_8_8_8_8_REV,
+                    &*metal.storage,
+                    0,
+                );
+                check(gl)?;
+                if code != 0 {
+                    return Err(format!("CGLTexImageIOSurface2D failed ({code})"));
+                }
+            } else {
+                rgba_texture(gl, width, height, None);
+                check(gl)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn attach(&self, gl: &glow::Context) {
+        unsafe {
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                self.color_target(),
+                Some(self.color),
+                0,
+            );
+            gl.framebuffer_renderbuffer(
+                glow::FRAMEBUFFER,
+                glow::DEPTH_ATTACHMENT,
+                glow::RENDERBUFFER,
+                Some(self.depth),
+            );
+        }
+    }
+
+    fn clear(&self, gl: &glow::Context) -> Result<(), String> {
+        let (width, height) = self.size;
+        unsafe {
+            gl.viewport(0, 0, width, height);
+            gl.disable(glow::SCISSOR_TEST);
+            gl.color_mask(true, true, true, true);
+            gl.depth_mask(true);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear_depth_f64(1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+        }
+        check(gl)
     }
 }

@@ -341,7 +341,7 @@ fn hex_digit(byte: u8) -> Option<u8> {
     }
 }
 
-fn decode(bytes: &[u8], remaining: usize) -> Result<ImageResource, BridgeError> {
+pub(super) fn decode(bytes: &[u8], remaining: usize) -> Result<ImageResource, BridgeError> {
     let format = image::guess_format(bytes).map_err(|_| {
         if std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg")) {
             unsupported("SVG images are not implemented")

@@ -1,7 +1,7 @@
 //! 零 JSON 热路径二进制 WebGL 命令缓冲区解码器，覆盖 `clear` 与 `draw`。
 //! 所有字段均按小端序严格边界检查解码，并复用 `Clear::valid` 与 `Draw::validate` 安全校验。
 
-use super::packet::{Attribute, BufferRef, Clear, Draw, Indices, Texture, Uniform};
+use super::packet::{Attribute, BufferRef, Clear, Draw, Indices, Texture};
 
 pub(super) const MAGIC: u8 = b'W';
 pub(super) const VERSION: u8 = 1;
@@ -20,12 +20,12 @@ pub(super) enum BinaryCommand {
     Draw(Box<Draw>),
 }
 
-/// 已链接程序的属性绑定与统一变量类型元数据。
-pub(super) type ProgramLayout = (Vec<(String, u32)>, Vec<(String, &'static str)>);
-
-/// 由已链接程序提供的属性名与统一变量元信息查询接口，避免每帧重复传输字符串。
-pub(super) trait ProgramSchema {
-    fn schema(&self, program: u32) -> Option<ProgramLayout>;
+/// Driver reflection in the wire order supplied at link. No per-draw name copies.
+#[derive(Default)]
+pub(super) struct ProgramLayout {
+    pub attributes: Vec<u32>,
+    pub uniforms: Vec<(u32, usize)>, // GL type and scalar count, including arrays
+    pub uniform_floats: usize,
 }
 
 struct Reader<'a> {
@@ -88,15 +88,36 @@ impl<'a> Reader<'a> {
         Ok([self.f32()?, self.f32()?, self.f32()?, self.f32()?])
     }
 
+    fn flag(&mut self) -> Result<bool, String> {
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err("invalid binary flag".into()),
+        }
+    }
+
+    fn padding<const N: usize>(&mut self) -> Result<(), String> {
+        if self.take::<N>()? != [0; N] {
+            return Err("invalid binary padding".into());
+        }
+        Ok(())
+    }
+
+    fn upload(&mut self) -> Result<Option<usize>, String> {
+        match self.i32()? {
+            -1 => Ok(None),
+            slot if (0..super::MAX_UPLOADS as i32).contains(&slot) => Ok(Some(slot as usize)),
+            _ => Err("invalid binary upload slot".into()),
+        }
+    }
+
     fn buffer_ref(&mut self) -> Result<BufferRef, String> {
         let id = self.u32()?;
         let version = self.u64()?;
-        let upload_raw = self.i32()?;
-        let upload = if upload_raw < 0 {
-            None
-        } else {
-            Some(upload_raw as usize)
-        };
+        if id == 0 || version == 0 {
+            return Err("invalid binary buffer reference".into());
+        }
+        let upload = self.upload()?;
         Ok(BufferRef {
             id,
             version,
@@ -114,7 +135,10 @@ impl<'a> Reader<'a> {
 }
 
 /// 解码单条二进制原生 WebGL 命令（`OP_CLEAR` 或 `OP_DRAW`）。
-pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<BinaryCommand, String> {
+pub(super) fn decode<'a>(
+    bytes: &[u8],
+    lookup: impl FnOnce(u32) -> Option<&'a ProgramLayout>,
+) -> Result<BinaryCommand, String> {
     if bytes.len() > 256 * 1024 {
         return Err("binary command budget exceeded".into());
     }
@@ -140,10 +164,10 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             let mask = r.u32()?;
             let color = r.f32x4()?;
             let depth = r.f32()?;
-            let depth_mask = r.u8()? != 0;
-            let color_mask = [r.u8()? != 0, r.u8()? != 0, r.u8()? != 0, r.u8()? != 0];
-            let has_scissor = r.u8()? != 0;
-            let _pad = r.u16()?;
+            let depth_mask = r.flag()?;
+            let color_mask = [r.flag()?, r.flag()?, r.flag()?, r.flag()?];
+            let has_scissor = r.flag()?;
+            r.padding::<2>()?;
             let scissor = if has_scissor { Some(r.i32x4()?) } else { None };
             r.ensure_eof()?;
             Ok(BinaryCommand::Clear(Clear {
@@ -158,8 +182,7 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
         }
         OP_DRAW => {
             let program = r.u32()?;
-            let (attr_schema, uniform_schema) =
-                programs.schema(program).ok_or("unknown native program")?;
+            let layout = lookup(program).ok_or("unknown native program")?;
             let mode = r.u32()?;
             let first = r.i32()?;
             let count = r.i32()?;
@@ -171,10 +194,14 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
             let attr_count = r.u8()? as usize;
             let tex_count = r.u8()? as usize;
             let uniform_count = r.u16()? as usize;
-            let _pad = r.u16()?;
+            r.padding::<2>()?;
             let front_face = r.u32()?;
-            if attr_count != attr_schema.len()
-                || uniform_count != uniform_schema.len()
+            if flags & !0x3f != 0
+                || color_bits & !0x0f != 0
+                || attr_count != layout.attributes.len()
+                || uniform_count != layout.uniforms.len()
+                || attr_count > 16
+                || uniform_count > 128
                 || tex_count > 8
             {
                 return Err("binary draw layout mismatch".into());
@@ -219,12 +246,14 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
                 None
             };
             let mut attributes = Vec::with_capacity(attr_count);
-            for (name, _expected_loc) in attr_schema {
-                let location = r.u32()?;
-                let has_buf = r.u8()? != 0;
+            for &location in &layout.attributes {
+                if r.u32()? != location {
+                    return Err("attribute binding mismatch".into());
+                }
+                let has_buf = r.flag()?;
                 let size = r.u8()? as i32;
-                let normalized = r.u8()? != 0;
-                let _pad = r.u8()?;
+                let normalized = r.flag()?;
+                r.padding::<1>()?;
                 let kind = r.u32()?;
                 let stride = r.i32()?;
                 let offset = r.i32()?;
@@ -235,7 +264,6 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
                     (None, r.f32x4()?)
                 };
                 attributes.push(Attribute {
-                    name,
                     location,
                     buffer,
                     size,
@@ -253,14 +281,9 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
                 let id = r.u32()?;
                 let alloc_version = r.u64()?;
                 let data_version = r.u64()?;
-                let upload_raw = r.i32()?;
-                let upload = if upload_raw < 0 {
-                    None
-                } else {
-                    Some(upload_raw as usize)
-                };
-                let float = r.u8()? != 0;
-                let _pad = r.take::<3>()?;
+                let upload = r.upload()?;
+                let float = r.flag()?;
+                r.padding::<3>()?;
                 let width = r.i32()?;
                 let height = r.i32()?;
                 let min = r.u32()?;
@@ -282,24 +305,31 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
                     wrap_t,
                 });
             }
-            let mut uniforms = Vec::with_capacity(uniform_count);
-            for (name, kind) in uniform_schema {
+            if bytes.len() - r.pos != 4 * (uniform_count + layout.uniform_floats) {
+                return Err("binary uniform payload size mismatch".into());
+            }
+            let mut uniforms = Vec::with_capacity(layout.uniform_floats);
+            for &(kind, expected) in &layout.uniforms {
                 let len = r.u16()? as usize;
                 let unit = r.u8()? as u32;
-                let _pad = r.u8()?;
-                if len == 0 || len > 2048 {
+                r.padding::<1>()?;
+                if len != expected {
                     return Err("invalid binary uniform length".into());
                 }
-                let mut data = Vec::with_capacity(len);
-                for _ in 0..len {
-                    data.push(r.f32()?);
+                if kind == glow::SAMPLER_2D && !textures.iter().any(|t| t.unit == unit) {
+                    return Err("missing sampler texture".into());
                 }
-                uniforms.push(Uniform {
-                    name,
-                    kind: kind.to_owned(),
-                    data,
-                    unit,
-                });
+                for _ in 0..len {
+                    let value = r.f32()?;
+                    if !value.is_finite() {
+                        return Err("invalid uniform value".into());
+                    }
+                    uniforms.push(if kind == glow::SAMPLER_2D {
+                        unit as f32
+                    } else {
+                        value
+                    });
+                }
             }
             r.ensure_eof()?;
             Ok(BinaryCommand::Draw(Box::new(Draw {
@@ -332,11 +362,13 @@ pub(super) fn decode(bytes: &[u8], programs: &dyn ProgramSchema) -> Result<Binar
 mod tests {
     use super::*;
 
-    struct MockSchema;
-    impl ProgramSchema for MockSchema {
-        fn schema(&self, program: u32) -> Option<ProgramLayout> {
-            (program == 1).then(|| (vec![("pos".into(), 0)], vec![("uTint".into(), "vec4")]))
-        }
+    fn decode(bytes: &[u8]) -> Result<BinaryCommand, String> {
+        let layout = ProgramLayout {
+            attributes: vec![0],
+            uniforms: vec![(glow::FLOAT_VEC4, 4)],
+            uniform_floats: 4,
+        };
+        super::decode(bytes, |id| (id == 1).then_some(&layout))
     }
 
     #[test]
@@ -349,7 +381,7 @@ mod tests {
         }
         buf.extend_from_slice(&1.0f32.to_le_bytes());
         buf.extend_from_slice(&[1, 1, 1, 1, 1, 0, 0, 0]);
-        let BinaryCommand::Clear(clear) = decode(&buf, &MockSchema).unwrap() else {
+        let BinaryCommand::Clear(clear) = decode(&buf).unwrap() else {
             panic!("expected clear");
         };
         assert_eq!(clear.mask, glow::COLOR_BUFFER_BIT);
@@ -358,20 +390,20 @@ mod tests {
         assert_eq!(clear.target, 0);
         let mut offscreen = buf.clone();
         offscreen[3] = 1;
-        assert!(decode(&offscreen, &MockSchema).is_err());
+        assert!(decode(&offscreen).is_err());
         offscreen.splice(4..4, 17u32.to_le_bytes());
-        let BinaryCommand::Clear(clear) = decode(&offscreen, &MockSchema).unwrap() else {
+        let BinaryCommand::Clear(clear) = decode(&offscreen).unwrap() else {
             panic!("expected offscreen clear");
         };
         assert_eq!(clear.target, 17);
         offscreen[4] = 0;
-        assert!(decode(&offscreen, &MockSchema).is_err());
+        assert!(decode(&offscreen).is_err());
         offscreen[3] = 2;
-        assert!(decode(&offscreen, &MockSchema).is_err());
-        assert!(decode(&buf[..buf.len() - 1], &MockSchema).is_err());
+        assert!(decode(&offscreen).is_err());
+        assert!(decode(&buf[..buf.len() - 1]).is_err());
         let mut bad_magic = buf.clone();
         bad_magic[0] = b'X';
-        assert!(decode(&bad_magic, &MockSchema).is_err());
+        assert!(decode(&bad_magic).is_err());
     }
 
     #[test]
@@ -402,21 +434,44 @@ mod tests {
         buf.extend_from_slice(&1u32.to_le_bytes()); // buf id
         buf.extend_from_slice(&1u64.to_le_bytes()); // buf version
         buf.extend_from_slice(&0i32.to_le_bytes()); // upload slot 0
-                                                    // uniform 0
         buf.extend_from_slice(&4u16.to_le_bytes());
         buf.extend_from_slice(&[0, 0]);
         for f in [1.0f32, 0.0, 0.0, 1.0] {
             buf.extend_from_slice(&f.to_le_bytes());
         }
-        let BinaryCommand::Draw(draw) = decode(&buf, &MockSchema).unwrap() else {
+        let BinaryCommand::Draw(draw) = decode(&buf).unwrap() else {
             panic!("expected draw");
         };
-        assert_eq!(draw.attributes[0].name, "pos");
-        assert_eq!(draw.uniforms[0].name, "uTint");
-        assert_eq!(draw.uniforms[0].data, vec![1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(draw.attributes[0].location, 0);
+        assert_eq!(draw.uniforms, vec![1.0, 0.0, 0.0, 1.0]);
+        for cut in 0..buf.len() {
+            assert!(decode(&buf[..cut]).is_err(), "accepted truncation at {cut}");
+        }
+        for (offset, value) in [
+            (56, 0x80), // unknown flags
+            (57, 0x10), // reserved mask bit
+            (58, 2),    // attribute count
+            (59, 9),    // texture count
+            (60, 2),    // uniform count
+            (62, 1),    // reserved padding
+            (68, 1),    // attribute location
+            (72, 2),    // non-boolean buffer flag
+            (92, 0),    // zero buffer ID
+            (96, 0),    // zero version
+            (104, 25),  // out-of-range upload slot
+            (108, 3),   // uniform size mismatch
+        ] {
+            let mut bad = buf.clone();
+            bad[offset] = value;
+            assert!(decode(&bad).is_err(), "accepted invalid field at {offset}");
+        }
+        let mut trailing = buf.clone();
+        trailing.push(0);
+        assert!(decode(&trailing).is_err());
+        assert!(decode(&vec![0; 256 * 1024 + 1]).is_err());
         // Unknown program rejected
         let mut bad_prog = buf.clone();
         bad_prog[4..8].copy_from_slice(&99u32.to_le_bytes());
-        assert!(decode(&bad_prog, &MockSchema).is_err());
+        assert!(decode(&bad_prog).is_err());
     }
 }

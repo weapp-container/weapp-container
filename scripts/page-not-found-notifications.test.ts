@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { assertRuntimeSubscription, catalogApi } from './lib/host-api-catalog-fixture.ts'
 import test from 'node:test'
 import { createAppServiceTestRealm } from './app-service-test-realm.ts'
 
 // Both exact production bootstrap compositions run in Node VM. The existing
 // compatibility dispatcher is exercised explicitly; no missing-route producer,
 // App recovery, native engine, device or SDK behavior is claimed here.
-const catalog = JSON.parse(readFileSync(new URL('../crates/container-runtime/src/host-api-catalog.json', import.meta.url)))
-const names = ['wx.onPageNotFound', 'wx.offPageNotFound']
-const descriptors = catalog.apis.filter(row => names.includes(row.name))
+const descriptors = ['wx.onPageNotFound', 'wx.offPageNotFound'].map(catalogApi)
 const policy = (on = 'partial', off = 'full') => ({ kind: 'capabilities', capabilities: {
   'wx.onPageNotFound': on, 'wx.offPageNotFound': off,
 } })
@@ -178,11 +176,7 @@ for (const engine of ['quickjs', 'v8']) {
   })
 }
 
-test('catalog generation preserves runtime ownership and the fixed optional void removal signature', () => {
-  assert.equal(descriptors.length, 2)
-  for (const row of descriptors) assert.equal(row.owner, 'runtime')
-  assert.deepEqual(descriptors.find(row=>row.name==='wx.offPageNotFound').signatures, [{parameters:[{name:'listener',type:'OffPageNotFoundCallback',optional:true}],returns:'void'}])
-  const generator = readFileSync(new URL('./generate-host-api-catalog.ts', import.meta.url), 'utf8')
-  const runtimeGlobals = /const runtimeGlobals = new Set\(\('([^']+)'\)/.exec(generator)[1].split(' ')
-  for (const name of ['onPageNotFound','offPageNotFound']) assert(runtimeGlobals.includes(name))
+test('the page-not-found listener pair is runtime-owned and removal accepts an optional listener', () => {
+  const { off } = assertRuntimeSubscription('PageNotFound')
+  assert.deepEqual(off.signatures, [{ parameters: [{ name: 'listener', type: 'OffPageNotFoundCallback', optional: true }], returns: 'void' }])
 })

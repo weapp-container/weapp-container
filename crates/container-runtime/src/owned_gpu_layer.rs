@@ -8,7 +8,37 @@ pub(super) struct GpuLayer {
     published: u64,
 }
 
+impl OwnedCanvasState {
+    pub(super) fn take_retired_gpu_layer(&mut self) -> Option<GpuLayer> {
+        self.gpu_layer.take_if(|layer| {
+            self.contexts
+                .get(&layer.id)
+                .and_then(|ctx| ctx.binding.as_ref())
+                != Some(&layer.owner)
+        })
+    }
+
+    pub(super) fn retire_replaced_gpu_layer(&mut self, owner: &CanvasOwnerKey) {
+        if self
+            .gpu_layer
+            .as_ref()
+            .is_some_and(|layer| layer.owner == *owner)
+        {
+            self.gpu_layer = None;
+        }
+    }
+}
+
 impl Session {
+    pub(super) fn gpu_layer_enabled(&self, declaration: &Declaration) -> bool {
+        declaration.node_kind == Some("webgl")
+            && declaration.browser.is_none()
+            && !self.manifest.is_game()
+            && !MetalPreview::active()
+            && container_core::native_webgl::env_gpu_enabled()
+            && container_core::native_webgl::env_composite_enabled()
+    }
+
     pub(super) fn gpu_layer_rect(&self, owner: &CanvasOwnerKey) -> Option<[f32; 6]> {
         let supported_engine = match self.config.engine {
             EngineKind::Quickjs => true,
@@ -165,7 +195,29 @@ impl Session {
         &mut self,
         id: u64,
         owner: CanvasOwnerKey,
-    ) -> Result<(), BridgeError> {
+        payload: &Map<String, Value>,
+    ) -> Result<(u32, u32), BridgeError> {
+        if payload.get("reserve") != Some(&Value::Bool(false))
+            || !payload
+                .get("commands")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+            || payload.contains_key("bitmaps")
+        {
+            return Err(BridgeError::invalid(
+                "expected a GPU layer frame without bitmap commands",
+            ));
+        }
+        let dimension = |field: &str| {
+            payload
+                .get(field)
+                .and_then(Value::as_u64)
+                .filter(|v| (1..=2048).contains(v))
+                .map(|v| v as u32)
+                .ok_or_else(|| BridgeError::invalid("invalid GPU extent"))
+        };
+        let width = dimension("width")?;
+        let height = dimension("height")?;
         let revision = self.render_revision();
         let background = self
             .owned_canvases
@@ -185,7 +237,7 @@ impl Session {
             background,
             published: self.render_revision(),
         });
-        Ok(())
+        Ok((width, height))
     }
     fn active_layer(&self) -> Option<&GpuLayer> {
         let layer = self.owned_canvases.gpu_layer.as_ref()?;
@@ -195,8 +247,10 @@ impl Session {
             .get(&layer.id)?
             .binding
             .as_ref()?;
-        (current == &layer.owner && self.app_service.pages().current()?.id.0 == current.page_id)
-            .then_some(layer)
+        (current == &layer.owner
+            && self.app_service.pages().current()?.id.0 == current.page_id
+            && self.has_current_skia_scene())
+        .then_some(layer)
     }
     pub(crate) fn has_gpu_layer(&self) -> bool {
         self.active_layer().is_some()

@@ -42,7 +42,7 @@ let events = session.command("takeEvents", json!({}))?;
 | `setPreviewOccluded` | `{occluded}`；预览呈现/输入与应用前台状态无关 |
 | `switchTab` | `{route}`; 调用运行时 `wx.switchTab` |
 | `sendMessage` | `{message:JSON}` 传递给已注册的小程序监听器 |
-| `registerHostMethod` | `{name}` 加载前；`wx.*` 保留 |
+| `registerHostMethod` | `{name}` 加载前；`wx.*` 和 `weappContainer.plugin.*` 为保留命名空间 |
 | `completeHostCall` | `{callId,result}` 或 `{callId,error:{code,message,retryable}}`；错误码是运行时 `ProviderErrorCode`  wire 值 |
 | `pump` | `{nowNs?}`; 绝对 Unix 纳秒，默认系统时钟 |
 | `state`, `capabilities` | 精简版版本化的 JSON，不含像素或页面数据 |
@@ -72,6 +72,33 @@ let events = session.command("takeEvents", json!({}))?;
 
 运行 `cargo test -p weapp-container-sdk` 以测试真实的 QuickJS 包、交易、HTTP、持久化和多实例合约。这些测试不声明拥有原生 GPU 绘制表面或设备认证。
 
+
+## 可信 Rust 插件
+
+可选服务由宿主将 `RuntimePlugin` 编译进应用。首次加载前调用
+`session.register_plugin_factory("reports", factory)?`，并在 `HostServicesConfig.apis`
+中逐项列出当前安装获准使用的完整方法名，例如 `weappContainer.plugin.reports.summary`。
+若使用 `configure_host_services`，请先注册工厂。小程序包和 JSON 配置均不能提供可执行代码，
+也不会在 `wx` 上生成插件方法。
+
+每次加载或重启时，SDK 在验证包后，对白名单中的每个插件 ID 调用一次
+`factory(&TrustedApplication, &HostAccount)`。工厂应返回全新的 `Box<dyn RuntimePlugin>`，
+使用相同的 ID、`PLUGIN_PROTOCOL_VERSION` 和归属为 `plugin` 的 `async` 描述符。
+白名单中缺少实现或描述符不匹配的方法会使加载在执行小程序代码前失败。
+未列入白名单或已禁用的方法即使由包声明也不可用。普通业务方法仍使用 `registerHostMethod`。
+
+```js
+async function loadSummary() {
+  const method = 'weappContainer.plugin.reports.summary'
+  if (!wx.canIUse(method)) return
+  return weappContainer.invoke(method, { period: 'month' }, { timeout: 5000 })
+}
+```
+
+参数使用 JSON 对象。提供方负责权限和用户同意检查，凭证仅保留在宿主侧，成功结果只返回可公开给小程序的数据。
+`ProviderStart::Ready` 在会话所属线程上执行，包括候选包启动期间；不要阻塞该线程或在这里发起不可撤销的操作。
+外部操作应返回 `ProviderStart::Pending`，等候选包被接受后，再通过常规 `hostCall` 事件和其可信上下文处理，
+按 `callId` 完成，收到 `hostCallCancelled` 时停止。插件错误只暴露错误码和可重试标志，不返回原始诊断信息。
 
 <a id="host-navigation-chrome"></a>
 ## 宿主导航chrome

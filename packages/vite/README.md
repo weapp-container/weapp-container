@@ -1,6 +1,6 @@
 # @weapp-container/vite
 
-为 Vite 和 Vitest 生成 Weapp Container 使用的不可变 portable pack。安装本包即可编译小程序并打包小游戏：它自带 `weapp-vite@7.14.0` 和 `@weapp-container/node`，把编译结果转换成容器 artifact，并管理 watch 代际。
+为 Vite 和 Vitest 生成 Weapp Container 使用的不可变 portable pack。安装本包即可编译小程序并打包小游戏：它自带 `weapp-vite@7.16.0` 和 `@weapp-container/node`，把编译结果转换成容器 artifact，并管理 watch 代际。
 
 ## 安装与支持
 
@@ -8,7 +8,7 @@
 npm install -D @weapp-container/vite
 ```
 
-支持 Node `22.23.4+` 和 `24.22.1+`。`vite` 是 peer，npm 7+ 和 pnpm 会随这次安装装上。本版本支持的 `weapp-vite` 范围是 `7.14.0`。项目自己安装了这个范围内的 `weapp-vite` 时，插件使用项目里的 `weapp-vite/test`；项目没有安装时，使用本包自带的 7.14.0。项目里的 `weapp-vite` 超出这个范围时，插件会停止并提示升级 `@weapp-container/vite`。`compileType` 为 `game`，或目录里只有 `game.json` 没有 `app.json` 时，插件按小游戏打包，跳过小程序编译器。小游戏目录缺少 `game.js` 时会停止并提示先构建。原生小程序如果没有设置 `miniprogramRoot` 或 `srcMiniprogramRoot`，但项目目录里已有 `app.json` 和 `app.js`，插件直接打包该目录。
+支持 Node `22.23.4+` 和 `24.22.1+`。`vite` 是 peer，npm 7+ 和 pnpm 会随这次安装装上。本版本支持的 `weapp-vite` 范围是 `7.16.0`。项目自己安装了这个范围内的 `weapp-vite` 时，插件使用项目里的 `weapp-vite/test`；项目没有安装时，使用本包自带的 7.16.0。项目里的 `weapp-vite` 超出这个范围时，插件会停止并提示升级 `@weapp-container/vite`。`compileType` 为 `game`，或目录里只有 `game.json` 没有 `app.json` 时，插件按小游戏打包，跳过小程序编译器。小游戏目录缺少 `game.js` 时会停止并提示先构建。原生小程序如果没有设置 `miniprogramRoot` 或 `srcMiniprogramRoot`，但项目目录里已有 `app.json` 和 `app.js`，插件直接打包该目录。
 
 ```ts
 // vite.config.ts / vitest.config.ts

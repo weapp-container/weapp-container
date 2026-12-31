@@ -1,16 +1,17 @@
-// Lower a GLSL ES 3.00 subset to the GLSL ES 1.00 subset compiled by
-// webgl-raster.ts. Shaders without a leading `#version 300 es` are returned
+// Lower common GLSL ES 3.00 declarations for the software and CGL compilers.
+// Shaders without a leading `#version 300 es` are returned
 // unchanged, so WebGL 1 compilation is the same as before.
 //
 // Accepted from 3.00: in/out (including layout(location=N) on vertex inputs),
 // one fragment `out vec4` rewritten to gl_FragColor, texture() rewritten to
 // texture2D, and one or more std140 uniform blocks whose members become
-// ordinary uniforms. gl_InstanceID becomes the reserved uniform
+// ordinary uniforms. Only software lowers gl_InstanceID to the reserved uniform
 // __container_instance_id. flat, centroid, noperspective, block instance
 // names, arrays, structs, and interface blocks other than std140 fail.
-function __container_webgl_lower_glsl300(stage, source) {
+function __container_webgl_lower_glsl300(stage, source, native) {
   const original = String(source == null ? "" : source);
-  const empty = { source: original, blocks: [], attribLocations: null, error: "" };
+  const empty = { source: original, blocks: [], attribLocations: null, es300: false, error: "" };
+  if (original.length > 262144) return { ...empty, error: "shader source is too large" };
   const stripped = __webgl300_strip(original);
   const version = /^\s*#\s*version\s+300\s+es\s*(?:\n|$)/.exec(stripped);
   if (!version) {
@@ -31,13 +32,13 @@ function __container_webgl_lower_glsl300(stage, source) {
   const lowered = __webgl300_io(stage, text);
   if (lowered.error) return { source: "", blocks: [], attribLocations: null, error: lowered.error };
   text = lowered.source;
-  if (/\bgl_InstanceID\b/.test(text)) {
-    if (stage !== "vertex") return { source: "", blocks: [], attribLocations: null, error: "software GLSL subset: gl_InstanceID is a vertex built-in" };
-    if (/\b__container_instance_id\b/.test(text)) return { source: "", blocks: [], attribLocations: null, error: "software GLSL subset: __container_instance_id is reserved" };
+  if (stage !== "vertex" && /\bgl_(?:InstanceID|VertexID)\b/.test(text)) return { ...empty, error: "vertex built-in used in fragment shader" };
+  if (/\b__container_instance_id\b/.test(text)) return { ...empty, error: "__container_instance_id is reserved" };
+  if (!native && /\bgl_InstanceID\b/.test(text)) {
     text = "uniform int __container_instance_id;\n" + text.replace(/\bgl_InstanceID\b/g, "__container_instance_id");
   }
   text = text.replace(/\btexture\s*\(/g, "texture2D(");
-  return { source: text, blocks: blocks.blocks, attribLocations: lowered.locations, error: "" };
+  return { source: text, blocks: blocks.blocks, attribLocations: lowered.locations, es300: true, error: "" };
 }
 function __webgl300_strip(source) {
   let out = "";
@@ -80,6 +81,9 @@ function __webgl300_blocks(source) {
     const bindingMatch = /binding\s*=\s*(\d+)/.exec(layout);
     const parsed = __webgl300_members(source.slice(open, close));
     if (parsed.error) return parsed;
+    if (blocks.length >= 12 || parsed.dataSize > 16384 || (bindingMatch && Number(bindingMatch[1]) >= 24)) {
+      return { error: "uniform block exceeds supported limits" };
+    }
     blocks.push({
       name: match[2],
       binding: bindingMatch ? bindingMatch[1] | 0 : 0,
@@ -123,13 +127,17 @@ function __webgl300_io(stage, source) {
   const prec = "(?:(?:lowp|mediump|highp)\\s+)?";
   function qualify(qual, type, name, location) {
     if (qual === "in" && stage === "vertex") {
-      if (location != null) locations[name] = location | 0;
+      if (location != null) {
+        if (Number(location) >= 16) error = "vertex input location out of range";
+        locations[name] = Number(location);
+      }
       return "attribute " + type + " " + name + ";";
     }
     if (qual === "out" && stage === "vertex") return "varying " + type + " " + name + ";";
     if (qual === "in" && stage === "fragment") return "varying " + type + " " + name + ";";
     if (qual === "out" && stage === "fragment") {
-      if (type !== "vec4") error = "software GLSL subset: the fragment output must be vec4";
+      if (location != null && Number(location) !== 0) error = "only fragment output location 0 is supported";
+      else if (type !== "vec4") error = "software GLSL subset: the fragment output must be vec4";
       else if (fragOut) error = "software GLSL subset: only one fragment output is supported";
       else fragOut = name;
       return "";
@@ -137,11 +145,12 @@ function __webgl300_io(stage, source) {
     error = "software GLSL subset: unsupported " + qual + " declaration";
     return qual + " " + type + " " + name;
   }
-  let text = source.replace(new RegExp("layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*" + prec + "(in|out)\\s+(" + types + ")\\s+([A-Za-z_]\\w*)\\s*;", "g"), function(_all, loc, qual, type, name) {
+  const declaration = prec + "(in|out)\\s+" + prec + "(" + types + ")\\s+([A-Za-z_]\\w*)\\s*;";
+  let text = source.replace(new RegExp("layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*" + declaration, "g"), function(_all, loc, qual, type, name) {
     return qualify(qual, type, name, loc);
   });
-  text = text.replace(new RegExp("(^|[^\\w])" + prec + "(in|out)\\s+(" + types + ")\\s+([A-Za-z_]\\w*)\\s*;", "g"), function(_all, prefix, qual, type, name) {
-    return prefix + qualify(qual, type, name, null);
+  text = text.replace(new RegExp("\\b" + declaration, "g"), function(_all, qual, type, name) {
+    return qualify(qual, type, name, null);
   });
   if (fragOut) text = text.replace(new RegExp("\\b" + fragOut + "\\b", "g"), "gl_FragColor");
   return { source: text, locations: locations, error: error };

@@ -58,6 +58,13 @@ class RustSources {
       this.take('!'); this.take('('); const path = this.string(); this.take(')')
       const file = new URL(path, this.file); return { source: read(file), origin: file }
     }
+    if (['include_engine_source', 'include_guest_source', 'include_guest_bootstrap'].includes(identifier)) {
+      this.take('!'); this.take('('); const path = this.string(); this.take(')')
+      const prefix = identifier === 'include_engine_source' ? '' : identifier === 'include_guest_source' ? 'src/' : 'bootstrap/'
+      const crate = new URL(this.file.href.replace(/\/src\/.*$/, '/'))
+      const file = new URL(`generated/guest/${prefix}${path}`, crate)
+      return { source: read(file), origin: file }
+    }
     if (identifier === 'concat') {
       this.take('!'); this.take('(')
       const parts = this.list(')')

@@ -9,3 +9,4 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 include!("web_dom_modules/max_dom_resources.rs");
+include!("web_dom_modules/canvas_frames.rs");

@@ -1195,7 +1195,14 @@ fn browser_pack_ready_waits_for_exact_ack_and_rejection_keeps_accepted_inputs() 
     use container_runtime::BrowserViewSubmission;
 
     fn prepare(simulator: &mut Simulator) -> BrowserViewSubmission {
-        let request = simulator.browser_render_request().unwrap().clone();
+        let mut request = simulator.browser_render_request().unwrap().clone();
+        // Use the representation a browser sends back after JSON.stringify.
+        for coordinate in ["x", "y", "width", "height"] {
+            let value = &mut request.render["viewport"][coordinate];
+            let number = value.as_f64().unwrap();
+            assert_eq!(number.fract(), 0.0);
+            *value = serde_json::json!(number as i64);
+        }
         let result = simulator
             .dispatch_request(
                 op::VIEW_PREPARE,
@@ -2138,6 +2145,29 @@ fn modern_view_only_edits_repack_frozen_raw_output_and_preserve_failed_generatio
     // the edit. Publication itself must reject the outdated executable.
     let previous = supervisor.simulator().unwrap().root().to_path_buf();
     let (pid, release) = install_slow_packer(&fixture, &mut supervisor);
+    // A recursive watch rooted above the output must not discover the
+    // frozen project as a second app while a slow pack owns those files.
+    let frozen = supervisor
+        .pending_pack
+        .as_ref()
+        .unwrap()
+        .files
+        .project_snapshot
+        .clone()
+        .unwrap();
+    assert!(frozen.join("app.json").is_file());
+    let visible = project_input_identities(
+        &preparation,
+        &[
+            supervisor.build_output.clone(),
+            supervisor.receipt_root.clone(),
+        ],
+    )
+    .unwrap();
+    assert!(
+        visible.is_empty(),
+        "pack files escaped the watch exclusions: {visible:?}"
+    );
     supervisor.config.node_bin = PathBuf::from("node");
     supervisor.config.poll_interval = Duration::from_secs(30);
     supervisor.last_modern_poll = Instant::now();
@@ -2155,7 +2185,8 @@ fn modern_view_only_edits_repack_frozen_raw_output_and_preserve_failed_generatio
     supervisor.config.poll_interval = fixture.config().poll_interval;
     assert_eq!(wait_for_pack(&mut supervisor).0, 11);
     assert_eq!(text(supervisor.simulator().unwrap()), "fixture v6");
-    assert!(fs::read_dir(&preparation).unwrap().all(|entry| {
+    assert!(!frozen.exists(), "superseded pack retained its source copy");
+    assert!(fs::read_dir(&supervisor.receipt_root).unwrap().all(|entry| {
         !entry
             .unwrap()
             .file_name()
@@ -2800,6 +2831,38 @@ fn late_browser_site_cannot_overwrite_new_source_diagnostic_or_reuse_recovery_to
     assert!(!supervisor.run_root.join("generation-2").exists());
     drop(supervisor);
     wait_for_process_exit(&fixture.pid);
+}
+
+#[test]
+#[cfg(unix)]
+fn renderer_only_config_reloads_without_another_raw_build() {
+    use container_ir::RendererProfile;
+
+    let fixture = FakeWvProject::new();
+    let file = fixture.project.join("container.config.json");
+    fs::write(&file, r#"{"renderer":{"default":"webview"}}"#).unwrap();
+    let mut config = fixture.config();
+    config.pack_consumer = DevPackConsumer::BrowserWorker;
+    let (mut supervisor, _) = DevSupervisor::spawn(config).unwrap();
+    let profile = |report: &PortablePackReport| {
+        let bytes = fs::read(report.pack_directory.join("manifest.json")).unwrap();
+        let manifest: ContainerManifestV1 = serde_json::from_slice(&bytes).unwrap();
+        manifest.renderer_profile_for_route("pages/home/index")
+    };
+
+    let first = wait_for_portable(&mut supervisor);
+    assert_eq!(profile(&first), RendererProfile::WebView);
+    let receipt = supervisor.last_receipt_sequence;
+    fs::write(&file, r#"{"renderer":{"default":"invalid"}}"#).unwrap();
+    let error = wait_for_diagnostic(&mut supervisor);
+    assert_eq!(error.phase, "pack");
+    assert_eq!(supervisor.portable_pack(), Some(&first));
+
+    fs::write(&file, r#"{"renderer":{"default":"skia"}}"#).unwrap();
+    let updated = wait_for_portable(&mut supervisor);
+    assert_eq!(profile(&updated), RendererProfile::Skia);
+    assert_eq!(supervisor.last_receipt_sequence, receipt);
+    assert!(supervisor.check_portable_publication(&updated).authorized);
 }
 
 #[test]

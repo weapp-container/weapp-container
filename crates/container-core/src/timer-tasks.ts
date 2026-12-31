@@ -14,6 +14,8 @@
     reportError(error);
   }
   const timers = new Map();
+  const frames = new Map();
+  let displayDriven = false;
   // Bootstrap-only handoff into the lexical scheduler. Captured iteration and
   // the host wall clock prevent guest prototype changes from declaring idle.
   const schedulerApply = Reflect.apply;
@@ -21,16 +23,24 @@
   const schedulerNext = Object.getPrototypeOf(timers.values()).next;
   const schedulerNow = Date.now;
   const schedulerFinite = Number.isFinite;
-  globalThis.__container_scheduler_timer_ready = function() {
-    const current = schedulerApply(schedulerNow, undefined, []);
-    if (typeof current !== "number" || !schedulerFinite(current)) return true;
-    const iterator = schedulerApply(schedulerValues, timers, []);
+  // Capture before application code can replace performance or its getter.
+  // Testing installs its virtual performance clock before this bootstrap.
+  const performance = globalThis.performance;
+  const frameNow = performance && typeof performance.now === "function"
+    ? performance.now.bind(performance) : globalThis.__container_host_performance_now;
+  function ready(queue, current) {
+    const iterator = schedulerApply(schedulerValues, queue, []);
     for (let index = 0; index < maximumTasks; index += 1) {
       const item = schedulerApply(schedulerNext, iterator, []);
       if (item.done) return false;
       if (item.value.due <= current) return true;
     }
     return true;
+  }
+  globalThis.__container_scheduler_timer_ready = function() {
+    const current = schedulerApply(schedulerNow, undefined, []);
+    if (typeof current !== "number" || !schedulerFinite(current)) return true;
+    return ready(timers, current) || (!displayDriven && ready(frames, current));
   };
 
   const maximumDelay = 2147483647;
@@ -50,7 +60,7 @@
     return Math.min(Number.MAX_SAFE_INTEGER, current + delay);
   }
 
-  function schedule(callback, delay, repeat, args) {
+  function enqueue(queue, callback, delay, repeat, args) {
     if (typeof callback !== "function") throw new TypeError("callback must be a function");
     if (nextId === Number.MAX_SAFE_INTEGER) throw new RangeError("timer identifiers exhausted");
     const requested = Number(delay);
@@ -59,16 +69,30 @@
     // logical clock, even when the host delivers an overdue poll.
     const current = turn ? Math.max(clock(), turn.now) : clock();
     const id = ++nextId;
-    timers.set(id, { id: id, callback: callback, args: args || [],
+    queue.set(id, { id: id, queue: queue, callback: callback, args: args,
       due: addDelay(current, duration), delay: duration, repeat: !!repeat });
     return id;
+  }
+
+  function schedule(callback, delay, repeat, args) {
+    return enqueue(timers, callback, delay, repeat, args || []);
+  }
+
+  function scheduleFrame(callback) {
+    // The deadline is only for hosts without a display clock, including
+    // virtual-time runs and a display link that has stopped delivering.
+    return enqueue(frames, callback, 16, false, null);
+  }
+
+  function cancelFrame(id) {
+    return frames.delete(Number(id));
   }
 
   function cancel(id) {
     return timers.delete(Number(id));
   }
 
-  function begin(now, budget) {
+  function begin(now, budget, refreshed) {
     if (turn) throw new Error("timer turn is already active");
     const current = clock(now);
     const limit = budget === undefined ? maximumTasks : Number(budget);
@@ -77,14 +101,28 @@
     }
     // Freeze eligible identities, not a mutable-array cursor. A callback can
     // cancel itself, its neighbour or every timer without skipping a task.
+    // Missing signal means a deadline-driven host. A negative signal is
+    // distinct: no amount of wall-clock time can make a display frame due.
+    displayDriven = typeof refreshed === "boolean";
     const candidates = Array.from(timers.values()).filter(function(timer) { return timer.due <= current; });
+    let timestamp;
+    if (frames.size && refreshed !== false) {
+      const timerCount = candidates.length;
+      for (const frame of frames.values()) {
+        if (refreshed === true || frame.due <= current) candidates.push(frame);
+      }
+      if (candidates.length !== timerCount) {
+        timestamp = typeof frameNow === "function" ? frameNow() : current;
+      }
+    }
     candidates.sort(function(left, right) { return left.due - right.due || left.id - right.id; });
-    turn = { now: current, limit: limit, candidates: candidates, cursor: 0, count: 0, fired: [] };
+    turn = { now: current, limit: limit, candidates: candidates, cursor: 0, count: 0, fired: [],
+      timestamp: timestamp, frameTasks: 0 };
     return null;
   }
 
   function eligible(timer) {
-    return timers.get(timer.id) === timer && timer.due <= turn.now;
+    return timer.queue.get(timer.id) === timer;
   }
 
   function task() {
@@ -100,9 +138,11 @@
       // or its checkpoint wins. An interval fires at most once in this turn;
       // missed periods coalesce and its next deadline uses this poll's clock.
       if (timer.repeat) timer.due = addDelay(turn.now, timer.delay);
-      else timers.delete(timer.id);
+      else timer.queue.delete(timer.id);
       turn.fired.push(timer.id);
-      try { timer.callback.apply(globalThis, timer.args); }
+      const frame = timer.queue === frames;
+      if (frame) turn.frameTasks += 1;
+      try { timer.callback.apply(globalThis, frame ? [turn.timestamp] : timer.args); }
       catch (error) { report(error); }
       return true;
     }
@@ -122,11 +162,18 @@
       // IDs or converting a finite backlog into an engine failure.
       __container_events.push({ type: "timer.yield", reason: "task-budget", limit: completed.limit, pending: pending });
     }
+    // Private trailer consumed by the native display owner. Ordinary polls
+    // continue to return just timer IDs, including on headless hosts.
+    if (displayDriven && (frames.size || completed.frameTasks)) {
+      completed.fired.push({framePending: frames.size > 0, frameTasks: completed.frameTasks});
+    }
     return completed.fired;
   }
 
   globalThis.__container_schedule = schedule;
   globalThis.__container_cancel_timer = cancel;
+  globalThis.__container_schedule_frame = scheduleFrame;
+  globalThis.__container_cancel_frame = cancelFrame;
   globalThis.__container_timer_begin = begin;
   globalThis.__container_timer_task = task;
   globalThis.__container_timer_end = end;
