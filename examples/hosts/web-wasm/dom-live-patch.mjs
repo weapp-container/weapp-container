@@ -162,14 +162,14 @@ function editingProtection(entry, surface) {
     }
     protectedIds.add(old.id); old = old.parent === null ? null : previous.get(old.parent)
   }
-  const next = entry.staged.records.get(target.id), control = next.control
-  if (control.disabled || (control.value !== target.control.value && node.value !== control.value)
-    || !same(control.selection, target.control.selection)) {
+  const next = entry.staged.records.get(target.id), control = next.control, composing = surface.composing.has(node)
+  if (control.disabled || (!composing && ((control.value !== target.control.value && node.value !== control.value)
+    || !same(control.selection, target.control.selection)))) {
     terminateEditing(entry, 'controlled-editing-state-changed'); return new Set()
   }
   return protectedIds
 }
-function updateNode(entry, element, node, previous) {
+function updateNode(entry, element, node, previous, composing = false) {
   if (node.kind === 'text') { setProperty(entry, element, 'data', node.value); return }
   const attributes = new Set([...Object.keys(previous?.attributes ?? {}), ...Object.keys(node.attributes)])
   for (const name of attributes) setAttribute(entry, element, name, Object.hasOwn(node.attributes, name) ? node.attributes[name] : null)
@@ -178,11 +178,11 @@ function updateNode(entry, element, node, previous) {
   if (node.control) {
     const control = node.control
     if (node.tag === 'input') setProperty(entry, element, 'type', control.type)
-    if (!previous?.control || previous.control.value !== control.value) setProperty(entry, element, 'value', control.value)
+    if (!composing && (!previous?.control || previous.control.value !== control.value)) setProperty(entry, element, 'value', control.value)
     setProperty(entry, element, 'placeholder', control.placeholder); setProperty(entry, element, 'disabled', control.disabled)
     if (control.maximum != null && control.maximum >= 0) setProperty(entry, element, 'maxLength', control.maximum)
     else setAttribute(entry, element, 'maxlength', null)
-    if (control.selection && (!previous?.control || !same(previous.control.selection, control.selection))) {
+    if (!composing && control.selection && (!previous?.control || !same(previous.control.selection, control.selection))) {
       const range = { start: Math.min(control.selection.start, element.value.length), end: Math.min(control.selection.end, element.value.length), direction: control.selection.direction }
       if (element.selectionStart !== range.start || element.selectionEnd !== range.end || element.selectionDirection !== range.direction) {
         const old = [element.selectionStart, element.selectionEnd, element.selectionDirection]
@@ -245,9 +245,22 @@ export class DomLiveSurface {
     // Detached construction is deliberate: no live surface starts in prepare.
     const root = document.createElement('wx-page'), style = document.createElement('style')
     root.setAttribute('data-wc-owner', 'p'); root.setAttribute('data-wc-tag', 'page')
-    surfaces.set(this, { document, mount, root, style, baseCss, authorizePermit, authorizeAck, budget,
-      nodes: new Map(), nativeNodes: new WeakMap(), ownedPlans: new WeakSet(), current: null, pending: null,
-      retained: new Set(), drains: new Set(), cleanupErrors: [], sequence: 0, closed: false, fault: null, shutdown: null })
+    const state = { document, mount, root, style, baseCss, authorizePermit, authorizeAck, budget,
+      nodes: new Map(), nativeNodes: new WeakMap(), composing: new Set(), listeners: [], ownedPlans: new WeakSet(), current: null, pending: null,
+      retained: new Set(), drains: new Set(), cleanupErrors: [], sequence: 0, closed: false, fault: null, shutdown: null }
+    if (typeof document.addEventListener === 'function') {
+      const resolveTarget = event => {
+        const path = typeof event?.composedPath === 'function' ? event.composedPath() : [event?.target]
+        return path.find(node => node && state.nativeNodes.has(node)) ?? null
+      }
+      const onStart = event => { const target = resolveTarget(event); if (target) state.composing.add(target) }
+      const onEnd = event => { const target = resolveTarget(event); if (target) state.composing.delete(target) }
+      for (const [type, listener] of [['compositionstart', onStart], ['compositionend', onEnd], ['focusout', onEnd]]) {
+        document.addEventListener(type, listener, { capture: true })
+        state.listeners.push([type, listener])
+      }
+    }
+    surfaces.set(this, state)
   }
   get contract() { return DOM_LIVE_PATCH_CONTRACT }
   get document() { return surfaces.get(this).document }
@@ -288,7 +301,10 @@ export class DomLiveSurface {
       const pending = surface.pending
       if (pending?.state === 'applied') try { undo(pending, surface) } catch (error) { surface.cleanupErrors.push(error) }
       for (const entry of surface.retained) { entry.state = 'retired'; release(entry, surface) }
-      surface.pending = null; surface.current = null; surface.nodes = new Map()
+      surface.pending = null; surface.current = null; surface.nodes = new Map(); surface.composing.clear()
+      if (typeof surface.document.removeEventListener === 'function') {
+        for (const [type, listener] of surface.listeners.splice(0)) surface.document.removeEventListener(type, listener, true)
+      }
       // Only nodes created by this owner; never remove the borrowed Document,
       // iframe, mount or an unrelated sibling from another task/presenter.
       for (const node of [surface.root, surface.style]) try { node.parentNode?.removeChild(node) } catch (error) { surface.cleanupErrors.push(error) }
@@ -332,7 +348,8 @@ class DomLiveRevision {
         const element = reused ? surface.nodes.get(id) : node.kind === 'text' ? surface.document.createTextNode(node.value) : surface.document.createElement(node.domTag)
         nextNodes.set(id, element)
         if (node.kind === 'element') surface.nativeNodes.set(element, id)
-        updateNode(entry, element, node, reused ? previous : null)
+        const composing = reused && surface.composing.has(element)
+        updateNode(entry, element, node, reused ? previous : null, composing)
       }
       for (const [id, node] of surface.nodes) if (nextNodes.get(id) !== node) remove(entry, node)
       const reconcile = (parent, ids) => {

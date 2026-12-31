@@ -110,6 +110,8 @@ pub(super) fn network_pack(page_js: &str) -> PathBuf {
         "wx.getLocation",
         "wx.chooseLocation",
         "wx.openLocation",
+        "wx.shareAppMessage",
+        "wx.shareTimeline",
         "wx.startLocationUpdate",
         "wx.stopLocationUpdate",
         "wx.onLocationChange",

@@ -74,10 +74,12 @@ impl Simulator {
         }
         let mut dev_location = None;
         let mut dev_opened_location = None;
+        let mut dev_last_share = None;
         if config.dev_network {
             let provider = DevNetworkProvider::new();
             dev_location = Some(provider.location_handle());
             dev_opened_location = Some(provider.opened_location_handle());
+            dev_last_share = Some(provider.share_handle());
             host.session_mut()
                 .ok_or(HostSessionError::NotLoaded)?
                 .set_provider(Box::new(provider));
@@ -173,6 +175,7 @@ impl Simulator {
             dev_location,
             pending_choose_location: None,
             dev_opened_location,
+            dev_last_share,
             last_location_update: None,
             memory_warning,
             pending_host_requests: Vec::new(),
@@ -522,6 +525,7 @@ impl Simulator {
             }
             self.dev_location = next.dev_location;
             self.dev_opened_location = next.dev_opened_location;
+            self.dev_last_share = next.dev_last_share;
             self.last_location_update = None;
             self.memory_warning = next.memory_warning;
             self.pending_host_requests = next.pending_host_requests;

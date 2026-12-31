@@ -185,7 +185,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
   const iframe = await openSurface(container, viewport, signal);
   const document = iframe.contentDocument, window = iframe.contentWindow;
   const elements = new Map(), nativeNodes = new WeakMap(), listeners = [], images = [], decodeDrains = [], contacts = new DomPointerContacts();
-  const canvasNodes = new Map();
+  const canvasNodes = new Map(), composing = new Set();
   let canvasPixels = 0;
   const population = new AbortController();
   const hover = hoverFeedback();
@@ -229,7 +229,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
       notifyNativeSurface();
     },
     setInteractive(value) {
-      if (!value) { contacts.clear(); hover.clear(); }
+      if (!value) { contacts.clear(); hover.clear(); composing.clear(); }
       if (value) root.removeAttribute('data-wc-preparing');
       interactive = value; iframe.inert = !value; iframe.style.pointerEvents = value ? 'auto' : 'none';
       notifyNativeSurface();
@@ -440,6 +440,24 @@ export async function createBrowserCandidate(container, viewport, signal) {
     },
     activate(send, changed) {
       if (activated) fail('DOM candidate listeners already activated'); activated = true;
+      const onCompositionStart = event => {
+        if (!interactive) return;
+        const target = event.composedPath().find(element => nativeNodes.has(element)); if (!target) return;
+        const id = nativeNodes.get(target), element = elements.get(id), control = plan.allElements.get(id)?.textControl;
+        if (!control || control.disabled) return;
+        composing.add(element);
+      };
+      const onCompositionEnd = event => {
+        const target = event.composedPath().find(element => nativeNodes.has(element)); if (!target) return;
+        const id = nativeNodes.get(target), element = elements.get(id), control = plan.allElements.get(id)?.textControl;
+        composing.delete(element);
+        if (!interactive || !control || control.disabled) return;
+        const facts = contacts.update('input', event); if (!facts) return;
+        const detail = { value: element.value, cursor: element.selectionEnd, selectionStart: element.selectionStart, selectionEnd: element.selectionEnd };
+        send(id, 'input', detail, event, facts);
+      };
+      document.addEventListener('compositionstart', onCompositionStart, { capture: true, passive: false }); listeners.push(['compositionstart', onCompositionStart]);
+      document.addEventListener('compositionend', onCompositionEnd, { capture: true, passive: false }); listeners.push(['compositionend', onCompositionEnd]);
       const types = { click: 'tap', pointerdown: 'touchstart', pointermove: 'touchmove', pointerup: 'touchend', pointercancel: 'touchcancel', lostpointercapture: 'touchcancel', scroll: 'scroll', input: 'input', focusin: 'focus', focusout: 'blur', keydown: 'confirm' };
       for (const [native, type] of Object.entries(types)) {
         const listener = event => {
@@ -456,6 +474,10 @@ export async function createBrowserCandidate(container, viewport, signal) {
           const id = nativeNodes.get(target), element = elements.get(id);
           const control = plan.allElements.get(id).textControl;
           if (control?.disabled) { event.stopImmediatePropagation(); if (event.cancelable) event.preventDefault(); return; }
+          if (native === 'focusout') composing.delete(element);
+          // Defer runtime input dispatch while IME composition is active so
+          // bindinput -> setData writebacks do not interrupt candidate selection.
+          if (native === 'input' && (event.isComposing || composing.has(element))) return;
           if (buttonInteractions.has(type) && buttonOnPath(plan.tables, id, node => truth(attr(node, 'disabled')))) {
             event.stopImmediatePropagation(); if (event.cancelable) event.preventDefault(); return;
           }
@@ -493,7 +515,7 @@ export async function createBrowserCandidate(container, viewport, signal) {
     },
     dispose() {
       if (disposed) return disposalResult ?? []; disposed = true;
-      interactive = false; contacts.clear(); hover.clear(); observer?.disconnect(); cancelPopulation();
+      interactive = false; contacts.clear(); hover.clear(); composing.clear(); observer?.disconnect(); cancelPopulation();
       window.removeEventListener('blur', hover.clear);
       signal?.removeEventListener('abort', cancelPopulation);
       for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
