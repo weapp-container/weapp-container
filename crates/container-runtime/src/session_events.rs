@@ -680,6 +680,7 @@ impl Session {
         self.invalidate_browser_page(id);
         contacts?;
         self.scrolling.release_page(id);
+        self.preview_chrome.release_page(id);
         self.observers.borrow_mut().release_page(id);
         self.component_visible_pages.remove(&id);
         self.dispose_page_components(id)?;
@@ -846,6 +847,7 @@ impl Session {
         self.page_registration_ids.clear();
         self.page_initial_data.clear();
         self.cached_tabs.clear();
+        self.preview_chrome = Default::default();
         self.component_visible_pages.clear();
         Ok(())
     }
@@ -880,6 +882,7 @@ impl Session {
         args: ValueBatch,
     ) -> Result<Value, BridgeError> {
         if matches!(name, "onHide" | "onUnload") {
+            self.preview_chrome.hide_page(id);
             #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
             self.retire_native_queries(Some(id), "native selector page was hidden or unloaded");
             let contacts = self.cancel_touches_for_page(id, name);
@@ -912,6 +915,7 @@ impl Session {
         args: ValueBatch,
     ) -> Result<Value, BridgeError> {
         if matches!(name, "onHide" | "onUnload") {
+            self.preview_chrome.hide_page(id);
             #[cfg(feature = "conformance-observation")]
             self.conformance_guests.retire_activation();
             #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]
@@ -1089,6 +1093,7 @@ impl Session {
             #[cfg(all(feature = "quickjs-native", target_os = "macos"))]
             if let Some(engine) = &self.quickjs_engine {
                 engine.set_worker_scripts(directory, scripts);
+                #[cfg(feature = "v8-native")]
                 return;
             }
             #[cfg(feature = "v8-native")]

@@ -72,6 +72,7 @@ struct CachedView {
     key: PresentationKey,
     submission: Value,
     resources: BTreeMap<String, EncodedAsset>,
+    frames: CanvasFrames,
 }
 
 /// Old DOM owners are moved here while Shared is locked, then released only
@@ -420,7 +421,21 @@ impl WebSurfaceHandle {
         let shared = self.shared.lock().map_err(|_| "Web surface unavailable")?;
         shared
             .dom
-            .validate_envelope_value(&shared.preview, request.preview.as_ref(), &value)
+            .validate_envelope_value(&shared.preview, request.preview.as_ref(), &value)?;
+        // Resize can retire the document between HTTP admission and dispatch
+        // without changing the owner. Reject the old observer's queued work
+        // before it can reach the replacement runtime.
+        if envelope.op == container_bridge::op::VIEW_GEOMETRY
+            && (!shared.dom.input_enabled
+                || shared
+                    .dom
+                    .accepted
+                    .as_ref()
+                    .is_none_or(|accepted| accepted.submission["key"] != envelope.payload["key"]))
+        {
+            return Err("ERR_CANCELLED: geometry belongs to a retired DOM presentation".into());
+        }
+        Ok(())
     }
     pub fn publish_view_submission<'a>(
         &self,
@@ -517,6 +532,7 @@ impl WebSurfaceHandle {
             key,
             submission,
             resources,
+            frames: CanvasFrames::default(),
         });
         drop(shared);
         drop(retired);
@@ -612,4 +628,3 @@ pub(super) fn decode_query(value: &str) -> Option<String> {
 #[cfg(test)]
 #[path = "../web_dom_tests.rs"]
 mod tests;
-

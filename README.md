@@ -24,7 +24,7 @@ npm install -D @weapp-container/vite
 
 只需要编写测试时，安装 `npm install -D @weapp-container/test vitest`，在配置中从 `@weapp-container/test/config` 导入 `weappContainer`，在测试中使用 `import { test, expect } from '@weapp-container/test'`。见[计数器示例](packages/test/README.md)。
 
-`@weapp-container/vite` 带上 QuickJS 运行时和 `weapp-vite@7.14.0`。本版本支持的 `weapp-vite` 范围是 `7.14.0`；项目里的版本超出范围时，插件会提示升级 `@weapp-container/vite`。`vite` 是 peer，npm 7+ 和 pnpm 会一起装上。在 `vite.config.ts` 或 `vitest.config.ts` 中配置 `weappContainer()`。写测试时安装 `vitest`，从 `@weapp-container/vite/vitest` 导入 `test` 与 `expect`。`@weapp-container/vitest` 转出同一入口。已经有 portable pack、只驱动运行时的项目可以单独安装 `@weapp-container/node`。完整 API 和生命周期约束见 [`packages/node/README.md`](packages/node/README.md)、[`packages/vite/README.md`](packages/vite/README.md) 与 [`packages/vitest/README.md`](packages/vitest/README.md)。
+`@weapp-container/vite` 带上 QuickJS 运行时和 `weapp-vite@7.16.0`。本版本支持的 `weapp-vite` 范围是 `7.16.0`；项目里的版本超出范围时，插件会提示升级 `@weapp-container/vite`。`vite` 是 peer，npm 7+ 和 pnpm 会一起装上。在 `vite.config.ts` 或 `vitest.config.ts` 中配置 `weappContainer()`。写测试时安装 `vitest`，从 `@weapp-container/vite/vitest` 导入 `test` 与 `expect`。`@weapp-container/vitest` 转出同一入口。已经有 portable pack、只驱动运行时的项目可以单独安装 `@weapp-container/node`。完整 API 和生命周期约束见 [`packages/node/README.md`](packages/node/README.md)、[`packages/vite/README.md`](packages/vite/README.md) 与 [`packages/vitest/README.md`](packages/vitest/README.md)。
 
 ### 厂商小程序定制
 
@@ -111,6 +111,12 @@ cargo run -p container-simulator --features quickjs-native -- \
 ```
 
 运行时提供 Canvas 2D 子集和 requestAnimationFrame。宿主通过平台无关的 `game.event` 提交规范化触摸、键盘、传感器、音频中断和内存告警事件。显示/隐藏沿用 `app.lifecycle`，viewport 更新会调整游戏 Canvas 并通知 `wx.onWindowResize`。事件载荷见 [game-event-v1.schema.json](schemas/game-event-v1.schema.json)。小游戏 API 仍按清单和宿主能力协商，官方 DevTools、GPU 与设备一致性尚未验证。
+
+macOS 模拟器默认启用 `native-webgl`：QuickJS 小游戏主画布与 WebView 页面的 `<canvas type="webgl">` 可通过 `getContext('webgl')` 或 `getContext('webgl2')` 使用原生 OpenGL。WebGL 2 部分支持 VAO、实例化绘制、32 位索引、std140 和 GLSL ES 3.00 转换，不代表完整 WebGL 2 规范。清屏、绘制与缓冲上传走二进制接口。可通过 `gl.getParameter(gl.RENDERER)` 确认实际后端；没有加速设备、请求模板缓冲或设置 `WEAPP_CONTAINER_WEBGL_GPU=0` 时使用软件实现。交互预览按显示刷新唤醒 `requestAnimationFrame`，无显示信号或虚拟时钟下使用计时器。可设置 `WEAPP_CONTAINER_WEBGL_TRACE=1` 和 `WEAPP_CONTAINER_DISPLAY_TRACE=1` 查看绘制与刷新记录。
+
+macOS 上可用 `weapp-simulator dev --project <项目目录> --renderer webview --metal-window`，小游戏用 `weapp-simulator dev --pack <游戏包目录> --metal-window`。这个独立窗口让 WebKit 与模拟器在同一进程，只允许本地回环地址，不能与 `--open`、`--software` 同用。
+
+集成原生 Metal 宿主的 macOS 版 Eta 可在预览面板内自动使用共享纹理，无需 `--metal-window`。两种模式都由 WebGL 写入 IOSurface、Metal 直接采样，省去逐帧 CPU 像素读回，但仍有 GPU 合成和同步开销。网页不接收原生句柄。画布被其他元素遮挡或 CSS 效果无法用原生层表达时回退到位图；显式 `readPixels` 仍会读回。普通浏览器和未配对的宿主继续使用二进制帧。
 
 ## 开源小程序示例
 

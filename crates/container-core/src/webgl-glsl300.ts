@@ -4,22 +4,11 @@
 // Accepted from 3.00: in/out (including layout(location=N) on vertex inputs),
 // one fragment `out vec4` rewritten to gl_FragColor, texture() rewritten to
 // texture2D, and one or more std140 uniform blocks whose members become
-// ordinary uniforms in software only. Native uses the real gl_InstanceID.
-function __container_webgl2_compile(stage, source, compile, native) {
-  if (source.length > 262144) return { ok: false, log: "shader source is too large" };
-  const lowered = __container_webgl_lower_glsl300(stage, source, native);
-  if (lowered.error) return { ok: false, log: lowered.error };
-  const modern = lowered.attribLocations !== null;
-  const compiled = compile(stage, lowered.source, modern);
-  if (compiled.ok) {
-    compiled.attribLocations = lowered.attribLocations;
-    if (!native) compiled.uniformBlocks = lowered.blocks;
-  }
-  return compiled;
-}
+// ordinary uniforms. Only software lowers the gl_InstanceID built-in.
 function __container_webgl_lower_glsl300(stage, source, native) {
   const original = String(source == null ? "" : source);
-  const empty = { source: original, blocks: [], attribLocations: null, error: "" };
+  const empty = { source: original, blocks: [], attribLocations: null, es300: false, error: "" };
+  if (original.length > 262144) return { ...empty, error: "shader source is too large" };
   const stripped = __webgl300_strip(original);
   const version = /^\s*#\s*version\s+300\s+es\s*(?:\n|$)/.exec(stripped);
   if (!version) {
@@ -39,17 +28,16 @@ function __container_webgl_lower_glsl300(stage, source, native) {
   text = text.replace(/\bsmooth\s+/g, "");
   const blocks = __webgl300_blocks(text);
   if (blocks.error) return blocks;
-  if (native && blocks.blocks.length) return { error: "native WebGL 2 does not support uniform blocks" };
   const lowered = __webgl300_io(stage, blocks.source);
   if (lowered.error) return lowered;
   text = lowered.source;
+  if (stage !== "vertex" && /\bgl_(?:InstanceID|VertexID)\b/.test(text)) return { ...empty, error: "vertex built-in used in fragment shader" };
+  if (/\b__container_instance_id\b/.test(text)) return { ...empty, error: "__container_instance_id is reserved" };
   if (!native && /\bgl_InstanceID\b/.test(text)) {
-    if (stage !== "vertex") return { source: "", blocks: [], attribLocations: null, error: "software GLSL subset: gl_InstanceID is a vertex built-in" };
-    if (/\b__container_instance_id\b/.test(text)) return { source: "", blocks: [], attribLocations: null, error: "software GLSL subset: __container_instance_id is reserved" };
     text = "uniform int __container_instance_id;\n" + text.replace(/\bgl_InstanceID\b/g, "__container_instance_id");
   }
   text = text.replace(/\btexture\s*\(/g, "texture2D(");
-  return { source: text, blocks: blocks.blocks, attribLocations: lowered.locations, error: "" };
+  return { source: text, blocks: blocks.blocks, attribLocations: lowered.locations, es300: true, error: "" };
 }
 function __webgl300_strip(source) {
   let out = "";
@@ -92,6 +80,9 @@ function __webgl300_blocks(source) {
     const bindingMatch = /binding\s*=\s*(\d+)/.exec(layout);
     const parsed = __webgl300_members(source.slice(open, close));
     if (parsed.error) return parsed;
+    if (blocks.length >= 12 || parsed.dataSize > 16384 || (bindingMatch && Number(bindingMatch[1]) >= 24)) {
+      return { error: "uniform block exceeds supported limits" };
+    }
     blocks.push({
       name: match[2],
       binding: bindingMatch ? bindingMatch[1] | 0 : 0,

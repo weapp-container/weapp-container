@@ -44,7 +44,7 @@ node "$TEXT_CONTROLS_REPO/tools/container-manifest/bin/container-pack.mjs" \
   "$TEXT_CONTROLS_REPO/artifacts/text-controls-app/raw" \
   --out "$TEXT_CONTROLS_REPO/artifacts/text-controls-app/pack" \
   --project "$PWD" \
-  --compiler-commit 0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e
+  --compiler-commit 5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076
 ```
 
 The compiler generates a managed TypeScript configuration in the project working directory; this location already has precise ignore rules.

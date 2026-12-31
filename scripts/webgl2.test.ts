@@ -429,6 +429,46 @@ test('an std140 uniform block supplies the fragment color', () => {
   assert.equal(gl.getUniformBlockIndex(linked, 'Missing'), gl.INVALID_INDEX)
 })
 
+test('two WebGL 2 uploads cannot alias each other or their offscreen canvas', () => {
+  const { createCanvas, createGl } = new Function('globalThis', `
+    const __container_capability = () => "supported";
+    const __container_options = options => options;
+    ${readCoreSource('offscreen-raster.ts')}
+    ${readCoreSource('canvas.ts')}
+    ${glsl}\n${depth}\n${raster}\n${webgl}\n${webgl2}
+    return { createCanvas: __container_create_offscreen_canvas, createGl: __container_create_webgl2_context };
+  `)({ __container_offscreen_canvas_id: 0 })
+  const source = createCanvas({ width: 1, height: 1 })
+  const paint = source.getContext('2d')
+  paint.fillStyle = '#336699'
+  paint.fillRect(0, 0, 1, 1)
+  const gl = createGl(canvas(2, 2))
+  program(gl, vertex100, 'uniform sampler2D u_tex; void main(){ gl_FragColor = texture2D(u_tex, vec2(0.5, 0.5)); }')
+  fullScreen(gl)
+  function upload() {
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    return texture
+  }
+  function sample(texture) {
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    assert.equal(gl.getError(), gl.NO_ERROR)
+    return pixel(gl, 0, 0)
+  }
+  const first = upload()
+  const second = upload()
+  paint.clearRect(0, 0, 1, 1)
+  assert.deepEqual(sample(first), [51, 102, 153, 255])
+  const patch = new Uint8Array([17, 18, 19, 255])
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, patch)
+  assert.deepEqual(sample(first), [...patch])
+  assert.deepEqual(sample(second), [51, 102, 153, 255])
+  assert.deepEqual([...paint.getImageData(0, 0, 1, 1).data], [0, 0, 0, 0])
+})
+
 test('texSubImage2D and RGB565 update level 0', () => {
   const gl = createWebGL2(canvas(2, 2))
   program(gl, vertex100, 'uniform sampler2D u_tex; void main(){ gl_FragColor = texture2D(u_tex, vec2(0.25, 0.25)); }')
@@ -456,6 +496,199 @@ test('texSubImage2D and RGB565 update level 0', () => {
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   assert.equal(gl.getError(), gl.NO_ERROR)
   assert.deepEqual(pixel(gl, 0, 0), [255, 0, 0, 255])
+})
+
+test('WebGL 2 restores VAO index state and rejects incomplete instanced draws atomically', () => {
+  const gl = createWebGL2(canvas(2, 2))
+  const vs = `#version 300 es
+    layout(location = 3) in highp vec2 a_position;
+    layout(location = 4) in float green;
+    out vec3 v_color;
+    void main() {
+      gl_Position = vec4(a_position, 0.0, 1.0);
+      v_color = vec3(float(gl_InstanceID), green, 0.0);
+    }`
+  const fs = `#version 300 es
+    in vec3 v_color;
+    layout(location = 0) out mediump vec4 result;
+    void main() { result = vec4(v_color, 1.0); }`
+  const linked = program(gl, vs, fs)
+  assert.equal(gl.getUniformLocation(linked, '__container_instance_id'), null)
+  assert.equal(gl.getProgramParameter(linked, gl.ACTIVE_UNIFORMS), 0)
+  const vao = gl.createVertexArray()
+  gl.bindVertexArray(vao)
+  assert.equal(fullScreen(gl), 3)
+  const color = gl.createBuffer()
+  gl.bindBuffer(gl.ARRAY_BUFFER, color)
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0]), gl.DYNAMIC_DRAW)
+  gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 0, 0)
+  gl.enableVertexAttribArray(4)
+  gl.vertexAttribDivisor(4, 1)
+  const indices = gl.createBuffer()
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array([123, 0, 1, 2]), gl.STATIC_DRAW)
+  gl.bindVertexArray(null)
+  assert.equal(gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING), null)
+  assert.equal(gl.getVertexAttrib(4, gl.VERTEX_ATTRIB_ARRAY_DIVISOR), 0)
+  gl.bindVertexArray(vao)
+  assert.equal(gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING), indices)
+  assert.equal(gl.getVertexAttrib(4, gl.VERTEX_ATTRIB_ARRAY_DIVISOR), 1)
+  gl.clearColor(0, 0, 1, 1)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 4, 2)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+  assert.deepEqual(pixel(gl, 0, 0), [0, 0, 255, 255])
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 1]), gl.DYNAMIC_DRAW)
+  gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 2, 2)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+  gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 4, 2)
+  assert.equal(gl.getError(), gl.NO_ERROR)
+  assert.deepEqual(pixel(gl, 1, 0), [255, 255, 0, 255])
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 1, 0), [0, 0, 0, 255])
+  gl.bindVertexArray(null)
+  gl.deleteBuffer(indices)
+  gl.bindVertexArray(vao)
+  assert.equal(gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING), null)
+  gl.deleteVertexArray(vao)
+  assert.equal(gl.getParameter(gl.VERTEX_ARRAY_BINDING), null)
+  gl.bindVertexArray(vao)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+})
+
+test('std140 ranges are per binding, revalidate storage and observe subdata writes', () => {
+  const gl = createWebGL2(canvas(1, 1))
+  const linked = program(gl, `#version 300 es
+    in vec2 a_position;
+    void main() { gl_Position = vec4(a_position, 0.0, 1.0); }`, `#version 300 es
+    layout(std140) uniform Red { vec4 first; };
+    layout(std140) uniform Green { vec4 second; };
+    out vec4 result;
+    void main() { result = vec4(first.r, second.g, 0.0, 1.0); }`)
+  fullScreen(gl)
+  gl.uniformBlockBinding(linked, gl.getUniformBlockIndex(linked, 'Red'), 2)
+  gl.uniformBlockBinding(linked, gl.getUniformBlockIndex(linked, 'Green'), 3)
+  const buffer = gl.createBuffer()
+  gl.bindBuffer(gl.UNIFORM_BUFFER, buffer)
+  gl.bufferData(gl.UNIFORM_BUFFER, 272, gl.DYNAMIC_DRAW)
+  gl.bufferSubData(gl.UNIFORM_BUFFER, 0, new Float32Array([1, 0, 0, 1]))
+  gl.bufferSubData(gl.UNIFORM_BUFFER, 256, new Float32Array([0, 1, 0, 1]))
+  gl.bindBufferRange(gl.UNIFORM_BUFFER, 2, buffer, 0, 16)
+  gl.bindBufferRange(gl.UNIFORM_BUFFER, 3, buffer, 256, 16)
+  gl.bindBufferRange(gl.UNIFORM_BUFFER, 3, buffer, 8, 16)
+  assert.equal(gl.getError(), gl.INVALID_VALUE)
+  assert.equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_START, 2), 0)
+  assert.equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_START, 3), 256)
+  assert.equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_SIZE, 2), 16)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 0, 0), [255, 255, 0, 255])
+  gl.bufferSubData(gl.UNIFORM_BUFFER, 260, new Float32Array([0]))
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.equal(gl.getError(), gl.NO_ERROR)
+  assert.deepEqual(pixel(gl, 0, 0), [255, 0, 0, 255])
+  gl.bufferData(gl.UNIFORM_BUFFER, 16, gl.DYNAMIC_DRAW)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+  assert.deepEqual(pixel(gl, 0, 0), [255, 0, 0, 255])
+  gl.bufferData(gl.UNIFORM_BUFFER, 16777217, gl.STATIC_DRAW)
+  assert.equal(gl.getError(), gl.OUT_OF_MEMORY)
+  gl.deleteBuffer(buffer)
+  assert.equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 2), null)
+  assert.equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 3), null)
+  assert.equal(gl.getParameter(gl.UNIFORM_BUFFER_BINDING), null)
+  gl.bindBufferBase(gl.UNIFORM_BUFFER, 2, buffer)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+})
+
+test('WebGL 2 subimages honor row skips, view offsets and the last unpadded row', () => {
+  const gl = createWebGL2(canvas(1, 1))
+  program(gl, vertex100, 'uniform sampler2D tex; void main(){ gl_FragColor = texture2D(tex, vec2(0.5)); }')
+  fullScreen(gl)
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, null)
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 2)
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 1)
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 1)
+  const pixels = new Uint8Array(15)
+  pixels.set([11, 22, 33], 12)
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGB, gl.UNSIGNED_BYTE, pixels.subarray(1))
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.equal(gl.getError(), gl.NO_ERROR)
+  assert.deepEqual(pixel(gl, 0, 0), [11, 22, 33, 255])
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGB, gl.UNSIGNED_BYTE, pixels.subarray(2))
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 0, 0), [11, 22, 33, 255])
+})
+
+test('WebGL 2 bindings reject foreign and forged handles without replacing current resources', () => {
+  const gl = createWebGL2(canvas(1, 1))
+  const other = createWebGL2(canvas(1, 1))
+  const vao = gl.createVertexArray()
+  const buffer = gl.createBuffer()
+  gl.bindVertexArray(vao)
+  gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, buffer)
+  assert.deepEqual(Object.keys(vao), [])
+  assert.deepEqual(Object.keys(buffer), [])
+  for (const invalid of [other.createVertexArray(), { __kind: 'vertex-array' }, buffer]) {
+    gl.bindVertexArray(invalid)
+    assert.equal(gl.getError(), gl.INVALID_OPERATION)
+    assert.equal(gl.getParameter(gl.VERTEX_ARRAY_BINDING), vao)
+  }
+  for (const invalid of [other.createBuffer(), { __kind: 'buffer' }, vao]) {
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, 1, invalid)
+    assert.equal(gl.getError(), gl.INVALID_OPERATION)
+    assert.equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 1), buffer)
+  }
+  const linked = program(gl, vertex100, 'uniform vec4 color; void main(){ gl_FragColor = color; }')
+  fullScreen(gl)
+  const location = gl.getUniformLocation(linked, 'color')
+  gl.uniform4f(location, 0, 1, 0, 1)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.equal(gl.getError(), gl.NO_ERROR)
+  assert.deepEqual(pixel(gl, 0, 0), [0, 255, 0, 255])
+  gl.linkProgram(linked)
+  gl.uniform4f(location, 1, 0, 0, 1)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
+})
+
+test('WebGL 2 clearBuffer preserves clear state and respects the depth write mask', () => {
+  const gl = createWebGL2(canvas(1, 1))
+  program(gl, vertex100, red100)
+  fullScreen(gl)
+  gl.enable(gl.DEPTH_TEST)
+  gl.clearDepth(1)
+  gl.clearColor(0, 1, 0, 1)
+  gl.clearBufferfv(gl.COLOR, 0, [0, 0, 1, 1])
+  gl.clearBufferfv(gl.DEPTH, 0, [0])
+  gl.depthMask(false)
+  gl.clear(gl.DEPTH_BUFFER_BIT)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.deepEqual(pixel(gl, 0, 0), [0, 0, 255, 255])
+  gl.depthMask(true)
+  gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT)
+  assert.deepEqual(pixel(gl, 0, 0), [0, 255, 0, 255])
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  assert.equal(gl.getError(), gl.NO_ERROR)
+  assert.deepEqual(pixel(gl, 0, 0), [255, 0, 0, 255])
+})
+
+test('incompatible std140 stages fail to link without leaving an executable', () => {
+  const gl = createWebGL2(canvas(1, 1))
+  const linked = gl.createProgram()
+  gl.attachShader(linked, mustCompile(gl, gl.VERTEX_SHADER, `#version 300 es
+    layout(std140) uniform Shared { vec4 position; };
+    void main() { gl_Position = position; }`))
+  gl.attachShader(linked, mustCompile(gl, gl.FRAGMENT_SHADER, `#version 300 es
+    layout(std140) uniform Shared { vec4 color; };
+    out vec4 result;
+    void main() { result = color; }`))
+  gl.linkProgram(linked)
+  assert.equal(gl.getProgramParameter(linked, gl.LINK_STATUS), false)
+  assert.match(gl.getProgramInfoLog(linked), /declared differently/)
+  gl.useProgram(linked)
+  assert.equal(gl.getError(), gl.INVALID_OPERATION)
 })
 
 test('GLSL ES 3.00 rejects loops without mutating pixels', () => {

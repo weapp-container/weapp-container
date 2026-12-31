@@ -11,9 +11,9 @@ pnpm add -D @weapp-container/vite vitest
 pnpm add -D @weapp-container/agent
 ```
 
-`@weapp-container/vite` brings the runtime and `weapp-vite@7.14.0`. `vite` is a peer dependency, and pnpm installs it with this package. The Agent resolves a prebuilt simulator and renderer assets from the matching platform runtime. Preview and scenario tests require no Rust or source checkout. Browser tests run headlessly, prefer installed Chrome and download Chromium when needed. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use an existing browser.
+`@weapp-container/vite` brings the runtime and `weapp-vite@7.16.0`. `vite` is a peer dependency, and pnpm installs it with this package. The Agent resolves a prebuilt simulator and renderer assets from the matching platform runtime. Preview and scenario tests require no Rust or source checkout. Browser tests run headlessly, prefer installed Chrome and download Chromium when needed. Set `WEAPP_CONTAINER_BROWSER_EXECUTABLE_PATH` to use an existing browser.
 
-The Vite plugin uses the project's `weapp-vite/test` when that version is inside the supported range `7.14.0`, and uses the bundled 7.14.0 when the project has no `weapp-vite`. A project version outside that range stops the plugin and asks you to upgrade `@weapp-container/vite`. Use `test run --wait` to wait for completion and obtain the scenario exit code. To create a project, follow the [vendor quickstart](vendor-onboarding.en.md).
+The Vite plugin uses the project's `weapp-vite/test` when that version is inside the supported range `7.16.0`, and uses the bundled 7.16.0 when the project has no `weapp-vite`. A project version outside that range stops the plugin and asks you to upgrade `@weapp-container/vite`. Use `test run --wait` to wait for completion and obtain the scenario exit code. To create a project, follow the [vendor quickstart](vendor-onboarding.en.md).
 
 ### Query mini-program source with an agent (optional)
 

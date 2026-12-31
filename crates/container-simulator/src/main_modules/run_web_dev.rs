@@ -4,6 +4,8 @@ fn run_web_dev(
     first_event: DevEvent,
     shutdown: Arc<AtomicBool>,
     mut presentation: PresentationSettings,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    mut metal: Option<metal_window::Window>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let handle = surface.handle();
     handle.set_presentation(serde_json::to_value(&presentation)?);
@@ -23,9 +25,21 @@ fn run_web_dev(
             apply_web_preview_requests(&mut supervisor, &handle);
             apply_web_presentation(&mut supervisor, &handle, &mut presentation);
             dispatch_web_requests(&mut supervisor, &handle);
+            // A full source reload replaces the Simulator and drops its link.
+            #[cfg(target_os = "macos")]
+            if let Some(simulator) = supervisor.simulator_mut() {
+                simulator.enable_web_display_clock();
+            }
             let redraw = cadence.due(std::time::Instant::now(), presentation.fps);
             if let Some(event) = supervisor.pump_runtime_with_render(now_ns(), redraw)? {
                 publish_dev_event(&handle, &mut supervisor, event);
+            }
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            if let Some(window) = metal.as_mut() {
+                if !window.pump(supervisor.simulator_mut(), &handle, &presentation, redraw)? {
+                    shutdown_reason = "window-closed";
+                    break;
+                }
             }
             publish_changed_supervisor_interaction(&handle, &supervisor, &mut published_interaction);
             if let Some(event) = supervisor.poll()? {
@@ -65,6 +79,8 @@ fn run_game_web(
     port: u16,
     open: bool,
     mut config: SimulatorConfig,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    metal_target: Option<metal_window::Target>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     config.page_render_mode = PageRenderMode::Raster;
     config.renderer_override = Some(RendererProfile::Skia);
@@ -75,14 +91,18 @@ fn run_game_web(
     {
         return Err("game Web viewport must have positive integer dimensions up to 4096".into());
     }
+    let mut surface = WebSurface::bind(host, port)?;
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    let mut metal = metal_window::Window::open(&surface.url(), metal_target)?;
     let mut simulator = Simulator::from_pack_dir(pack, config)?;
     if !simulator.manifest().is_game() {
         return Err(
             "ERR_UNSUPPORTED_CAPABILITY: dev --pack currently accepts game manifests only".into(),
         );
     }
+    #[cfg(target_os = "macos")]
+    simulator.enable_web_display_clock();
     let report = simulator.run()?;
-    let mut surface = WebSurface::bind(host, port)?;
     let handle = surface.handle();
     let mut presentation = PresentationSettings {
         logical_width: viewport.width as u32,
@@ -178,6 +198,13 @@ fn run_game_web(
             if redraw {
                 publish_game_frame(&handle, &simulator, &presentation);
             }
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            if let Some(window) = metal.as_mut() {
+                if !window.pump(Some(&mut simulator), &handle, &presentation, redraw)? {
+                    shutdown_reason = "window-closed";
+                    break;
+                }
+            }
             if simulator.host().lifecycle_state().ok()
                 == Some(container_core::LifecycleState::Destroyed)
             {
@@ -268,7 +295,9 @@ fn apply_web_preview_requests(
     for request in handle.take_preview_requests() {
         let result = (|| -> Result<(), String> {
             let transfer = handle.preview_transfer_required(&request)?;
-            if transfer {
+            // An initial bind needs a fresh epoch but has no outgoing owner.
+            // Retiring the runtime here would cancel queries queued by onLoad.
+            if transfer && handle.has_preview_owner()? {
                 if let Some(simulator) = supervisor.simulator_mut() {
                     let batch = simulator
                         .retire_browser_preview("preview-owner-changed")
@@ -501,6 +530,9 @@ fn dispatch_web_requests(
             let simulator = supervisor
                 .simulator_mut()
                 .ok_or_else(|| "simulator is not ready".to_owned())?;
+            if envelope.op.starts_with("view.wx.") {
+                return Ok(simulator.dispatch_preview_wx(envelope));
+            }
             let abort_key = (envelope.op == op::VIEW_ABORT)
                 .then(|| serde_json::from_value::<PresentationKey>(envelope.payload.clone()).ok())
                 .flatten();
@@ -672,6 +704,13 @@ fn synchronize_browser_publication(
                     let key: PresentationKey =
                         serde_json::from_value(message.payload["key"].clone())
                             .map_err(|error| error.to_string())?;
+                    if let Some(session) = simulator.host().session() {
+                        handle.restore_webgl_frames(
+                            &key,
+                            |id| session.retains_webgl_frame(&key, id),
+                            &mut cleanup_messages,
+                        );
+                    }
                     handle.confirm_view_presented(&key, message.payload["inputEnabled"] == true)
                 }
                 op::VIEW_ABORT => {

@@ -9,8 +9,22 @@ impl Simulator {
         if !self.started
             || self.host.lifecycle_state().ok() == Some(container_core::LifecycleState::Destroyed)
         {
+            #[cfg(target_os = "macos")]
+            if let Some(clock) = self.display_clock.as_mut() {
+                clock.stop();
+            }
             return Ok(BridgeBatch::new(Vec::new()));
         }
+        #[cfg(target_os = "macos")]
+        let mut batch = match self.display_clock.as_mut() {
+            Some(clock) => clock.poll(
+                self.host.session_mut().ok_or(HostSessionError::NotLoaded)?,
+                now_ns,
+                allow_render,
+            ),
+            None => self.host.poll_timers(now_ns)?,
+        };
+        #[cfg(not(target_os = "macos"))]
         let mut batch = self.host.poll_timers(now_ns)?;
         self.service_memory_warning(&mut batch)?;
         if self.config.dev_network {
@@ -196,6 +210,27 @@ impl Simulator {
         );
         for request in requests {
             match request {
+                #[cfg(feature = "quickjs-native")]
+                container_runtime::HostRequest::Call {
+                    call_id, method, payload, context: None, ..
+                } if self.host.session().is_some_and(|session| session.preview_host_operation(&method)) => {
+                    let result = self.dev_workers.call(&payload);
+                    batch.messages.extend(self.host.session_mut().ok_or(HostSessionError::NotLoaded)?
+                        .complete_host_call(&call_id, result)?.messages);
+                }
+                container_runtime::HostRequest::Call {
+                    call_id,
+                    method,
+                    payload,
+                    context: None,
+                    ..
+                } if self
+                    .host
+                    .session()
+                    .is_some_and(|session| session.preview_browser_api(&method)) =>
+                {
+                    self.queue_preview_wx(call_id, method, payload, batch)?;
+                }
                 container_runtime::HostRequest::Call {
                     call_id,
                     method,
@@ -320,6 +355,7 @@ impl Simulator {
                     }
                 }
                 container_runtime::HostRequest::Cancel { call_id } => {
+                    self.dev_wx.cancel(&call_id);
                     if let Some(network) = self.dev_network.as_mut() {
                         network.cancel(&call_id);
                     }
@@ -348,7 +384,12 @@ impl Simulator {
                 _ => {}
             }
         }
-        Ok(())
+        #[cfg(feature = "quickjs-native")]
+        for event in self.dev_workers.drain() {
+            let session = self.host.session_mut().ok_or(HostSessionError::NotLoaded)?;
+            batch.messages.extend(session.preview_event("worker", event)?.messages);
+        }
+        self.flush_preview_wx(batch)
     }
 
     fn render_current_page(&mut self) -> Result<BridgeBatch, SimulatorError> {
@@ -757,10 +798,10 @@ impl Simulator {
     }
 
     fn module_payload(&self) -> Result<Vec<Value>, SimulatorError> {
-        self.manifest
-            .modules
-            .iter()
-            .map(|module| {
+        let modules = self.manifest.modules.iter();
+        #[cfg(feature = "quickjs-native")]
+        let modules = modules.filter(|module| !self.dev_workers.owns_module(&module.id));
+        modules.map(|module| {
                 let pointer = format!("sha256:{}", module.sha256);
                 let bytes =
                     self.blobs

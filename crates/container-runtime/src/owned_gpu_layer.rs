@@ -68,7 +68,7 @@ fn layout(
         parent = p.parent;
     }
     // WebGL2 的页面观察者需要已物化的后备图像，不能把它提升到直通槽。
-    if canvas_node_kind(item.node) == Some("webgl2") {
+    if canvas_node_kind(item.node) == Some("webgl2") || !item.node.children.is_empty() {
         return Some(Placement::Bitmap);
     }
     for (index, n) in nodes.iter().enumerate() {
@@ -160,17 +160,38 @@ impl PreparedCanvasBindings {
     }
 }
 
+impl OwnedCanvasState {
+    pub(super) fn retire_replaced_gpu_layer(&mut self, owner: &CanvasOwnerKey) {
+        for context in self.contexts.values_mut() {
+            if context.layer.is_some() && context.binding.as_ref() == Some(owner) {
+                context.layer = None;
+            }
+        }
+    }
+}
+
 impl Session {
     // 每个接收器独立持有原生表面。能否占用唯一的直通槽由当前布局决定。
-    pub(super) fn supports_gpu_layer(&self, owner: &CanvasOwnerKey) -> bool {
-        self.page_render_mode() == PageRenderMode::Raster
+    pub(super) fn gpu_layer_enabled(&self, declaration: &Declaration) -> bool {
+        let supported_engine = match self.config.engine {
+            EngineKind::Quickjs => true,
+            EngineKind::V8 => cfg!(feature = "v8-native"),
+        };
+        matches!(declaration.node_kind, Some("webgl" | "webgl2"))
+            && declaration.browser.is_none()
+            && !self.manifest.is_game()
+            && !MetalPreview::active()
+            && supported_engine
+            && container_core::native_webgl::env_gpu_enabled()
+            && container_core::native_webgl::env_composite_enabled()
+            && self.page_render_mode() == PageRenderMode::Raster
             && !self.dev_raster_presentation_required()
             && self.has_current_skia_scene()
             && self
                 .app_service
                 .pages()
                 .current()
-                .is_some_and(|p| p.id.0 == owner.page_id)
+                .is_some_and(|p| p.id.0 == declaration.key.page_id)
             && self
                 .renderer_if_initialized()
                 .and_then(SkiaRenderer::snapshot_ref)
@@ -196,21 +217,23 @@ impl Session {
             }
         }
         let renderer = self.skia_backend.renderer.ensure_mut();
-        if changes.is_empty() {
+        let retired = if changes.is_empty() {
             renderer
                 .commit_retained_page_frame(frame)
                 .map_err(render_bridge_error)?;
+            None
         } else {
-            drop(
+            Some(
                 renderer
                     .prepare_retained_webgl_layers(frame, changes)
                     .map_err(render_bridge_error)?
                     .accept(),
-            );
-        }
+            )
+        };
         for (slot, next) in placements {
             *slot = Some(next);
         }
+        drop(retired);
         Ok(())
     }
 
@@ -272,8 +295,30 @@ impl Session {
     pub(super) fn submit_gpu_layer(
         &mut self,
         id: u64,
-        owner: CanvasOwnerKey,
-    ) -> Result<Option<container_render_skia::AcceptedPageFrame>, BridgeError> {
+        owner: &CanvasOwnerKey,
+        payload: &Map<String, Value>,
+    ) -> Result<(u32, u32, Option<container_render_skia::AcceptedPageFrame>), BridgeError> {
+        if payload.get("reserve") != Some(&Value::Bool(false))
+            || !payload
+                .get("commands")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+            || payload.contains_key("bitmaps")
+        {
+            return Err(BridgeError::invalid(
+                "expected a GPU layer frame without bitmap commands",
+            ));
+        }
+        let dimension = |field: &str| {
+            payload
+                .get(field)
+                .and_then(Value::as_u64)
+                .filter(|v| (1..=2048).contains(v))
+                .map(|v| v as u32)
+                .ok_or_else(|| BridgeError::invalid("invalid GPU extent"))
+        };
+        let width = dimension("width")?;
+        let height = dimension("height")?;
         let revision = self.render_revision();
         let context = self
             .owned_canvases
@@ -293,7 +338,7 @@ impl Session {
                 background: 0,
                 published: 0,
             }
-            .resolve(&frame.node_geometries(), &owner)?,
+            .resolve(&frame.node_geometries(), owner)?,
         };
         let placement = layer.placement;
         let background = context
@@ -306,7 +351,7 @@ impl Session {
                 self.skia_backend
                     .renderer
                     .ensure_mut()
-                    .prepare_webgl_layer_repaint(&owner, pixels)
+                    .prepare_webgl_layer_repaint(owner, pixels)
                     .map_err(render_bridge_error)?
                     .accept(),
             )
@@ -321,7 +366,7 @@ impl Session {
             self.skia_backend
                 .renderer
                 .ensure_mut()
-                .publish_canvas_layer(&owner)
+                .publish_canvas_layer(owner)
                 .map_err(render_bridge_error)?;
             None
         };
@@ -335,8 +380,9 @@ impl Session {
             published,
             ..layer
         });
-        Ok(retired)
+        Ok((width, height, retired))
     }
+
     fn active_layer(&self) -> Option<(u64, GpuLayer)> {
         let page = self.app_service.pages().current()?.id.0;
         self.owned_canvases
@@ -345,7 +391,10 @@ impl Session {
             .find_map(|(&id, context)| {
                 let key = context.binding.as_ref()?;
                 let layer = context.layer?;
-                (key.page_id == page && layer.placement == Placement::Direct).then_some((id, layer))
+                (key.page_id == page
+                    && layer.placement == Placement::Direct
+                    && self.has_current_skia_scene())
+                .then_some((id, layer))
             })
     }
     pub(crate) fn has_gpu_layer(&self) -> bool {

@@ -169,7 +169,7 @@ impl ContainerSession {
                 let mut compatibility_snapshots = config.sync_values.clone();
                 self.pin_compatibility_version(&mut compatibility_snapshots);
                 config.sync_values = compatibility_snapshots;
-                container_runtime::validate_host_services_config(&config)?;
+                self.validate_services(&config)?;
                 self.config.host_services = Some(config);
             }
             "updateHostServiceSnapshots" => {
@@ -201,7 +201,7 @@ impl ContainerSession {
                 let mut compatibility_snapshots = config.sync_values.clone();
                 self.pin_compatibility_version(&mut compatibility_snapshots);
                 config.sync_values = compatibility_snapshots;
-                container_runtime::validate_host_services_config(&config)?;
+                self.validate_services(&config)?;
                 if let Some(active) = self.active.as_mut() {
                     active.session.update_host_service_snapshots(values)?;
                 }

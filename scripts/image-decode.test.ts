@@ -110,6 +110,16 @@ test('png and bmp decoders return straight rgba pixels', () => {
   ])
 })
 
+test('a PNG with a high-bit Adler-32 loads, but a changed checksum does not', () => {
+  const rgba = Buffer.alloc(16, 255)
+  const bytes = png(4, 1, rgba)
+  const end = bytes.indexOf('IDAT') + 4 + bytes.readUInt32BE(bytes.indexOf('IDAT') - 4)
+  assert.ok(bytes.readUInt32BE(end - 4) >= 0x80000000)
+  assert.deepEqual(Buffer.from(decode(bytes).rgba), rgba)
+  bytes[end - 1] ^= 1
+  assert.equal(decode(bytes), null)
+})
+
 function paeth(left, up, upLeft) {
   const estimate = left + up - upLeft
   const leftDistance = Math.abs(estimate - left)

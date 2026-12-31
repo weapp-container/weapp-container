@@ -6,10 +6,9 @@ use container_bridge::{BridgeError, BridgeErrorCode};
 use container_ir::{ContainerManifestV1, ViewDocument, ViewNode};
 use container_render_skia::{
     ImageMode, ImageResource, LayoutLength, RenderImage, RenderNode, MAX_FRAME_IMAGES,
-    MAX_FRAME_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS,
+    MAX_FRAME_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION,
 };
-use image::{ImageFormat, ImageReader, Limits};
-use std::{collections::BTreeMap, io::Cursor, str::FromStr, sync::Arc};
+use std::{collections::BTreeMap, str::FromStr, sync::Arc};
 
 const MAX_ENCODED_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CACHE_ENTRIES: usize = 64;
@@ -341,108 +340,18 @@ fn hex_digit(byte: u8) -> Option<u8> {
     }
 }
 
-fn decode(bytes: &[u8], remaining: usize) -> Result<ImageResource, BridgeError> {
-    let format = image::guess_format(bytes).map_err(|_| {
-        if std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg")) {
-            unsupported("SVG images are not implemented")
-        } else {
-            render("image bytes do not identify a supported image")
-        }
-    })?;
-    match format {
-        ImageFormat::Png if has_png_chunk(bytes, b"acTL")? => {
-            return Err(unsupported("animated PNG images are not implemented"));
-        }
-        ImageFormat::WebP if has_animated_webp(bytes)? => {
-            return Err(unsupported("animated WebP images are not implemented"));
-        }
-        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP => {}
-        _ => {
-            return Err(unsupported(
-                "only static PNG, JPEG and WebP images are implemented",
-            ))
-        }
-    }
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
-    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
-    // Codec allocation accounting is best effort. The strict header and
-    // final RGBA checks below bound our resource size, not decoder scratch
-    // memory or whole-process peak RSS.
-    limits.max_alloc = Some(MAX_IMAGE_BYTES as u64);
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    reader.limits(limits.clone());
-    let (width, height) = reader
-        .into_dimensions()
-        .map_err(|e| render(format!("image header: {e}")))?;
-    let pixels = (width as usize)
-        .checked_mul(height as usize)
-        .filter(|pixels| *pixels > 0 && *pixels <= MAX_IMAGE_PIXELS)
-        .filter(|_| width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION)
-        .ok_or_else(|| render("image dimensions exceed the decoded image limit"))?;
-    let size = pixels
-        .checked_mul(4)
-        .filter(|size| *size <= remaining)
-        .ok_or_else(|| render("frame image byte budget exceeded"))?;
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    reader.limits(limits);
-    let pixels = reader
-        .decode()
-        .map_err(|e| render(format!("image decode: {e}")))?
-        .into_rgba8()
-        .into_raw();
-    if pixels.len() != size {
-        return Err(render("decoded image byte length differs from its header"));
-    }
+pub(super) fn decode(bytes: &[u8], remaining: usize) -> Result<ImageResource, BridgeError> {
+    use container_core::static_image::{self, DecodeError};
+    let rgba = static_image::decode(bytes, MAX_IMAGE_DIMENSION, MAX_IMAGE_BYTES, remaining)
+        .map_err(|error| match error {
+            DecodeError::Unsupported(reason) => unsupported(reason),
+            DecodeError::Invalid(reason) => render(reason),
+        })?;
     Ok(ImageResource {
-        width,
-        height,
-        pixels,
+        width: rgba.width(),
+        height: rgba.height(),
+        pixels: rgba.into_raw(),
     })
-}
-
-fn has_png_chunk(bytes: &[u8], wanted: &[u8; 4]) -> Result<bool, BridgeError> {
-    let mut offset = 8usize;
-    while offset < bytes.len() {
-        let header = bytes
-            .get(offset..offset.saturating_add(8))
-            .ok_or_else(|| render("truncated PNG chunk"))?;
-        let length = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
-        let end = offset
-            .checked_add(12)
-            .and_then(|start| start.checked_add(length))
-            .filter(|end| *end <= bytes.len())
-            .ok_or_else(|| render("invalid PNG chunk length"))?;
-        if &header[4..8] == wanted {
-            return Ok(true);
-        }
-        offset = end;
-    }
-    Ok(false)
-}
-
-fn has_animated_webp(bytes: &[u8]) -> Result<bool, BridgeError> {
-    let mut offset = 12usize;
-    while offset < bytes.len() {
-        let header = bytes
-            .get(offset..offset.saturating_add(8))
-            .ok_or_else(|| render("truncated WebP chunk"))?;
-        let length = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
-        let start = offset + 8;
-        let end = start
-            .checked_add(length)
-            .filter(|end| *end <= bytes.len())
-            .ok_or_else(|| render("invalid WebP chunk length"))?;
-        if matches!(&header[..4], b"ANIM" | b"ANMF")
-            || (&header[..4] == b"VP8X" && bytes.get(start).is_some_and(|flag| flag & 2 != 0))
-        {
-            return Ok(true);
-        }
-        offset = end
-            .checked_add(length & 1)
-            .ok_or_else(|| render("invalid WebP chunk length"))?;
-    }
-    Ok(false)
 }
 
 fn render(message: impl Into<String>) -> BridgeError {

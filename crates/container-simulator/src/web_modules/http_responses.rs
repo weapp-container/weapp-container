@@ -46,6 +46,19 @@ impl WebSurface {
                 "text/javascript; charset=utf-8",
                 browser_renderer_module(path).expect("matched browser module"),
             )?;
+        } else if method == "GET" && path.starts_with("/api/canvas-frames/") {
+            let frame = path.strip_prefix("/api/canvas-frames/")
+                .and_then(|raw| raw.parse::<u64>().ok())
+                .and_then(|id| {
+                    let encoded = query_parameter(query, "key")?;
+                    let key = serde_json::from_str(&dom::decode_query(encoded)?).ok()?;
+                    self.shared.lock().ok()?.dom.canvas_bytes(&key, id)
+                });
+            if let Some(bytes) = frame {
+                self.queue_shared_body(stream, 200, "application/octet-stream", bytes)?;
+            } else {
+                self.queue_response(stream, 404, "application/json", br#"{"error":"canvas frame retired"}"#)?;
+            }
         } else if method == "GET" && path.starts_with("/api/view-resources/") {
             let resource = path
                 .strip_prefix("/api/view-resources/")

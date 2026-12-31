@@ -56,7 +56,7 @@ The internal command contract is shared by C/JNI/Swift/Dart bindings:
 | `setPreviewOccluded` | `{occluded}`; preview presentation/input independent of app foreground |
 | `switchTab` | `{route}`; invokes runtime `wx.switchTab` |
 | `sendMessage` | `{message:JSON}` to registered mini-program listeners |
-| `registerHostMethod` | `{name}` before load; `wx.*` is reserved |
+| `registerHostMethod` | `{name}` before load; `wx.*` and `weappContainer.plugin.*` are reserved |
 | `completeHostCall` | `{callId,result}` or `{callId,error:{code,message,retryable}}`; error codes are the runtime `ProviderErrorCode` wire values |
 | `pump` | `{nowNs?}`; absolute Unix nanoseconds, default system clock |
 | `state`, `capabilities` | Compact versioned JSON, without pixels or page data |
@@ -140,6 +140,39 @@ Run `cargo test -p weapp-container-sdk` for real QuickJS pack, transaction, HTTP
 persistence and multi-instance contracts. These tests do not claim native GPU
 surface or device certification.
 
+
+## Trusted Rust plugins
+
+For an optional service, compile a `RuntimePlugin` into the host. Before the
+first load, call `session.register_plugin_factory("reports", factory)?` and
+include **only** the methods this installation may use, e.g.
+`weappContainer.plugin.reports.summary`, in `HostServicesConfig.apis`. If using
+`configure_host_services`, register the factory first. Neither a pack nor JSON
+configuration can supply executable code. No plugin creates a `wx` method.
+
+Each verified load or restart calls `factory(&TrustedApplication, &HostAccount)`
+once per allowed plugin ID. Return a fresh `Box<dyn RuntimePlugin>` with the same
+ID, protocol `PLUGIN_PROTOCOL_VERSION` and plugin-owned `async` descriptors.
+Missing or mismatched registrations reject the load before guest execution.
+Unlisted or disabled methods are unavailable even if the pack declares them.
+Ordinary business methods still use `registerHostMethod`.
+
+```js
+async function loadSummary() {
+  const method = 'weappContainer.plugin.reports.summary'
+  if (!wx.canIUse(method)) return
+  return weappContainer.invoke(method, { period: 'month' }, { timeout: 5000 })
+}
+```
+
+Use JSON objects for arguments. The provider must enforce consent and service
+permissions, keep credentials outside guest data, and return only guest-safe
+values. `ProviderStart::Ready` runs on the owner thread, including during
+candidate startup: do not block or start irreversible work there. For external
+work, return `ProviderStart::Pending` and handle the normal `hostCall` with its
+trusted context after acceptance. Complete it by `callId` and stop work on
+`hostCallCancelled`. Plugin failures expose the error code and retryability,
+not raw provider diagnostics.
 
 <a id="宿主导航chrome"></a>
 ## Host navigation chrome

@@ -83,6 +83,22 @@ fn development_location_update_delivers_the_simulated_coordinate() {
         )
         .unwrap();
     wait_for_message(&mut simulator, "31.2304,121.4737");
+    simulator
+        .apply_permission_request(br#"{"permission":"location","granted":false}"#)
+        .unwrap();
+    assert!(!simulator.location_updates_active());
+    simulator
+        .apply_location_request(br#"{"latitude":22.53,"longitude":113.94}"#)
+        .unwrap();
+    simulator.pump(now_ns()).unwrap();
+    simulator
+        .apply_permission_request(br#"{"permission":"location","granted":true}"#)
+        .unwrap();
+    simulator.pump(now_ns()).unwrap();
+    assert_eq!(
+        simulator.current_page_state().unwrap()["data"]["message"],
+        "31.2304,121.4737"
+    );
     assert!(
         simulator.console_entries().iter().any(|entry| {
             entry["message"].as_str().is_some_and(|message| {

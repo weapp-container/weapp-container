@@ -70,6 +70,7 @@ exports.inspect = function() {
   return {
     canUseOn: wx.canIUse('onMemoryWarning'),
     canUseOff: wx.canIUse('offMemoryWarning'),
+    preview: wx.canIUse('getExptInfoSync') ? wx.getExptInfoSync(['test']).test : null,
     offType: typeof wx.offMemoryWarning,
     events: globalThis.__memProbe.events.slice(),
     pageEvents: globalThis.__memProbe.pageEvents.slice(),
@@ -278,6 +279,31 @@ fn ordinary_simulator_degrades_cleanly_without_provider() {
             "{inject_err}"
         );
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_preview_admits_wx_and_native_memory_notifications_together() {
+    let pack = build_ordinary_pack("preview", true);
+    let config = SimulatorConfig {
+        browser_view_enabled: true,
+        dev_network: true,
+        renderer_override: Some(container_ir::RendererProfile::WebView),
+        host_fixtures: serde_json::from_value(json!({
+            "$wx": {"wx.getExptInfoSync":{"resolve":{"test":42}}}
+        })).unwrap(),
+        ..SimulatorConfig::default()
+    };
+    let mut sim = Simulator::from_pack_dir(pack.path(), config).unwrap();
+    sim.apply_dev_pack(pack.path()).unwrap();
+    assert!(sim.browser_render_request().is_some());
+    assert_eq!(call_app(&mut sim, "inspect", "inspect")["preview"], 42);
+    call_app(&mut sim, "subscribe", "subscribeApp");
+    sim.inject_memory_warning(MEMORY_WARNING_LEVEL_LOW).unwrap();
+    assert_eq!(
+        call_app(&mut sim, "events", "inspect")["events"],
+        json!([{"source": "app", "level": MEMORY_WARNING_LEVEL_LOW}])
+    );
 }
 
 #[cfg(target_os = "macos")]

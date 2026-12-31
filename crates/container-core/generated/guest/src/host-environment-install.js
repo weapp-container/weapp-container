@@ -57,9 +57,13 @@
 			__container_performance.retire();
 			return true;
 		}
-		if (kind === "performance-navigation-begin") return __container_performance.beginNavigation(__host_value(snapshot, "entry"));
-		if (kind === "performance-navigation-finish") return __container_performance.finishNavigation(__host_value(snapshot, "entry"));
-		if (kind === "performance-navigation-cancel") return __container_performance.cancelNavigation(__host_value(snapshot, "entry"));
+		if (kind === "performance-navigation-begin" || kind === "performance-navigation-finish" || kind === "performance-navigation-cancel") {
+			const entry = __host_value(snapshot, "entry");
+			const begin = kind === "performance-navigation-begin", finish = kind === "performance-navigation-finish";
+			const accepted = begin ? __container_performance.beginNavigation(entry) : finish ? __container_performance.finishNavigation(entry) : __container_performance.cancelNavigation(entry);
+			if (accepted) __preview_events_navigation(begin ? "begin" : finish ? "finish" : "cancel", entry);
+			return accepted;
+		}
 		if (kind === "pages-prepare") return __host_prepare_pages(snapshot);
 		if (kind === "pages-commit") return __host_commit_pages(__host_value(snapshot, "token"));
 		if (kind === "pages-cancel") {
@@ -103,6 +107,7 @@
 			__container_page_not_found.install(capabilities);
 			__container_unhandled_rejections.install(capabilities);
 			__container_window_resize.install(capabilities);
+			__container_legacy_socket.install(capabilities);
 			__container_host_layout.install(capabilities);
 			__container_finite_notifications.install(capabilities);
 			__container_lifecycle_notifications.install(capabilities);
@@ -111,6 +116,7 @@
 			__container_turn_scheduler.install(capabilities);
 			__container_buffer_urls.install(capabilities);
 			__container_capabilities = capabilities;
+			__preview_events_policy(capabilities);
 			return true;
 		}
 		if (kind === "dom-query") {
@@ -138,6 +144,7 @@
 		__container_page_not_found.install(capabilities);
 		__container_unhandled_rejections.install(capabilities);
 		__container_window_resize.install(capabilities);
+		__container_legacy_socket.install(capabilities);
 		__container_host_layout.install(capabilities);
 		__container_finite_notifications.install(capabilities);
 		__container_lifecycle_notifications.install(capabilities);
@@ -146,6 +153,12 @@
 		__container_turn_scheduler.install(capabilities);
 		__container_buffer_urls.install(capabilities);
 		__container_capabilities = capabilities;
+		__preview_events_policy(capabilities);
+		const preview = __host_value(values, "__previewWx");
+		if (preview) {
+			delete values.__previewWx;
+			__container_install_preview_wx(preview);
+		}
 		__container_sync_api_values = values;
 		__container_sync_api_errors = errors;
 		if (storageState) __storage_publish(storageState);

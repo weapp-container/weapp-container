@@ -82,6 +82,9 @@ mod route_transaction;
 mod selector_geometry;
 pub use async_host::{HostRequest, HOST_API_RESOURCE_MAX_BYTES};
 mod chrome;
+mod preview_builtin;
+mod preview_chrome;
+mod preview_wx;
 mod tab_bar;
 /// APIs requiring an explicitly attached system tabBar presenter.
 pub const SYSTEM_TAB_BAR_APIS: [&str; 5] = tab_bar::APIS;
@@ -155,6 +158,10 @@ pub use navigation_layout::NavigationLayoutRequest;
 mod node_metadata;
 mod observers;
 mod owned_canvas;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+pub use container_engine_quickjs::MetalPreview;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+pub use owned_canvas::metal::{MetalDisposition, MetalPresentation};
 pub mod provider;
 mod render_backend;
 mod scrolling;
@@ -712,6 +719,8 @@ pub struct Session {
     pub(crate) performance_lifetime: Arc<container_core::PerformanceLifetime>,
     pub(crate) chrome_catalog: RefCell<Option<chrome::ResolvedChromeCatalog>>,
     pub(crate) tab_bar_state: tab_bar::TabBarState,
+    pub(crate) preview_chrome: preview_chrome::PreviewChrome,
+    preview_wx: Option<preview_wx::PreviewWx>,
     /// Reset whenever the manifest changes. Old committed frames may remain
     /// visible, but their resource store cannot authorize the next manifest.
     pub(crate) render_resources_verified: bool,

@@ -1,5 +1,4 @@
 use serde::Deserialize;
-use std::collections::HashSet;
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
@@ -12,8 +11,6 @@ pub(super) enum Command {
         #[serde(default)]
         stencil: bool,
     },
-    Clear(Clear),
-    Draw(Box<Draw>),
     Read,
     Target {
         id: u32,
@@ -39,11 +36,6 @@ pub(super) enum Command {
     Mipmap {
         color: Texture,
     },
-    PatchTexture {
-        id: u32,
-        version: u64,
-        rect: [i32; 4],
-    },
     Compile {
         vertex: bool,
         source: String,
@@ -66,27 +58,19 @@ pub(super) enum Command {
     Flush,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Clear {
-    #[serde(default)]
     pub target: u32,
     pub mask: u32,
     pub color: [f32; 4],
     pub depth: f32,
-    #[serde(default)]
     pub stencil: u8,
-    #[serde(default)]
     pub stencil_mask: u8,
     pub depth_mask: bool,
     pub color_mask: [bool; 4],
     pub scissor: Option<[i32; 4]>,
 }
 
-// WebGL requires both faces to use the same reference and masks. The wire
-// representation cannot express a mismatched pair, even for JSON callers.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+// WebGL requires both faces to share the reference and masks.
 pub(super) struct Stencil {
     pub reference: u8,
     pub read_mask: u8,
@@ -94,8 +78,6 @@ pub(super) struct Stencil {
     pub faces: [StencilFace; 2],
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct StencilFace {
     pub func: u32,
     pub fail: u32,
@@ -132,10 +114,7 @@ pub(super) enum PlaneFormat {
     Packed,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Draw {
-    #[serde(default)]
     pub target: u32,
     pub program: u32,
     pub depth_range: [f64; 2],
@@ -154,42 +133,27 @@ pub(super) struct Draw {
     pub front_face: u32,
     pub blend: Option<[u32; 4]>,
     pub attributes: Vec<Attribute>,
-    pub uniforms: Vec<Uniform>,
+    pub uniforms: Vec<f32>,
     pub textures: Vec<Texture>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(PartialEq, Eq)]
 pub(super) struct BufferRef {
     pub id: u32,
     pub version: u64,
     pub upload: Option<usize>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Attribute {
-    pub name: String,
     pub location: u32,
     pub buffer: Option<BufferRef>,
     pub size: i32,
-    #[serde(rename = "type")]
     pub kind: u32,
     pub normalized: bool,
     pub stride: i32,
     pub offset: i32,
     pub divisor: u32,
     pub value: [f32; 4],
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Uniform {
-    pub name: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub data: Vec<f32>,
-    pub unit: u32,
 }
 
 #[derive(Deserialize)]
@@ -210,12 +174,9 @@ pub(super) struct Texture {
     pub wrap_t: u32,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Indices {
     pub buffer: BufferRef,
     pub offset: i32,
-    #[serde(rename = "type")]
     pub kind: u32,
 }
 
@@ -282,7 +243,7 @@ pub(super) fn name(s: &str) -> bool {
         && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 
-// 仅支持常量上界整数循环。函数内按嵌套乘积计费，独立函数共享 32 次静态展开预算。
+// 仅支持常量上界整数循环。函数内按嵌套乘积计费，独立函数共享静态展开预算。
 fn bounded_loop(tail: &str, limit: i64) -> Option<u32> {
     let (header, rest) = tail.split_once(')')?;
     if !rest.trim_start().starts_with('{') {
@@ -367,14 +328,14 @@ pub(super) fn desktop(source: &str, vertex: bool, extended: bool) -> Result<Stri
             i += 1;
         }
         let token = match &source[start..i] {
-            "lowp" | "mediump" | "highp" => "",
+            "lowp" | "mediump" | "highp" => " ",
             "attribute" if vertex => "in",
             "varying" if vertex => "out",
             "varying" => "in",
             "gl_FragColor" if !vertex => "wc_frag_color",
             "texture2D" => "texture",
             "gl_PointCoord" if !vertex => "gl_PointCoord",
-            "gl_InstanceID" if vertex => "gl_InstanceID",
+            s @ ("gl_InstanceID" | "gl_VertexID") if vertex => s,
             "for" if depth > 0 && loops < 2 => {
                 // 独立计数器不能被来宾变量的写入重置，两个循环的保护变量互不遮蔽。
                 let steps =
@@ -410,6 +371,19 @@ pub(super) fn desktop(source: &str, vertex: bool, extended: bool) -> Result<Stri
 }
 
 impl Texture {
+    fn same_texture(&self, other: &Self) -> bool {
+        self.alloc_version == other.alloc_version
+            && self.data_version == other.data_version
+            && self.upload == other.upload
+            && self.float == other.float
+            && self.width == other.width
+            && self.height == other.height
+            && self.min == other.min
+            && self.mag == other.mag
+            && self.wrap_s == other.wrap_s
+            && self.wrap_t == other.wrap_t
+    }
+
     pub(super) fn validate(
         &self,
         buffers: &[&[u8]],
@@ -420,6 +394,8 @@ impl Texture {
             .checked_mul(self.height as usize)
             .and_then(|px| px.checked_mul(bpp));
         if self.unit >= super::MAX_TEXTURE_UNITS
+            || self.alloc_version == 0
+            || self.data_version == 0
             || !(1..=4096).contains(&self.width)
             || !(1..=4096).contains(&self.height)
             || expected.is_none_or(|n| n > 16 * 1024 * 1024)
@@ -481,13 +457,20 @@ impl Draw {
     pub fn validate(&self, buffers: &[&[u8]], lookup: &dyn ResourceLookup) -> Result<(), String> {
         if !matches!(
             self.mode,
-            glow::POINTS | glow::TRIANGLES | glow::TRIANGLE_STRIP | glow::TRIANGLE_FAN
+            glow::POINTS
+                | glow::LINES
+                | glow::LINE_LOOP
+                | glow::LINE_STRIP
+                | glow::TRIANGLES
+                | glow::TRIANGLE_STRIP
+                | glow::TRIANGLE_FAN
         ) || self.first < 0
             || self.count < 1
             || self.instances < 1
             || i64::from(self.count) * i64::from(self.instances) > 4_194_304
             || self.attributes.len() > 16
-            || self.uniforms.len() > 128
+            || !self.depth_range.iter().all(|v| (0.0..=1.0).contains(v))
+            || self.depth_range[0] > self.depth_range[1]
             || self.textures.len() > super::MAX_TEXTURE_UNITS as usize
             || !rect(self.viewport)
             || !self.scissor.is_none_or(rect)
@@ -512,12 +495,14 @@ impl Draw {
         let last = self
             .max_index(buffers, lookup)
             .ok_or("invalid element range")?;
+        // Upload slots are bounded by the decoder and may be shared by aliases.
+        let mut uploads = 0u64;
+        if let Some(slot) = self.indices.as_ref().and_then(|idx| idx.buffer.upload) {
+            uploads |= 1 << slot;
+        }
         let mut slots = 0u32;
-        let mut names = HashSet::new();
-        for a in &self.attributes {
-            if !name(&a.name)
-                || !names.insert(&a.name)
-                || a.location >= 16
+        for (i, a) in self.attributes.iter().enumerate() {
+            if a.location >= 16
                 || slots & (1 << a.location) != 0
                 || !(1..=4).contains(&a.size)
                 || !(0..=255).contains(&a.stride)
@@ -528,8 +513,20 @@ impl Draw {
             }
             slots |= 1 << a.location;
             let Some(buf_ref) = &a.buffer else { continue };
+            // All pointers for an ID must see the very same store validated below. A
+            // later, shorter upload to the same GL name would invalidate earlier checks.
+            if self.attributes[..i]
+                .iter()
+                .filter_map(|a| a.buffer.as_ref())
+                .chain(self.indices.as_ref().map(|idx| &idx.buffer))
+                .any(|other| other.id == buf_ref.id && other != buf_ref)
+            {
+                return Err("conflicting native buffer references".into());
+            }
             let data_len = if let Some(slot) = buf_ref.upload {
-                buffers.get(slot).ok_or("missing attribute buffer")?.len()
+                let data = buffers.get(slot).ok_or("missing attribute buffer")?;
+                uploads |= 1 << slot;
+                data.len()
             } else {
                 lookup
                     .buffer_len(buf_ref.id, buf_ref.version)
@@ -563,49 +560,20 @@ impl Draw {
                 return Err("attribute outside buffer".into());
             }
         }
-        let mut units = 0u32;
-        for t in &self.textures {
+        for (i, t) in self.textures.iter().enumerate() {
             t.validate(buffers, lookup)?;
-            if units & (1 << t.unit) != 0 {
-                return Err("duplicate native texture unit".into());
-            }
-            units |= 1 << t.unit;
-        }
-        for u in &self.uniforms {
-            let width = match u.kind.as_str() {
-                "float" | "int" | "bool" => 1,
-                "vec2" => 2,
-                "vec3" => 3,
-                "vec4" => 4,
-                "mat2" => 4,
-                "mat3" => 9,
-                "mat4" => 16,
-                "sampler2D" => {
-                    let bound =
-                        |unit: u32| unit < super::MAX_TEXTURE_UNITS && units & (1 << unit) != 0;
-                    if !bound(u.unit)
-                        || u.data.len() > super::MAX_TEXTURE_UNITS as usize
-                        || (u.data.len() > 1
-                            && u.data.iter().any(|&value| {
-                                let unit = value as u32;
-                                value != unit as f32 || !bound(unit)
-                            }))
-                    {
-                        return Err("invalid sampler binding".into());
-                    }
-                    1
-                }
-                _ => return Err("unsupported uniform type or missing texture".into()),
-            };
-            if !name(&u.name)
-                || !names.insert(&u.name)
-                || u.data.is_empty()
-                || u.data.len() > width * 128
-                || u.data.len() % width != 0
-                || !u.data.iter().all(|v| v.is_finite())
+            if self.textures[..i]
+                .iter()
+                .any(|other| other.id == t.id && !other.same_texture(t))
             {
-                return Err("invalid native uniform".into());
+                return Err("conflicting native texture references".into());
             }
+            if let Some(slot) = t.upload {
+                uploads |= 1 << slot;
+            }
+        }
+        if uploads.count_ones() as usize != buffers.len() {
+            return Err("unexpected draw uploads".into());
         }
         Ok(())
     }
@@ -614,32 +582,98 @@ impl Draw {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
-    struct EmptyLookup;
-    impl ResourceLookup for EmptyLookup {
-        fn buffer_len(&self, _: u32, _: u64) -> Option<usize> {
-            None
-        }
-        fn max_index(&self, _: u32, _: u64, _: u32, _: usize, _: usize) -> Option<usize> {
-            None
-        }
-        fn texture_ready(&self, _: &Texture) -> bool {
-            false
+    use super::super::draw::Pipeline;
+
+    fn triangle() -> Draw {
+        Draw {
+            target: 0,
+            program: 1,
+            mode: glow::TRIANGLES,
+            count: 3,
+            first: 0,
+            instances: 2,
+            indices: Some(Indices {
+                buffer: BufferRef {
+                    id: 2,
+                    version: 1,
+                    upload: Some(1),
+                },
+                kind: glow::UNSIGNED_SHORT,
+                offset: 0,
+            }),
+            depth_range: [0.0, 1.0],
+            viewport: [0, 0, 4, 4],
+            scissor: None,
+            color_mask: [true; 4],
+            depth_func: None,
+            stencil: None,
+            depth_mask: true,
+            cull_face: None,
+            front_face: glow::CCW,
+            blend: None,
+            attributes: vec![Attribute {
+                location: 0,
+                buffer: Some(BufferRef {
+                    id: 1,
+                    version: 1,
+                    upload: Some(0),
+                }),
+                size: 2,
+                kind: glow::FLOAT,
+                normalized: false,
+                stride: 8,
+                offset: 0,
+                divisor: 0,
+                value: [0.0, 0.0, 0.0, 1.0],
+            }],
+            uniforms: Vec::new(),
+            textures: Vec::new(),
         }
     }
 
-    fn triangle() -> Box<Draw> {
-        let Command::Draw(draw) = serde_json::from_value(json!({
-            "op":"draw", "program":1, "mode":4, "count":3, "first":0,"instances":2,
-            "indices":{"buffer":{"id":2,"version":1,"upload":1},"type":5123,"offset":0},"depthRange":[0,1],
-            "viewport":[0,0,4,4],"colorMask":[true,true,true,true],"frontFace":2305,"depthMask":true,
-            "attributes":[{"name":"pos","location":0,"buffer":{"id":1,"version":1,"upload":0},"size":2,"type":5126,
-            "normalized":false,"stride":8,"offset":0,"divisor":0,"value":[0,0,0,1]}],
-            "uniforms":[],"textures":[]
-        })).unwrap() else { unreachable!() };
-        draw
+    #[test]
+    fn rejects_aliases_that_replace_an_already_validated_store() {
+        let mut draw = triangle();
+        let mut attr = triangle().attributes.pop().unwrap();
+        attr.location = 1;
+        attr.size = 1;
+        attr.stride = 4;
+        attr.buffer.as_mut().unwrap().upload = Some(2);
+        draw.attributes.push(attr);
+        let uploads: &[&[u8]] = &[&[0; 24], &[0, 0, 1, 0, 2, 0], &[0; 12]];
+        assert!(draw.validate(uploads, &Pipeline::new()).is_err());
+        draw.attributes[1].buffer.as_mut().unwrap().upload = Some(0);
+        assert!(draw.validate(uploads, &Pipeline::new()).is_err()); // unused upload
+        let shared = &uploads[..2];
+        assert!(draw.validate(shared, &Pipeline::new()).is_ok());
+        draw.indices.as_mut().unwrap().buffer.id = 1;
+        assert!(draw.validate(shared, &Pipeline::new()).is_err());
     }
+
+    #[test]
+    fn webgl2_element_ranges_and_shader_stage_are_checked_before_dispatch() {
+        let data = [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0];
+        let mut draw = triangle();
+        draw.indices.as_mut().unwrap().kind = glow::UNSIGNED_INT;
+        let vertices = [0; 24];
+        assert!(draw.validate(&[&vertices, &data], &Pipeline::new()).is_ok());
+        assert!(draw
+            .validate(&[&vertices, &data[..11]], &Pipeline::new())
+            .is_err());
+        assert!(draw
+            .validate(&[&vertices, &[255; 12]], &Pipeline::new())
+            .is_err());
+        assert_eq!(slice_max_index(&data, glow::UNSIGNED_INT, 2, 1), None);
+        assert_eq!(
+            slice_max_index(&data, glow::UNSIGNED_INT, 0, usize::MAX),
+            None
+        );
+        let ids = "void main(){int id = gl_VertexID + gl_InstanceID;}";
+        assert!(desktop(ids, true, false).is_ok());
+        assert!(desktop(ids, false, false).is_err());
+    }
+
     #[test]
     fn validates_both_stencil_faces_before_driver_submission() {
         let mut draw = triangle();
@@ -655,12 +689,12 @@ mod tests {
                 pass: glow::REPLACE,
             }),
         });
-        assert!(draw.validate(buffers, &EmptyLookup).is_ok());
+        assert!(draw.validate(buffers, &Pipeline::new()).is_ok());
         draw.stencil.as_mut().unwrap().faces[1].pass = glow::ALWAYS;
-        assert!(draw.validate(buffers, &EmptyLookup).is_err());
+        assert!(draw.validate(buffers, &Pipeline::new()).is_err());
         draw.stencil.as_mut().unwrap().faces[1].pass = glow::INCR_WRAP;
         draw.stencil.as_mut().unwrap().faces[0].func = glow::REPLACE;
-        assert!(draw.validate(buffers, &EmptyLookup).is_err());
+        assert!(draw.validate(buffers, &Pipeline::new()).is_err());
     }
 
     #[test]
@@ -668,20 +702,28 @@ mod tests {
         let mut draw = triangle();
         let vertices = [0; 24];
         let valid = [0, 0, 1, 0, 2, 0];
-        assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_ok());
         assert!(draw
-            .validate(&[&vertices, &valid[..5]], &EmptyLookup)
+            .validate(&[&vertices, &valid], &Pipeline::new())
+            .is_ok());
+        assert!(draw
+            .validate(&[&vertices, &valid[..5]], &Pipeline::new())
             .is_err());
         assert!(draw
-            .validate(&[&vertices, &[0, 0, 1, 0, 3, 0]], &EmptyLookup)
+            .validate(&[&vertices, &[0, 0, 1, 0, 3, 0]], &Pipeline::new())
             .is_err());
         draw.attributes[0].divisor = 2;
         draw.instances = 6;
-        assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_ok());
+        assert!(draw
+            .validate(&[&vertices, &valid], &Pipeline::new())
+            .is_ok());
         draw.instances = 7;
-        assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_err());
+        assert!(draw
+            .validate(&[&vertices, &valid], &Pipeline::new())
+            .is_err());
         draw.attributes[0].offset = i32::MAX;
-        assert!(draw.validate(&[&vertices, &valid], &EmptyLookup).is_err());
+        assert!(draw
+            .validate(&[&vertices, &valid], &Pipeline::new())
+            .is_err());
     }
     #[test]
     fn uint_indices_check_alignment_range_and_high_bits_before_drawing() {
@@ -691,15 +733,21 @@ mod tests {
         let elements = draw.indices.as_mut().unwrap();
         elements.kind = glow::UNSIGNED_INT;
         elements.offset = 4;
-        assert!(draw.validate(&[&vertices, &indices], &EmptyLookup).is_ok());
         assert!(draw
-            .validate(&[&vertices, &indices[..15]], &EmptyLookup)
+            .validate(&[&vertices, &indices], &Pipeline::new())
+            .is_ok());
+        assert!(draw
+            .validate(&[&vertices, &indices[..15]], &Pipeline::new())
             .is_err());
         draw.indices.as_mut().unwrap().offset = 2;
-        assert!(draw.validate(&[&vertices, &[0; 16]], &EmptyLookup).is_err());
+        assert!(draw
+            .validate(&[&vertices, &[0; 16]], &Pipeline::new())
+            .is_err());
         draw.indices.as_mut().unwrap().offset = 0;
         // The leading index is 65536, not 0 as a truncated u16 read would give.
-        assert!(draw.validate(&[&vertices, &indices], &EmptyLookup).is_err());
+        assert!(draw
+            .validate(&[&vertices, &indices], &Pipeline::new())
+            .is_err());
     }
 
     #[test]
@@ -776,24 +824,11 @@ mod tests {
             wrap_t: 33071,
         });
         assert!(draw
-            .validate(&[&[0; 24], &[0; 6], &[0; 3]], &EmptyLookup)
+            .validate(&[&[0; 24], &[0; 6], &[0; 3]], &Pipeline::new())
             .is_err());
         assert!(draw
-            .validate(&[&[0; 24], &[0; 6], &[0; 4]], &EmptyLookup)
+            .validate(&[&[0; 24], &[0; 6], &[0; 4]], &Pipeline::new())
             .is_ok());
-        let buffers: &[&[u8]] = &[&[0; 24], &[0; 6], &[0; 4]];
-        draw.uniforms.push(Uniform {
-            name: "sources".into(),
-            kind: "sampler2D".into(),
-            unit: 0,
-            data: vec![0.0, 0.0],
-        });
-        assert!(draw.validate(buffers, &EmptyLookup).is_ok());
-        for invalid in [-1.0, 0.5, 1.0, 16.0, f32::NAN] {
-            draw.uniforms[0].data[1] = invalid;
-            assert!(draw.validate(buffers, &EmptyLookup).is_err());
-        }
-        draw.uniforms.clear();
         // Float RGBA32F texture requires 16 bytes per texel and NEAREST filtering.
         draw.textures.push(Texture {
             unit: 1,
@@ -810,14 +845,14 @@ mod tests {
             wrap_t: 33071,
         });
         assert!(draw
-            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 127]], &EmptyLookup)
+            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 127]], &Pipeline::new())
             .is_err());
         assert!(draw
-            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &EmptyLookup)
+            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &Pipeline::new())
             .is_ok());
         draw.textures[1].mag = glow::LINEAR;
         assert!(draw
-            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &EmptyLookup)
+            .validate(&[&[0; 24], &[0; 6], &[0; 4], &[0; 128]], &Pipeline::new())
             .is_err());
     }
 }

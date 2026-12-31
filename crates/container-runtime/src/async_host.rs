@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const MAX_PENDING: usize = 256;
 const MAX_OUTBOX: usize = 1024;
-const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
-const MAX_RESULT_BYTES: usize = 64 * 1024 * 1024;
+pub(super) const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_RESULT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_OUTBOX_BYTES: usize = 64 * 1024 * 1024;
 /// Package API resources share a 16 MiB wire message with bounded metadata.
 /// This ceiling belongs to packagedApiResources 1.0, not historical media APIs.
@@ -97,7 +97,7 @@ impl HostCalls {
     }
 }
 
-fn validate_payload(value: &Value, limit: usize) -> Result<usize, BridgeError> {
+pub(super) fn validate_payload(value: &impl Serialize, limit: usize) -> Result<usize, BridgeError> {
     let bytes = serde_json::to_vec(value).map_err(|e| BridgeError::invalid(e.to_string()))?;
     if bytes.len() > limit {
         return Err(BridgeError::invalid("host payload exceeds byte limit"));
@@ -125,11 +125,7 @@ impl Session {
                 "host methods must be registered before app.init",
             ));
         }
-        if methods.len() > MAX_PENDING
-            || methods
-                .iter()
-                .any(|name| name.trim().is_empty() || name.len() > 128 || name.starts_with("wx."))
-        {
+        if methods.len() > MAX_PENDING || methods.iter().any(|n| !Self::valid_host_method_name(n)) {
             return Err(BridgeError::invalid("invalid host method registry"));
         }
         self.host_calls.methods = methods.into_iter().collect();
@@ -509,6 +505,11 @@ impl Session {
                 (name.as_str(), Some(request_id.as_str()))
             }
             CallTargetKind::PhoneButton { .. } => ("weappContainer.identity.authorizePhone", None),
+        };
+        let (result, raw_error) = if PluginDescriptor::is_reserved_name(name) {
+            (result.map_err(plugin::guest_error), None)
+        } else {
+            (result, raw_error)
         };
         // A host handler may finish after resize. The accepted owner geometry
         // at completion remains authoritative for asynchronous system info,
@@ -945,6 +946,92 @@ impl Session {
         let batch = self.cancel_host_calls()?;
         self.host_calls.completion_events.extend(batch.messages);
         Ok(())
+    }
+
+    /// Forward an owner-checked device observation or a native Worker message.
+    /// Page lifecycle events are not web inputs; only the route transaction
+    /// can publish them.
+    pub fn preview_event(
+        &mut self,
+        channel: &str,
+        payload: Value,
+    ) -> Result<BridgeBatch, BridgeError> {
+        let Some(preview) = self
+            .preview_wx
+            .as_ref()
+            .filter(|p| p.browser && !self.host_calls.closed)
+        else {
+            return Err(BridgeError::invalid("no preview event recipient"));
+        };
+        let api = payload["api"].as_str().unwrap_or_default();
+        let permitted =
+            |name: &str| self.effective_capability(name) != CapabilitySupport::Unsupported;
+        let target = match channel {
+            "audio" => "__container_preview_audio_event",
+            "worker" if preview.builtins.worker_bytes != 0 && permitted("wx.createWorker") => {
+                "__container_preview_worker_event"
+            }
+            "location" if api == "wx.onLocationChangeError" => {
+                if !permitted(api) {
+                    return Ok(BridgeBatch::new(Vec::new()));
+                }
+                "__container_preview_events_event"
+            }
+            "device"
+                if api == "wx.checkIsPictureInPictureActive"
+                    && payload["active"].is_boolean()
+                    && preview.builtins.supports(api)
+                    && permitted(api) =>
+            {
+                "__container_preview_device_event"
+            }
+            "events"
+                if preview_builtin::observer_event(api)
+                    && payload["value"].is_object()
+                    && preview.builtins.supports(api)
+                    && (matches!(api, "wx.onThemeChange" | "wx.onWindowStateChange")
+                        || self.permission_snapshot()["device"] == true)
+                    && permitted(api) =>
+            {
+                "__container_preview_events_event"
+            }
+            "device"
+                if payload["retired"] == true
+                    || (preview.builtins.supports(api)
+                        && matches!(
+                            api,
+                            "wx.onAccelerometerChange"
+                                | "wx.onCompassChange"
+                                | "wx.onGyroscopeChange"
+                                | "wx.onDeviceMotionChange"
+                                | "wx.getRecorderManager"
+                        )
+                        && self.permission_snapshot()["device"] == true
+                        && permitted(api)) =>
+            {
+                "__container_preview_device_event"
+            }
+            _ => return Err(BridgeError::invalid("invalid or denied preview event")),
+        };
+        validate_payload(
+            &payload,
+            if channel == "worker" {
+                MAX_MESSAGE_BYTES
+            } else {
+                65536
+            },
+        )?;
+        self.with_engine_batch_turn(None, |session| {
+            session.ensure_initialized()?;
+            session.sync_engine_storage_if_available()?;
+            session.call_engine(
+                CallTarget::Global {
+                    name: target.into(),
+                },
+                vec![payload],
+            )?;
+            session.host_completion_batch()
+        })
     }
 
     pub fn send_host_message(&mut self, payload: Value) -> Result<BridgeBatch, BridgeError> {

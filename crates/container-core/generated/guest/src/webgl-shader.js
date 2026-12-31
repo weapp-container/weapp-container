@@ -705,3 +705,115 @@
 			statements: []
 		};
 	}
+	function __webgl_stage(statements, vars, uniforms) {
+		const ops = [];
+		function branch(expr) {
+			const start = ops.length;
+			const value = expression(expr);
+			if (!value) return null;
+			const body = ops.splice(start);
+			return () => {
+				for (let i = 0; i < body.length; i++) body[i]();
+				return value;
+			};
+		}
+		function expression(expr) {
+			if (expr.k === "num") return expr.d;
+			if (expr.k === "var") return vars[expr.name] || uniforms[expr.name]?.data;
+			if (expr.k === "bool") return [Number(expr.v)];
+			const n = expr.t === "bool" ? 1 : __webgl_type_size(expr.t);
+			const out = new Float64Array(n);
+			if (expr.k === "select") {
+				const test = expression(expr.condition), yes = branch(expr.yes), no = branch(expr.no);
+				if (!test || !yes || !no) return null;
+				ops.push(() => out.set(test[0] ? yes() : no()));
+			} else if (expr.k === "swiz" || expr.k === "un") {
+				const src = expression(expr.x), mask = expr.mask;
+				if (!src) return null;
+				ops.push(mask ? () => {
+					for (let i = 0; i < n; i++) out[i] = src[mask[i]];
+				} : () => {
+					for (let i = 0; i < n; i++) out[i] = -src[i];
+				});
+			} else if (expr.k === "ctor") {
+				const args = expr.args.map(expression);
+				if (args.some((x) => !x)) return null;
+				if (args.length === 1 && args[0].length === 1) {
+					const step = expr.t === "mat4" ? 5 : expr.t === "mat2" ? 3 : 1;
+					ops.push(() => {
+						for (let i = 0; i < n; i += step) out[i] = args[0][0];
+					});
+				} else {
+					ops.push(() => {
+						let offset = 0;
+						for (let i = 0; i < args.length; i++) {
+							const arg = args[i];
+							for (let j = 0; j < arg.length; j++) out[offset++] = arg[j];
+						}
+					});
+				}
+			} else if (expr.k === "call") {
+				const args = expr.args.map(expression);
+				if (args.some((x) => !x)) return null;
+				const [a, b, c] = args, name = expr.name;
+				if (__webgl_component_call(name)) ops.push(() => __webgl_each(name, a, b, c, out));
+				else if (name === "clamp") ops.push(() => __webgl_clamp_vector(a, b, c, out));
+				else if (name === "normalize" || name === "length") {
+					ops.push(() => {
+						let length = 0;
+						for (let i = 0; i < a.length; i++) length += a[i] * a[i];
+						length = Math.sqrt(length);
+						if (name === "length") out[0] = length;
+						else for (let i = 0; i < n; i++) out[i] = length ? a[i] / length : 0;
+					});
+				} else if (name === "step") {
+					ops.push(() => {
+						for (let i = 0; i < n; i++) out[i] = b[i] < a[a.length === 1 ? 0 : i] ? 0 : 1;
+					});
+				} else {
+					if (name === "texture2D") return null;
+					const fn = name === "fract" ? (x) => x - Math.floor(x) : Math[name];
+					ops.push(() => {
+						for (let i = 0; i < n; i++) out[i] = fn(a[i]);
+					});
+				}
+			} else if (expr.k === "bin" || expr.k === "compare") {
+				const a = expression(expr.l), b = expression(expr.r);
+				if (!a || !b) return null;
+				if (expr.k === "compare") {
+					ops.push(() => {
+						out[0] = __webgl_compare(expr.op, a[0], b[0]);
+					});
+				} else if (expr.l.t === "mat2" || expr.l.t === "mat4" || expr.r.t === "mat4") {
+					const size = expr.l.t === "mat2" ? 2 : 4;
+					const rows = expr.l.t === "vec4" ? 1 : size, columns = expr.r.t === "mat4" ? size : 1;
+					ops.push(() => {
+						for (let col = 0; col < columns; col++) for (let row = 0; row < rows; row++) {
+							let sum = 0;
+							for (let k = 0; k < size; k++) sum += a[k * rows + row] * b[col * size + k];
+							out[col * rows + row] = sum;
+						}
+					});
+				} else ops.push(__webgl_vector_kernel(expr.op, a, b, out));
+			} else return null;
+			return out;
+		}
+		for (const stmt of statements) {
+			if (stmt.k !== "decl" && stmt.k !== "store") return null;
+			const src = stmt.k === "decl" ? stmt.init : stmt.expr;
+			const result = src ? expression(src) : new Float64Array(stmt.type === "bool" ? 1 : __webgl_type_size(stmt.type));
+			if (!result) return null;
+			if (!stmt.mask) vars[stmt.name] = result;
+			else {
+				const old = vars[stmt.name], out = new Float64Array(old.length), mask = stmt.mask;
+				ops.push(() => {
+					for (let i = 0; i < out.length; i++) out[i] = old[i];
+					for (let i = 0; i < mask.length; i++) out[mask[i]] = result[i];
+				});
+				vars[stmt.name] = out;
+			}
+		}
+		return () => {
+			for (let i = 0; i < ops.length; i++) ops[i]();
+		};
+	}

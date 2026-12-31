@@ -255,15 +255,18 @@ impl QuickJsEngine {
         let route_rewrite = std::rc::Rc::new(container_core::RouteRewriteSlot::default());
         let route_callback = route_rewrite.clone();
         let offscreen_text = std::rc::Rc::new(container_core::offscreen_text::Slot::default());
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        let metal = metal_preview::Registry::current();
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         let performance_origin = std::time::Instant::now();
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         let performance_origin = web_time::Instant::now();
         context
             .with(|ctx| -> rquickjs::Result<()> {
+                sprites::install(&ctx)?;
                 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
                 {
-                    native_webgl::install(&ctx, &webgl)?;
+                    native_webgl::install(&ctx, &webgl, metal.clone())?;
                     native_wasm::install(&ctx, &workers.borrow().wasm)?;
                 }
                 #[cfg(target_os = "macos")]
@@ -490,6 +493,8 @@ impl QuickJsEngine {
             },
         )));
         Ok(NativeQuickJs {
+            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+            metal,
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
             webgl,
             #[cfg(target_os = "macos")]

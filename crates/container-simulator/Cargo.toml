@@ -18,17 +18,18 @@ path = "src/devtools_native.rs"
 required-features = ["native-launcher"]
 
 [features]
-default = ["quickjs-native", "skia-raster"]
-quickjs-native = ["container-runtime/quickjs-native"]
-native-webgl = ["quickjs-native", "container-runtime/native-webgl", "dep:container-render-skia"]
-v8-native-webgl = ["v8-native", "container-runtime/v8-native-webgl", "dep:container-render-skia"]
+default = ["native-webgl", "skia-raster"]
+native-webgl = ["quickjs-native", "container-runtime/native-webgl", "dep:cc", "dep:container-render-skia"]
+v8-native-webgl = ["native-webgl", "v8-native", "container-runtime/v8-native-webgl"]
 compiled-wasm = ["native-webgl", "container-runtime/compiled-wasm"]
+quickjs-native = ["container-runtime/quickjs-native", "dep:rquickjs"]
 v8-native = ["container-runtime/v8-native"]
 skia-raster = ["container-render-skia/skia-backend", "container-runtime/skia-backend"]
 desktop-window = ["dep:container-host-desktop", "dep:winit", "container-host-desktop/window"]
 native-launcher = ["dep:gtk", "dep:tao", "dep:wry"]
 
 [dependencies]
+base64 = "0.23"
 container-bridge = { path = "../container-bridge", package = "weapp-container-bridge" }
 container-core = { path = "../container-core", package = "weapp-container-core" }
 container-host-common = { path = "../container-host-common" }
@@ -39,6 +40,7 @@ wry = { version = "0.58.2", optional = true, default-features = false, features 
 container-ir = { path = "../container-ir", package = "weapp-container-ir" }
 container-render-skia = { path = "../container-render-skia", package = "weapp-container-render-skia" }
 container-runtime = { path = "../container-runtime", package = "weapp-container-runtime" }
+rquickjs = { version = "0.15.0", default-features = false, features = ["std", "loader"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -49,12 +51,16 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "j
 tokio = { version = "1", features = ["rt", "sync", "time", "net", "macros"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
+xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 
 [target.'cfg(not(windows))'.dependencies]
 mio = { version = "1", features = ["net", "os-poll"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["signal", "process"] }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # WebGL composites onto page pixels. Only the native macOS host needs Skia

@@ -78,7 +78,7 @@
 			read
 		};
 	}
-	function __webgl_image_bytes(source, copyBytes) {
+	function __webgl_image_bytes(source, copyBytes, previous = null) {
 		if (!source) return null;
 		if (typeof __container_offscreen_image_bytes === "function") {
 			const image = __container_offscreen_image_bytes(source);
@@ -90,22 +90,43 @@
 			return {
 				width: source.width | 0,
 				height: source.height | 0,
-				bytes
+				bytes,
+				id: 0
 			};
 		}
 		const bitmap = source.__containerBitmap;
-		if (bitmap && bitmap.width > 0 && bitmap.height > 0 && typeof bitmap.rgba === "string" && typeof decodeBase64 === "function") {
-			const decoded = decodeBase64(bitmap.rgba);
-			if (!decoded) return null;
-			const bytes = copyBytes(decoded);
-			if (!bytes || bytes.length !== bitmap.width * bitmap.height * 4) return null;
-			return {
-				width: bitmap.width,
-				height: bitmap.height,
-				bytes
-			};
+		return bitmap && typeof __container_sprite_snapshot === "function" ? __container_sprite_snapshot(bitmap, previous, copyBytes) : null;
+	}
+	function __webgl_upload_texture(gl, fail, format, width, height, bytes, alignment, flipY, premultiply) {
+		const channels = format === gl.RGBA ? 4 : format === gl.RGB ? 3 : format === gl.LUMINANCE_ALPHA ? 2 : format === gl.ALPHA || format === gl.LUMINANCE ? 1 : 0;
+		if (!channels) return fail(gl.INVALID_ENUM);
+		const row = width * channels;
+		const stride = Math.ceil(row / alignment) * alignment;
+		const needed = stride * (height - 1) + row;
+		if (bytes && bytes.length < needed) return fail(gl.INVALID_OPERATION);
+		if (channels === 4 && !flipY && !premultiply && stride === row && bytes?.length === needed) return bytes;
+		const rgba = new Uint8Array(width * height * 4);
+		if (!bytes) {
+			if (format === gl.RGB || format === gl.LUMINANCE) {
+				for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+			}
+			return rgba;
 		}
-		return null;
+		for (let y = 0; y < height; y++) {
+			const input = (flipY ? height - 1 - y : y) * stride;
+			for (let x = 0; x < width; x++) {
+				const src = input + x * channels;
+				const dst = (y * width + x) * 4;
+				const alpha = channels === 4 ? bytes[src + 3] : channels === 2 ? bytes[src + 1] : format === gl.ALPHA ? bytes[src] : 255;
+				const scale = premultiply ? alpha / 255 : 1;
+				const red = format === gl.ALPHA ? 0 : bytes[src];
+				rgba[dst] = Math.round(red * scale);
+				rgba[dst + 1] = Math.round((channels >= 3 ? bytes[src + 1] : red) * scale);
+				rgba[dst + 2] = Math.round((channels >= 3 ? bytes[src + 2] : red) * scale);
+				rgba[dst + 3] = alpha;
+			}
+		}
+		return rgba;
 	}
 	function __webgl_build_levels(texture) {
 		const levels = texture.mipmap || [null];

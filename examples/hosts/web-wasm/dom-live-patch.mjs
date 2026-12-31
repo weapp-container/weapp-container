@@ -49,14 +49,11 @@ function desiredAttributes(node) {
   // Native value/defaultValue writes can mutate editing even without a .value
   // setter. Controls are projected through explicit property operations only.
   if (!node.textControl) Object.assign(output, node.domAttributes)
+  if (node.clickable) output['data-wc-clickable'] = 'true'
   if (truth(attr(node, 'hidden'))) output.hidden = ''
   if (node.tag === 'image') { output.alt = scalar(attr(node, 'alt')); if (node.imageUrl) output.src = node.imageUrl }
   if (node.textControl) output['aria-disabled'] = String(node.textControl.disabled)
   if (node.icon) output['data-wc-icon'] = node.icon.type
-  if (node.canvas) {
-    if (node.canvas.type) output['data-wc-canvas-type'] = node.canvas.type
-    if (node.canvas.canvasId) output['data-wc-canvas-id'] = node.canvas.canvasId
-  }
   if (node.button) {
     if (attr(node, 'type') != null) output['data-wc-button-source-type'] = scalar(attr(node, 'type'))
     for (const name of ['type', 'size', 'plain', 'loading']) output[`data-wc-button-${name}`] = String(node.button[name])
@@ -67,11 +64,7 @@ function desiredAttributes(node) {
 function desiredStyle(node) {
   let css = node.inlineStyle
   const append = (name, value) => { css += `${css && !css.endsWith(';') ? ';' : ''}${name}:${value};` }
-  if (node.tag === 'text') append('user-select', truth(attr(node, 'selectable')) ? 'text' : 'none')
-  if (node.tag === 'image') append('object-fit', { scaleToFill: 'fill', aspectFit: 'contain', aspectFill: 'cover' }[node.imageMode])
-  if (node.tag === 'scroll-view') { append('overflow-x', truth(attr(node, 'scroll-x')) ? 'auto' : 'hidden'); append('overflow-y', truth(attr(node, 'scroll-y')) ? 'auto' : 'hidden') }
   if (node.icon) { append('width', `${node.icon.size}px`); append('height', `${node.icon.size}px`); if (node.icon.color) append('color', node.icon.color) }
-  if (node.canvas?.disableScroll) append('touch-action', 'none')
   return css
 }
 function stage(plan, runtimeIdentities, budget) {
@@ -100,7 +93,8 @@ function stage(plan, runtimeIdentities, budget) {
     }
     projected.identity = JSON.stringify([projected.kind, projected.domTag ?? null, projected.tag ?? null,
       runtimeIdentity, projected.key ?? null, projected.ownership.documentId, projected.ownership.eventOwner ?? null,
-      projected.ownership.componentScope ?? null, projected.ownership.slotOwner ?? null, projected.control?.identity ?? null])
+      projected.ownership.componentScope ?? null, projected.ownership.slotOwner ?? null, projected.control?.identity ?? null,
+      node.canvasIdentity ?? null])
     bytes += byteLength(JSON.stringify(projected))
     operationCount += 4 + projected.children.length + Object.keys(projected.attributes ?? {}).length + (projected.control ? 8 : 0)
     if (bytes > budget.maxPatchBytes || operationCount > budget.maxOperations) invalid('live DOM patch byte/operation budget exceeded')

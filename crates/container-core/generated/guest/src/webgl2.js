@@ -4,7 +4,49 @@
 		if (options.failIfMajorPerformanceCaveat) return null;
 		return __container_create_webgl_context(canvas, presentation, true, options);
 	}
-	function __container_install_webgl2(gl, fail, native, clearBuffers, boundTexture) {
+	function __container_webgl2_layout(vertex, fragment, savedBindings) {
+		if (vertex.error || fragment.error) return { log: "cannot link an uncompiled shader" };
+		if (vertex.es300 !== fragment.es300) return { log: "vertex and fragment shaders must use the same GLSL ES version" };
+		const bindings = vertex.attribLocations ? {
+			__proto__: null,
+			...savedBindings,
+			...vertex.attribLocations
+		} : savedBindings;
+		const blocks = [];
+		const owners = { __proto__: null };
+		for (const stage of [vertex, fragment]) {
+			for (const block of stage.blocks) {
+				let existing = null;
+				for (let i = 0; i < blocks.length; i++) if (blocks[i].name === block.name) existing = blocks[i];
+				if (!existing) {
+					for (const member of block.members) {
+						if (owners[member.name]) return { log: "ambiguous uniform block member " + member.name };
+						owners[member.name] = true;
+					}
+					blocks.push({
+						...block,
+						cachedId: 0,
+						cachedOffset: 0,
+						cachedVersion: -1
+					});
+					continue;
+				}
+				let same = existing.members.length === block.members.length && existing.dataSize === block.dataSize;
+				for (let i = 0; same && i < existing.members.length; i++) {
+					const a = existing.members[i], b = block.members[i];
+					same = a.name === b.name && a.type === b.type && a.offset === b.offset;
+				}
+				if (!same) return { log: "uniform block " + block.name + " is declared differently in the two stages" };
+			}
+		}
+		return {
+			bindings,
+			blocks,
+			log: ""
+		};
+	}
+	function __container_install_webgl2(gl, core) {
+		const { native, fail, lookup, expose, angle, currentVAO, defaultVAO, clearBuffers } = core;
 		const extra = {
 			RGBA8: 32856,
 			RGB8: 32849,
@@ -34,7 +76,6 @@
 			MAX_COMBINED_UNIFORM_BLOCKS: 35374,
 			INVALID_INDEX: 0xffffffff,
 			VERTEX_ARRAY_BINDING: 34229,
-			VERTEX_ATTRIB_ARRAY_DIVISOR: 35070,
 			MAX_DRAW_BUFFERS: 34852,
 			MAX_COLOR_ATTACHMENTS: 36063,
 			MAX_SAMPLES: 36183,
@@ -46,9 +87,11 @@
 			DEPTH: 6145,
 			STENCIL: 6146,
 			DEPTH24_STENCIL8: 35056,
-			BACK: 1029,
-			NONE: 0,
-			COLOR_ATTACHMENT0: 36064,
+			VERTEX_ATTRIB_ARRAY_DIVISOR: 35070,
+			READ_FRAMEBUFFER: 36008,
+			DRAW_FRAMEBUFFER: 36009,
+			READ_FRAMEBUFFER_BINDING: 36010,
+			DRAW_FRAMEBUFFER_BINDING: gl.FRAMEBUFFER_BINDING,
 			PACK_ROW_LENGTH: 3330,
 			PACK_SKIP_ROWS: 3331,
 			PACK_SKIP_PIXELS: 3332,
@@ -57,21 +100,46 @@
 			UNPACK_SKIP_PIXELS: 3316,
 			TEXTURE_3D: 32879,
 			TEXTURE_2D_ARRAY: 35866,
-			HALF_FLOAT: 5131,
-			FLOAT: 5126
+			HALF_FLOAT: 5131
 		};
-		extra.READ_FRAMEBUFFER = 36008;
-		extra.DRAW_FRAMEBUFFER = 36009;
-		extra.READ_FRAMEBUFFER_BINDING = 36010;
-		extra.DRAW_FRAMEBUFFER_BINDING = gl.FRAMEBUFFER_BINDING;
 		Object.keys(extra).forEach(function(name) {
-			if (native) {
-				if (gl[name] === undefined) Object.defineProperty(gl, name, {
-					value: extra[name],
-					enumerable: true
-				});
-			} else gl[name] = extra[name];
+			if (native) __container_canvas_intrinsics.define(gl, name, {
+				__proto__: null,
+				value: extra[name],
+				enumerable: true
+			});
+			else gl[name] = extra[name];
 		});
+		let unpackRowLength = 0;
+		let unpackSkipRows = 0;
+		let unpackSkipPixels = 0;
+		const uniformBindings = { __proto__: null };
+		const bindingCount = 24;
+		const originalGetParameter = gl.getParameter;
+		gl.getParameter = function(name) {
+			switch (name) {
+				case gl.VERSION: return native ? "WebGL 2.0 (weapp-container native)" : "WebGL 2.0 (weapp-container software)";
+				case gl.SHADING_LANGUAGE_VERSION: return native ? "WebGL GLSL ES 3.00 (weapp-container native subset)" : "WebGL GLSL ES 3.00 (weapp-container software subset)";
+				case gl.MAX_UNIFORM_BUFFER_BINDINGS: return bindingCount;
+				case gl.MAX_VERTEX_UNIFORM_BLOCKS: return 12;
+				case gl.MAX_FRAGMENT_UNIFORM_BLOCKS: return 12;
+				case gl.MAX_COMBINED_UNIFORM_BLOCKS: return 24;
+				case gl.MAX_UNIFORM_BLOCK_SIZE: return 16384;
+				case gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT: return 256;
+				case gl.UNIFORM_BUFFER_BINDING: return expose(hooks.uniformTarget);
+				case gl.VERTEX_ARRAY_BINDING: return currentVAO() === defaultVAO ? null : expose(currentVAO());
+				case gl.UNPACK_ROW_LENGTH: return unpackRowLength;
+				case gl.UNPACK_SKIP_ROWS: return unpackSkipRows;
+				case gl.UNPACK_SKIP_PIXELS: return unpackSkipPixels;
+				case gl.MAX_DRAW_BUFFERS:
+				case gl.MAX_COLOR_ATTACHMENTS: return native ? 1 : 4;
+				case gl.MAX_SAMPLES: return 4;
+				case gl.MAX_3D_TEXTURE_SIZE: return 256;
+				case gl.MAX_ARRAY_TEXTURE_LAYERS: return 256;
+				case gl.MAX_ELEMENT_INDEX: return native ? 0xfffffffe : 0xffffffff;
+				default: return originalGetParameter(name);
+			}
+		};
 		gl.clearBufferfv = function(buffer, index, values, offset = 0) {
 			if (buffer !== gl.COLOR && buffer !== gl.DEPTH) return fail(gl.INVALID_ENUM);
 			const color = buffer === gl.COLOR;
@@ -84,9 +152,7 @@
 					values[offset + 3]
 				];
 				clearBuffers(gl.COLOR_BUFFER_BIT, rgba, 1);
-			} else {
-				clearBuffers(gl.DEPTH_BUFFER_BIT, null, values[offset]);
-			}
+			} else clearBuffers(gl.DEPTH_BUFFER_BIT, null, values[offset]);
 		};
 		gl.clearBufferfi = function(buffer, drawbuffer, depth, stencil) {
 			if (buffer !== gl.DEPTH_STENCIL) return fail(gl.INVALID_ENUM);
@@ -98,337 +164,165 @@
 			if (index !== 0 || !values || !Number.isInteger(offset) || offset < 0 || offset >= values.length) return fail(gl.INVALID_VALUE);
 			clearBuffers(gl.STENCIL_BUFFER_BIT, null, 1, values[offset] | 0);
 		};
-		const unsupported = () => fail(gl.INVALID_OPERATION);
-		[
-			"texImage3D",
-			"texSubImage3D",
-			"texStorage2D",
-			"texStorage3D",
-			"compressedTexImage3D",
-			"compressedTexSubImage3D",
-			"copyTexSubImage3D",
-			"copyBufferSubData",
-			"blitFramebuffer",
-			"framebufferTextureLayer",
-			"invalidateFramebuffer",
-			"invalidateSubFramebuffer",
-			"renderbufferStorageMultisample",
-			"vertexAttribIPointer",
-			"vertexAttribI4i",
-			"vertexAttribI4ui",
-			"createQuery",
-			"beginQuery",
-			"endQuery",
-			"deleteQuery",
-			"createSampler",
-			"bindSampler",
-			"deleteSampler",
-			"createTransformFeedback",
-			"bindTransformFeedback",
-			"beginTransformFeedback",
-			"endTransformFeedback",
-			"transformFeedbackVaryings",
-			"fenceSync",
-			"deleteSync",
-			"clientWaitSync",
-			"waitSync"
-		].forEach(function(name) {
-			gl[name] = unsupported;
-		});
-		if (native) {
-			const get = gl.getParameter;
-			gl.getParameter = function(name) {
-				if (name === gl.VERSION) return "WebGL 2.0 (weapp-container native)";
-				if (name === gl.SHADING_LANGUAGE_VERSION) return "WebGL GLSL ES 3.00 (weapp-container native subset)";
-				if (name === gl.MAX_DRAW_BUFFERS || name === gl.MAX_COLOR_ATTACHMENTS) return 1;
-				if (name === gl.MAX_ELEMENT_INDEX) return 0xfffffffe;
-				return get(name);
-			};
-			[
-				"bindBufferBase",
-				"bindBufferRange",
-				"getIndexedParameter",
-				"uniformBlockBinding",
-				"getActiveUniformBlockName",
-				"getActiveUniformBlockParameter",
-				"drawBuffers",
-				"readBuffer",
-				"clearBufferuiv",
-				"polygonOffset"
-			].forEach(function(name) {
-				gl[name] = unsupported;
-			});
-			gl.getUniformBlockIndex = function() {
-				unsupported();
-				return gl.INVALID_INDEX;
-			};
-			return null;
-		}
-		let unpackAlignment = 4;
-		let unpackFlipY = false;
-		let unpackPremultiply = false;
-		let unpackRowLength = 0;
-		let unpackSkipRows = 0;
-		let unpackSkipPixels = 0;
-		let uniformTarget = null;
-		const uniformBindings = [];
-		for (let i = 0; i < 24; i += 1) uniformBindings.push(null);
-		function readF32(bytes, offset) {
-			if (offset < 0 || offset + 4 > bytes.length) return 0;
-			return __webgl_f32(bytes, offset);
-		}
-		function readI32(bytes, offset) {
-			if (offset < 0 || offset + 4 > bytes.length) return 0;
-			return bytes[offset] | bytes[offset + 1] << 8 | bytes[offset + 2] << 16 | bytes[offset + 3] << 24 | 0;
-		}
-		function unpackMember(bytes, base, member) {
-			const offset = base + member.offset;
-			if (member.type === "float") return [readF32(bytes, offset)];
-			if (member.type === "int") return [readI32(bytes, offset)];
-			const count = member.type === "vec2" ? 2 : member.type === "vec3" ? 3 : member.type === "vec4" ? 4 : 16;
-			const data = [];
-			for (let i = 0; i < count; i += 1) data.push(readF32(bytes, offset + i * 4));
-			return data;
-		}
-		function unpackBlocks(state) {
-			const program = gl.getParameter(gl.CURRENT_PROGRAM);
-			const blocks = program && program.linked && program.linked.uniformBlocks;
-			if (!blocks || !state.uniforms) return;
-			for (let i = 0; i < blocks.length; i += 1) {
-				const binding = program.blockBindings && program.blockBindings[i] != null ? program.blockBindings[i] : blocks[i].binding;
-				const buffer = binding >= 0 && binding < uniformBindings.length ? uniformBindings[binding] : null;
-				if (!buffer || !buffer.data) continue;
-				const base = buffer.rangeOffset | 0;
-				for (let m = 0; m < blocks[i].members.length; m += 1) {
-					const member = blocks[i].members[m];
-					const slot = state.uniforms[member.name];
-					if (slot) slot.data = unpackMember(buffer.data, base, member);
-				}
-			}
-		}
-		const originalLink = gl.linkProgram;
-		gl.linkProgram = function(prog) {
-			if (!prog || prog.__kind !== "program") return originalLink(prog);
-			originalLink(prog);
-			if (!prog.linked) return;
-			const blocks = [];
-			let failed = "";
-			for (let i = 0; i < prog.shaders.length && !failed; i += 1) {
-				const list = prog.shaders[i].compiled && prog.shaders[i].compiled.uniformBlocks;
-				if (!list) continue;
-				for (let b = 0; b < list.length; b += 1) {
-					const block = list[b];
-					let existing = null;
-					for (let f = 0; f < blocks.length; f += 1) if (blocks[f].name === block.name) existing = blocks[f];
-					if (!existing) {
-						blocks.push(block);
-						continue;
-					}
-					let same = existing.members.length === block.members.length && existing.dataSize === block.dataSize;
-					for (let m = 0; same && m < existing.members.length; m += 1) {
-						same = existing.members[m].name === block.members[m].name && existing.members[m].type === block.members[m].type && existing.members[m].offset === block.members[m].offset;
-					}
-					if (!same) failed = "uniform block " + block.name + " is declared differently in the two stages";
-				}
-			}
-			if (failed) {
-				prog.linked = null;
-				prog.uniforms = Object.create(null);
-				prog.log = failed;
-				return;
-			}
-			if (blocks.length) prog.linked.uniformBlocks = blocks;
+		if (native) gl.clearBufferuiv = gl.polygonOffset = () => fail(gl.INVALID_OPERATION);
+		gl.drawArraysInstanced = angle.drawArraysInstancedANGLE;
+		gl.drawElementsInstanced = angle.drawElementsInstancedANGLE;
+		gl.vertexAttribDivisor = function(index, divisor) {
+			if ((divisor | 0) < 0) return fail(gl.INVALID_VALUE);
+			angle.vertexAttribDivisorANGLE(index, divisor);
 		};
-		const originalGetParameter = gl.getParameter;
-		gl.getParameter = function(name) {
-			switch (name) {
-				case gl.VERSION: return "WebGL 2.0 (weapp-container software)";
-				case gl.SHADING_LANGUAGE_VERSION: return "WebGL GLSL ES 3.00 (weapp-container software subset)";
-				case gl.MAX_UNIFORM_BUFFER_BINDINGS: return 24;
-				case gl.MAX_VERTEX_UNIFORM_BLOCKS: return 12;
-				case gl.MAX_FRAGMENT_UNIFORM_BLOCKS: return 12;
-				case gl.MAX_COMBINED_UNIFORM_BLOCKS: return 24;
-				case gl.MAX_UNIFORM_BLOCK_SIZE: return 16384;
-				case gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT: return 256;
-				case gl.UNPACK_ROW_LENGTH: return unpackRowLength;
-				case gl.UNPACK_SKIP_ROWS: return unpackSkipRows;
-				case gl.UNPACK_SKIP_PIXELS: return unpackSkipPixels;
-				case gl.UNIFORM_BUFFER_BINDING: return uniformTarget;
-				case gl.MAX_DRAW_BUFFERS: return 4;
-				case gl.MAX_COLOR_ATTACHMENTS: return 4;
-				case gl.MAX_SAMPLES: return 4;
-				case gl.MAX_3D_TEXTURE_SIZE: return 256;
-				case gl.MAX_ARRAY_TEXTURE_LAYERS: return 256;
-				case gl.MAX_ELEMENT_INDEX: return 0xffffffff;
-				default: return originalGetParameter(name);
-			}
+		gl.createVertexArray = function() {
+			return expose(core.vertexArray());
+		};
+		function bindVAO(vao) {
+			if (vao.elementBuffer?.deleted) vao.elementBuffer = null;
+			core.bindVAO(vao);
+		}
+		gl.bindVertexArray = function(handle) {
+			const vao = handle == null ? defaultVAO : lookup(handle);
+			if (vao?.__kind !== "vertex-array" || vao.deleted) return fail(gl.INVALID_OPERATION);
+			if (vao !== currentVAO()) bindVAO(vao);
+		};
+		gl.deleteVertexArray = function(handle) {
+			if (handle == null) return;
+			const vao = lookup(handle);
+			if (vao?.__kind !== "vertex-array") return fail(gl.INVALID_OPERATION);
+			if (vao === currentVAO()) bindVAO(defaultVAO);
+			vao.deleted = true;
+			vao.attribs = null;
+			vao.elementBuffer = null;
+		};
+		gl.isVertexArray = function(handle) {
+			const vao = lookup(handle);
+			return vao?.__kind === "vertex-array" && !vao.deleted;
+		};
+		function extraUsage(usage) {
+			return usage === 35041 || usage === 35042 || usage === 35045 || usage === 35046 || usage === 35049 || usage === 35050;
+		}
+		function unbindUniform(buffer) {
+			if (hooks.uniformTarget === buffer) hooks.uniformTarget = null;
+			for (let i = 0; i < bindingCount; i++) if (uniformBindings[i]?.buffer === buffer) uniformBindings[i] = null;
+		}
+		function bindUniform(target, index, handle, offset, size) {
+			if (target !== gl.UNIFORM_BUFFER) return fail(gl.INVALID_ENUM);
+			const slot = index >>> 0;
+			if (slot >= bindingCount) return fail(gl.INVALID_VALUE);
+			const buffer = handle == null ? null : lookup(handle);
+			if (handle != null && (buffer?.__kind !== "buffer" || buffer.deleted)) return fail(gl.INVALID_OPERATION);
+			if (buffer && size != null && (!Number.isSafeInteger(offset) || offset < 0 || offset % 256 || !Number.isSafeInteger(size) || size <= 0 || offset + size > (buffer.data?.length ?? 0))) return fail(gl.INVALID_VALUE);
+			uniformBindings[slot] = buffer ? {
+				buffer,
+				offset,
+				size
+			} : null;
+			hooks.uniformTarget = buffer;
+		}
+		gl.bindBufferBase = function(target, index, handle) {
+			bindUniform(target, index, handle, 0, null);
+		};
+		gl.bindBufferRange = function(target, index, handle, offset, size) {
+			bindUniform(target, index, handle, Number(offset), Number(size));
 		};
 		gl.getIndexedParameter = function(target, index) {
-			const slot = index | 0;
-			if (slot < 0 || slot >= uniformBindings.length) {
+			const slot = index >>> 0;
+			if (slot >= bindingCount) {
 				fail(gl.INVALID_VALUE);
 				return null;
 			}
-			const buffer = uniformBindings[slot];
-			if (target === gl.UNIFORM_BUFFER_BINDING) return buffer;
-			if (target === gl.UNIFORM_BUFFER_START) return buffer ? buffer.rangeOffset | 0 : 0;
-			if (target === gl.UNIFORM_BUFFER_SIZE) return buffer && buffer.data ? buffer.data.length - (buffer.rangeOffset | 0) : 0;
+			const binding = uniformBindings[slot];
+			if (target === gl.UNIFORM_BUFFER_BINDING) return expose(binding?.buffer ?? null);
+			if (target === gl.UNIFORM_BUFFER_START) return binding?.offset ?? 0;
+			if (target === gl.UNIFORM_BUFFER_SIZE) return binding?.size ?? binding?.buffer.data?.length ?? 0;
 			fail(gl.INVALID_ENUM);
 			return null;
 		};
-		const originalBindBuffer = gl.bindBuffer;
-		gl.bindBuffer = function(target, buffer) {
-			if (target === gl.UNIFORM_BUFFER) {
-				if (buffer && buffer.__kind !== "buffer") {
-					fail(gl.INVALID_OPERATION);
-					return;
-				}
-				uniformTarget = buffer && buffer.__kind === "buffer" ? buffer : null;
-				return;
+		function blocksOf(handle) {
+			const program = lookup(handle);
+			if (program?.__kind !== "program" || !program.linked || program.deleteStatus) {
+				fail(gl.INVALID_OPERATION);
+				return null;
 			}
-			originalBindBuffer(target, buffer);
-		};
-		function usageOk(usage) {
-			return usage === gl.STATIC_DRAW || usage === gl.DYNAMIC_DRAW || usage === gl.STREAM_DRAW || usage === 35041 || usage === 35042 || usage === 35045 || usage === 35046 || usage === 35049 || usage === 35050;
+			return program.uniformBlocks;
 		}
-		function copyBytes(data) {
-			if (data == null) return null;
-			if (typeof ArrayBuffer === "function" && data instanceof ArrayBuffer) {
-				const view = new Uint8Array(data);
-				const copy = new Uint8Array(view.length);
-				for (let i = 0; i < view.length; i += 1) copy[i] = view[i];
-				return copy;
-			}
-			if (typeof data.byteLength === "number" && data.buffer && typeof data.byteOffset === "number") {
-				const view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-				const copy = new Uint8Array(view.length);
-				for (let i = 0; i < view.length; i += 1) copy[i] = view[i];
-				return copy;
-			}
-			if (typeof data.length === "number") {
-				const copy = new Uint8Array(data.length);
-				for (let i = 0; i < data.length; i += 1) copy[i] = data[i] & 255;
-				return copy;
-			}
-			return null;
-		}
-		const originalBufferData = gl.bufferData;
-		const originalBufferSubData = gl.bufferSubData;
-		gl.bufferData = function(target, data, usage) {
-			if (target !== gl.UNIFORM_BUFFER) return originalBufferData(target, data, usage);
-			if (!uniformTarget) {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			if (!usageOk(usage)) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			if (typeof data === "number") {
-				if ((data | 0) < 0) {
-					fail(gl.INVALID_VALUE);
-					return;
-				}
-				uniformTarget.data = new Uint8Array(data | 0);
-				uniformTarget.rangeOffset = 0;
-				return;
-			}
-			const copy = copyBytes(data);
-			if (!copy) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			uniformTarget.data = copy;
-			uniformTarget.rangeOffset = 0;
-		};
-		gl.bufferSubData = function(target, offset, data) {
-			if (target !== gl.UNIFORM_BUFFER) return originalBufferSubData(target, offset, data);
-			if (!uniformTarget || !uniformTarget.data) {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			const dest = offset | 0;
-			const copy = copyBytes(data);
-			if (dest < 0 || !copy || dest + copy.length > uniformTarget.data.length) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			for (let i = 0; i < copy.length; i += 1) uniformTarget.data[dest + i] = copy[i];
-		};
-		gl.bindBufferBase = function(target, index, buffer) {
-			if (target !== gl.UNIFORM_BUFFER) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			const slot = index | 0;
-			if (slot < 0 || slot >= uniformBindings.length) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			if (buffer && buffer.__kind !== "buffer") {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			const stored = buffer && buffer.__kind === "buffer" ? buffer : null;
-			if (stored) stored.rangeOffset = 0;
-			uniformBindings[slot] = stored;
-			uniformTarget = stored;
-		};
-		gl.bindBufferRange = function(target, index, buffer, offset, size) {
-			if ((offset | 0) !== 0 && (offset | 0) % 256 !== 0) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			gl.bindBufferBase(target, index, buffer);
-			if (buffer && buffer.__kind === "buffer") buffer.rangeOffset = offset | 0;
-			if ((size | 0) < 0) fail(gl.INVALID_VALUE);
-		};
 		const originalGetProgramParameter = gl.getProgramParameter;
-		gl.getProgramParameter = function(program, name) {
-			if (name === gl.ACTIVE_UNIFORM_BLOCKS) return program && program.linked && program.linked.uniformBlocks ? program.linked.uniformBlocks.length : 0;
-			return originalGetProgramParameter(program, name);
+		gl.getProgramParameter = function(handle, name) {
+			if (name === gl.ACTIVE_UNIFORM_BLOCKS) return blocksOf(handle)?.length ?? 0;
+			const result = originalGetProgramParameter(handle, name);
+			if (!native && name === gl.ACTIVE_UNIFORMS && result && lookup(handle).uniforms.__container_instance_id) return result - 1;
+			return result;
 		};
-		gl.getUniformBlockIndex = function(program, name) {
-			const blocks = program && program.linked && program.linked.uniformBlocks;
-			if (!blocks) return gl.INVALID_INDEX;
-			for (let i = 0; i < blocks.length; i += 1) if (blocks[i].name === name) return i;
+		if (!native) {
+			const getActiveUniform = gl.getActiveUniform;
+			gl.getActiveUniform = function(handle, index) {
+				const hidden = lookup(handle)?.uniforms?.__container_instance_id;
+				return getActiveUniform(handle, hidden && (index | 0) >= 0 ? (index | 0) + 1 : index);
+			};
+		}
+		gl.getUniformBlockIndex = function(handle, name) {
+			const blocks = blocksOf(handle);
+			if (blocks) {
+				for (let i = 0; i < blocks.length; i++) if (blocks[i].name === name) return i;
+			}
 			return gl.INVALID_INDEX;
 		};
-		gl.getActiveUniformBlockName = function(program, index) {
-			const blocks = program && program.linked && program.linked.uniformBlocks;
-			const block = blocks && blocks[index | 0];
-			if (!block) {
-				fail(gl.INVALID_VALUE);
-				return null;
-			}
-			return block.name;
+		function blockAt(handle, index) {
+			const block = blocksOf(handle)?.[index >>> 0];
+			if (!block) fail(gl.INVALID_VALUE);
+			return block;
+		}
+		gl.getActiveUniformBlockName = function(handle, index) {
+			return blockAt(handle, index)?.name ?? null;
 		};
-		gl.getActiveUniformBlockParameter = function(program, index, pname) {
-			const blocks = program && program.linked && program.linked.uniformBlocks;
-			const block = blocks && blocks[index | 0];
-			if (!block) {
-				fail(gl.INVALID_VALUE);
-				return null;
-			}
-			if (pname === gl.UNIFORM_BLOCK_BINDING) return program.blockBindings && program.blockBindings[index | 0] != null ? program.blockBindings[index | 0] : block.binding;
+		gl.getActiveUniformBlockParameter = function(handle, index, pname) {
+			const block = blockAt(handle, index);
+			if (!block) return null;
+			if (pname === gl.UNIFORM_BLOCK_BINDING) return block.binding;
 			if (pname === gl.UNIFORM_BLOCK_DATA_SIZE) return block.dataSize;
 			if (pname === gl.UNIFORM_BLOCK_ACTIVE_UNIFORMS) return block.members.length;
 			fail(gl.INVALID_ENUM);
 			return null;
 		};
-		gl.uniformBlockBinding = function(program, index, binding) {
-			const blocks = program && program.linked && program.linked.uniformBlocks;
-			if (!blocks || !blocks[index | 0]) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			if ((binding | 0) < 0 || (binding | 0) >= uniformBindings.length) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			if (!program.blockBindings) program.blockBindings = [];
-			program.blockBindings[index | 0] = binding | 0;
+		gl.uniformBlockBinding = function(handle, index, binding) {
+			const block = blockAt(handle, index);
+			if (!block) return;
+			if (binding >>> 0 >= bindingCount) return fail(gl.INVALID_VALUE);
+			block.binding = binding >>> 0;
 		};
+		function hiddenUniform(program, name) {
+			if (name === "__container_instance_id") return true;
+			const blocks = program.uniformBlocks;
+			for (let i = 0; i < blocks.length; i++) {
+				const members = blocks[i].members;
+				for (let j = 0; j < members.length; j++) if (members[j].name === name) return true;
+			}
+			return false;
+		}
+		function prepareDraw(program) {
+			if (!program?.linked) return false;
+			const blocks = program.uniformBlocks;
+			for (let i = 0; i < blocks.length; i++) {
+				const block = blocks[i], binding = uniformBindings[block.binding];
+				if (!binding) return false;
+				const { buffer, offset, size } = binding;
+				const bytes = buffer.data;
+				if (!bytes || offset + block.dataSize > bytes.length || size != null && block.dataSize > size) return false;
+				if (block.cachedId === buffer.id && block.cachedVersion === buffer.version && block.cachedOffset === offset) continue;
+				for (let j = 0; j < block.members.length; j++) {
+					const member = block.members[j], slot = program.uniforms[member.name];
+					if (!slot) continue;
+					const start = offset + member.offset;
+					if (member.type === "int") {
+						slot.data[0] = bytes[start] | bytes[start + 1] << 8 | bytes[start + 2] << 16 | bytes[start + 3] << 24;
+					} else {
+						for (let k = 0; k < slot.width; k++) slot.data[k] = __webgl_f32(bytes, start + k * 4);
+					}
+				}
+				block.cachedId = buffer.id;
+				block.cachedVersion = buffer.version;
+				block.cachedOffset = offset;
+			}
+			return true;
+		}
 		const originalPixelStore = gl.pixelStorei;
 		gl.pixelStorei = function(pname, param) {
 			if (pname === gl.UNPACK_ROW_LENGTH || pname === gl.UNPACK_SKIP_ROWS || pname === gl.UNPACK_SKIP_PIXELS) {
@@ -442,9 +336,6 @@
 				return;
 			}
 			originalPixelStore(pname, param);
-			if (pname === gl.UNPACK_ALIGNMENT && (param === 1 || param === 2 || param === 4 || param === 8)) unpackAlignment = param;
-			else if (pname === gl.UNPACK_FLIP_Y_WEBGL) unpackFlipY = !!param;
-			else if (pname === gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL) unpackPremultiply = !!param;
 		};
 		function baseFormat(format) {
 			if (format === gl.RGBA8 || format === gl.RGBA4 || format === gl.RGB5_A1 || format === gl.RGBA) return gl.RGBA;
@@ -460,14 +351,33 @@
 			if (type === gl.UNSIGNED_SHORT_5_6_5 && format === gl.RGB || type === gl.UNSIGNED_SHORT_4_4_4_4 && format === gl.RGBA || type === gl.UNSIGNED_SHORT_5_5_5_1 && format === gl.RGBA) return 2;
 			return 0;
 		}
-		function expandTexels(format, type, width, height, bytes) {
+		function validFormat(internalFormat, format, type) {
+			return baseFormat(internalFormat) === format && !!texelBytes(format, type);
+		}
+		function viewBytes(data) {
+			if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+			if (data instanceof ArrayBuffer) return new Uint8Array(data);
+			return core.copyBytes(data);
+		}
+		function unpack(format, type, width, height, bytes, unpackAlignment, unpackFlipY, unpackPremultiply, ownedSnapshot) {
 			const bpp = texelBytes(format, type);
-			if (!bpp) return null;
+			if (!bpp) return fail(gl.INVALID_OPERATION);
+			if (!bytes) return new Uint8Array(width * height * 4);
 			const rowPixels = unpackRowLength || width;
 			const rowBytes = Math.ceil(rowPixels * bpp / unpackAlignment) * unpackAlignment;
-			const needed = (unpackSkipRows + height) * rowBytes;
-			if (!bytes || bytes.length < needed) return null;
+			const needed = (unpackSkipRows + height - 1) * rowBytes + (unpackSkipPixels + width) * bpp;
+			if (unpackSkipPixels + width > rowPixels || bytes.length < needed) return fail(gl.INVALID_OPERATION);
+			if (ownedSnapshot && format === gl.RGBA && type === gl.UNSIGNED_BYTE && !unpackFlipY && !unpackPremultiply && rowBytes === width * 4 && !unpackSkipRows && bytes.length === needed) return bytes;
 			const rgba = new Uint8Array(width * height * 4);
+			if (format === gl.RGBA && type === gl.UNSIGNED_BYTE && !unpackPremultiply) {
+				if (!unpackFlipY && rowBytes === width * 4) {
+					rgba.set(bytes.subarray(unpackSkipRows * rowBytes, needed));
+				} else for (let y = 0; y < height; y++) {
+					const start = (unpackSkipRows + (unpackFlipY ? height - 1 - y : y)) * rowBytes + unpackSkipPixels * 4;
+					rgba.set(bytes.subarray(start, start + width * 4), y * width * 4);
+				}
+				return rgba;
+			}
 			for (let y = 0; y < height; y += 1) {
 				const input = (unpackSkipRows + (unpackFlipY ? height - 1 - y : y)) * rowBytes + unpackSkipPixels * bpp;
 				for (let x = 0; x < width; x += 1) {
@@ -521,7 +431,13 @@
 						0,
 						255
 					];
-					else if (format === gl.RED || format === gl.LUMINANCE) pixel = [
+					else if (format === gl.RED) pixel = [
+						bytes[src],
+						0,
+						0,
+						255
+					];
+					else if (format === gl.LUMINANCE) pixel = [
 						bytes[src],
 						bytes[src],
 						bytes[src],
@@ -553,96 +469,6 @@
 			}
 			return rgba;
 		}
-		const originalTexImage = gl.texImage2D;
-		function uploadRgba(target, width, height, rgba) {
-			originalPixelStore(gl.UNPACK_ALIGNMENT, 1);
-			originalPixelStore(gl.UNPACK_FLIP_Y_WEBGL, false);
-			originalPixelStore(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-			originalTexImage(target, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
-			originalPixelStore(gl.UNPACK_ALIGNMENT, unpackAlignment);
-			originalPixelStore(gl.UNPACK_FLIP_Y_WEBGL, unpackFlipY);
-			originalPixelStore(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, unpackPremultiply);
-		}
-		gl.texImage2D = function(target, level, internalFormat, width, height, border, format, type, pixels) {
-			if (arguments.length <= 6) return originalTexImage.apply(gl, arguments);
-			const pixelFormat = baseFormat(format);
-			const storedFormat = baseFormat(internalFormat);
-			if (!pixelFormat || !storedFormat || storedFormat !== pixelFormat) {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			if ((level | 0) !== 0 || (border | 0) !== 0) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			const w = width | 0;
-			const h = height | 0;
-			if (w < 0 || h < 0 || w > 2048 || h > 2048) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			if (!w || !h) return uploadRgba(target, w, h, null);
-			if (!pixels) return uploadRgba(target, w, h, null);
-			const expanded = expandTexels(pixelFormat, type, w, h, copyBytes(pixels));
-			if (!expanded) {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			uploadRgba(target, w, h, expanded);
-		};
-		gl.texSubImage2D = function(target, level, xoffset, yoffset, width, height, format, type, pixels) {
-			if (target !== gl.TEXTURE_2D) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			const texture = boundTexture();
-			if (!texture || !texture.data) {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			if ((level | 0) !== 0) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			let sourceFormat = format;
-			let sourceType = type;
-			let sourceWidth = width | 0;
-			let sourceHeight = height | 0;
-			const dx = xoffset | 0;
-			const dy = yoffset | 0;
-			const image = arguments.length === 7 ? __webgl_image_bytes(format, copyBytes) : null;
-			if (arguments.length === 7) {
-				if (!image) return fail(gl.INVALID_OPERATION);
-				sourceFormat = width;
-				sourceType = height;
-				sourceWidth = image.width;
-				sourceHeight = image.height;
-			}
-			const pixelFormat = baseFormat(sourceFormat);
-			if (!pixelFormat) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			if (dx < 0 || dy < 0 || sourceWidth < 0 || sourceHeight < 0 || dx + sourceWidth > texture.width || dy + sourceHeight > texture.height) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			const expanded = expandTexels(pixelFormat, sourceType, sourceWidth, sourceHeight, image ? image.bytes : copyBytes(pixels));
-			if (!expanded) {
-				fail(gl.INVALID_OPERATION);
-				return;
-			}
-			for (let y = 0; y < sourceHeight; y += 1) {
-				for (let x = 0; x < sourceWidth; x += 1) {
-					const src = (y * sourceWidth + x) * 4;
-					const dst = ((dy + y) * texture.width + (dx + x)) * 4;
-					texture.data[dst] = expanded[src];
-					texture.data[dst + 1] = expanded[src + 1];
-					texture.data[dst + 2] = expanded[src + 2];
-					texture.data[dst + 3] = expanded[src + 3];
-				}
-			}
-		};
 		gl.drawBuffers = function(buffers) {
 			if (!buffers || buffers.length !== 1) {
 				fail(gl.INVALID_VALUE);
@@ -654,5 +480,54 @@
 		gl.readBuffer = function(src) {
 			if (src !== gl.BACK && src !== gl.COLOR_ATTACHMENT0 && src !== gl.NONE) fail(gl.INVALID_OPERATION);
 		};
-		return unpackBlocks;
+		[
+			"texImage3D",
+			"texSubImage3D",
+			"texStorage2D",
+			"texStorage3D",
+			"compressedTexImage3D",
+			"compressedTexSubImage3D",
+			"copyTexSubImage3D",
+			"copyBufferSubData",
+			"blitFramebuffer",
+			"framebufferTextureLayer",
+			"invalidateFramebuffer",
+			"invalidateSubFramebuffer",
+			"renderbufferStorageMultisample",
+			"vertexAttribIPointer",
+			"vertexAttribI4i",
+			"vertexAttribI4ui",
+			"createQuery",
+			"beginQuery",
+			"endQuery",
+			"deleteQuery",
+			"createSampler",
+			"bindSampler",
+			"deleteSampler",
+			"createTransformFeedback",
+			"bindTransformFeedback",
+			"beginTransformFeedback",
+			"endTransformFeedback",
+			"transformFeedbackVaryings",
+			"fenceSync",
+			"deleteSync",
+			"clientWaitSync",
+			"waitSync"
+		].forEach(function(name) {
+			gl[name] = function() {
+				fail(gl.INVALID_OPERATION);
+			};
+		});
+		const hooks = {
+			uniformTarget: null,
+			unbindUniform,
+			extraUsage,
+			prepareDraw,
+			hiddenUniform,
+			defaultRows: () => !unpackRowLength && !unpackSkipPixels && !unpackSkipRows,
+			validFormat,
+			viewBytes,
+			unpack
+		};
+		return hooks;
 	}

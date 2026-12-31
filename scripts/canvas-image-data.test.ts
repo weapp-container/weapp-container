@@ -33,6 +33,22 @@ test('getImageData reads fillRect, clearRect, and putImageData', () => {
   assert.deepEqual(Array.from(ctx.getImageData(1, 2, 1, 1).data), [1, 2, 3, 255])
 })
 
+test('game and offscreen canvases rasterize ellipses and restore the drawing transform', () => {
+  for (const canvas of [createGameCanvas(8, 8), createOffscreenCanvas({width: 8, height: 8})]) {
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#ff0000'
+    ctx.beginPath()
+    ctx.ellipse(4, 4, 3, 2, 0, 0, 2 * Math.PI)
+    ctx.fill()
+    ctx.fillStyle = '#00ff00'
+    ctx.fillRect(0, 0, 1, 1)
+    const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data]
+    assert.deepEqual(pixel(4, 4), [255, 0, 0, 255])
+    assert.deepEqual(pixel(0, 0), [0, 255, 0, 255])
+    assert.deepEqual(pixel(4, 0), [0, 0, 0, 0])
+  }
+})
+
 test('gradient snapshots preserve earlier draws and sample the restored drawing transform', () => {
   const ctx = createGameCanvas(16, 8).getContext('2d')
   const brush = ctx.createLinearGradient(0, 0, 4, 0)

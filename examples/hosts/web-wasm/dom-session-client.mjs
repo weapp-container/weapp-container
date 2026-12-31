@@ -205,7 +205,8 @@ function queryRequest(message) {
  * input authority. The client owns the presenter's callbacks and disposal.
  */
 export class DomSessionClient {
-  constructor({ presenter, transport, resolveResource, inputGate = () => true, queryScope, onDiagnostic, onState, timeoutMs = 5000 } = {}) {
+  constructor({ presenter, transport, resolveResource, fetchCanvas, inputGate = () => true, queryScope, onDiagnostic, onState, timeoutMs = 5000 } = {}) {
+    this.fetchCanvas = fetchCanvas
     if (!presenter || !['prepare', 'commit', 'confirm', 'abort', 'suspendInput', 'dispose'].every(method => typeof presenter[method] === 'function') || typeof transport?.request !== 'function' || typeof inputGate !== 'function') throw error('ERR_PROTOCOL_VERSION', 'DOM client needs a transactional presenter and runtime transport')
     this.presenter = presenter; this.transport = transport; this.inputGate = inputGate; this.onDiagnostic = onDiagnostic; this.onState = onState; this.timeoutMs = deadline(timeoutMs, 'DOM client timeout')
     this.authority = null; this.online = true; this.closed = false; this.sequence = 0; this.active = null; this.accepted = null; this.turn = Promise.resolve(); this.background = new Set(); this.connection = new AbortController(); this.disposePromise = null; this.strictPresenterUsed = false; preparedTransactions.set(this, new WeakMap())
@@ -335,6 +336,16 @@ export class DomSessionClient {
     if (!attempt.acknowledged) attempt.controller.abort()
     attempt.signal?.removeEventListener('abort', attempt.abort)
     if (this.active === attempt) this.active = null
+    const frames = attempt.canvasFrames
+    if (!frames) return
+    attempt.canvasFrames = null
+    // Flush on this same transaction turn. Deferring past query enablement
+    // could let a later incremental draw overtake its initial transform.
+    if (attempt.connection !== this.connection || this.accepted !== attempt.accepted || !attempt.acknowledged) return
+    for (const frame of frames) {
+      try { this.drawCanvas(JSON.parse(frame)) }
+      catch (failure) { this.report(failure) }
+    }
   }
   retainAcknowledgement(attempt) {
     if (attempt.acknowledged && attempt.remoteSettled) return attempt.accepted
@@ -346,6 +357,9 @@ export class DomSessionClient {
     attempt.remoteSettled = true
     const accepted = { key: attempt.key, authority: attempt.authority, geometryEpoch: attempt.candidate.preparation.epoch,
       consumedInput: attempt.scheduling?.consumedInput, inputLifetimeRevision: attempt.inputLifetimeRevision, inputEnabled: false }
+    const previous = this.accepted
+    if (previous?.key.sessionId === accepted.key.sessionId && previous.key.pageId === accepted.key.pageId
+      && previous.key.surfaceGeneration === accepted.key.surfaceGeneration) accepted.webglPresented = previous.webglPresented
     attempt.accepted = accepted; this.accepted = accepted
     return accepted
   }
@@ -738,6 +752,87 @@ export class DomSessionClient {
   }
   geometry(batch) { return this.sendInput('view.geometry', batch) }
   events(batch) { return this.sendInput('view.events', batch) }
+  receiveCanvas(message) {
+    const draw = message.payload
+    if (message.kind !== 'event' || message.protocolVersion !== '1.0' || message.sessionId !== this.authority?.sessionId
+      || !record(draw) || draw.version !== '1.0' || !record(draw.key) || draw.key.sessionId !== message.sessionId
+      || typeof draw.occurrenceId !== 'string' || !draw.occurrenceId || typeof this.presenter.drawCanvas !== 'function') return false
+    const attempt = this.active
+    if (attempt) {
+      // A native final may include the first draw. SSE delivers the batch
+      // before resolving the ACK; never paint the unconfirmed candidate.
+      const awaitingAck = attempt.kind === 'sample' ? attempt.phase === 'presenting' : attempt.presentedRequested
+      if (!awaitingAck || !sameKey(attempt.key, draw.key) || attempt.controller.signal.aborted || !this.current(attempt.authority)) return false
+      const frames = attempt.canvasFrames ??= []
+      if (frames.length >= 32) throw error('ERR_RENDER', 'pending canvas frame count exceeded')
+      const serialized = JSON.stringify(draw)
+      const bytes = (attempt.canvasBytes ?? 0) + serialized.length * 2
+      if (bytes > 4194304) throw error('ERR_RENDER', 'pending canvas frame byte budget exceeded')
+      attempt.canvasBytes = bytes
+      frames.push(serialized)
+      return true
+    }
+    return this.drawCanvas(draw)
+  }
+  drawCanvas(draw) {
+    const owner = this.accepted
+    if (!owner?.inputEnabled || this.active || !sameKey(owner.key, draw.key) || !this.inputAllowed(owner.authority, owner.key)
+      || !owner.inputEnabled || this.accepted !== owner || this.active) return false
+    if (draw.rgbaBytes === undefined) return this.presenter.drawCanvas(draw)
+    if (!this.fetchCanvas || draw.webgl !== true || draw.reserve !== false
+      || typeof draw.occurrenceId !== 'string' || !draw.occurrenceId || draw.occurrenceId.length > 4096
+      || typeof draw.frameId !== 'string' || draw.frameId.length > 20 || !decimal(draw.frameId)
+      || !Number.isSafeInteger(draw.rgbaBytes) || draw.rgbaBytes <= 0 || draw.rgbaBytes > 16777216
+      || draw.rgbaBytes !== draw.width * draw.height * 4) return false
+    // A full WebGL replacement can supersede another full replacement, never
+    // an incremental 2D delta. Keep one download and one latest notice per node.
+    if (owner.webglPresented?.get(draw.occurrenceId) === draw.frameId) return true
+    const inflight = owner.canvasDownloads ??= new Map()
+    const slot = inflight.get(draw.occurrenceId)
+    if (slot) {
+      if (BigInt(draw.frameId) <= slot.latest) return false
+      slot.latest = BigInt(draw.frameId)
+      slot.next = draw
+      return true
+    }
+    if (inflight.size >= 32) return false
+    const current = { latest: BigInt(draw.frameId), next: null }
+    inflight.set(draw.occurrenceId, current)
+    this.track(this.downloadCanvas(owner, draw, current, this.connection.signal))
+    return true
+  }
+  async downloadCanvas(owner, draw, slot, signal) {
+    const { occurrenceId } = draw
+    const active = () => !signal.aborted && this.accepted === owner && !this.active && owner.inputEnabled
+    try {
+      while (draw && active()) {
+        try {
+          const frame = await this.readCanvasFrame(draw, signal)
+          if (frame && active() && this.drawCanvas(frame)) {
+            const presented = owner.webglPresented ??= new Map()
+            if (presented.size >= 256) presented.delete(presented.keys().next().value)
+            presented.set(occurrenceId, frame.frameId)
+          }
+        } catch (failure) {
+          if (active()) this.report(failure)
+        }
+        draw = slot.next
+        slot.next = null
+      }
+    } finally {
+      owner.canvasDownloads.delete(occurrenceId)
+    }
+  }
+  async readCanvasFrame({ rgbaBytes, ...frame }, signal) {
+    const url = `/api/canvas-frames/${frame.frameId}?key=${encodeURIComponent(JSON.stringify(frame.key))}`
+    const response = await this.fetchCanvas(url, { signal, cache: 'no-store' })
+    if (response.status === 404 || signal.aborted) return null
+    if (!response.ok || Number(response.headers.get('content-length')) !== rgbaBytes) throw error('ERR_RENDER', 'invalid WebGL frame size')
+    const bytes = await response.arrayBuffer()
+    if (bytes.byteLength !== rgbaBytes) throw error('ERR_RENDER', 'truncated WebGL frame')
+    frame.rgba = new Uint8ClampedArray(bytes)
+    return frame
+  }
   /** Runtime-issued selector jobs share the transaction lane and close barrier.
    * The native session's monotonic query sequence prevents duplicate samples
    * without retaining an unbounded request/result cache. */
@@ -747,15 +842,9 @@ export class DomSessionClient {
     let admitted = 0
     for (const message of messages) {
       if (this.closed || !this.online) break
-      if (message?.op === 'view.canvas.draw' && message.kind === 'event' && message.protocolVersion === '1.0') {
-        const draw = message.payload
-        if (record(draw) && draw.version === '1.0' && record(draw.key)
-          && draw.key.sessionId === this.authority?.sessionId
-          && typeof draw.occurrenceId === 'string' && draw.occurrenceId.length > 0
-          && typeof this.presenter.drawCanvas === 'function') {
-          try { if (this.presenter.drawCanvas(draw)) admitted++ }
-          catch (failure) { this.report(failure) }
-        }
+      if (message?.op === 'view.canvas.draw') {
+        try { if (this.receiveCanvas(message)) admitted++ }
+        catch (failure) { this.report(failure) }
         continue
       }
       let request

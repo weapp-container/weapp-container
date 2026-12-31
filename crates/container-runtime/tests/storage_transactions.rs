@@ -13,6 +13,37 @@ App({});
 exports.read=function(key){return {value:wx.getStorageSync(key)};};
 exports.write=function(key,value){wx.setStorageSync(key,value);return {value:wx.getStorageSync(key)};};
 exports.rejectKey=function(key){try{wx.setStorageSync(key,1);return {value:false};}catch(_){return {value:true};}};
+exports.pendingBatchRead=function(){
+  wx.batchSetStorageSync([{key:'profile',value:{score:1}},{key:'u',value:undefined},{key:'n',value:null},{key:'empty',value:''}]);
+  const keys=['profile','profile'];
+  Object.defineProperty(keys,1,{get(){
+    wx.setStorageSync('profile',{score:2});
+    __container_storage.profile.score=99;
+    return 'profile';
+  }});
+  const values=wx.batchGetStorageSync(keys);
+  values[0].score++;
+  return {value:[values[0].score,values[1].score,wx.getStorageSync('profile').score]};
+};
+let batchStatus;
+exports.readBatch=function(keyList){
+  const order=[],status={order};
+  batchStatus=status;
+  let settled;
+  function inspect(values){return values.map(value=>value===undefined?'undefined':value);}
+  try { status.sync=inspect(wx.batchGetStorageSync(keyList)); }
+  catch(error) { status.syncError=error.code||error.name; }
+  wx.batchGetStorage({keyList,
+    success(result){order.push('success');settled=result;status.async=inspect(result.dataList);status.errMsg=result.errMsg;},
+    fail(error){order.push('fail');settled=error;status.error=[error.api,error.code];},
+    complete(result){order.push('complete');status.same=result===settled;}
+  }).then(result=>{order.push('resolve');status.same=status.same&&result===settled;},
+          error=>{order.push('reject');status.same=status.same&&error===settled;});
+  if(Array.isArray(keyList))keyList.length=0;
+  order.push('returned');
+  return {value:order.slice()};
+};
+exports.batchStatus=function(){return {value:batchStatus};};
 exports.badBatch=function(){
   const cyclic={};cyclic.self=cyclic;
   let failed=false;
@@ -119,6 +150,9 @@ struct Fixture {
 }
 impl Fixture {
     fn new(engine: EngineKind, storage: Option<StorageSnapshot>) -> Self {
+        Self::with_batch_policy(engine, storage, false)
+    }
+    fn with_batch_policy(engine: EngineKind, storage: Option<StorageSnapshot>, denied: bool) -> Self {
         let mut manifest = ContainerManifestV1 {
             app: AppInfo {
                 app_json: "app.json".into(),
@@ -139,6 +173,8 @@ impl Fixture {
             "wx.getStorageSync",
             "wx.getStorageInfoSync",
             "wx.batchSetStorageSync",
+            "wx.batchGetStorage",
+            "wx.batchGetStorageSync",
             "wx.setStorage",
             "wx.getStorage",
         ] {
@@ -146,15 +182,21 @@ impl Fixture {
                 .capabilities
                 .insert(name.into(), CapabilitySupport::Partial);
         }
+        let mut config = SessionConfig {
+            engine,
+            ..Default::default()
+        };
+        if denied {
+            manifest
+                .capabilities
+                .insert("wx.batchGetStorage".into(), CapabilitySupport::Unsupported);
+            config.capabilities.insert(
+                "wx.batchGetStorageSync".into(),
+                CapabilitySupport::Unsupported,
+            );
+        }
         manifest.refresh_integrity().unwrap();
-        let mut session = Session::new(
-            manifest,
-            SessionConfig {
-                engine,
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let mut session = Session::new(manifest, config).unwrap();
         if let Some(storage) = storage {
             session.restore_storage(storage).unwrap();
         }
@@ -214,6 +256,110 @@ impl Fixture {
                     .iter()
                     .all(|error| error["message"] == "public conversion failed"),
                 "{batch:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn batch_reads_use_one_reconciled_store_and_preserve_positions() {
+    for engine in engines() {
+        let mut fixture = Fixture::new(engine, None);
+        assert_eq!(fixture.call("pendingBatchRead", json!([])), json!([3, 2, 2]));
+        let host = fixture.raw(
+            op::API_CALL,
+            json!({"name":"wx.setStorageSync","key":"host","data":false}),
+        );
+        fixture.assert_ok(&host);
+        let stamp = fixture.session.storage_stamp();
+        let keys = json!(["n", "absent", "profile", "u", "host", "empty", "profile", "u"]);
+        let profile = json!({"score":2});
+        let wire = json!([null, "", profile, null, false, "", profile, null]);
+        for name in ["wx.batchGetStorageSync", "wx.batchGetStorage"] {
+            let batch = fixture.raw(op::API_CALL, json!({"name":name,"keyList":keys}));
+            fixture.assert_ok(&batch);
+            let payload = &batch.messages[0].payload;
+            assert_eq!(
+                payload["found"],
+                json!([true, false, true, true, true, true, true, true])
+            );
+            assert_eq!(
+                payload["undefined"],
+                json!([false, false, false, true, false, false, false, true])
+            );
+            if name.ends_with("Sync") {
+                assert_eq!(payload["result"], wire);
+            } else {
+                assert_eq!(
+                    payload["result"],
+                    json!({"dataList":wire,"errMsg":"wx.batchGetStorage:ok"})
+                );
+            }
+        }
+        let values = json!([null, "", profile, "undefined", false, "", profile, "undefined"]);
+        for (keys, expected) in [(keys, values), (json!([]), json!([]))] {
+            assert_eq!(fixture.call("readBatch", json!([keys])), json!(["returned"]));
+            assert_eq!(
+                fixture.call("batchStatus", json!([])),
+                json!({"sync":expected,"async":expected,"errMsg":"wx.batchGetStorage:ok",
+                    "order":["returned","success","complete","resolve"],"same":true})
+            );
+        }
+        assert_eq!(fixture.session.storage_stamp(), stamp);
+    }
+}
+
+#[test]
+fn batch_reads_reject_invalid_lists_and_oversized_results_before_delivery() {
+    for engine in engines() {
+        let mut snapshot = StorageSnapshot::default();
+        snapshot
+            .values
+            .insert("large".into(), json!("x".repeat(128 * 1024)));
+        let mut fixture = Fixture::new(engine, Some(snapshot));
+        let stamp = fixture.session.storage_stamp();
+        for keys in [
+            json!("key"),
+            json!(["ok", 0]),
+            json!(["ok", "\u{85}"]),
+            json!(vec!["large"; 513]),
+        ] {
+            assert_eq!(fixture.call("readBatch", json!([keys])), json!(["returned"]));
+            assert_eq!(
+                fixture.call("batchStatus", json!([])),
+                json!({"syncError":"TypeError","error":["wx.batchGetStorage","ERR_INVALID_REQUEST"],
+                    "order":["returned","fail","complete","reject"],"same":true})
+            );
+            for name in ["wx.batchGetStorageSync", "wx.batchGetStorage"] {
+                let batch = fixture.raw(op::API_CALL, json!({"name":name,"keyList":keys}));
+                assert_eq!(
+                    batch.messages[0].payload["error"]["code"],
+                    "ERR_INVALID_REQUEST"
+                );
+            }
+        }
+        assert_eq!(fixture.session.storage_stamp(), stamp);
+    }
+}
+
+#[test]
+fn batch_reads_honor_host_and_manifest_denials_independently_of_scalar_reads() {
+    for engine in engines() {
+        let mut fixture = Fixture::with_batch_policy(engine, None, true);
+        assert_eq!(fixture.call("write", json!(["key", 7])), 7);
+        let rejected = fixture.invoke("readBatch", json!([["key"]]));
+        assert_eq!(rejected.messages[0].payload["ok"], true, "{rejected:?}");
+        assert_eq!(
+            fixture.call("batchStatus", json!([])),
+            json!({"syncError":"ERR_UNSUPPORTED_CAPABILITY",
+                "error":["wx.batchGetStorage","ERR_UNSUPPORTED_CAPABILITY"],
+                "order":["returned","fail","complete","reject"],"same":true})
+        );
+        for name in ["wx.batchGetStorageSync", "wx.batchGetStorage"] {
+            let batch = fixture.raw(op::API_CALL, json!({"name":name,"keyList":["key"]}));
+            assert_eq!(
+                batch.messages[0].payload["error"]["code"],
+                "ERR_UNSUPPORTED_CAPABILITY"
             );
         }
     }

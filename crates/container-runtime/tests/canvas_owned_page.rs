@@ -1420,9 +1420,9 @@ mod metal_session {
             blit.endEncoding();
         }
         barrier.commit();
-        unsafe { barrier.waitUntilCompleted() };
+        barrier.waitUntilCompleted();
         assert_eq!(barrier.status(), MTLCommandBufferStatus::Completed);
-        assert!(unsafe { barrier.error() }.is_none(), "Metal barrier failed");
+        assert!(barrier.error().is_none(), "Metal barrier failed");
         let mut bytes = vec![0; (WIDTH * HEIGHT * 4) as usize];
         unsafe {
             texture.getBytes_bytesPerRow_fromRegion_mipmapLevel(
@@ -1480,8 +1480,7 @@ mod metal_session {
     #[test]
     #[ignore = "requires a real macOS Metal device; run explicitly for Session GPU validation"]
     fn real_page_canvas_repaint_submits_to_metal_and_acks_exact_revision() {
-        let device = unsafe { Retained::from_raw(MTLCreateSystemDefaultDevice()) }
-            .expect("real Metal device");
+        let device = MTLCreateSystemDefaultDevice().expect("real Metal device");
         let queue = device.newCommandQueue().expect("Metal queue");
         for engine in engines() {
             let mut f = Fixture::with_mode(engine, false, PageRenderMode::NativeGpu);
@@ -2184,6 +2183,50 @@ Page({
                 f.call("paintRetiredCanvasNode", json!([]));
             }
             assert_eq!(pixel(&f.snapshot(), 1, 1), [0, 255, 0, 255]);
+        }
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "native-webgl"))]
+#[test]
+#[ignore = "requires hardware CGL and WEAPP_CONTAINER_WEBGL_GPU=1"]
+fn registration_and_removal_in_one_turn_does_not_exhaust_native_slots() {
+    const PAGE: &str = r#"
+Page({
+  data:{showCanvas:true}, held:[],
+  selectCanvasNode(){
+    wx.createSelectorQuery().select('#gpu').node(({node})=>{
+      const gl=node.getContext('webgl2');
+      this.held.push(gl);
+      this.canvasSelection={driver:gl.getParameter(gl.RENDERER),held:this.held.length};
+      this.setData({showCanvas:false});
+    }).exec();
+  }
+});
+"#;
+    for engine in [
+        EngineKind::Quickjs,
+        #[cfg(feature = "v8-native-webgl")]
+        EngineKind::V8,
+    ] {
+        let mut f = Fixture::with_page(
+            engine,
+            false,
+            PageRenderMode::Raster,
+            PAGE,
+            r#"<canvas wx:if="{{showCanvas}}" id="gpu" type="webgl" width="4" height="4" style="width:4px;height:4px"/>"#,
+        );
+        for count in 1..=6 {
+            f.render();
+            f.call("selectCanvasNode", json!([]));
+            let info = f.call("inspectCanvasNode", json!([]));
+            assert_eq!(info["held"], count, "{engine:?}");
+            assert!(
+                matches!(info["driver"].as_str(), Some(name) if !name.is_empty() && name != "software-canvas"),
+                "{engine:?} {info}"
+            );
+            f.render();
+            f.call("showCanvas", json!([]));
         }
     }
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import { assertRuntimeSubscription } from './lib/host-api-catalog-fixture.ts'
 import test from 'node:test'
 import {createAppServiceTestRealm} from './app-service-test-realm.ts'
 
@@ -111,12 +111,15 @@ for(const engine of ['quickjs','v8']){
  test(`${engine}: retained native ingress preserves Promise and reason identities through checkpoint delivery`,()=>{
   const r=fixture(engine)
   r.run(`globalThis.promise=Promise.resolve();globalThis.reason=new Error('identity');globalThis.trace=[];
+    globalThis.serializations=0;
+    reason.toJSON=promise.toJSON=function(){serializations++;throw Error('identity must not cross JSON')};
     App({onUnhandledRejection:function(event){trace.push(['app',this===getApp(),event.promise===promise,event.reason===reason])}});
     wx.onUnhandledRejection(function(event){trace.push(['wx',event.promise===promise,event.reason===reason])});`)
   r.transports.trackPromiseRejection(r.run('promise'),r.run('reason'),false)
   assert.deepEqual(r.json('trace'),[])
   r.transports.flushUnhandledRejections()
   assert.deepEqual(r.json('trace'),[['app',true,true,true],['wx',true,true]])
+  assert.equal(r.run('serializations'),0)
   r.transports.flushUnhandledRejections()
   assert.equal(r.run('trace.length'),2)
  })
@@ -132,24 +135,6 @@ for(const engine of ['quickjs','v8']){
  })
 }
 
-test('native source uses pinned provider hooks and retained transports without Promise replacement or JSON identity transport',()=>{
- const q=readFileSync(new URL('../crates/container-engine-quickjs/src/lib.rs',import.meta.url),'utf8')
- const v=readFileSync(new URL('../crates/container-engine-v8/src/lib.rs',import.meta.url),'utf8')
- assert(q.includes('runtime.set_host_promise_rejection_tracker(Some(Box::new('))
- assert(q.includes('Rc::downgrade(&promise_rejections)'))
- assert(/native\s*\.flush_rejections\s*\.clone\(\)\s*\.restore\(&ctx\)/.test(q))
- assert(v.includes('isolate.set_promise_reject_callback(Self::promise_reject_callback)'))
- assert(v.includes('PromiseHandlerAddedAfterReject'))
- assert(v.includes('let result = native.flush_unhandled_rejections()'))
- assert(v.includes('error.code == container_core::EngineErrorCode::Interrupted'))
- const hub=readFileSync(new URL('../crates/container-core/src/unhandled-rejections.ts',import.meta.url),'utf8')
- assert(!/JSON\.|Promise\.prototype|globalThis\.Promise\s*=/.test(hub))
-})
-
-test('catalog and generator identify actual runtime-owned rejection listener pair',()=>{
- const catalog=JSON.parse(readFileSync(new URL('../crates/container-runtime/src/host-api-catalog.json',import.meta.url)))
- for(const name of ['wx.onUnhandledRejection','wx.offUnhandledRejection'])assert.equal(catalog.apis.find(x=>x.name===name).owner,'runtime')
- const generator=readFileSync(new URL('./generate-host-api-catalog.ts',import.meta.url),'utf8')
- const globals=/const runtimeGlobals = new Set\(\('([^']+)'\)/.exec(generator)[1].split(' ')
- for(const name of ['onUnhandledRejection','offUnhandledRejection'])assert(globals.includes(name))
+test('the catalog pairs runtime-owned unhandled rejection listeners', () => {
+ assertRuntimeSubscription('UnhandledRejection')
 })

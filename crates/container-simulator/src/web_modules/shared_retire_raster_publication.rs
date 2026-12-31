@@ -345,7 +345,34 @@ impl Shared {
                 .into_bytes()
                 .into()
         };
+        // A canvas timer can advance only trace counters. Avoid resending the
+        // accepted document in that case; changed authority, input, data or
+        // diagnostics always publish a complete state.
+        let webview = kind == "state"
+            && payload["webRenderer"] == "webview"
+            && payload["viewPresented"]["key"].is_object()
+            && payload["traceSummary"].is_object()
+            && payload["traceCount"].is_u64();
+        if webview {
+            if let Some((base, previous)) = &self.webview_state {
+                if self.events.front().is_some_and(|first| first.id <= *base)
+                    && same_except_trace(previous, &payload)
+                {
+                    kind = "trace".into();
+                    payload = json!({
+                        "sessionId": payload["sessionId"], "revision": payload["revision"],
+                        "traceCount": payload["traceCount"], "traceSummary": payload["traceSummary"],
+                    });
+                }
+            }
+        }
+        if kind == "bridge" && self.dom.enabled {
+            self.detach_webgl_frames(&mut payload);
+        }
         let mut wire = encode(&kind, &payload);
+        if kind == "state" {
+            self.webview_state = None;
+        }
         if wire.len() > MAX_EVENT_BYTES {
             payload = json!({
                 "code": "ERR_DEV_EVENT_TOO_LARGE",
@@ -354,6 +381,8 @@ impl Shared {
             });
             kind = "error".into();
             wire = encode(&kind, &payload);
+        } else if webview && kind == "state" {
+            self.webview_state = Some((id, payload));
         }
         self.event_bytes += wire.len();
         self.events.push_back(WebEvent {
@@ -373,6 +402,16 @@ impl Shared {
         }
         id
     }
+}
+
+fn same_except_trace(previous: &Value, current: &Value) -> bool {
+    let (Some(a), Some(b)) = (previous.as_object(), current.as_object()) else {
+        return false;
+    };
+    a.len() == b.len()
+        && b.iter().all(|(key, value)| {
+            matches!(key.as_str(), "traceCount" | "traceSummary") || a.get(key) == Some(value)
+        })
 }
 
 fn snapshot_notification(snapshot: &Value) -> Value {
@@ -668,6 +707,19 @@ fn browser_renderer_module(path: &str) -> Option<&'static [u8]> {
         "/dev-raster-client.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/dev-raster-client.mjs")),
         "/dev-raster-preview.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/dev-raster-preview.mjs")),
         "/remote-dom.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/remote-dom.mjs")),
+        "/preview-wx.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-wx.mjs")),
+        "/preview-canvas.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-canvas.mjs")),
+        "/preview-files.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-files.mjs")),
+        "/preview-edit.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-edit.mjs")),
+        "/preview-events.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-events.mjs")),
+        "/preview-devices.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-devices.mjs")),
+        "/browser-wav-recorder.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/browser-wav-recorder.mjs")),
+        "/browser-wav-recorder-worklet.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/browser-wav-recorder-worklet.mjs")),
+        "/preview-chrome.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-chrome.mjs")),
+        "/preview-commands.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-commands.mjs")),
+        "/preview-audio.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-audio.mjs")),
+        "/preview-media.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-media.mjs")),
+        "/preview-media-metadata.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/preview-media-metadata.mjs")),
         "/input-causal-ledger.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/input-causal-ledger.mjs")),
         "/dom-animation-sample.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/dom-animation-sample.mjs")),
         "/dom-presenter.mjs" => Some(include_bytes!("../../../../examples/hosts/web-wasm/dom-presenter.mjs")),

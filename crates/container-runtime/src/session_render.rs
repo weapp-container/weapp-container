@@ -281,9 +281,13 @@ impl Session {
     pub(super) fn pointer_inverse(&self, path: &[&RenderNode]) -> Option<Transform2D> {
         let node = *path.last()?;
         if !path.iter().any(|ancestor| {
-            ancestor.style.is_some_and(|style| style.transform.is_some())
+            ancestor
+                .style
+                .is_some_and(|style| style.transform.is_some())
                 || (ancestor.scroll_container
-                    && ancestor.scroll_offset.is_some_and(|offset| offset != Default::default()))
+                    && ancestor
+                        .scroll_offset
+                        .is_some_and(|offset| offset != Default::default()))
         }) {
             return Some(Transform2D::IDENTITY);
         }
@@ -295,36 +299,6 @@ impl Session {
             .find(|entry| std::ptr::eq(entry.node, node))?
             .world_transform
             .inverse()
-    }
-
-    fn localize_canvas_touches(&self, event: &mut Map<String, Value>, path: &[&RenderNode]) {
-        let Some(canvas) = path.last().filter(|node| node.tag.as_deref() == Some("canvas")) else {
-            return;
-        };
-        if !event.contains_key("touches") && !event.contains_key("changedTouches") {
-            return;
-        }
-        let Some(inverse) = self.pointer_inverse(path) else {
-            return;
-        };
-        // Keep viewport and page fields intact, including on captured drags
-        // beyond the canvas. Backing-store dimensions and DPR do not apply.
-        for key in ["touches", "changedTouches"] {
-            let Some(points) = event.get_mut(key).and_then(Value::as_array_mut) else {
-                continue;
-            };
-            for point in points.iter_mut().filter_map(Value::as_object_mut) {
-                let Some(client) = scrolling::client_coordinates(point) else {
-                    continue;
-                };
-                let (x, y) = inverse.apply(client);
-                let (x, y) = (x - canvas.bounds.x, y - canvas.bounds.y);
-                if x.is_finite() && y.is_finite() {
-                    point.insert("x".into(), Value::from(x));
-                    point.insert("y".into(), Value::from(y));
-                }
-            }
-        }
     }
 
     /// Identified native contacts opt into capture by beginning with a
@@ -368,8 +342,9 @@ impl Session {
                     "active touch contact limit exceeded (64)",
                 ));
             }
-            let Some(ResolvedTouchInput { mut value, slider, .. }) =
-                self.resolve_pointer_event(value, true)?
+            let Some(ResolvedTouchInput {
+                mut value, slider, ..
+            }) = self.resolve_pointer_event(value, true)?
             else {
                 return Ok(None);
             };
@@ -710,7 +685,10 @@ impl Session {
         if target.tag.as_deref() == Some("slider") {
             // Standalone coordinate taps need the same receiver protection
             // as identified touches, even if the control is disabled.
-            pin_event_receiver(&mut object, self.app_service.pages().current().map(|page| page.id));
+            pin_event_receiver(
+                &mut object,
+                self.app_service.pages().current().map(|page| page.id),
+            );
             if capturing_start {
                 slider = self.slider_action(&path, "changing", (x, y));
             } else if validated.event_type == "tap" {
@@ -1013,6 +991,32 @@ impl Session {
         })
     }
 
+    // A dev presentation is evaluated on an isolated candidate. The live
+    // provider must still prepare that program before its next evaluation,
+    // which may be component discovery on page.push rather than a frame.
+    pub(super) fn prepare_render_view_program(
+        &mut self,
+        blobs: &RenderResources,
+    ) -> Result<(), BridgeError> {
+        if !self.view_execution.borrow().is_available() {
+            return Ok(());
+        }
+        let budget = self.view_execution_budget();
+        let prepared = if self.render_resources_verified && Arc::ptr_eq(blobs, &self.render_blobs) {
+            self.view_execution.borrow_mut().prepare_verified_modules(
+                &self.manifest,
+                blobs,
+                &budget,
+            )
+        } else {
+            self.view_execution
+                .borrow_mut()
+                .prepare_modules(&self.manifest, blobs, &budget)
+        };
+        self.retire_faulted_view_authority();
+        prepared
+    }
+
     pub(super) fn evaluate_manifest_view_input(
         &mut self,
         input: ManifestViewInput,
@@ -1047,23 +1051,7 @@ impl Session {
         if let (Some(page), Some(snapshot)) = (page, animation_snapshot) {
             self.set_animation_root_snapshot(page, Arc::clone(snapshot));
         }
-        if self.view_execution.borrow().is_available() {
-            let budget = self.view_execution_budget();
-            let prepared =
-                if self.render_resources_verified && Arc::ptr_eq(blobs, &self.render_blobs) {
-                    self.view_execution.borrow_mut().prepare_verified_modules(
-                        &self.manifest,
-                        blobs,
-                        &budget,
-                    )
-                } else {
-                    self.view_execution
-                        .borrow_mut()
-                        .prepare_modules(&self.manifest, blobs, &budget)
-                };
-            self.retire_faulted_view_authority();
-            prepared?;
-        }
+        self.prepare_render_view_program(blobs)?;
         let evaluated_ast = match (live_preview, page) {
             (Some(live), Some(page)) => {
                 self.preview_page_template(live, page, template_id, ast, data, template_map)?

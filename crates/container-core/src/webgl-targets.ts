@@ -1,24 +1,9 @@
 // Framebuffer and attachment state is local to a context. The hardware path
 // owns its GPU allocations; the rasterizer draws into the texture's base image.
 const __container_webgl_targets = (function() {
-  const Registry = WeakMap;
-  const get = Function.call.bind(Registry.prototype.get);
-  const set = Function.call.bind(Registry.prototype.set);
   const Depth = Uint16Array, PackedDepth = Uint32Array, Stencil = Uint8Array;
   return function(gl, fail, bind, version2, native) {
-    const handles = native ? null : new Registry();
-    const records = native ? null : new Registry();
-    const lookup = native ? native.lookup : handle => get(records, handle);
-    const expose = native ? native.expose : function(record) {
-      if (!record) return null;
-      let handle = get(handles, record);
-      if (!handle) {
-        handle = {};
-        set(handles, record, handle);
-        set(records, handle, record);
-      }
-      return handle;
-    };
+    const { lookup, expose } = native || __container_webgl_handles();
     let next = 1, current = null, reader = null, renderbuffer = null;
     function validTarget(target) {
       return target === gl.FRAMEBUFFER || (version2 && (target === gl.READ_FRAMEBUFFER || target === gl.DRAW_FRAMEBUFFER));
@@ -71,7 +56,12 @@ const __container_webgl_targets = (function() {
       if (!native) return gl.FRAMEBUFFER_COMPLETE;
       const depthVersion = depth ? depth.version : 0;
       if (target.ready && target.allocation === color.allocVersion && target.depthVersion === depthVersion && color.resident) return gl.FRAMEBUFFER_COMPLETE;
-      if (!native.syncColor(gl, color, target, depth)) return gl.FRAMEBUFFER_UNSUPPORTED;
+      if (!native.syncColor(gl, color, target, depth)) {
+        // Reattaching a redefined texture can retire the old native FBO even
+        // when the replacement fails. It must not become ready via another FBO.
+        invalidate(target);
+        return gl.FRAMEBUFFER_UNSUPPORTED;
+      }
       // 此后只有 GPU 拥有完整像素。上传新的图像会清除此标记，局部修改只提交变化矩形。
       color.resident = true;
       color.data = null;
@@ -80,8 +70,8 @@ const __container_webgl_targets = (function() {
       target.depthVersion = depthVersion;
       return gl.FRAMEBUFFER_COMPLETE;
     }
-    gl.createFramebuffer = () => expose({__kind:'framebuffer', id:next++, color:null, depth:null, stencil:null, packed:null, lastDepth:0, lastStencil:0, ready:false, deleted:false});
-    gl.createRenderbuffer = () => expose({__kind:'renderbuffer', id:next++, width:0, height:0, format:gl.RGBA4, depthBits:0, stencilBits:0, version:0, attachments:0, deleted:false});
+    gl.createFramebuffer = () => expose({__proto__:null, __kind:'framebuffer', id:next++, color:null, depth:null, stencil:null, packed:null, lastDepth:0, lastStencil:0, ready:false, deleted:false});
+    gl.createRenderbuffer = () => expose({__proto__:null, __kind:'renderbuffer', id:next++, width:0, height:0, format:gl.RGBA4, depthBits:0, stencilBits:0, version:0, attachments:0, deleted:false});
     gl.bindFramebuffer = function(target, handle) {
       if (!validTarget(target)) return fail(gl.INVALID_ENUM);
       const fbo = record(handle, 'framebuffer');
@@ -232,7 +222,8 @@ const __container_webgl_targets = (function() {
     }
     const colorSlots = ['color'], bufferSlots = ['depth', 'stencil', 'packed'];
     function retire(image, slots) {
-      for (const slot of slots) {
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i];
         if (current && current[slot] === image) attach(current, slot, null);
         if (reader && reader[slot] === image) attach(reader, slot, null);
       }

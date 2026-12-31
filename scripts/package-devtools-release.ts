@@ -252,7 +252,7 @@ export async function copyCompiler(targetRoot, target, temporaryRoot, sourceWork
   const compilerSource = join(sourceWorkspace, 'packages/weapp-vite')
   const compilerEntry = join(compilerSource, 'dist/cli.mjs')
   if (!(await stat(compilerEntry).then(value => value.isFile()).catch(() => false))) {
-    throw new Error(`Pinned weapp-vite compiler is not built: ${compilerEntry}; run corepack pnpm@12.11.2 --dir vendor/weapp-vite run build:pkgs`)
+    throw new Error(`Pinned weapp-vite compiler is not built: ${compilerEntry}; run corepack pnpm run build:pkgs from vendor/weapp-vite`)
   }
   await mkdir(join(workspaceRoot, 'packages'), { recursive: true })
   const sourcePackageDestination = join(workspaceRoot, 'packages/weapp-vite')

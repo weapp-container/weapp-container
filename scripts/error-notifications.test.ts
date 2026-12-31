@@ -6,11 +6,11 @@ import path from 'node:path'
 import { buildManifest, canonicalize } from '../tools/container-manifest/src/index.ts'
 import test from 'node:test'
 import { createAppServiceTestRealm } from './app-service-test-realm.ts'
+import { assertRuntimeSubscription, catalogApi } from './lib/host-api-catalog-fixture.ts'
 
 // These realms execute each exact production Rust source composition. They
 // verify the shared JS contract, not native engine interruption or device parity.
-const catalog = JSON.parse(readFileSync(new URL('../crates/container-runtime/src/host-api-catalog.json', import.meta.url), 'utf8'))
-const errorDescriptors = catalog.apis.filter(entry => ['wx.onError','wx.offError'].includes(entry.name))
+const errorDescriptors = ['wx.onError', 'wx.offError'].map(catalogApi)
 const policy = (on = 'partial', off = 'partial') => ({ kind: 'capabilities', capabilities: { 'wx.onError': on, 'wx.offError': off } })
 function fixture(engine) {
   const realm = createAppServiceTestRealm(engine)
@@ -330,16 +330,11 @@ for (const engine of ['quickjs', 'v8']) {
   })
 }
 
-test('fixed catalog and generator reserve only the wx error pair for runtime ownership', () => {
-  assert.equal(errorDescriptors.length,2)
-  assert(errorDescriptors.every(entry=>entry.owner==='runtime' && entry.kind==='subscription'))
-  assert.deepEqual(errorDescriptors.find(entry=>entry.name==='wx.offError').signatures,
-    [{parameters:[{name:'listener',type:'WxOffErrorCallback',optional:true}],returns:'void'}])
-  const socket=catalog.apis.find(entry=>entry.name==='object:SocketTask.onError')
-  assert.equal(socket.owner,'host')
-  const generator=readFileSync(new URL('./generate-host-api-catalog.ts',import.meta.url),'utf8')
-  const globals=/const runtimeGlobals = new Set\(\('([^']+)'\)/.exec(generator)?.[1].split(' ')
-  assert(globals?.includes('onError') && globals.includes('offError'))
+test('the runtime owns the wx error listener pair, not SocketTask.onError', () => {
+  const { off } = assertRuntimeSubscription('Error')
+  assert.deepEqual(off.signatures,
+    [{ parameters: [{ name: 'listener', type: 'WxOffErrorCallback', optional: true }], returns: 'void' }])
+  assert.equal(catalogApi('object:SocketTask.onError').owner, 'host')
 })
 
 

@@ -3,7 +3,7 @@
   "suite": "weapp-vite-e2e-ide",
   "compiler": {
     "name": "weapp-vite",
-    "commit": "0ad7ba6269b97c03ec95de9e6c9e9e2d8773f84e",
+    "commit": "5d739b8bc9e92a738a01ba51d8ce4a64e9c8b076",
     "platform": "weapp"
   },
   "oracle": {
@@ -18,13 +18,27 @@
   "generatedFrom": {
     "root": "vendor/weapp-vite/e2e/ide",
     "glob": "**/*.test.{ts,tsx,js,jsx,mts,mjs}",
-    "fileCount": 172
+    "fileCount": 238
   },
   "cases": [
     {
+      "id": "ide-agent-acceptance-wevu-test-ts",
+      "source": "e2e/ide/agent-acceptance-wevu.test.ts",
+      "sourceSha256": "7ebef0b48cb5da1e08bd6fb1a2b75e5ec34c6540056b742b97fe90ec9ed1d4bc",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
       "id": "ide-agent-acceptance-test-ts",
       "source": "e2e/ide/agent-acceptance.test.ts",
-      "sourceSha256": "a6767bf735c2ab3cba9c291a99dd945ad8b6d210ef1bed15fbadeab9fa6935c9",
+      "sourceSha256": "4b06fedd4dca8e3d73b5123bde67739e74a8120207752bbbbfd3515f96cd3fa5",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -38,7 +52,7 @@
     {
       "id": "ide-app-lifecycle-test-ts",
       "source": "e2e/ide/app-lifecycle.test.ts",
-      "sourceSha256": "9fafa7916eed71e63b9550d072d605a6bfed94f6c310b04a6b1fc46270cda1f3",
+      "sourceSha256": "ae619db4702f00fe2c614f9db7dd72316471d766e933e6b868bf2e030535117f",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -52,7 +66,7 @@
     {
       "id": "ide-app-prelude-native-runtime-test-ts",
       "source": "e2e/ide/app-prelude-native.runtime.test.ts",
-      "sourceSha256": "1fb40f454c44e99d2e3b5e87b745b7c15c509d3ee052175265d95213f5a27635",
+      "sourceSha256": "215e282672fd4576d72239242452b13755938d1a47ae04dc7430c0ba74fd1e78",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -66,7 +80,7 @@
     {
       "id": "ide-app-shell-presence-hmr-runtime-test-ts",
       "source": "e2e/ide/app-shell-presence.hmr.runtime.test.ts",
-      "sourceSha256": "92feaadc613a02a72e35a30eb9f9799090ce99b3192821a0e0f7901fbf5a7f47",
+      "sourceSha256": "a64898f001faee70a800063ae0c8b7082557eb955b6e08c2e1df983847901b84",
       "kind": "hmr",
       "platforms": [
         "weapp"
@@ -80,7 +94,7 @@
     {
       "id": "ide-app-vue-hmr-alias-runtime-test-ts",
       "source": "e2e/ide/app-vue-hmr-alias.runtime.test.ts",
-      "sourceSha256": "d9446e55461ca7a65adbf4c8cf6c127e55af893e0f9624b540e708c065d43107",
+      "sourceSha256": "1d71eec2506d4df7f194c6977d227f7f01d7b6002211e413094d60f330017ad6",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -94,7 +108,7 @@
     {
       "id": "ide-auto-routes-define-app-json-runtime-test-ts",
       "source": "e2e/ide/auto-routes-define-app-json.runtime.test.ts",
-      "sourceSha256": "8e9c1f96a04be027f3630da98be68e19a5cdd94a13e1f55bbcf93f158daab983",
+      "sourceSha256": "33929ea0f3d3fd296c617ffb0361981fe59211e2b71a6bf7001992911c0b5a37",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -108,7 +122,7 @@
     {
       "id": "ide-automator-bridge-wrapper-hmr-runtime-test-ts",
       "source": "e2e/ide/automator-bridge-wrapper-hmr.runtime.test.ts",
-      "sourceSha256": "5414c22751638d0a6827d17466d2fa5e82e4fe8dbe58459f5a17a5b9b28330dc",
+      "sourceSha256": "0bdd5e364fd58c88a95f572858e83b84a4965e7e86942a99679a0e340b44e166",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -178,7 +192,7 @@
     {
       "id": "ide-chunk-modes-runtime-hoist-test-ts",
       "source": "e2e/ide/chunk-modes.runtime.hoist.test.ts",
-      "sourceSha256": "8f51473c97300dd63a3f20cd91405d9cea321915a37bc6840031b6dce6fa9132",
+      "sourceSha256": "9499eff28538ac5a2a3ea70d8464ece87dd1bb7182b910d5f4fbca6817bb28cf",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -192,7 +206,7 @@
     {
       "id": "ide-devtools-cli-workflow-runtime-test-ts",
       "source": "e2e/ide/devtools-cli-workflow.runtime.test.ts",
-      "sourceSha256": "d68bc216c8dfb98036700ba64cf9545a1c5afabd49a63212a9717bde80f9230e",
+      "sourceSha256": "e99b13f01ad45277b9d705a68fa7cb87443ea7466e37b570e0f25dc3bd468196",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -220,8 +234,106 @@
     {
       "id": "ide-forward-console-demo-runtime-test-ts",
       "source": "e2e/ide/forward-console-demo.runtime.test.ts",
-      "sourceSha256": "c724f2e53e65cca474e924c6a986673ef8458d115a77d5cf40e5f5090e251a79",
+      "sourceSha256": "50ced2fb09a495715e36b87d89cc4a77632b653bf990f1e1d0e3cefd2e06d8b2",
       "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-aggregate-components-test-ts",
+      "source": "e2e/ide/github-issues.runtime.aggregate.components.test.ts",
+      "sourceSha256": "5dcdee9723a7d514240ac289a94a8b319ca43940dd2d23d7f0be4b8679ddcb2a",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-aggregate-core-bindings-test-ts",
+      "source": "e2e/ide/github-issues.runtime.aggregate.core.bindings.test.ts",
+      "sourceSha256": "b6ab7be6306e06168b099306b7201135aaf3968847042e5a25f6a248d40871bc",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-aggregate-core-class-test-ts",
+      "source": "e2e/ide/github-issues.runtime.aggregate.core.class.test.ts",
+      "sourceSha256": "cbc4edb4b980c3f3baf6128731534b83f1640a74182ad8ee8779bfe60350a4fd",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-aggregate-core-components-test-ts",
+      "source": "e2e/ide/github-issues.runtime.aggregate.core.components.test.ts",
+      "sourceSha256": "af91ed22b55cde7a198d59f6ad2756d1f8da5f861412d2ce01a012cbaf1d655a",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-aggregate-core-test-ts",
+      "source": "e2e/ide/github-issues.runtime.aggregate.core.test.ts",
+      "sourceSha256": "3c031e4a8bd00968040d41c9546de154fa373baa1edda9e3e659431de1eadd8a",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-aggregate-lifecycle-test-ts",
+      "source": "e2e/ide/github-issues.runtime.aggregate.lifecycle.test.ts",
+      "sourceSha256": "c0a38fd90c15055788a8abcd78e39987d3f26c7b5f4c86d66c6e62ae949ca44a",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-aggregate-runtime-test-ts",
+      "source": "e2e/ide/github-issues.runtime.aggregate.runtime.test.ts",
+      "sourceSha256": "3719f7fac4b326e1ae616c24ac07ccde8fb4a582740ecb4a5cb33cc74836e124",
+      "kind": "integration",
       "platforms": [
         "weapp"
       ],
@@ -234,7 +346,7 @@
     {
       "id": "ide-github-issues-runtime-aggregate-test-ts",
       "source": "e2e/ide/github-issues.runtime.aggregate.test.ts",
-      "sourceSha256": "13c697a2cd1a455fcf5d9da4ee7ef88d0610ffb91246cc8a688b69266cbcdd57",
+      "sourceSha256": "5482eb69ffb37659fb26eff57ba5dd9d5b8018fa0e6f0065e0c39ef51eabe64a",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -262,7 +374,7 @@
     {
       "id": "ide-github-issues-runtime-component-instance-apis-test-ts",
       "source": "e2e/ide/github-issues.runtime.component-instance-apis.test.ts",
-      "sourceSha256": "24d2599d5d248e9ac6646cf0c4734a1fb4adf053d8fa550fc928e8056c13c2f1",
+      "sourceSha256": "1cc2b86cd07df1e4070b852097ff39365f82c53e747be96c45dd345bd60e77f8",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -276,7 +388,7 @@
     {
       "id": "ide-github-issues-runtime-feature1087-test-ts",
       "source": "e2e/ide/github-issues.runtime.feature1087.test.ts",
-      "sourceSha256": "2a4a51042db06d9e1463bf0a4088219be85c347630a1a154fb8df3a44863c619",
+      "sourceSha256": "9ed8a5a8bdec589f02cd8d486bc45d5ecbfaac3020f7c1b1b00315ae1306f90c",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -318,7 +430,7 @@
     {
       "id": "ide-github-issues-runtime-issue1009-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue1009.test.ts",
-      "sourceSha256": "7aab6c9ec6c09f610bd8c13ae834dd63d96f906d40b2a5f86448a1f114bf56e9",
+      "sourceSha256": "cfc630049dc0b22758723e293e5eabf1d04e49a84e7ad1d5d81de222c2bdcf91",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -332,7 +444,7 @@
     {
       "id": "ide-github-issues-runtime-issue1010-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue1010.test.ts",
-      "sourceSha256": "6aba43f1cb2df94034638f474aab115e055e04b262c4367cd063e9979ee6bc8a",
+      "sourceSha256": "2ef633ed41eb885932f6bbf3ec694339d232d9c2f689a1496910469548cb0188",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -346,7 +458,7 @@
     {
       "id": "ide-github-issues-runtime-issue1011-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue1011.test.ts",
-      "sourceSha256": "d7dacedd9dc11c244ec49ef22491829d1b316d2f1ad8b72f574be6408c55fdfa",
+      "sourceSha256": "b060617388f388e253a2db54f9fdf0c883ca5380bff6f6a2d375d0e4385a72e0",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -360,7 +472,7 @@
     {
       "id": "ide-github-issues-runtime-issue1012-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue1012.test.ts",
-      "sourceSha256": "c91ec602d9bc78f722f5a3d4e4930e840f4227f8d567c0ee1c88063579bb67ff",
+      "sourceSha256": "a559ce278497f1d7213a78afd925b6ad959e0cd1fe28c7c6ec78a429eef36461",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -402,7 +514,7 @@
     {
       "id": "ide-github-issues-runtime-issue1015-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue1015.test.ts",
-      "sourceSha256": "ee8d8d9e040e4d583d5fb7cf8a320eb1e45e882b71335fee59bcd302d07c95c2",
+      "sourceSha256": "56e434d37180c336c3204c91ea002a30e0481342608552f167e29aa06136d724",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -430,7 +542,7 @@
     {
       "id": "ide-github-issues-runtime-issue1049-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue1049.test.ts",
-      "sourceSha256": "05a1f1adaec221d8dd9e50310461ec59045e98238b8210d9ccd42eaf3c7a34ef",
+      "sourceSha256": "728969b7c6b9c39b2a3490d32882f7f82f41b282dc4f1e134bf290a4ac58b85e",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -444,7 +556,49 @@
     {
       "id": "ide-github-issues-runtime-issue1138-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue1138.test.ts",
-      "sourceSha256": "015b2e02c01edd733e558214be46b690f0d80a2814295c6a2a0aeeca4a606843",
+      "sourceSha256": "11009c23abf9840e70d6302c38f699076e18da253e75f4d2ef9d68f552cd5b54",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-issue1338-test-ts",
+      "source": "e2e/ide/github-issues.runtime.issue1338.test.ts",
+      "sourceSha256": "0c2cad4247e8348af1c2758531b7fbebd9244752585bd0efeb5e90c065eee740",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-issue1496-test-ts",
+      "source": "e2e/ide/github-issues.runtime.issue1496.test.ts",
+      "sourceSha256": "ab88a80892acc00e08c5eb915334f85b66c2e3ef0168c265d9abf52defeb2f19",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-issue1555-test-ts",
+      "source": "e2e/ide/github-issues.runtime.issue1555.test.ts",
+      "sourceSha256": "63d9fd3494abd0e69f5917083c1d3de655d8b0d821173f0aea9a4754c19845be",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -458,7 +612,7 @@
     {
       "id": "ide-github-issues-runtime-issue289-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue289.test.ts",
-      "sourceSha256": "eebdc8af20fa9f95c145520fd26914788bebfc46208adb2362797ac711c34c53",
+      "sourceSha256": "364d355bd2baf0f075c0d587877fc1dd8d5d08731845f69a0d156b3b65ce03e7",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -472,7 +626,7 @@
     {
       "id": "ide-github-issues-runtime-issue297-302-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue297-302.test.ts",
-      "sourceSha256": "aee42467cd56a31d550bc4e345c6691b3651d47b12efcdf860945854227fc2a6",
+      "sourceSha256": "0d96d47804f2cb04f145ff180fd4a746c8ba07ee7bef7832af89c72ee065c783",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -486,7 +640,7 @@
     {
       "id": "ide-github-issues-runtime-issue448-formdata-upload-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue448-formdata-upload.test.ts",
-      "sourceSha256": "4e130738539f4a0a5637aad4ac91de112cc64d7f018afd9aaf2a2e51f430cf97",
+      "sourceSha256": "d8a9c582f1bbb2e037a9da961a3de4c5eaa69148b84377a4a0d2b19ecfda28f3",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -500,7 +654,7 @@
     {
       "id": "ide-github-issues-runtime-issue466-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue466.test.ts",
-      "sourceSha256": "435be178185f70e97390a805eec6548d7cd349ce78c551845a9575bf2ef79f71",
+      "sourceSha256": "c6126f277d096e4addbd9c89ffa3514298bdd4a82ec31d866b799cd0b1daa667",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -542,7 +696,7 @@
     {
       "id": "ide-github-issues-runtime-issue554-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue554.test.ts",
-      "sourceSha256": "c5a5a2d7e17ecf9f38d300b1eff7ecb4ddb5f4ba438a0ba67e9eed50f5834f0c",
+      "sourceSha256": "5862df3ad7a8646c2e987658f601b9ff780a9644331fadcb50a82d639329df13",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -668,7 +822,7 @@
     {
       "id": "ide-github-issues-runtime-issue642-bug8-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue642-bug8.test.ts",
-      "sourceSha256": "7daebcdb47d09f0dcd437a2921c52bb9f7fff918843209be001d8eabbdeed92b",
+      "sourceSha256": "e3ed9b2dc7d4db81f5c7643bdf7f53140e6cd309884d59f665c5f753c974be9a",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -696,7 +850,7 @@
     {
       "id": "ide-github-issues-runtime-issue705-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue705.test.ts",
-      "sourceSha256": "b0ae2acf26f34d243fabd798fcd82fc0726091b6f3291840b67b714d9149807c",
+      "sourceSha256": "10336e3ab79a2d7cf7dd2014be88f737c4261e6b5420998bc544e51e25f40ef6",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -724,7 +878,7 @@
     {
       "id": "ide-github-issues-runtime-issue779-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue779.test.ts",
-      "sourceSha256": "24f95829ab5d501921d301d0bd2bc02fcf5bb72ef1198c7b9e79947aaafc0fa4",
+      "sourceSha256": "5c55c494f3073ecafd0e9f99c0f7420313e5ee0f1d5ded4c5441d570b91e19ab",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -738,7 +892,7 @@
     {
       "id": "ide-github-issues-runtime-issue826-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue826.test.ts",
-      "sourceSha256": "060480ba6f466ae292552a78de6dc45c15e3699aa881356659f1fe3bbe88d099",
+      "sourceSha256": "07f1d41d0328ad79167f03583011debcf7d28ddae36c996fd35131da9ee0a2a9",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -752,7 +906,21 @@
     {
       "id": "ide-github-issues-runtime-issue829-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue829.test.ts",
-      "sourceSha256": "423d4e8bb45898635563c9345360e0b2926bd92ba341f6c6d37002418eabd835",
+      "sourceSha256": "3739354c0cc0d516d58add60801aa165af0f01db7158b876230b659330bddc3e",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-issue844-test-ts",
+      "source": "e2e/ide/github-issues.runtime.issue844.test.ts",
+      "sourceSha256": "6048490c6f9e36cac6c2dfdcb1c3814232d5e96f5535b86d076c25731c08fa53",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -766,7 +934,7 @@
     {
       "id": "ide-github-issues-runtime-issue852-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue852.test.ts",
-      "sourceSha256": "b5f0e950c0f728876e804daac2cae1d0089b8c07a86e73cc0b5f77191f56d5db",
+      "sourceSha256": "e2bb013f0e2c2de5a4c2c78f5d4f92ec8511fb35fbb37dbfcb32535d4bbddb6d",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -780,7 +948,7 @@
     {
       "id": "ide-github-issues-runtime-issue868-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue868.test.ts",
-      "sourceSha256": "b47df7bc0f17736d1c063b0524ef1e65156c87f0a8f7603b898358a871019370",
+      "sourceSha256": "efcc922d0af6f845195600d86c0751b6c43388d625227f8bc862fdebe633a4ab",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -794,7 +962,7 @@
     {
       "id": "ide-github-issues-runtime-issue911-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue911.test.ts",
-      "sourceSha256": "715025cde76ca7d2b980fbc6d75db6f3b13890c299ea003bc038281e5e2268af",
+      "sourceSha256": "eceafb1c18c946e966b15a611a2f430eeba637aecd3b19a99c2be22e5f74a642",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -808,7 +976,7 @@
     {
       "id": "ide-github-issues-runtime-issue930-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue930.test.ts",
-      "sourceSha256": "8a09a1610fdbff26dc07be441497bddd5b4697590ec237f18e91871b61fbfa97",
+      "sourceSha256": "4f0c94a74ce3d0c77a4c1ee08f2557700ac851801d2a86b7a2f25adfae5f36e9",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -822,7 +990,7 @@
     {
       "id": "ide-github-issues-runtime-issue941-test-ts",
       "source": "e2e/ide/github-issues.runtime.issue941.test.ts",
-      "sourceSha256": "8789b12749c7c6e96a6a8e96bb70b058dddeffca771c83b1952eb2159ffb3405",
+      "sourceSha256": "0719b7d0b464fb4e476b2f43b6bf62bf71d38c82c344dc9610c425583e6817d8",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -836,7 +1004,7 @@
     {
       "id": "ide-github-issues-runtime-lifecycle-test-ts",
       "source": "e2e/ide/github-issues.runtime.lifecycle.test.ts",
-      "sourceSha256": "dbd67628f0aceda02d650fd4929d070faf3148fd9ba92a263d0f7bbd53613cf4",
+      "sourceSha256": "fb4849aebce2715044bd13fe3fc8000490b9fe8e7ce3f1a55f6ec678918ec81b",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -864,7 +1032,7 @@
     {
       "id": "ide-github-issues-runtime-props-test-ts",
       "source": "e2e/ide/github-issues.runtime.props.test.ts",
-      "sourceSha256": "3d506e826ef00e2f3f34bb25a87bcdc01d7a6ac5d4f5bbdbbbdbb75a709805e8",
+      "sourceSha256": "b27c4de74a540dd5ed3925f573e677a85bca5d1c05616e81db8ef172043f7261",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -878,7 +1046,7 @@
     {
       "id": "ide-github-issues-runtime-require-async-test-ts",
       "source": "e2e/ide/github-issues.runtime.require-async.test.ts",
-      "sourceSha256": "bda6470b447acd6a72d1f3c5488d61c1feb469ec25b9949b8c037f13d24383d2",
+      "sourceSha256": "b8495671664292bafbec5817955eda4ef1843cb0d9b5cc1238321d554140d161",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -920,7 +1088,7 @@
     {
       "id": "ide-github-issues-runtime-subpackage-item-test-ts",
       "source": "e2e/ide/github-issues.runtime.subpackage-item.test.ts",
-      "sourceSha256": "2fad80fcbe8cb7d00cc87091ae7fce34a954650e8446ccbf374dcb164c129e13",
+      "sourceSha256": "6d80066e7b7a7693fbfa7577361c31e0ee7bd98acd1b18c45cb5f057ab3fa4fa",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -934,7 +1102,21 @@
     {
       "id": "ide-github-issues-runtime-subpackage-user-test-ts",
       "source": "e2e/ide/github-issues.runtime.subpackage-user.test.ts",
-      "sourceSha256": "b5504ae1432588556f30993d93ae2dccfbd0f27876457106afb0a91914cf48de",
+      "sourceSha256": "b0021100d738b5d60036ff10b094d9a5a767ae132bea85d1045d0b6772c7b05f",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-teleport-root-portal-test-ts",
+      "source": "e2e/ide/github-issues.runtime.teleport-root-portal.test.ts",
+      "sourceSha256": "8c22b6e347235fb00a20a36ef3aae568ebcc089ca8b76fc63e78778399764a34",
       "kind": "integration",
       "platforms": [
         "weapp"
@@ -948,8 +1130,36 @@
     {
       "id": "ide-github-issues-runtime-web-runtime-test-ts",
       "source": "e2e/ide/github-issues.runtime.web-runtime.test.ts",
-      "sourceSha256": "2cf0345a293123b3be37f091663b77ee2aab1dd7c6d062512a5e6b45242cfb36",
+      "sourceSha256": "0baf38ca6f512856a7a7d2945d18b9d5839b2e6ca2ca99e2274234f5f71fae45",
       "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-github-issues-runtime-wevu-reactivity-test-ts",
+      "source": "e2e/ide/github-issues.runtime.wevu-reactivity.test.ts",
+      "sourceSha256": "17ea800fef62c5713186d8b213269867e40e2e90c628e7607ea1e1e6b5bd16d7",
+      "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-hmr-additional-capabilities-runtime-test-ts",
+      "source": "e2e/ide/hmr-additional-capabilities.runtime.test.ts",
+      "sourceSha256": "46ee2d92c5dc3f11a959b1e098983714f14128c834c0d7ebe25d8244589c88e2",
+      "kind": "runtime",
       "platforms": [
         "weapp"
       ],
@@ -962,7 +1172,105 @@
     {
       "id": "ide-hmr-auto-classic-runtime-test-ts",
       "source": "e2e/ide/hmr-auto-classic.runtime.test.ts",
-      "sourceSha256": "0e26f05df65fc88427a808d2959c4e8b686e6047ce49fb050d8fb0caeb1646f3",
+      "sourceSha256": "9b780d0c61b13e0e90387c19402323484e4407bb52d8cc1f8351e374ce4c4330",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-hmr-capability-fallback-runtime-test-ts",
+      "source": "e2e/ide/hmr-capability-fallback.runtime.test.ts",
+      "sourceSha256": "f4f85d17b8d568ec6c069f43dc33fe378d54d0dbf0ab18b3aa5e794fc6ce945b",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-hmr-capability-fallback-vite-plus-runtime-test-ts",
+      "source": "e2e/ide/hmr-capability-fallback.vite-plus.runtime.test.ts",
+      "sourceSha256": "07126de519fca27dba4167556317d36b2b2975f1be8e56dc6b7ad5a0068f1cfc",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-hmr-capability-fallback-vite-runtime-test-ts",
+      "source": "e2e/ide/hmr-capability-fallback.vite.runtime.test.ts",
+      "sourceSha256": "dd953bb31a54096a862c6e41025c3347ae78cbfbb968a06100031eb089eb07eb",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-hmr-capability-fallback-wv-runtime-test-ts",
+      "source": "e2e/ide/hmr-capability-fallback.wv.runtime.test.ts",
+      "sourceSha256": "7a868200edbbd17652ff57984f31e1c1b6997e66b0fe86acc38ee336947b8409",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-hmr-compiled-template-fallback-runtime-test-ts",
+      "source": "e2e/ide/hmr-compiled-template-fallback.runtime.test.ts",
+      "sourceSha256": "b946207103f55d6c133fae05b62e0b25cebb30eba4a5804731af8ee1923f29cd",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-hmr-native-template-fallback-runtime-test-ts",
+      "source": "e2e/ide/hmr-native-template-fallback.runtime.test.ts",
+      "sourceSha256": "05147dd0bfe71bf2c1d7328ae0b97944221c54a82ff479af9da6836373a3658b",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-hmr-startup-fallback-runtime-test-ts",
+      "source": "e2e/ide/hmr-startup-fallback.runtime.test.ts",
+      "sourceSha256": "4542074822afccdee48148043f3d275deb55c4a8d776a38cb69a5ae7e46d915e",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -990,7 +1298,7 @@
     {
       "id": "ide-issue-1015-css-hmr-runtime-test-ts",
       "source": "e2e/ide/issue-1015-css-hmr.runtime.test.ts",
-      "sourceSha256": "ea56b28a4f778bb784e1745b1b6b9ec44e1e2d6d8daa99e03489668beba0bbbf",
+      "sourceSha256": "c738921d322646fef44eea407af019c5a656bf64830cd2ab2788ee0510353ed5",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1018,7 +1326,7 @@
     {
       "id": "ide-issue-1034-auto-routes-hmr-runtime-test-ts",
       "source": "e2e/ide/issue-1034-auto-routes-hmr.runtime.test.ts",
-      "sourceSha256": "89a2e1c1e983755a5fa7d137f22a2cbe3a844fb7d09c45fc768bd7ad9200eb60",
+      "sourceSha256": "b5f69336a00d56f579a886edf937b70f2b98a182fc63896c89539e5a52754316",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1060,7 +1368,7 @@
     {
       "id": "ide-issue-1065-provider-runtime-test-ts",
       "source": "e2e/ide/issue-1065-provider.runtime.test.ts",
-      "sourceSha256": "f7302c1655cc02eb0b58bd305994b0d5a62ed661c4322a84b9d49366e8ef2387",
+      "sourceSha256": "f21093ea43b70d296ffa05466e7bda70a3c51f5a6c1fddef444ef674eb65822e",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1088,7 +1396,7 @@
     {
       "id": "ide-issue-1074-doctor-runtime-test-ts",
       "source": "e2e/ide/issue-1074-doctor.runtime.test.ts",
-      "sourceSha256": "59b57da2816ed038303befacb4bd2fcd4bca98041b345901076aa520115fddd5",
+      "sourceSha256": "1abbcbe279f76facf8edc2c6c26c4d159d04b5de33419967e77a16167ff018d8",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1102,7 +1410,7 @@
     {
       "id": "ide-issue-1081-tailwind-batch-runtime-test-ts",
       "source": "e2e/ide/issue-1081-tailwind-batch.runtime.test.ts",
-      "sourceSha256": "ed91eaa2240e20a2933ea06d4af702114926a244a3d23d9bfa8bf612e00b8f56",
+      "sourceSha256": "25cc3fb8548aa3a96faa82ab304aa10f9932a07b7cb37a07823c73c02747f750",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1116,7 +1424,7 @@
     {
       "id": "ide-issue-1081-tailwind-snapshot-runtime-test-ts",
       "source": "e2e/ide/issue-1081-tailwind-snapshot.runtime.test.ts",
-      "sourceSha256": "111b0581e37d574f610d98965430b3c69d6f2f8aa1dfa1f2dcd327a54d97e770",
+      "sourceSha256": "55a383d026b65b91bcbba7cdbb291e822f64226bb47689dcc71750ec4bea86bd",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1130,7 +1438,7 @@
     {
       "id": "ide-issue-1081-transaction-runtime-test-ts",
       "source": "e2e/ide/issue-1081-transaction.runtime.test.ts",
-      "sourceSha256": "55b91828b685593ac7dbb767bcde054547020b1c458dd0fe85d5fca958341b83",
+      "sourceSha256": "1b3b9b61f04fa145cf041a897895a87632e40b1157af90db222bf8af863211dc",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1144,7 +1452,7 @@
     {
       "id": "ide-issue-1082-confirmation-runtime-test-ts",
       "source": "e2e/ide/issue-1082-confirmation.runtime.test.ts",
-      "sourceSha256": "372985c7db5f0ccfb49df364a762cc41e6e091b5fdb85f1711201e8cc1213f36",
+      "sourceSha256": "7c840fc5f025c24404da06c662f2fd3398ffd67d6df1e95e215e97161b4bc845",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1158,7 +1466,7 @@
     {
       "id": "ide-issue-1126-1128-test-ts",
       "source": "e2e/ide/issue-1126-1128.test.ts",
-      "sourceSha256": "64f8b59464f1c3e9136ea97ee8b96c1b253a2e6aef3862f4293c57ef159f3f97",
+      "sourceSha256": "9dfa20bfb3322eda36dfe5683eea1b8196035609b93df65d45746c590fc305f1",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1172,7 +1480,7 @@
     {
       "id": "ide-issue-1134-native-batch-runtime-test-ts",
       "source": "e2e/ide/issue-1134-native-batch.runtime.test.ts",
-      "sourceSha256": "2c0227090bacbeaa0adad1fe3850cb69475c0fc6392a00bed823bd05098cd377",
+      "sourceSha256": "7446c156747b69178630ca870551667c8fa44b4b85cdf6e8406ab611cc5921ea",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1186,7 +1494,7 @@
     {
       "id": "ide-issue-1134-native-topology-runtime-test-ts",
       "source": "e2e/ide/issue-1134-native-topology.runtime.test.ts",
-      "sourceSha256": "bf35213fc2a1b1f2a0343bfb86c080fbc27477bc0a6b55d459025356b31edf7c",
+      "sourceSha256": "ea75cdefc197e4c80fdd3f4817ab18c9fc3002fc51613c36e4fa2656ae59e71b",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1200,7 +1508,7 @@
     {
       "id": "ide-issue-1140-mode-cache-runtime-test-ts",
       "source": "e2e/ide/issue-1140-mode-cache.runtime.test.ts",
-      "sourceSha256": "92f7cdc4ba0cfe041d874e8daa52ab607b36a163d862157811b835000b009850",
+      "sourceSha256": "742e0dd8408bec6ac0e236bc1a586adcc02c4ea6cc56545789695afe983245b4",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1214,7 +1522,7 @@
     {
       "id": "ide-issue-1172-test-ts",
       "source": "e2e/ide/issue-1172.test.ts",
-      "sourceSha256": "ac66f783c207546278b17eed27f40fe33b487e6c0d85b98a4b5947cfda3882a7",
+      "sourceSha256": "1dea7d2fd868740cc262918c27acc3008601a0ff01862da942d3faecbbec9921",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1228,7 +1536,7 @@
     {
       "id": "ide-issue-1174-native-slot-opt-in-test-ts",
       "source": "e2e/ide/issue-1174.native-slot-opt-in.test.ts",
-      "sourceSha256": "37c2332c56cb7cb55a8e8fde9c02cfc4c63fc23c3c423f55f41946845cf06f06",
+      "sourceSha256": "2d3a03622391ae36e60eaeb3572d0ff8026be8c8fda15db43c079a14de0b9a80",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1242,7 +1550,7 @@
     {
       "id": "ide-issue-1182-production-mount-runtime-test-ts",
       "source": "e2e/ide/issue-1182-production-mount.runtime.test.ts",
-      "sourceSha256": "618a54f29892015fa49dd32b960179d90ee19c02a452883b4ca6f892e58e65d7",
+      "sourceSha256": "a960f00e2d39664a31aa77f5ac46b4ba6d03a9be7174932bc5669390548db6a4",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1268,6 +1576,20 @@
       "status": "unknown"
     },
     {
+      "id": "ide-issue-1202-wasm-runtime-test-ts",
+      "source": "e2e/ide/issue-1202-wasm.runtime.test.ts",
+      "sourceSha256": "5786739359cebb79ec5a5c3ee37d8974c3a4c3aba7fcb0782eeaf94a567d3db6",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
       "id": "ide-issue-1234-automator-runtime-test-ts",
       "source": "e2e/ide/issue-1234-automator.runtime.test.ts",
       "sourceSha256": "3a26d472f638b6226f7b0436640efc5c8fa1fe5f914d68a7c057ea511a8cd6e8",
@@ -1282,9 +1604,373 @@
       "status": "unknown"
     },
     {
+      "id": "ide-issue-1235-component-reentry-runtime-test-ts",
+      "source": "e2e/ide/issue-1235-component-reentry.runtime.test.ts",
+      "sourceSha256": "05563df3c0cffb6d5a7fc7c31d6330b73e76d5b126db528fb46c3e3aa172e980",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1249-dataset-runtime-test-ts",
+      "source": "e2e/ide/issue-1249-dataset.runtime.test.ts",
+      "sourceSha256": "004c072f3bb816d01bc53b14f9b7f2a921fba085adfc7f113207f3744fcc23fe",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1252-refresher-runtime-test-ts",
+      "source": "e2e/ide/issue-1252-refresher.runtime.test.ts",
+      "sourceSha256": "e52e6841e0c60e02606683050bdc408cc35573a82e58695420e671a728fc919d",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1261-props-projection-runtime-test-ts",
+      "source": "e2e/ide/issue-1261-props-projection.runtime.test.ts",
+      "sourceSha256": "0a2551c155391c1b21eb98f2fcf10aa521c054472b6d9d169d703dc1f4cd8fb5",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1263-chunk-debug-name-runtime-test-ts",
+      "source": "e2e/ide/issue-1263-chunk-debug-name.runtime.test.ts",
+      "sourceSha256": "fd449d79b087fd7a263525babed1728fd808b038ddf42990808b1dc4a39b37d6",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1264-basic-wx-apis-runtime-test-ts",
+      "source": "e2e/ide/issue-1264-basic-wx-apis.runtime.test.ts",
+      "sourceSha256": "97f4593b57467e9c120e50292730682d2306d76fd376bbe65277327feb5946d4",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1278-classic-lease-recovery-runtime-test-ts",
+      "source": "e2e/ide/issue-1278-classic-lease-recovery.runtime.test.ts",
+      "sourceSha256": "4d571a7255ea8ab98ba33c999833944dbdcdaa544e87a2a521e5b6aaefda0e3a",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1295-props-projection-runtime-test-ts",
+      "source": "e2e/ide/issue-1295-props-projection.runtime.test.ts",
+      "sourceSha256": "475608e9e7c34d79a3c05207c2a55691c27490bc1cc94ca86999d10f75812fc3",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1299-slot-owner-runtime-test-ts",
+      "source": "e2e/ide/issue-1299-slot-owner.runtime.test.ts",
+      "sourceSha256": "430184b302dc5f30fc5e3b211d4b7e0df397b3fe309a487ef4df1650cb412b9d",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1303-sqlite-runtime-test-ts",
+      "source": "e2e/ide/issue-1303-sqlite.runtime.test.ts",
+      "sourceSha256": "707427586a7c95cd305e87ebb203192399b83301da050056e2a60d005cbb6687",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1304-require-async-runtime-test-ts",
+      "source": "e2e/ide/issue-1304-require-async.runtime.test.ts",
+      "sourceSha256": "d57d800ba5fa973bc2d6f321ba64a8d14c53df6be896d399a5380bead7b323cc",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1313-reactive-inline-runtime-test-ts",
+      "source": "e2e/ide/issue-1313-reactive-inline.runtime.test.ts",
+      "sourceSha256": "898447c643c81085d1d2a4d2e1623acdafdf5c040f891b92d70c2117e101a567",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1316-root-watch-runtime-test-ts",
+      "source": "e2e/ide/issue-1316-root-watch.runtime.test.ts",
+      "sourceSha256": "7601c0039f4bbb025433f9e18a171cd43baf870c71e82e7ebd4d987369456e11",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1330-runtime-test-ts",
+      "source": "e2e/ide/issue-1330.runtime.test.ts",
+      "sourceSha256": "5e517053aa6808a8f94e937c91ac1d44956cb8fb4b001c0566caac7bb2310f21",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1331-boundaries-runtime-test-ts",
+      "source": "e2e/ide/issue-1331-boundaries.runtime.test.ts",
+      "sourceSha256": "7917435082778ac943380757602431ee084051d9d2f3d528a3d0c1ffdfc0a611",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1331-runtime-test-ts",
+      "source": "e2e/ide/issue-1331.runtime.test.ts",
+      "sourceSha256": "8be234e1485d799beb240338d83b1b627ca1b3ee95e588a7eeef05250fe0a163",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1332-runtime-test-ts",
+      "source": "e2e/ide/issue-1332.runtime.test.ts",
+      "sourceSha256": "1f01f7ef45b7a85c6cbbbe210f74b9cff8bcb3ee24d7db5ba92d09ff94afb8a7",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1334-runtime-test-ts",
+      "source": "e2e/ide/issue-1334.runtime.test.ts",
+      "sourceSha256": "5feaaf7d1f5c3cc6b43184594c1275f1268bfe8137a6cf9e34b0734919cc8010",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1345-runtime-test-ts",
+      "source": "e2e/ide/issue-1345.runtime.test.ts",
+      "sourceSha256": "43a8d2202055a9da7163874272b323419cd3c88996ccfe4cf065e4ebfe6993bc",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1368-auto-routes-runtime-test-ts",
+      "source": "e2e/ide/issue-1368-auto-routes.runtime.test.ts",
+      "sourceSha256": "7e8248f52c1288df4ba1bb789a5caa75268349430705199d07ad88a46dc59d15",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1379-cold-start-runtime-test-ts",
+      "source": "e2e/ide/issue-1379-cold-start.runtime.test.ts",
+      "sourceSha256": "0b1b0a8079bf2eb4da0c8e5b82794aac6802b1473972bb0674e4d444afb337d0",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1417-runtime-test-ts",
+      "source": "e2e/ide/issue-1417.runtime.test.ts",
+      "sourceSha256": "26f0ab83097dc64f5960c4fac2653e70befb9b4ec24aa6a4094a98ea01b29b7e",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1433-runtime-test-ts",
+      "source": "e2e/ide/issue-1433.runtime.test.ts",
+      "sourceSha256": "0a68597c75a7a2a88f896b13b03e123d0a0a8c6890e2747a630976a2ef784a45",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1435-navigation-event-channel-runtime-test-ts",
+      "source": "e2e/ide/issue-1435-navigation-event-channel.runtime.test.ts",
+      "sourceSha256": "5ccff7c73d5bb0a3fc478eeb3558454d60771e22156092177531ae48e8c04ef1",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1445-runtime-test-ts",
+      "source": "e2e/ide/issue-1445.runtime.test.ts",
+      "sourceSha256": "3548aec651c75cba4707a7cb7615bf28ce710ddae2989aa848dea4f5c5d1801f",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issue-1476-runtime-test-ts",
+      "source": "e2e/ide/issue-1476.runtime.test.ts",
+      "sourceSha256": "80beb97cff8bd4a73c7aa51687c7478a3d3bdd08763dfd1806df08d047affb92",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
       "id": "ide-issue-340-hoist-runtime-test-ts",
       "source": "e2e/ide/issue-340-hoist.runtime.test.ts",
-      "sourceSha256": "be11ae8a0779e4fdf9a915c4bff48e6cca7ac23bd0c327dbbb1191f1390a54b8",
+      "sourceSha256": "57ebbf5977b4eedcc6a5fe99ec70a757c6c974b4180c2591cf4591383f9d3c9a",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1298,7 +1984,7 @@
     {
       "id": "ide-issue-963-plugin-es6-runtime-test-ts",
       "source": "e2e/ide/issue-963-plugin-es6.runtime.test.ts",
-      "sourceSha256": "f78ef216dbad077b8efdadd4b295e8eb146799dfbcf22cca6a1261884cdf94ff",
+      "sourceSha256": "f5a3b54285478b279d43d4ead6edb4097a120d8c93eaa2b68993946a82bd22f8",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1312,7 +1998,7 @@
     {
       "id": "ide-issue-969-launch-runtime-test-ts",
       "source": "e2e/ide/issue-969-launch.runtime.test.ts",
-      "sourceSha256": "c3bb836cbedc126054c8db2b84f4efc99cc95628822e3953e0c3dad18853ea9b",
+      "sourceSha256": "960e4ee67b963f9b539e17178f0408712da0423a796c84b04ad51ea2f22a6032",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1340,7 +2026,21 @@
     {
       "id": "ide-issue-998-tailwind-runtime-test-ts",
       "source": "e2e/ide/issue-998-tailwind.runtime.test.ts",
-      "sourceSha256": "203e7f827f9890a2cf169ff7604b5f18bc7b1a46122b4e82e85dca8c3e51907f",
+      "sourceSha256": "a21b95f776682b744d082365253a9480f952bdae3e84ee10872aa91ffd8f1bc0",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-issues-1355-1356-runtime-test-ts",
+      "source": "e2e/ide/issues-1355-1356.runtime.test.ts",
+      "sourceSha256": "eac4895ce07f5791e6b946a21253af485a0f52cfd7f3b24b795b525dd21a6219",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1354,7 +2054,7 @@
     {
       "id": "ide-layout-power-demo-message-runtime-test-ts",
       "source": "e2e/ide/layout-power-demo-message.runtime.test.ts",
-      "sourceSha256": "cfd54ae6c004d655ced88f63ffd4ea3b47a1439cc2543a690e12f1b904fa155d",
+      "sourceSha256": "bdae337a1ca947fe5dd8b59eb5ae2fe19e5f7c77ea80e98a7dd2402b85d617d5",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1368,7 +2068,7 @@
     {
       "id": "ide-layout-power-demo-runtime-vendor-hmr-test-ts",
       "source": "e2e/ide/layout-power-demo.runtime-vendor-hmr.test.ts",
-      "sourceSha256": "acb1483f02a3f8bd92343af76a7bdbb9601d63fb7f7c104a7e4dbabc1eadc1ba",
+      "sourceSha256": "351e1efbc63d79634a6c372869b92e6c859c2a1f33d785f7b944e6a22782e96a",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1396,8 +2096,22 @@
     {
       "id": "ide-lifecycle-compare-test-ts",
       "source": "e2e/ide/lifecycle-compare.test.ts",
-      "sourceSha256": "6fbc3be480acd8813786800574e2c780b5e6d50d311df809613a67075def079e",
+      "sourceSha256": "49af1eec46bdd51470a3585f05399bdde684c5d738ef18226eee2af5448c79b1",
       "kind": "integration",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-loop-named-slots-runtime-test-ts",
+      "source": "e2e/ide/loop-named-slots.runtime.test.ts",
+      "sourceSha256": "66ea61ae133c6ebe6a53c5b7e5a7a27612d1301ab52cfc0ab63eb7a29b75fdbe",
+      "kind": "runtime",
       "platforms": [
         "weapp"
       ],
@@ -1410,7 +2124,35 @@
     {
       "id": "ide-mcp-runtime-tools-runtime-test-ts",
       "source": "e2e/ide/mcp-runtime-tools.runtime.test.ts",
-      "sourceSha256": "bdce6e46c3c7ee7bb271fcedd90cb05e17f22b59a56df2a1491dee67af399336",
+      "sourceSha256": "4e54bec605d3d741156702b0e941e8e295440f797ea0b2a764d94a77c8ea7b34",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-native-form-reset-runtime-test-ts",
+      "source": "e2e/ide/native-form-reset.runtime.test.ts",
+      "sourceSha256": "cb6621ddf0fbeb5790050f1eb55e9c9f7d79d64693b8e70bd7c6a3178cc49849",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-native-property-delivery-runtime-test-ts",
+      "source": "e2e/ide/native-property-delivery.runtime.test.ts",
+      "sourceSha256": "1af423b5f5edc35f935cb7f63708303f26ae785b83ee72ef0f358800c953f359",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1450,9 +2192,37 @@
       "status": "unknown"
     },
     {
+      "id": "ide-react-keyed-order-runtime-test-ts",
+      "source": "e2e/ide/react-keyed-order.runtime.test.ts",
+      "sourceSha256": "0f3f75e2c54486d5536540d4e6f6be03a2c136dcd705887ae1c7eddc586e4762",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-react-page-root-selection-runtime-test-ts",
+      "source": "e2e/ide/react-page-root-selection.runtime.test.ts",
+      "sourceSha256": "906cc805e9c0a579181ababe25c616e991effd5e899d659972a0f59590787d00",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
       "id": "ide-react-runtime-spike-runtime-test-ts",
       "source": "e2e/ide/react-runtime-spike.runtime.test.ts",
-      "sourceSha256": "f900d3e6599db231c53b0cef357f489f25f94cfdaa2d8ab4541c6f8642008aef",
+      "sourceSha256": "6e274a221eb4bda0523848522f0252966b2dd8c6ec64c0bac8c69465a8f03b5b",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1508,7 +2278,21 @@
     {
       "id": "ide-script-setup-external-src-runtime-test-ts",
       "source": "e2e/ide/script-setup-external-src.runtime.test.ts",
-      "sourceSha256": "7a69ddf05dc8359bb629a1eb600b3c1a46aa00bc7f938497dbf11f37fd5c660b",
+      "sourceSha256": "8be8a29d28c5c57c03ce70daeff1ee432b73978ae0addf877a906ad276ef1a26",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-selector-query-boundary-runtime-test-ts",
+      "source": "e2e/ide/selector-query-boundary.runtime.test.ts",
+      "sourceSha256": "851b8800d486967d6d6b4d2aa406b91b3367444c7c09cd95281b1c75f96adf65",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1536,7 +2320,21 @@
     {
       "id": "ide-shared-taro-hmr-runtime-test-ts",
       "source": "e2e/ide/shared-taro-hmr.runtime.test.ts",
-      "sourceSha256": "04185d177dba70f5e112160af50fcc040b7a3dd70a038ff2cd7d780e4f52ce8b",
+      "sourceSha256": "5e931376900bed66057efdb03867dd7949739592a7c21daedfa7143cfe878118",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-sse-stream-runtime-test-ts",
+      "source": "e2e/ide/sse-stream.runtime.test.ts",
+      "sourceSha256": "6e9b7300b2faa9388b45e367c3bc74cd824d4053d2ef1c5558943493afbe6b33",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1550,7 +2348,21 @@
     {
       "id": "ide-stateful-hmr-runtime-test-ts",
       "source": "e2e/ide/stateful-hmr.runtime.test.ts",
-      "sourceSha256": "1d741c3f7e97c5f15c1eb8b4139028e533c7c4c8ff494e7c522b6346b263c320",
+      "sourceSha256": "272f018a6f02c92c75905f2f17c696218ecb44f7a92baf787c8655d9b791fa34",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-stateful-host-format-runtime-test-ts",
+      "source": "e2e/ide/stateful-host-format.runtime.test.ts",
+      "sourceSha256": "1585864d58a14a6ca71c3f945b2c98ffe9459e78452d784c51fc30e40c0fcb60",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1564,7 +2376,35 @@
     {
       "id": "ide-stream-capability-runtime-test-ts",
       "source": "e2e/ide/stream-capability.runtime.test.ts",
-      "sourceSha256": "01ff48516cec2de9ecf0ebbfabeda0771ca499629618b4264419a6c16b8a01f1",
+      "sourceSha256": "a8f0dd59d626ee751553e549d082e4abd3dc7d793d60f4c44ad27c643c172ada",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-subpackage-output-recommended-runtime-test-ts",
+      "source": "e2e/ide/subpackage-output-recommended.runtime.test.ts",
+      "sourceSha256": "08c57c4fc52fb8dc12e0c4943fdfb86c95a7f05e7c4b924b090ae5276fc1cca4",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-subpackage-output-runtime-test-ts",
+      "source": "e2e/ide/subpackage-output.runtime.test.ts",
+      "sourceSha256": "2154c6a220771d026c2ce76fc2dceed8fa91e20a20df02fa44221e8d75a4e6bd",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1620,7 +2460,21 @@
     {
       "id": "ide-tdesign-miniprogram-starter-retail-runtime-test-ts",
       "source": "e2e/ide/tdesign-miniprogram-starter-retail.runtime.test.ts",
-      "sourceSha256": "02db82992ac365172c556e5139358dbed3974e98d50cf53a38807ccf1c06f44e",
+      "sourceSha256": "56d9fceebbc751403683e294ebb74fec772eed3433fa0439d06a0629349a4f35",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-template-corpus-runtime-test-ts",
+      "source": "e2e/ide/template-corpus.runtime.test.ts",
+      "sourceSha256": "1f2159360b3d6d08e229c81f4514abc3f7d207ba8e501a448bbf51524b8ce5b3",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1634,7 +2488,21 @@
     {
       "id": "ide-template-dev-open-all-runtime-test-ts",
       "source": "e2e/ide/template-dev-open-all.runtime.test.ts",
-      "sourceSha256": "07cc3ad0717e892b09c599dc066ae8c9761aa4400c073826031ba43fcf35e58a",
+      "sourceSha256": "9f62cdf5f03aa344c57584da553ba4ac70060e03aeca987eb616dbc718cc138c",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-template-formatting-runtime-test-ts",
+      "source": "e2e/ide/template-formatting.runtime.test.ts",
+      "sourceSha256": "d93280e2f200260bc0815645820575ac2e8bc6d1cc75575a39147ec60bc27456",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1674,9 +2542,23 @@
       "status": "unknown"
     },
     {
+      "id": "ide-template-plugin-dev-open-runtime-test-ts",
+      "source": "e2e/ide/template-plugin-dev-open.runtime.test.ts",
+      "sourceSha256": "c99ddc39792a0f76bc7e99f08fd079559091f7326efcdff6161e7ab75472d667",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
       "id": "ide-template-retail-checkout-runtime-test-ts",
       "source": "e2e/ide/template-retail-checkout.runtime.test.ts",
-      "sourceSha256": "1f331e8f65d84e7144ce28c56845ad5baac6631b9f97de87ccbc08516cbd5817",
+      "sourceSha256": "becc4586b92768d2a2182ea845fac3fe7caf9306430046d6a17c2c1470bb6bc0",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1690,7 +2572,7 @@
     {
       "id": "ide-template-tailwindcss-dev-open-multi-runtime-test-ts",
       "source": "e2e/ide/template-tailwindcss-dev-open-multi.runtime.test.ts",
-      "sourceSha256": "ec7c7021fefc18d4dcad13dd28a02f8953a311a4bb0ace4b8b9690b3a5cdced5",
+      "sourceSha256": "4d153c8d0e1c9aed9aa22b4162c9c4907dfb7bcc212b1ecfa69bc9a0015d97d0",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1704,7 +2586,7 @@
     {
       "id": "ide-template-tailwindcss-tdesign-hmr-runtime-test-ts",
       "source": "e2e/ide/template-tailwindcss-tdesign-hmr.runtime.test.ts",
-      "sourceSha256": "4d68734c662133b789f2787b0fe21e17f041c5bea56c8fd891903923cbe16a13",
+      "sourceSha256": "fc73fbb21752388c06e58e07a1dc7d648c329375ee9d57ff81078817ddc112fb",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1786,9 +2668,23 @@
       "status": "unknown"
     },
     {
+      "id": "ide-template-weapp-vite-template-cjs-test-ts",
+      "source": "e2e/ide/template-weapp-vite-template.cjs.test.ts",
+      "sourceSha256": "44dbc634435378667e94ec33d9d21bde5881d81ce53092744aa8fed9f085356f",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
       "id": "ide-template-weapp-vite-template-test-ts",
       "source": "e2e/ide/template-weapp-vite-template.test.ts",
-      "sourceSha256": "73b0d7c0cfea2e161f3ad30c1bff24c097736d42f3da18745ddd3327a72e2431",
+      "sourceSha256": "3b8cbed843ab2d1bd1122edefef8f8ed673b41e99c616643204b9e97421d41e2",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1816,7 +2712,7 @@
     {
       "id": "ide-template-weapp-vite-wevu-tailwindcss-tdesign-retail-template-test-ts",
       "source": "e2e/ide/template-weapp-vite-wevu-tailwindcss-tdesign-retail-template.test.ts",
-      "sourceSha256": "9c09108a04df2d5082ed34cfc5c2d1ee0467b448c4ef9f1d7934bce860c60333",
+      "sourceSha256": "b9dbe53f3588d7213266e24db266ee1767e350664d12e86bfcbd26c741a3efb4",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1830,7 +2726,7 @@
     {
       "id": "ide-template-weapp-vite-wevu-tailwindcss-tdesign-template-class-style-binding-test-ts",
       "source": "e2e/ide/template-weapp-vite-wevu-tailwindcss-tdesign-template.class-style-binding.test.ts",
-      "sourceSha256": "56fbd815701dac3cadbb7d25e39da427bd939bd8921efa61fd93fe61b9b4a7af",
+      "sourceSha256": "12cfd8c038937f35ce0ac4844a526658b64c742255be1d6ea84c2b6c390bf195",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1844,7 +2740,7 @@
     {
       "id": "ide-template-weapp-vite-wevu-tailwindcss-tdesign-template-form-test-ts",
       "source": "e2e/ide/template-weapp-vite-wevu-tailwindcss-tdesign-template.form.test.ts",
-      "sourceSha256": "2e95a6a4ed6668955f06105339a17358d2eea7cda0134e0f0e937f7c47662580",
+      "sourceSha256": "dda51dae677b1368b01264541649ba0b2c0e7f25d34441f2bc084af83833c5fa",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1858,7 +2754,7 @@
     {
       "id": "ide-template-weapp-vite-wevu-tailwindcss-tdesign-template-layout-feedback-dialog-test-ts",
       "source": "e2e/ide/template-weapp-vite-wevu-tailwindcss-tdesign-template.layout-feedback-dialog.test.ts",
-      "sourceSha256": "0521e1460136791e6b436a250cf2eef14928746922418df488444bf246c4eff7",
+      "sourceSha256": "aa17178e5bed9c768f9fa98e1efbddff63ad9cd1848cc15254f18f0e10a04de5",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1872,7 +2768,7 @@
     {
       "id": "ide-template-weapp-vite-wevu-tailwindcss-tdesign-template-runtime-errors-test-ts",
       "source": "e2e/ide/template-weapp-vite-wevu-tailwindcss-tdesign-template.runtime-errors.test.ts",
-      "sourceSha256": "74938a238e9f779ca163b7a920556f3eacf6eb979a497afafe1bca43061190db",
+      "sourceSha256": "28f8ade779d1520ac35d52fd3462dca90667bcab3c4c02e1bdcddf037166be37",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1887,6 +2783,20 @@
       "id": "ide-template-weapp-vite-wevu-tailwindcss-tdesign-template-test-ts",
       "source": "e2e/ide/template-weapp-vite-wevu-tailwindcss-tdesign-template.test.ts",
       "sourceSha256": "ad2fd61655106a0305b4e7ef65e6e46362779b9fb70a4d25281600a85191ac76",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-template-weapp-vite-wevu-template-cjs-test-ts",
+      "source": "e2e/ide/template-weapp-vite-wevu-template.cjs.test.ts",
+      "sourceSha256": "6b9d6d19304b67449a3bcc59d1ba4fb4d9bfc94c78e35076310971438be04be0",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1914,7 +2824,7 @@
     {
       "id": "ide-template-weapp-vite-wevu-template-layouts-runtime-test-ts",
       "source": "e2e/ide/template-weapp-vite-wevu-template.layouts.runtime.test.ts",
-      "sourceSha256": "54973bdcafe8f2fac188f650ca0ecf0e106b2ff965bf0722b3ac58d35354259d",
+      "sourceSha256": "616c1dba12925689b3703111b188cedc68a00295104e7a30fd72eeab3197e260",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1928,7 +2838,7 @@
     {
       "id": "ide-template-weapp-vite-wevu-template-test-ts",
       "source": "e2e/ide/template-weapp-vite-wevu-template.test.ts",
-      "sourceSha256": "5c7bd12f1c2daeadbc04637ab5cfd0956051cb163c6aa1c2eabdd03357ef5a14",
+      "sourceSha256": "54e5e24f6326bac943bdb6428675717fbe20cbbd81900971bb09a3e3c3811c74",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -1956,7 +2866,35 @@
     {
       "id": "ide-template-wevu-tailwindcss-tdesign-hmr-runtime-test-ts",
       "source": "e2e/ide/template-wevu-tailwindcss-tdesign-hmr.runtime.test.ts",
-      "sourceSha256": "d0d1c1a02b00d181d3ee0481c8abe760791cec1549454ff5348ea72d475c663f",
+      "sourceSha256": "54cabd145f11c598dc113d80583f7d500ee2e21d611fb13eb56b9edb43969559",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-template-wevu-tdesign-regression-aggregate-test-ts",
+      "source": "e2e/ide/template-wevu-tdesign-regression.aggregate.test.ts",
+      "sourceSha256": "9ba0948ad7874058a7da4300f1de5f4c97c648629783f18fd81cbc4fc3603cf7",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
+      "id": "ide-upstream-selector-rect-dataset-runtime-test-ts",
+      "source": "e2e/ide/upstream-selector-rect-dataset.runtime.test.ts",
+      "sourceSha256": "5a631e2c10b29fc8b346bad50a3b463fb1d6537321bc8463e3c8b05144d5ed04",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2010,9 +2948,23 @@
       "status": "unknown"
     },
     {
+      "id": "ide-vite-plugin-wv-runtime-test-ts",
+      "source": "e2e/ide/vite-plugin-wv.runtime.test.ts",
+      "sourceSha256": "c2c128a3323059b3fd3763901c43351a728cbc75dc70f2ebc2f3f9a4aec99ec9",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
       "id": "ide-vite-plugin-runtime-test-ts",
       "source": "e2e/ide/vite-plugin.runtime.test.ts",
-      "sourceSha256": "2570ba478473914ac7e08770ba8ef215214d662a5d39463715e83d7b7a815683",
+      "sourceSha256": "4ddd70ee1fb36d9b5c6c8dc9518570148c9f66e545ae11dd8b5141b584959034",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2052,20 +3004,6 @@
       "status": "unknown"
     },
     {
-      "id": "ide-wevu-comprehensive-runtime-test-ts",
-      "source": "e2e/ide/wevu-comprehensive.runtime.test.ts",
-      "sourceSha256": "c362305173db27efe453bd747eaec1ad23fbd50702076a61eb27755f055f3c8c",
-      "kind": "runtime",
-      "platforms": [
-        "weapp"
-      ],
-      "oracles": [
-        "wechat-devtools",
-        "mpcore"
-      ],
-      "status": "unknown"
-    },
-    {
       "id": "ide-wevu-features-runtime-behavior-test-ts",
       "source": "e2e/ide/wevu-features.runtime.behavior.test.ts",
       "sourceSha256": "c2bb7a29b278b209b5a5dc08756fccd4ad811c3043406dca0493a39cfacc6b80",
@@ -2082,7 +3020,7 @@
     {
       "id": "ide-wevu-features-runtime-router-test-ts",
       "source": "e2e/ide/wevu-features.runtime.router.test.ts",
-      "sourceSha256": "e68ff1b1e2f309948c299047dfc8857e633252c2cd601a9f2cb3032c1a56f97c",
+      "sourceSha256": "802588dc1e5399a3921fd5b33a809ff849c3d86ad86af49aa405faa4a8943411",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2108,6 +3046,20 @@
       "status": "unknown"
     },
     {
+      "id": "ide-wevu-handlerless-stop-runtime-test-ts",
+      "source": "e2e/ide/wevu-handlerless-stop.runtime.test.ts",
+      "sourceSha256": "32d666acaafbdc9e86f9becf36fb078f9706c2aa193b9c6db9bf59747654c7eb",
+      "kind": "runtime",
+      "platforms": [
+        "weapp"
+      ],
+      "oracles": [
+        "wechat-devtools",
+        "mpcore"
+      ],
+      "status": "unknown"
+    },
+    {
       "id": "ide-wevu-initial-style-runtime-test-ts",
       "source": "e2e/ide/wevu-initial-style.runtime.test.ts",
       "sourceSha256": "1ebbfc455636a41a02d1e1044351d0b6e3247de431068cfce931bc8a980ffac0",
@@ -2122,23 +3074,9 @@
       "status": "unknown"
     },
     {
-      "id": "ide-wevu-json-render-runtime-test-ts",
-      "source": "e2e/ide/wevu-json-render.runtime.test.ts",
-      "sourceSha256": "f49f560859c3c7d9d917de2433d7e9ae1b117bb735547e688888a18885851c1e",
-      "kind": "runtime",
-      "platforms": [
-        "weapp"
-      ],
-      "oracles": [
-        "wechat-devtools",
-        "mpcore"
-      ],
-      "status": "unknown"
-    },
-    {
       "id": "ide-wevu-jsx-tsx-hmr-runtime-test-ts",
       "source": "e2e/ide/wevu-jsx-tsx.hmr.runtime.test.ts",
-      "sourceSha256": "61a7577c64308cd6f9d41cc3130a36023ec9fc5f27acc90ccc8cb6c6e7f576c4",
+      "sourceSha256": "39997c86da6390be341583e8cd0f8f8af7f83b6fcb9fd380f9c5d2eaaacbcab9",
       "kind": "hmr",
       "platforms": [
         "weapp"
@@ -2180,7 +3118,7 @@
     {
       "id": "ide-wevu-router-hmr-runtime-test-ts",
       "source": "e2e/ide/wevu-router-hmr.runtime.test.ts",
-      "sourceSha256": "c351a6251bdd13a7a4f391c58bbe4006a5f9c1e6dbc1e81d7cb5e259d649544d",
+      "sourceSha256": "65ce783879eaccc1c4e4adc79e73477fd24306b75ce8b552be02899dbb063fcb",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2236,7 +3174,7 @@
     {
       "id": "ide-wevu-runtime-core-hmr-test-ts",
       "source": "e2e/ide/wevu-runtime.core-hmr.test.ts",
-      "sourceSha256": "626f79b35d144f9e5290f12de0b295cab60e13e226c02f9db3f9b13460db9762",
+      "sourceSha256": "815bedb0e8d9c2cd6d9f6856a56378df03ad813019c6df1abe8d6a81b1b07181",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2264,7 +3202,7 @@
     {
       "id": "ide-wevu-runtime-inline-object-reactivity-weapp-test-ts",
       "source": "e2e/ide/wevu-runtime.inline-object-reactivity.weapp.test.ts",
-      "sourceSha256": "c61214496728a8a3eaa7643efa16846ddc869025cdd5a29703440477657175e6",
+      "sourceSha256": "2542cd86a3fe43c75df3599aa6109988d5cd5dfbc784eb2598831240ea6b3793",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2278,7 +3216,7 @@
     {
       "id": "ide-wevu-runtime-layout-shared-template-wxs-hmr-test-ts",
       "source": "e2e/ide/wevu-runtime.layout-shared-template-wxs.hmr.test.ts",
-      "sourceSha256": "3c9d82a6665105302f8e6e15fa9fbf269adef6a404ba92f9372b9d7fc619ff4c",
+      "sourceSha256": "5a34498e7a13d3fb799a605cbd9f9327935c4df09833f53034ebbb4a30420561",
       "kind": "hmr",
       "platforms": [
         "weapp"
@@ -2306,7 +3244,7 @@
     {
       "id": "ide-wevu-runtime-shared-template-wxs-hmr-test-ts",
       "source": "e2e/ide/wevu-runtime.shared-template-wxs.hmr.test.ts",
-      "sourceSha256": "31542defe4704b2a6c87ddf25f10bed99222c422d81d77c60bc549589fd16815",
+      "sourceSha256": "bff27a60f37f556d90ecec2bb25876846a53ca9af648edba66b888bc3e529a03",
       "kind": "hmr",
       "platforms": [
         "weapp"
@@ -2335,20 +3273,6 @@
       "id": "ide-wevu-subpackage-placement-runtime-test-ts",
       "source": "e2e/ide/wevu-subpackage-placement.runtime.test.ts",
       "sourceSha256": "34fb1ae11d4b6518e561972bb98707c0eb71a778c50931855bbffe9cba6ea89c",
-      "kind": "runtime",
-      "platforms": [
-        "weapp"
-      ],
-      "oracles": [
-        "wechat-devtools",
-        "mpcore"
-      ],
-      "status": "unknown"
-    },
-    {
-      "id": "ide-wevu-vue-demo-script-setup-emit-runtime-test-ts",
-      "source": "e2e/ide/wevu-vue-demo.script-setup.emit.runtime.test.ts",
-      "sourceSha256": "58aa817664716aeb910fddca1a1036262b6ceef787955d651ca80d925f714667",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2390,7 +3314,7 @@
     {
       "id": "ide-wot-ui-compat-runtime-test-ts",
       "source": "e2e/ide/wot-ui-compat.runtime.test.ts",
-      "sourceSha256": "95ecf43a07121ff34d292010afefe7d0440045b3205df867bbef08d2c4c7194d",
+      "sourceSha256": "498a76f01468d723c8b7a0c064fa149408f5e68f72ee25e4278e8967edd38f70",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2404,7 +3328,7 @@
     {
       "id": "ide-wxml-transform-watch-runtime-test-ts",
       "source": "e2e/ide/wxml-transform-watch.runtime.test.ts",
-      "sourceSha256": "2e57bd0297dbbcbd5fa7d0cab99567e0d3d6268d64d5e81cdef6f88d3b81faae",
+      "sourceSha256": "7ea439483ecb3150dc5d6a3df1be404667ce7d6d219325ac97d05c3702ee0a6f",
       "kind": "runtime",
       "platforms": [
         "weapp"
@@ -2418,7 +3342,7 @@
     {
       "id": "ide-wxml-transform-runtime-test-ts",
       "source": "e2e/ide/wxml-transform.runtime.test.ts",
-      "sourceSha256": "697e7f72f545f1c8df358930c5ecca297d8888bb16f0cf01a4bc88084392d4a2",
+      "sourceSha256": "706afde1c647d242a92a1300a597f329cf50bc068d8e2f7687e1a650b48b89c8",
       "kind": "runtime",
       "platforms": [
         "weapp"

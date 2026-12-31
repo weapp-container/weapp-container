@@ -140,7 +140,9 @@
 			fragmentStatements: fragment.statements,
 			discards: fragment.discards,
 			usesFragCoord: fragment.usesFragCoord,
-			usesFrontFacing: fragment.usesFrontFacing
+			usesFrontFacing: fragment.usesFrontFacing,
+			vertexPlan: undefined,
+			fragmentPlan: undefined
 		};
 	}
 	function __container_webgl_draw(draw) {
@@ -160,65 +162,54 @@
 				if (draw.textures[unit] === draw.target.color) return 1282;
 			}
 		}
-		const vertices = [];
-		for (let i = 0; i < draw.count; i += 1) {
-			let index = draw.first + i;
-			if (draw.indices) {
-				index = __webgl_read_index(draw.indices, i);
-				if (index < 0) return 1282;
-			}
-			const env = __webgl_vertex_env(draw, linked, index);
-			if (env.error) return env.error;
-			__webgl_exec(linked.vertexStatements, env);
-			const pos = env.vars.gl_Position;
-			const varyings = Object.create(null);
-			for (let v = 0; v < linked.varyings.length; v += 1) {
-				const name = linked.varyings[v].name;
-				const value = env.vars[name];
-				varyings[name] = value ? value.d : __webgl_zero_list(__webgl_type_size(linked.varyings[v].type));
-			}
-			vertices.push({
-				x: pos.d[0],
-				y: pos.d[1],
-				z: pos.d[2],
-				w: pos.d[3],
-				varyings
-			});
+		let highest = draw.first + draw.count - 1;
+		if (draw.indices) {
+			if (__webgl_read_index(draw.indices, draw.count - 1) < 0) return 1282;
+			highest = 0;
+			for (let i = 0; i < draw.count; i++) highest = Math.max(highest, __webgl_read_index(draw.indices, i));
 		}
-		const triangles = [];
-		if (mode === 4) {
-			for (let i = 0; i + 2 < vertices.length; i += 3) triangles.push([
-				vertices[i],
-				vertices[i + 1],
-				vertices[i + 2]
-			]);
-		} else if (mode === 5) {
-			for (let i = 0; i + 2 < vertices.length; i += 1) {
-				if ((i & 1) === 0) triangles.push([
-					vertices[i],
-					vertices[i + 1],
-					vertices[i + 2]
-				]);
-				else triangles.push([
-					vertices[i + 1],
-					vertices[i],
-					vertices[i + 2]
-				]);
-			}
-		} else {
-			for (let i = 1; i + 1 < vertices.length; i += 1) triangles.push([
-				vertices[0],
-				vertices[i],
-				vertices[i + 1]
-			]);
+		for (const attribute of linked.attributes) {
+			const slot = draw.attribs[attribute.location];
+			const last = slot.divisor ? Math.floor(draw.instanceId / slot.divisor) : highest;
+			if (slot.enabled && !__webgl_attrib_fits(slot, last)) return 1282;
 		}
+		if (linked.vertexPlan === undefined) linked.vertexPlan = __webgl_vertex_plan(linked, draw.uniforms);
+		const plan = linked.vertexPlan;
 		const lanes = __webgl_fragments(draw, linked);
-		const filter = lanes[0].filter;
-		if (filter && lanes[0].pass) {
-			for (const triangle of triangles) __webgl_clip(draw, linked, lanes, triangle, filter);
-			if (filter.submit()) return 0;
+		const filter = lanes[0].pass && lanes[0].filter;
+		const triangles = filter ? [] : null;
+		const vertices = [], triangle = [];
+		for (let i = 0; i < draw.count; i++) {
+			const index = draw.indices ? __webgl_read_index(draw.indices, i) : draw.first + i;
+			const slot = mode === 6 && i ? 2 - i % 2 : i % 3;
+			if (plan) {
+				vertices[slot] = plan(draw, index, filter ? null : vertices[slot]);
+			} else {
+				const env = __webgl_vertex_env(draw, linked, index);
+				__webgl_exec(linked.vertexStatements, env);
+				const pos = env.vars.gl_Position.d, varyings = Object.create(null);
+				for (const item of linked.varyings) varyings[item.name] = env.vars[item.name].d;
+				vertices[slot] = {
+					x: pos[0],
+					y: pos[1],
+					z: pos[2],
+					w: pos[3],
+					varyings
+				};
+			}
+			if (i < 2 || mode === 4 && slot !== 2) continue;
+			const first = mode === 6 ? 0 : (i + 1) % 3;
+			const second = mode === 6 ? 3 - slot : (i + 2) % 3;
+			const flip = mode === 5 && i & 1;
+			triangle[0] = vertices[flip ? second : first];
+			triangle[1] = vertices[flip ? first : second];
+			triangle[2] = vertices[slot];
+			if (filter) triangles.push(triangle.slice());
+			__webgl_clip(draw, linked, lanes, triangle, filter);
 		}
-		for (let t = 0; t < triangles.length; t += 1) __webgl_clip(draw, linked, lanes, triangles[t]);
+		if (filter && !filter.submit()) {
+			for (let t = 0; t < triangles.length; t++) __webgl_clip(draw, linked, lanes, triangles[t]);
+		}
 		if (lanes.length === 4) lanes.length = 0;
 		return 0;
 	}
@@ -823,12 +814,60 @@
 		}
 		return out;
 	}
+	function __webgl_vertex_plan(linked, uniforms) {
+		const vars = Object.create(null);
+		vars.gl_Position = [
+			0,
+			0,
+			0,
+			1
+		];
+		vars.gl_PointSize = [1];
+		for (const item of linked.vertexVaryings) vars[item.name] = new Float64Array(__webgl_type_size(item.type));
+		const attributes = linked.attributes.map((item) => {
+			const data = vars[item.name] = new Float64Array(__webgl_type_size(item.type));
+			return {
+				location: item.location,
+				data
+			};
+		});
+		const run = __webgl_stage(linked.vertexStatements, vars, uniforms);
+		if (!run) return null;
+		const pos = vars.gl_Position, varyings = linked.varyings;
+		return (draw, index, vertex) => {
+			for (let i = 0; i < attributes.length; i++) {
+				const { location, data } = attributes[i];
+				const slot = draw.attribs[location];
+				if (slot.enabled) __webgl_read_attrib_into(slot, slot.divisor ? Math.floor(draw.instanceId / slot.divisor) : index, data);
+				else for (let c = 0; c < data.length; c++) data[c] = slot.value[c];
+			}
+			run();
+			if (!vertex) {
+				vertex = {
+					x: 0,
+					y: 0,
+					z: 0,
+					w: 0,
+					varyings: Object.create(null)
+				};
+				for (const item of varyings) vertex.varyings[item.name] = new Float64Array(__webgl_type_size(item.type));
+			}
+			vertex.x = pos[0];
+			vertex.y = pos[1];
+			vertex.z = pos[2];
+			vertex.w = pos[3];
+			for (let i = 0; i < varyings.length; i++) {
+				const name = varyings[i].name;
+				vertex.varyings[name].set(vars[name]);
+			}
+			return vertex;
+		};
+	}
 	function __webgl_vertex_env(draw, linked, index) {
 		const env = {
 			vars: Object.create(null),
 			samplers: Object.create(null),
-			textures: draw.textures,
-			error: 0
+			textures: draw.textures
 		};
 		env.vars.gl_Position = {
 			t: "vec4",
@@ -855,11 +894,9 @@
 			const attribute = linked.attributes[i];
 			const sourceAttrib = draw.attribs[attribute.location];
 			const fetchIndex = sourceAttrib && sourceAttrib.divisor ? Math.floor((draw.instanceId | 0) / sourceAttrib.divisor) : index;
-			const fetched = __webgl_read_attrib(sourceAttrib, fetchIndex);
-			if (!fetched) return { error: 1282 };
-			const data = [];
-			const size = __webgl_type_size(attribute.type);
-			for (let c = 0; c < size; c += 1) data.push(fetched[c]);
+			const data = new Float64Array(__webgl_type_size(attribute.type));
+			if (sourceAttrib.enabled) __webgl_read_attrib_into(sourceAttrib, fetchIndex, data);
+			else for (let c = 0; c < data.length; c++) data[c] = sourceAttrib.value[c];
 			env.vars[attribute.name] = {
 				t: attribute.type,
 				d: data
@@ -868,6 +905,7 @@
 		return env;
 	}
 	function __webgl_fragments(draw, linked) {
+		if (linked.fragmentPlan) return linked.fragmentPlan;
 		const first = {
 			vars: Object.create(null),
 			samplers: Object.create(null),
@@ -923,6 +961,24 @@
 		if (sampled && lanes.length === 1) {
 			if (__container_cpu_filter) first.filter = __container_cpu_filter(draw, linked, first);
 			first.pass = __webgl_texture_pass(linked, first);
+		} else if (!sampled && linked.fragmentPlan === undefined && !linked.discards && !linked.usesFrontFacing) {
+			const vars = Object.create(null);
+			for (const item of linked.varyings) vars[item.name] = first.vars[item.name].d;
+			if (linked.usesFragCoord) vars.gl_FragCoord = first.vars.gl_FragCoord.d;
+			vars.gl_FragColor = [
+				0,
+				0,
+				0,
+				0
+			];
+			const run = __webgl_stage(linked.fragmentStatements, vars, draw.uniforms);
+			if (run) {
+				first.pass = () => {
+					run();
+					return vars.gl_FragColor;
+				};
+				linked.fragmentPlan = lanes;
+			} else linked.fragmentPlan = null;
 		}
 		return lanes;
 	}
@@ -943,33 +999,18 @@
 			};
 		}
 	}
-	function __webgl_read_attrib(attrib, index) {
-		if (!attrib || !attrib.enabled || !attrib.data) {
-			const value = attrib && attrib.value ? attrib.value : [
-				0,
-				0,
-				0,
-				1
-			];
-			return [
-				value[0],
-				value[1],
-				value[2],
-				value[3]
-			];
-		}
-		const typeSize = attrib.type === 5126 ? 4 : attrib.type === 5123 ? 2 : attrib.type === 5121 || attrib.type === 5120 ? 1 : 0;
-		if (!typeSize || attrib.size < 1 || attrib.size > 4) return null;
-		const stride = attrib.stride || attrib.size * typeSize;
-		const base = attrib.offset + index * stride;
-		if (base < 0 || base + attrib.size * typeSize > attrib.data.length) return null;
-		const out = [
-			0,
-			0,
-			0,
-			1
-		];
-		for (let c = 0; c < attrib.size; c += 1) {
+	function __webgl_attrib_fits(attrib, index) {
+		const bytes = attrib.size * (attrib.type === 5126 ? 4 : attrib.type === 5123 ? 2 : 1);
+		return attrib.offset + index * (attrib.stride || bytes) + bytes <= attrib.data.length;
+	}
+	function __webgl_read_attrib_into(attrib, index, out) {
+		const typeSize = attrib.type === 5126 ? 4 : attrib.type === 5123 ? 2 : 1;
+		const base = attrib.offset + index * (attrib.stride || attrib.size * typeSize);
+		for (let c = 0; c < out.length; c++) {
+			if (c >= attrib.size) {
+				out[c] = c === 3 ? 1 : 0;
+				continue;
+			}
 			const byte = base + c * typeSize;
 			let value = 0;
 			if (attrib.type === 5126) value = __webgl_f32(attrib.data, byte);
@@ -983,7 +1024,6 @@
 			}
 			out[c] = value;
 		}
-		return out;
 	}
 	function __webgl_f32(bytes, offset) {
 		const bits = (bytes[offset] | bytes[offset + 1] << 8 | bytes[offset + 2] << 16 | bytes[offset + 3] << 24) >>> 0;
@@ -1202,34 +1242,22 @@
 			}
 			return;
 		}
-		const src = [
-			__webgl_clamp01(color[0]),
-			__webgl_clamp01(color[1]),
-			__webgl_clamp01(color[2]),
-			__webgl_clamp01(color[3])
-		];
-		const dst = [
-			draw.framebuffer[offset] / 255,
-			draw.framebuffer[offset + 1] / 255,
-			draw.framebuffer[offset + 2] / 255,
-			draw.framebuffer[offset + 3] / 255
-		];
+		const alpha = __webgl_clamp01(color[3]), dstAlpha = draw.framebuffer[offset + 3] / 255;
 		for (let c = 0; c < 4; c++) {
 			if (!draw.colorMask[c]) continue;
-			const srcFactor = __webgl_blend_factor(c === 3 ? draw.blendSrcA : draw.blendSrcRgb, src, dst, c);
-			const dstFactor = __webgl_blend_factor(c === 3 ? draw.blendDstA : draw.blendDstRgb, src, dst, c);
-			draw.framebuffer[offset + c] = __webgl_byte(src[c] * srcFactor + dst[c] * dstFactor);
+			const src = __webgl_clamp01(color[c]), dst = draw.framebuffer[offset + c] / 255;
+			const srcFactor = __webgl_blend_factor(c === 3 ? draw.blendSrcA : draw.blendSrcRgb, src, dst, alpha, dstAlpha);
+			const dstFactor = __webgl_blend_factor(c === 3 ? draw.blendDstA : draw.blendDstRgb, src, dst, alpha, dstAlpha);
+			draw.framebuffer[offset + c] = __webgl_byte(src * srcFactor + dst * dstFactor);
 		}
 	}
-	function __webgl_blend_factor(mode, src, dst, channel) {
-		const srcValue = channel === 3 ? src[3] : src[channel];
-		const dstValue = channel === 3 ? dst[3] : dst[channel];
+	function __webgl_blend_factor(mode, srcValue, dstValue, alpha, dstAlpha) {
 		if (mode === 0) return 0;
 		if (mode === 1) return 1;
-		if (mode === 770) return src[3];
-		if (mode === 771) return 1 - src[3];
-		if (mode === 772) return dst[3];
-		if (mode === 773) return 1 - dst[3];
+		if (mode === 770) return alpha;
+		if (mode === 771) return 1 - alpha;
+		if (mode === 772) return dstAlpha;
+		if (mode === 773) return 1 - dstAlpha;
 		if (mode === 768) return srcValue;
 		if (mode === 769) return 1 - srcValue;
 		if (mode === 774) return dstValue;

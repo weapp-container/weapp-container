@@ -31,6 +31,8 @@ impl Simulator {
         self.pending_choose_location = None;
         let result = if cancel {
             Err(container_runtime::ProviderError::cancelled("cancel"))
+        } else if self.permission_state()["location"] != true {
+            Err(container_runtime::ProviderError::permission("location"))
         } else {
             Ok(crate::dev_choose_location::choose_location_result(
                 place

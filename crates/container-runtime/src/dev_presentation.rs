@@ -128,9 +128,10 @@ impl Session {
         // component snapshots retain JS state, while a new stylesheet begins a
         // fresh native animation binding lifetime just like manifest reload.
         debug_assert!(prepared.animations().is_none());
-        let accepted = self
-            .skia_backend
-            .accept_with_canvas_bindings(prepared, std::mem::take(&mut canvas_bindings.presentation))?;
+        let accepted = self.skia_backend.accept_with_canvas_bindings(
+            prepared,
+            std::mem::take(&mut canvas_bindings.presentation),
+        )?;
         let manifest = accepted.manifest.expect("development manifest candidate");
 
         // Every fallible validation, View evaluation, image decode, layout and
@@ -145,7 +146,7 @@ impl Session {
         self.animation_writes.retire_all();
         self.animation_bindings.retire_all();
         self.animation_playback.retire_all();
-        self.accept_owned_canvas_bindings(canvas_bindings);
+        let retired_canvases = self.accept_owned_canvas_bindings(canvas_bindings);
         self.render_blobs = manifest.resources;
         self.render_resources_verified = true;
         if let Some(page) = self.app_service.pages().current().map(|page| page.id) {
@@ -165,6 +166,7 @@ impl Session {
         self.pending_presentation = Some((self.observer_frame_page, accepted.frame_id, true));
         self.install_skia_frame_authority();
         drop(accepted.retired_page);
+        drop(retired_canvases);
 
         let mut messages = vec![self.response(
             request,

@@ -24,6 +24,15 @@ struct Depth {
     initialized: bool,
 }
 
+fn depth_bytes([w, h]: [i32; 2], format: PlaneFormat) -> usize {
+    let bytes = match format {
+        PlaneFormat::Depth16 => 2,
+        PlaneFormat::Stencil8 => 1,
+        PlaneFormat::Packed => 4,
+    };
+    w as usize * h as usize * bytes
+}
+
 impl Targets {
     pub(super) fn detach(&mut self, gl: &Context, matches: impl Fn(u32, Option<u32>) -> bool) {
         self.frames.retain(|_, frame| {
@@ -54,6 +63,7 @@ impl Pipeline {
     pub(in super::super) fn delete_depth(&mut self, gl: &Context, id: u32) {
         self.targets.detach(gl, |_, depth| depth == Some(id));
         if let Some(depth) = self.targets.depths.remove(&id) {
+            self.storage_bytes -= depth_bytes(depth.size, depth.format);
             unsafe { gl.delete_renderbuffer(depth.handle) };
         }
     }
@@ -75,6 +85,15 @@ impl Pipeline {
         if self.targets.depths.len() >= MAX_TEXTURES && !self.targets.depths.contains_key(&id) {
             return Err("too many native depth buffers".into());
         }
+        let old = self
+            .targets
+            .depths
+            .get(&id)
+            .map_or(0, |d| depth_bytes(d.size, d.format));
+        let bytes = depth_bytes(size, format);
+        if self.storage_bytes - old + bytes > super::MAX_STORAGE_BYTES {
+            return Err("WebGL depth storage budget exceeded".into());
+        }
         unsafe {
             let handle = gl.create_renderbuffer()?;
             gl.bind_renderbuffer(glow::RENDERBUFFER, Some(handle));
@@ -94,6 +113,7 @@ impl Pipeline {
                 return Err(error);
             }
             self.delete_depth(gl, id);
+            self.storage_bytes += bytes;
             self.targets.depths.insert(
                 id,
                 Depth {
@@ -115,15 +135,10 @@ impl Pipeline {
         depth_id: Option<u32>,
         buffers: &[&[u8]],
     ) -> Result<(), String> {
-        color.validate(buffers, self)?;
-        if id == 0
-            || color.id == 0
-            || color.float
-            || color.alloc_version == 0
-            || color.data_version == 0
-        {
-            return Err("expected RGBA8 color attachment".into());
+        if id == 0 {
+            return Err("invalid framebuffer ID".into());
         }
+        self.validate_texture_storage(color, buffers)?;
         let size = [color.width, color.height];
         if let Some(key) = depth_id {
             if self.targets.depths.get(&key).is_none_or(|d| d.size != size) {
@@ -226,20 +241,41 @@ impl Pipeline {
         color: &Texture,
         buffers: &[&[u8]],
     ) -> Result<(), String> {
-        color.validate(buffers, self)?;
-        if color.id == 0 || color.float || color.alloc_version == 0 || color.data_version == 0 {
-            return Err("expected a live RGBA8 texture".into());
+        self.validate_texture_storage(color, buffers)?;
+        let (mut w, mut h) = (color.width as usize, color.height as usize);
+        let base = w * h * 4;
+        let mut mip_bytes = 0;
+        while w > 1 || h > 1 {
+            w = (w / 2).max(1);
+            h = (h / 2).max(1);
+            mip_bytes += w * h * 4;
+        }
+        let old = self
+            .textures
+            .get(&color.id)
+            .map_or(0, |t| t.byte_len + t.mip_bytes);
+        if self.storage_bytes - old + base + mip_bytes > super::MAX_STORAGE_BYTES {
+            return Err("WebGL mipmap storage budget exceeded".into());
         }
         self.bind_textures(gl, std::slice::from_ref(color), buffers)?;
         unsafe { gl.generate_mipmap(glow::TEXTURE_2D) };
-        check(gl, "generate mipmap")
+        check(gl, "generate mipmap")?;
+        let texture = self
+            .textures
+            .get_mut(&color.id)
+            .ok_or("missing native texture")?;
+        self.storage_bytes = self.storage_bytes - texture.mip_bytes + mip_bytes;
+        texture.mip_bytes = mip_bytes;
+        Ok(())
     }
 
-    // GPU 已经改写其余区域；只提交子矩形，不允许旧的 JS 整图覆盖它。
+    // The GPU can own a sampled texture or an FBO attachment. Patch only
+    // the exact allocation and successor version that the caller observed.
     pub(in super::super) fn patch_texture(
         &mut self,
         gl: &Context,
         id: u32,
+        allocation: u64,
         version: u64,
         rect: [i32; 4],
         buffers: &[&[u8]],
@@ -247,6 +283,8 @@ impl Pipeline {
         let texture = self.textures.get_mut(&id).ok_or("missing native texture")?;
         let [x, y, width, height] = rect;
         if id == 0
+            || allocation == 0
+            || texture.alloc_version != allocation
             || texture.is_float
             || texture.data_version.checked_add(1) != Some(version)
             || x < 0
@@ -277,6 +315,8 @@ impl Pipeline {
         check(gl, "patch texture")?;
         texture.data_version = version;
         self.stats.tex_sub_uploads += 1;
+        self.stats.tex_bytes += buffers[0].len() as u64;
+        self.stats.patch_bytes += buffers[0].len() as u64;
         Ok(())
     }
 }

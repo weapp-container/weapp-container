@@ -1,10 +1,13 @@
-//! Explicit, local-only native WebGL backend shared by QuickJS and V8 engines.
+//! macOS WebGL for QuickJS and V8: an unshared, thread-affine CGL context per canvas.
 //! Each JS canvas retains its own native closure, not an application-controlled
 //! object ID or a shared context.
 mod binary;
 mod draw;
+mod metal;
 mod packet;
 mod surface;
+
+pub use metal::MetalFrame;
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use glow::HasContext;
@@ -21,7 +24,7 @@ pub const MAX_LIVE_CONTEXTS: usize = 4;
 // 纹理单元去重使用 u32 位图，二进制和 JSON 两条路径共享此上界。
 const MAX_TEXTURE_UNITS: u32 = 16;
 /// 一条绘制命令最多携带 16 个属性缓冲、1 个索引缓冲和每个纹理单元的上传数据。
-pub const MAX_DRAW_INPUTS: usize = 16 + 1 + MAX_TEXTURE_UNITS as usize;
+pub const MAX_UPLOADS: usize = 16 + 1 + MAX_TEXTURE_UNITS as usize;
 
 /// 绘图命令可以先于宿主接收注册到达。注册后，只有存活的页面上下文及其事务副本持有租约。
 #[derive(Clone)]
@@ -38,7 +41,7 @@ impl CanvasLease {
             .try_borrow_mut()
             .map_err(|_| "WebGL layer busy")?;
         let _guard = canvas.surface.current()?;
-        let (width, height) = canvas.surface.size;
+        let (width, height) = canvas.surface.size();
         let mut pixels = canvas.surface.read()?;
         canvas.reads += 1;
         let stride = width as usize * 4;
@@ -107,6 +110,10 @@ impl Layers {
     ) -> Result<Option<Vec<u8>>, String> {
         let layer = self.lookup(context).ok_or("retired WebGL layer")?;
         let mut c = layer.try_borrow_mut().map_err(|_| "WebGL layer busy")?;
+        // IOSurface uses TEXTURE_RECTANGLE, not the page shader's sampler2D.
+        if c.has_metal_surface() {
+            return Err("Metal preview cannot be a page layer".into());
+        }
         let _guard = c.surface.current()?;
         // 同一逻辑帧可被桌面和诊断接口按不同物理尺寸捕获。
         let target = (revision, size);
@@ -152,7 +159,7 @@ impl Drop for Canvas {
         if self.trace {
             let s = &self.pipeline.stats;
             eprintln!(
-                "native-webgl: draws={} bin_cmds={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={}",
+                "native-webgl: draws={} bin_cmds={} readbacks={} gpu_composites={} snapshot_reads={} vbo_uploads={} vbo_reuses={} tex_uploads={} tex_sub_uploads={} tex_reuses={} tex_bytes={} patch_bytes={}",
                 self.draws,
                 self.bin_cmds,
                 self.reads,
@@ -162,7 +169,9 @@ impl Drop for Canvas {
                 s.vbo_reuses,
                 s.tex_uploads,
                 s.tex_sub_uploads,
-                s.tex_reuses
+                s.tex_reuses,
+                s.tex_bytes,
+                s.patch_bytes
             );
         }
     }
@@ -175,34 +184,27 @@ pub enum Reply {
     Shader(Result<serde_json::Value, String>),
 }
 
-struct SendSurface(surface::Surface);
-
-// SAFETY: `Surface::new_with_options` 在返回前已释放 `Guard`（恢复线程当前 CGL 上下文为原值），
-// 且不与其他上下文共享任何 OpenGL 对象，因此将未绑定线程的新建 `Surface` 一次性移交到宿主线程是安全的。
-unsafe impl Send for SendSurface {}
-
-/// 归属于单个运行域的一次性后台 CGL 上下文预热句柄；若未使用则在宿主释放时自动回收。
+/// 归属于单个运行域的一次性后台 CGL 上下文预热句柄。
 pub struct PrewarmedSurface {
-    handle: Option<std::thread::JoinHandle<Result<SendSurface, String>>>,
+    handle: Option<std::thread::JoinHandle<Result<surface::PrewarmedContext, String>>>,
 }
 
 impl PrewarmedSurface {
-    /// 启动单个后台线程预热 CGL 上下文、OpenGL 函数表与可选页面合成着色器。
+    /// 在后台预热 CGL 上下文、OpenGL 函数表与可选页面合成着色器。
     pub fn spawn(prewarm_composite: bool) -> Self {
         let handle = std::thread::Builder::new()
             .name("weapp-webgl-prewarm".into())
-            .spawn(move || surface::Surface::new_with_options(prewarm_composite).map(SendSurface))
+            .spawn(move || surface::PrewarmedContext::new(prewarm_composite))
             .ok();
         Self { handle }
     }
 
     fn take(&mut self) -> Option<Result<surface::Surface, String>> {
         let handle = self.handle.take()?;
-        match handle.join() {
-            Ok(Ok(surface)) => Some(Ok(surface.0)),
-            Ok(Err(error)) => Some(Err(error)),
-            Err(_) => Some(Err("WebGL prewarm thread panicked".into())),
-        }
+        Some(match handle.join() {
+            Ok(result) => result.and_then(surface::PrewarmedContext::into_surface),
+            Err(_) => Err("WebGL prewarm thread panicked".into()),
+        })
     }
 }
 
@@ -250,6 +252,23 @@ impl Canvas {
         })
     }
 
+    /// Opt in before the first guest resize. A successful switch clears the drawing
+    /// buffer; failure leaves the private OpenGL target intact. Repeated calls are inert.
+    pub fn enable_metal_surface(&mut self) -> Result<(), String> {
+        self.surface.enable_metal_surface()
+    }
+
+    /// Check without synchronizing. A resize may fall back to private OpenGL storage.
+    pub fn has_metal_surface(&self) -> bool {
+        self.surface.has_metal_surface()
+    }
+
+    /// Finish outstanding GL writes before handing the default color buffer to Metal.
+    /// The compositor must wait for submitted reads to finish before ending the borrow.
+    pub fn metal_frame(&self) -> Result<MetalFrame<'_>, String> {
+        self.surface.metal_frame()
+    }
+
     /// 返回实际硬件渲染器名称。
     pub fn renderer(&self) -> &str {
         &self.surface.renderer
@@ -270,13 +289,36 @@ impl Canvas {
         self.surface.max_texture_size
     }
 
-    /// 校验并同步执行一条二进制热路径命令（`clear` / `draw`），避免逐帧 JSON 序列化。
+    /// 校验并同步执行一条二进制热路径命令（清屏、绘制或纹理区域更新）。
     pub fn execute_binary(&mut self, cmd_bytes: &[u8], buffers: &[&[u8]]) -> Result<(), String> {
-        let cmd = binary::decode(cmd_bytes, &self.pipeline)?;
+        if buffers.len() > MAX_UPLOADS {
+            return Err("too many WebGL uploads".into());
+        }
+        let cmd = binary::decode(cmd_bytes, |program| self.pipeline.layout(program))?;
         let _guard = self.surface.current()?;
         match cmd {
-            binary::BinaryCommand::Clear(clear) => self.clear(&clear)?,
+            binary::BinaryCommand::Clear(clear) => {
+                if !buffers.is_empty() {
+                    return Err("unexpected clear uploads".into());
+                }
+                self.clear(&clear)?;
+            }
             binary::BinaryCommand::Draw(command) => self.draw(&command, buffers)?,
+            binary::BinaryCommand::Patch {
+                id,
+                allocation,
+                version,
+                rect,
+            } => {
+                self.pipeline.patch_texture(
+                    &self.surface.gl,
+                    id,
+                    allocation,
+                    version,
+                    rect,
+                    buffers,
+                )?;
+            }
         }
         self.bin_cmds += 1;
         Ok(())
@@ -336,10 +378,13 @@ impl Canvas {
 
     /// 校验并同步执行一条原生 WebGL JSON 命令与关联的二进制缓冲列表。
     pub fn execute(&mut self, json: &str, buffers: &[&[u8]]) -> Result<Reply, String> {
-        if json.len() > 256 * 1024 {
+        if json.len() > 256 * 1024 || buffers.len() > 1 {
             return Err("command budget exceeded".into());
         }
         let cmd: Command = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if !buffers.is_empty() && !matches!(cmd, Command::Target { .. } | Command::Mipmap { .. }) {
+            return Err("unexpected WebGL upload".into());
+        }
         let _guard = self.surface.current()?;
         match cmd {
             Command::Resize {
@@ -348,7 +393,6 @@ impl Canvas {
                 antialias,
                 stencil,
             } => self.surface.resize(width, height, antialias, stencil)?,
-            Command::Clear(clear) => self.clear(&clear)?,
             Command::Target { id, color, depth } => {
                 let result =
                     self.pipeline
@@ -381,10 +425,6 @@ impl Canvas {
                 self.pipeline
                     .generate_mipmap(&self.surface.gl, &color, buffers)?
             }
-            Command::PatchTexture { id, version, rect } => {
-                self.pipeline
-                    .patch_texture(&self.surface.gl, id, version, rect, buffers)?
-            }
             Command::Compile { vertex, source } => {
                 return Ok(Reply::Shader(draw::compile(
                     &self.surface.gl,
@@ -414,7 +454,6 @@ impl Canvas {
                 self.reads += 1;
                 return Ok(Reply::Pixels(bytes));
             }
-            Command::Draw(command) => self.draw(&command, buffers)?,
         }
         Ok(Reply::Ok)
     }
@@ -455,7 +494,7 @@ pub fn encode_rgba_base64(
     Ok(BASE64_STANDARD.encode(bytes))
 }
 
-/// 检查是否显式启用原生 WebGL GPU 加速。
+/// 检查宿主是否显式启用原生 WebGL。
 pub fn env_gpu_enabled() -> bool {
     std::env::var_os("WEAPP_CONTAINER_WEBGL_GPU").as_deref() == Some(std::ffi::OsStr::new("1"))
 }
