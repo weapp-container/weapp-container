@@ -229,6 +229,46 @@ test('an std140 uniform block supplies the fragment color', () => {
   assert.equal(gl.getUniformBlockIndex(linked, 'Missing'), gl.INVALID_INDEX)
 })
 
+test('two WebGL 2 uploads cannot alias each other or their offscreen canvas', () => {
+  const { createCanvas, createGl } = new Function('globalThis', `
+    const __container_capability = () => "supported";
+    const __container_options = options => options;
+    ${readCoreSource('offscreen-raster.ts')}
+    ${readCoreSource('canvas.ts')}
+    ${glsl}\n${depth}\n${raster}\n${webgl}\n${webgl2}
+    return { createCanvas: __container_create_offscreen_canvas, createGl: __container_create_webgl2_context };
+  `)({ __container_offscreen_canvas_id: 0 })
+  const source = createCanvas({ width: 1, height: 1 })
+  const paint = source.getContext('2d')
+  paint.fillStyle = '#336699'
+  paint.fillRect(0, 0, 1, 1)
+  const gl = createGl(canvas(2, 2))
+  program(gl, vertex100, 'uniform sampler2D u_tex; void main(){ gl_FragColor = texture2D(u_tex, vec2(0.5, 0.5)); }')
+  fullScreen(gl)
+  function upload() {
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+    return texture
+  }
+  function sample(texture) {
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    assert.equal(gl.getError(), gl.NO_ERROR)
+    return pixel(gl, 0, 0)
+  }
+  const first = upload()
+  const second = upload()
+  paint.clearRect(0, 0, 1, 1)
+  assert.deepEqual(sample(first), [51, 102, 153, 255])
+  const patch = new Uint8Array([17, 18, 19, 255])
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, patch)
+  assert.deepEqual(sample(first), [...patch])
+  assert.deepEqual(sample(second), [51, 102, 153, 255])
+  assert.deepEqual([...paint.getImageData(0, 0, 1, 1).data], [0, 0, 0, 0])
+})
+
 test('texSubImage2D and RGB565 update level 0', () => {
   const gl = createWebGL2(canvas(2, 2))
   program(gl, vertex100, 'uniform sampler2D u_tex; void main(){ gl_FragColor = texture2D(u_tex, vec2(0.25, 0.25)); }')
