@@ -283,7 +283,7 @@ pub(super) fn name(s: &str) -> bool {
 }
 
 // 仅支持常量上界整数循环。函数内按嵌套乘积计费，独立函数共享 32 次静态展开预算。
-fn bounded_loop(tail: &str) -> Option<u32> {
+fn bounded_loop(tail: &str, limit: i64) -> Option<u32> {
     let (header, rest) = tail.split_once(')')?;
     if !rest.trim_start().starts_with('{') {
         return None;
@@ -294,16 +294,16 @@ fn bounded_loop(tail: &str) -> Option<u32> {
         .collect();
     let (index, remainder) = compact.strip_prefix("(int")?.split_once('=')?;
     let (start, cond) = remainder.split_once(';')?;
-    let (limit, inc) = cond
+    let (bound, inc) = cond
         .strip_prefix(index)?
         .strip_prefix('<')?
         .split_once(';')?;
-    let inclusive = limit.strip_prefix('=');
-    let end = inclusive.unwrap_or(limit).parse::<i32>().ok()?;
+    let inclusive = bound.strip_prefix('=');
+    let end = inclusive.unwrap_or(bound).parse::<i32>().ok()?;
     let start = start.parse::<i32>().ok()?;
     let steps = i64::from(end) - i64::from(start) + i64::from(inclusive.is_some());
     if !name(index)
-        || !(0..=32).contains(&steps)
+        || !(0..=limit).contains(&steps)
         || (inc != format!("++{index}") && inc != format!("{index}++"))
     {
         return None;
@@ -312,7 +312,7 @@ fn bounded_loop(tail: &str) -> Option<u32> {
 }
 
 // 来宾已展开预处理器。限定符按完整标识符转换，保留 GLSL 内建函数和局部变量名。
-pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
+pub(super) fn desktop(source: &str, vertex: bool, extended: bool) -> Result<String, String> {
     if source.len() > 65536
         || !source.is_ascii()
         || source.contains(['#', '\0', '\\'])
@@ -322,7 +322,13 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
         return Err("invalid native shader source".into());
     }
     let mut depth = 0usize;
-    let mut budget = 32;
+    // 仅显式启用的本地片元后处理允许更大的静态采样核。仍逐循环插入独立
+    // 保护，限制每个函数的嵌套和整段着色器的乘积预算；不改变顶点路径。
+    let (limit, mut budget) = if !vertex && extended {
+        (64, 256)
+    } else {
+        (32, 32)
+    };
     let mut loops = 0;
     let mut expansion = 1;
     let mut guard = String::new();
@@ -371,7 +377,8 @@ pub(super) fn desktop(source: &str, vertex: bool) -> Result<String, String> {
             "gl_InstanceID" if vertex => "gl_InstanceID",
             "for" if depth > 0 && loops < 2 => {
                 // 独立计数器不能被来宾变量的写入重置，两个循环的保护变量互不遮蔽。
-                let steps = bounded_loop(&source[i..]).ok_or("unbounded native shader loop")?;
+                let steps =
+                    bounded_loop(&source[i..], limit).ok_or("unbounded native shader loop")?;
                 expansion *= steps.max(1);
                 if expansion > budget {
                     return Err("native shader loop budget exceeded".into());
@@ -698,28 +705,58 @@ mod tests {
     #[test]
     fn bounded_filter_kernels_keep_fragment_inputs_and_iteration_limits() {
         let kernel = "void main(){for(int y=-1;y<=1;++y){for(int x=-1;x<=1;x++){gl_FragColor=vec4(gl_PointCoord,0.,1.);}}}";
-        let shader = desktop(kernel, false).unwrap();
+        let shader = desktop(kernel, false, false).unwrap();
         assert_eq!(shader.matches("++ < 3 &&").count(), 2);
-        assert!(desktop(kernel, true).is_err());
-        assert!(desktop(&kernel.replace("<=1", "<=4"), false).is_err());
-        assert!(desktop(&kernel.replace("x++", "x--"), false).is_err());
-        assert!(desktop(&kernel.replace("gl_FragColor", "wc_loop_guard1"), false).is_err());
+        assert!(desktop(kernel, true, false).is_err());
+        assert!(desktop(&kernel.replace("<=1", "<=4"), false, false).is_err());
+        assert!(desktop(&kernel.replace("x++", "x--"), false, false).is_err());
+        assert!(desktop(
+            &kernel.replace("gl_FragColor", "wc_loop_guard1"),
+            false,
+            false
+        )
+        .is_err());
         // The light loop and the shadow helper do not share a lexical scope.
         let helper = "float shadow(){float s=0.;for(int i=0;i<3;i++){for(int j=0;j<3;j++){s+=1.;}}return s;}";
         let scene = format!(
             "{helper}void main(){{for(int i=0;i<6;++i){{if(i==0)gl_FragColor=vec4(shadow());}}}}"
         );
-        assert_eq!(desktop(&scene, false).unwrap().matches("++ < ").count(), 3);
-        assert!(desktop(&scene.replace("i<6", "i<24"), false).is_err());
+        assert_eq!(
+            desktop(&scene, false, false)
+                .unwrap()
+                .matches("++ < ")
+                .count(),
+            3
+        );
+        assert!(desktop(&scene.replace("i<6", "i<24"), false, false).is_err());
     }
     #[test]
+    fn trusted_fragment_sampling_still_rejects_excessive_or_unbounded_work() {
+        let ray =
+            "void main(){for(int i=0;i<48;++i){for(int j=0;j<4;++j){gl_FragColor=vec4(1.);}}}";
+        assert!(desktop(ray, false, false).is_err());
+        assert!(desktop(ray, true, true).is_err());
+        let compiled = desktop(ray, false, true).unwrap();
+        assert!(compiled.contains("wc_loop_guard0++ < 48"));
+        assert!(compiled.contains("wc_loop_guard1++ < 4"));
+        for invalid in [
+            ray.replace("j<4", "j<6"),
+            ray.replace("i<48", "i<65"),
+            ray.replace("++i", "i--"),
+        ] {
+            assert!(desktop(&invalid, false, true).is_err());
+        }
+    }
+
+    #[test]
     fn rejects_unbounded_control_and_invalid_texture_lengths() {
-        assert!(desktop("void main(){while(true){}}", true).is_err());
-        assert!(desktop("void main(){for(int i=0;i<1000;++i){}}", true).is_err());
-        assert!(desktop("#version 410\nvoid main(){}", true).is_err());
+        assert!(desktop("void main(){while(true){}}", true, false).is_err());
+        assert!(desktop("void main(){for(int i=0;i<1000;++i){}}", true, false).is_err());
+        assert!(desktop("#version 410\nvoid main(){}", true, false).is_err());
         let vtf = desktop(
             "uniform sampler2D uBones; attribute vec2 aPos; void main(){ vec4 b = texture2D(uBones, aPos); gl_Position = b; }",
             true,
+            false,
         )
         .unwrap();
         assert!(vtf.contains("texture(uBones, aPos)"));

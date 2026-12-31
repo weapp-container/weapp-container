@@ -12,7 +12,14 @@ fn assert_offscreen_text_readback(engine: EngineKind) {
         ctx.font = 'bold 20px sans-serif';
         ctx.textBaseline = 'alphabetic';
         ctx.textAlign = 'left';
-        const measured = ctx.measureText('W').width > ctx.measureText('i').width;
+        const w = ctx.measureText('W');
+        const measured = w.width > ctx.measureText('i').width;
+        ctx.textAlign = 'center';
+        const centered = ctx.measureText('W');
+        const inkBounds = w.actualBoundingBoxRight + w.actualBoundingBoxLeft > 0
+            && w.actualBoundingBoxAscent > 0
+            && Math.abs(centered.actualBoundingBoxLeft - w.actualBoundingBoxLeft - w.width * 0.5) < 0.001;
+        ctx.textAlign = 'left';
         function tile(left, text) {
             ctx.save();
             ctx.beginPath(); ctx.rect(left, 8, 48, 48); ctx.clip();
@@ -49,7 +56,7 @@ fn assert_offscreen_text_readback(engine: EngineKind) {
                 if (full[at] === 238 && full[at+1] === 68 && full[at+2] === 17 && full[at+3]) ink++;
             }
         }
-        return { measured, solid, edge, digit, wrong, stable, gap, cleared, ink,
+        return { measured, inkBounds, solid, edge, digit, wrong, stable, gap, cleared, ink,
             private: !('__container_host_offscreen_text' in globalThis) };
     };"#;
     let mut session = Session::new(
@@ -78,7 +85,14 @@ fn assert_offscreen_text_readback(engine: EngineKind) {
         assert!(pixels[key].as_u64().unwrap() > 0, "{key}: {pixels}");
     }
     assert_eq!(pixels["wrong"], 0, "{pixels}");
-    for key in ["measured", "stable", "gap", "cleared", "private"] {
+    for key in [
+        "measured",
+        "inkBounds",
+        "stable",
+        "gap",
+        "cleared",
+        "private",
+    ] {
         assert_eq!(pixels[key], true, "{key}: {pixels}");
     }
     assert!(session.renderer_if_initialized().is_none());

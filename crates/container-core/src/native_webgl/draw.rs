@@ -24,7 +24,9 @@ struct Program {
 }
 
 fn shader(gl: &Context, vertex: bool, source: &str) -> Result<glow::Shader, String> {
-    let translated = desktop(source, vertex)?;
+    let extended = std::env::var_os("WEAPP_CONTAINER_WEBGL_HIGH_BUDGET").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    let translated = desktop(source, vertex, extended)?;
     unsafe {
         let shader = gl.create_shader(if vertex {
             glow::VERTEX_SHADER

@@ -27,6 +27,14 @@ struct Request {
     bold: bool,
     monospace: bool,
     draw: Option<Draw>,
+    measure: Option<Measure>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Measure {
+    align: String,
+    baseline: String,
 }
 
 #[derive(Deserialize)]
@@ -44,6 +52,30 @@ struct Draw {
     baseline: String,
     stroke: f32,
     max_width: Option<f32>,
+}
+
+fn text_origin(
+    align: &str,
+    baseline: &str,
+    width: f32,
+    ascent: f32,
+    descent: f32,
+) -> Option<(f32, f32)> {
+    let x = match align {
+        "left" | "start" => 0.0,
+        "center" => -width * 0.5,
+        "right" | "end" => -width,
+        _ => return None,
+    };
+    let y = match baseline {
+        "alphabetic" => 0.0,
+        "top" => ascent,
+        "hanging" => ascent * 0.8,
+        "middle" => (ascent - descent) * 0.5,
+        "bottom" | "ideographic" => -descent,
+        _ => return None,
+    };
+    Some((x, y))
 }
 
 impl Draw {
@@ -72,20 +104,7 @@ impl Draw {
     }
 
     fn placement(&self, width: f32, ascent: f32, descent: f32) -> Option<skia::Matrix> {
-        let x = match self.align.as_str() {
-            "left" | "start" => 0.0,
-            "center" => -width * 0.5,
-            "right" | "end" => -width,
-            _ => return None,
-        };
-        let y = match self.baseline.as_str() {
-            "alphabetic" => 0.0,
-            "top" => ascent,
-            "hanging" => ascent * 0.8,
-            "middle" => (ascent - descent) * 0.5,
-            "bottom" | "ideographic" => -descent,
-            _ => return None,
-        };
+        let (x, y) = text_origin(&self.align, &self.baseline, width, ascent, descent)?;
         let stretch = match self.max_width {
             Some(max) if !max.is_finite() || max <= 0.0 => return None,
             Some(max) if max < width => max / width,
@@ -163,7 +182,7 @@ impl Request {
             };
             resolved = true;
             let (advance, mut bounds) = font.measure_str(ch.encode_utf8(&mut [0; 4]), Some(&paint));
-            if self.draw.is_some() {
+            if self.draw.is_some() || self.measure.is_some() {
                 let metrics = font.metrics().1;
                 ascent = ascent.max(-metrics.ascent);
                 descent = descent.max(metrics.descent);
@@ -180,6 +199,22 @@ impl Request {
             return None;
         }
         let Some(draw) = &self.draw else {
+            if let Some(measure) = &self.measure {
+                let (x, y) =
+                    text_origin(&measure.align, &measure.baseline, width, ascent, descent)?;
+                // Same ink and origin as the rasterizer. No mask allocation for a measurement.
+                let mut metrics = Vec::with_capacity(20);
+                for value in [
+                    width,
+                    -ink.left - x,
+                    ink.right + x,
+                    -ink.top - y,
+                    ink.bottom + y,
+                ] {
+                    metrics.extend_from_slice(&value.to_ne_bytes());
+                }
+                return Some(Reply::Coverage(metrics));
+            }
             return Some(Reply::Width(width));
         };
         let matrix = draw.placement(width, ascent, descent)?;

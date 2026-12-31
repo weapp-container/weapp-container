@@ -3,8 +3,8 @@
 	const __container_offscreen_text = (function() {
 		const native = globalThis.__container_host_offscreen_text;
 		delete globalThis.__container_host_offscreen_text;
-		const stringify = JSON.stringify, setPrototype = Object.setPrototypeOf, Bytes = Uint8Array;
-		return function(text, size, face, draw) {
+		const stringify = JSON.stringify, setPrototype = Object.setPrototypeOf, Bytes = Uint8Array, Metrics = Float32Array;
+		return function(text, size, face, draw, measure) {
 			if (typeof native !== "function" || text.length > 65536) return null;
 			const bold = !!face && face.bold, monospace = !!face && face.monospace;
 			if (draw) setPrototype(draw.matrix, null);
@@ -14,9 +14,20 @@
 				size,
 				bold,
 				monospace,
-				draw
+				draw,
+				measure
 			}));
-			return draw && result ? new Bytes(result) : result;
+			if (!result) return null;
+			if (draw) return new Bytes(result);
+			if (typeof result === "number") return { width: result };
+			const values = new Metrics(result);
+			return {
+				width: values[0],
+				actualBoundingBoxLeft: values[1],
+				actualBoundingBoxRight: values[2],
+				actualBoundingBoxAscent: values[3],
+				actualBoundingBoxDescent: values[4]
+			};
 		};
 	})();
 	const __container_canvas_intrinsics = (function() {
@@ -533,8 +544,12 @@
 		}
 		api.measureText = function(value) {
 			const text = String(value == null ? "" : value), drawing = state.drawing;
-			const width = registerReadback && __container_offscreen_text(text, drawing.fontSize, drawing.face);
-			return { width: typeof width === "number" ? width : text.length * drawing.fontSize * .6 };
+			const metrics = registerReadback && __container_offscreen_text(text, drawing.fontSize, drawing.face, undefined, {
+				__proto__: null,
+				align: drawing.textAlign,
+				baseline: drawing.textBaseline
+			});
+			return metrics || { width: text.length * drawing.fontSize * .6 };
 		};
 		api.createLinearGradient = function(x0, y0, x1, y1) {
 			return gradient([
