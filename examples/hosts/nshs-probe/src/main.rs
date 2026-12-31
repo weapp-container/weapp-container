@@ -3,10 +3,12 @@
 //! and add `--features jit` on a desktop that permits native code generation.
 //! A compiler rejection is a compatibility finding, not a successful migration.
 mod bench;
+mod compute;
+mod workloads;
 
 use container_core::{CallTarget, EngineExecutionBudget, JsEngine, ModuleId};
 use container_engine_quickjs::{QuickJsConfig, QuickJsEngine};
-use nshs::{ExecMode, Vm, VmConfig};
+use nshs::{ExecMode, Vm};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -16,14 +18,7 @@ const PAGE: &str = include_str!("../../../apps/dataset-values-app/pages/index/in
 const SHARED: &str = include_str!("../../../apps/modern-view-app/view/shared.ts");
 
 fn vm(mode: ExecMode) -> Vm {
-    Vm::with_config(VmConfig {
-        exec_mode: mode,
-        jit_lazy: false,
-        max_heap: Some(64 << 20),
-        fuel: Some(20_000_000),
-        host_runs_jobs: true,
-        ..VmConfig::default()
-    })
+    Vm::with_config(workloads::config(mode))
 }
 
 // Compile the exact bytes independently, even after a preceding stage fails.
@@ -193,11 +188,11 @@ impl Page {
 
 fn check_guests(page: &mut Page) -> Result<()> {
     check_vm(ExecMode::Interpreter)?;
-    bench::check_board(page, ExecMode::Interpreter)?;
     #[cfg(feature = "jit")]
-    {
-        check_vm(ExecMode::Jit)?;
-        bench::check_board(page, ExecMode::Jit)?;
+    check_vm(ExecMode::Jit)?;
+    let game = compute::Images::game()?;
+    for &mode in compute::MODES {
+        bench::check_board(page, mode, &game.get(mode).module)?;
     }
     Ok(())
 }
@@ -207,7 +202,7 @@ fn main() -> Result<()> {
     println!("QuickJS: dataset-values-app lifecycle, event, setData and Promise checkpoint passed");
     compatibility()?;
     check_guests(&mut page)?;
-    bench::run(&mut page)
+    bench::run()
 }
 
 #[cfg(test)]
@@ -235,7 +230,8 @@ mod tests {
     #[test]
     fn compiled_guests_isolate_state_and_reject_foreign_function_handles() -> Result<()> {
         let mut first = vm(ExecMode::Interpreter);
-        let compiled = first.compile("shared.ts", SHARED)?;
+        let bytes = first.compile("shared.ts", SHARED)?.to_bytes()?;
+        let compiled = nshs::CompiledModule::from_bytes(&bytes)?;
         first.load_compiled(&compiled)?;
         let mut second = vm(ExecMode::Interpreter);
         second.load_compiled(&compiled)?;

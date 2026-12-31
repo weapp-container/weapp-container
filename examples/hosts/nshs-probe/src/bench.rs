@@ -1,33 +1,11 @@
-use super::{vm, Page, Result};
-use nshs::{ExecMode, Vm};
+use super::{
+    compute::{Compute, Image, Images, Mode, MODES},
+    workloads::{javascript, typescript, FUEL},
+    Page, Result,
+};
+use nshs::CompiledModule;
 use serde_json::{json, Value};
 use std::time::Instant;
-
-// Share the loop bodies. Only signatures, exports and the transport differ.
-// This measures coordinate packing, not drawing, GPU uploads or frame rate.
-const PROJECT: &str = r#"
-    const xy = new Uint8Array(count * 4);
-    for (let i = 0; i < count; i++) {
-        const x = (i * 73 + tick * 17) % 375;
-        const y = (i * 47 + tick * 13) % 667;
-        xy[4*i] = x & 255;
-        xy[4*i+1] = x >> 8;
-        xy[4*i+2] = y & 255;
-        xy[4*i+3] = y >> 8;
-    }
-    let sum = 0;
-    for (let i = 0; i < xy.length; i++) sum += xy[i] * (i % 7 + 1);
-    return sum;
-"#;
-const MODEL: &str = r#"
-    const labels = ['item-' + tick];
-    for (let i = 1; i < 64; i++) labels.push('item-' + (tick + i));
-    const model = { title: 'items', position: { x: tick, y: tick * 2 }, labels: labels };
-"#;
-
-fn javascript() -> String {
-    format!("function project(count, tick) {{ {PROJECT} }}\nfunction items(tick) {{ {MODEL} return model; }}")
-}
 
 pub(super) fn page_module() -> String {
     javascript()
@@ -47,33 +25,20 @@ pub(super) fn page_module() -> String {
 
 /// Load the real game module without rewriting it. Reference moves and cascade
 /// scores come from running the same seeded board in Node.js.
-pub(super) fn check_board(page: &mut Page, mode: ExecMode) -> Result<()> {
-    let mut guest = vm(mode);
-    guest.add_source(
-        "board.ts",
-        include_str!("../../../apps/xing-tang-xiao/src/games/match/board.ts"),
-    )?;
-    guest.load("play.ts", r#"
-        import { Board, mulberry32 } from './board';
-        export function play(seed: number): string {
-            const board = new Board(mulberry32(seed), 6);
-            board.fillFresh();
-            const hint = board.findHint();
-            if (!hint) throw new Error('no opening move');
-            const from = hint[0], to = hint[1];
-            const swap = board.trySwap(from.r, from.c, to.r, to.c);
-            if (!swap.ok) throw new Error('hint was rejected');
-            const steps = board.settle(swap.seed, to);
-            return JSON.stringify({ from, to, scores: steps.map(step => step.score), matched: board.hasMatch() });
-        }
-    "#)?;
+pub(super) fn check_board(page: &mut Page, mode: Mode, game: &CompiledModule) -> Result<()> {
+    let mut guest = mode.guest();
+    guest.load_compiled(game)?;
     let play = guest.get_func::<(i32,), String>("play")?;
     for (seed, from, to, scores) in [
         (7, (0, 6), (0, 7), &[90][..]),
         (42, (0, 4), (1, 4), &[90][..]),
         (1234, (1, 2), (1, 3), &[90, 135][..]),
     ] {
+        guest.set_fuel(FUEL);
         let result = play.call(&mut guest, (seed,))?;
+        if seed == 7 {
+            mode.check_first(&guest, "play");
+        }
         page.call("publishItems", vec![Value::String(result)])?;
         assert_eq!(
             effect(&page.drain()?),
@@ -87,7 +52,7 @@ pub(super) fn check_board(page: &mut Page, mode: ExecMode) -> Result<()> {
     Ok(())
 }
 
-fn reference(count: u32, tick: u32) -> u32 {
+pub(super) fn reference(count: u32, tick: u32) -> u32 {
     (0..count)
         .map(|i| {
             let x = (i * 73 + tick * 17) % 375;
@@ -103,22 +68,11 @@ fn reference(count: u32, tick: u32) -> u32 {
         .sum()
 }
 
-const ROUNDS: usize = 6;
+const BACKENDS: usize = MODES.len() + 1;
+const ROUNDS: usize = 2 * BACKENDS;
 const WARMUP: usize = 3;
 const CALLS: usize = 16;
 const SIZES: [u32; 2] = [32, 4096];
-
-#[derive(Clone, Copy, Debug)]
-enum Backend {
-    QuickJs,
-    Nshs(ExecMode),
-}
-const BACKENDS: &[Backend] = &[
-    Backend::QuickJs,
-    Backend::Nshs(ExecMode::Interpreter),
-    #[cfg(feature = "jit")]
-    Backend::Nshs(ExecMode::Jit),
-];
 
 // Keep the results until after timing. Check every tick, including warmup.
 fn measure<T>(mut call: impl FnMut(u32) -> Result<T>, check: impl Fn(u32, &T)) -> Result<u128> {
@@ -157,8 +111,11 @@ struct Sample {
     create: u128,
     ready: u128,
     compile: u128,
-    codegen: u128,
+    setup: u128,
+    decode: u128,
+    cold_page: u128,
     cached: u128,
+    cached_page: u128,
     direct: [u128; SIZES.len()],
     page: [u128; SIZES.len()],
     items: u128,
@@ -168,7 +125,7 @@ impl Sample {
     fn numeric(
         &mut self,
         page: &mut Page,
-        backend: Backend,
+        local: bool,
         mut project: impl FnMut(u32, u32) -> Result<f64>,
     ) -> Result<()> {
         for (i, count) in SIZES.into_iter().enumerate() {
@@ -180,12 +137,11 @@ impl Sample {
             )?;
             self.page[i] = measure(
                 |tick| {
-                    match backend {
-                        Backend::QuickJs => page.call("local", vec![json!(count), json!(tick)])?,
-                        Backend::Nshs(_) => {
-                            page.call("publish", vec![json!(project(count, tick)?)])?
-                        }
-                    };
+                    if local {
+                        page.call("local", vec![json!(count), json!(tick)])?;
+                    } else {
+                        page.call("publish", vec![json!(project(count, tick)?)])?;
+                    }
                     page.drain()
                 },
                 |tick, batch| assert_eq!(effect(batch), reference(count, tick)),
@@ -217,81 +173,80 @@ impl Sample {
     }
 }
 
-fn check_tier(guest: &Vm, mode: ExecMode) {
-    let (native, interpreted) = guest.function_tiers();
-    let tier = if mode == ExecMode::Jit {
-        native
-    } else {
-        interpreted
-    };
-    for name in ["project", "items"] {
-        assert!(tier.contains(&name), "{name} did not run in {mode:?}");
-    }
+fn quick_js(page: &mut Page) -> Result<Sample> {
+    let mut sample = Sample::default();
+    let source = format!(
+        "(() => {{ {} return {{ project, items }}; }})()",
+        javascript()
+    );
+    let start = Instant::now();
+    let runtime = rquickjs::Runtime::new()?;
+    runtime.set_memory_limit(64 << 20);
+    let context = rquickjs::Context::full(&runtime)?;
+    sample.create = start.elapsed().as_nanos();
+    context.with(|ctx| -> Result<()> {
+        let exports: rquickjs::Object = ctx.eval(source)?;
+        let project: rquickjs::Function = exports.get("project")?;
+        let _items: rquickjs::Function = exports.get("items")?;
+        sample.ready = start.elapsed().as_nanos();
+        sample.numeric(page, true, |count, tick| {
+            Ok(project.call((f64::from(count), f64::from(tick)))?)
+        })
+    })?;
+    sample.nested(page, "localItems", |tick| Ok(json!(tick)))?;
+    Ok(sample)
+}
+
+// Includes a real first invocation and the complete JS patch drain, not just
+// typed handle lookup. The page is already mounted in all three cases.
+fn first_patch(page: &mut Page, kernel: &mut Compute, start: Instant) -> Result<u128> {
+    let sum = kernel.project(4096, 7)?;
+    page.call("publish", vec![json!(sum)])?;
+    let batch = page.drain()?;
+    let elapsed = start.elapsed().as_nanos();
+    assert_eq!(effect(&batch), reference(4096, 7));
+    Ok(elapsed)
 }
 
 fn trial(
     page: &mut Page,
-    backend: Backend,
+    mode: Mode,
     ts: &str,
-    compiled: &nshs::CompiledModule,
+    image: &Image,
+    resident: &mut Compute,
 ) -> Result<Sample> {
     let mut sample = Sample::default();
-    match backend {
-        Backend::QuickJs => {
-            let source = format!(
-                "(() => {{ {} return {{ project, items }}; }})()",
-                javascript()
-            );
-            let start = Instant::now();
-            let runtime = rquickjs::Runtime::new()?;
-            runtime.set_memory_limit(64 << 20);
-            let context = rquickjs::Context::full(&runtime)?;
-            sample.create = start.elapsed().as_nanos();
-            context.with(|ctx| -> Result<()> {
-                let exports: rquickjs::Object = ctx.eval(source)?;
-                let project: rquickjs::Function = exports.get("project")?;
-                let _items: rquickjs::Function = exports.get("items")?;
-                sample.ready = start.elapsed().as_nanos();
-                sample.numeric(page, backend, |count, tick| {
-                    Ok(project.call((f64::from(count), f64::from(tick)))?)
-                })
-            })?;
-            sample.nested(page, "localItems", |tick| Ok(json!(tick)))?;
-        }
-        Backend::Nshs(mode) => {
-            let start = Instant::now();
-            let mut guest = vm(mode);
-            sample.create = start.elapsed().as_nanos();
-            guest.load("kernel.ts", ts)?;
-            let project = guest.get_func::<(f64, f64), f64>("project")?;
-            let items = guest.get_func::<(f64,), String>("items")?;
-            sample.ready = start.elapsed().as_nanos();
-            let timings = guest.load_timings();
-            sample.compile = timings.compile.as_nanos();
-            sample.codegen = timings.jit.as_nanos();
-            check_tier(&guest, mode);
-            sample.numeric(page, backend, |count, tick| {
-                Ok(project.call(&mut guest, (f64::from(count), f64::from(tick)))?)
-            })?;
-            sample.nested(page, "publishItems", |tick| {
-                Ok(Value::String(items.call(&mut guest, (f64::from(tick),))?))
-            })?;
-            // An in-process compiled module skips the frontend, not JIT code generation.
-            let start = Instant::now();
-            let mut cached = vm(mode);
-            cached.load_compiled(compiled)?;
-            let project = cached.get_func::<(f64, f64), f64>("project")?;
-            let items = cached.get_func::<(f64,), String>("items")?;
-            sample.cached = start.elapsed().as_nanos();
-            check_tier(&cached, mode);
-            assert_eq!(
-                project.call(&mut cached, (32.0, 7.0))?,
-                f64::from(reference(32, 7))
-            );
-            let model: Value = serde_json::from_str(&items.call(&mut cached, (7.0,))?)?;
-            assert_eq!(model["labels"][63], "item-70");
-        }
+    // A source control only. Neither a resident request nor a fresh VM
+    // opening the packaged image should ever need the TypeScript frontend.
+    if !mode.prebuilt() {
+        let start = Instant::now();
+        let mut guest = mode.guest();
+        sample.create = start.elapsed().as_nanos();
+        guest.load("kernel.ts", ts)?;
+        let timings = guest.load_timings();
+        let mut source = Compute::bind(guest)?;
+        sample.ready = start.elapsed().as_nanos();
+        sample.compile = timings.compile.as_nanos();
+        sample.setup = timings.jit.as_nanos();
+        source.check_result(7)?;
     }
+    {
+        let start = Instant::now();
+        let module = CompiledModule::from_bytes(image.bytes)?;
+        sample.decode = start.elapsed().as_nanos();
+        let mut cold = Compute::load(mode.guest(), &module)?;
+        sample.cold_page = first_patch(page, &mut cold, start)?;
+    }
+    {
+        let start = Instant::now();
+        let mut fresh = Compute::load(mode.guest(), &image.module)?;
+        sample.cached = start.elapsed().as_nanos();
+        sample.cached_page = first_patch(page, &mut fresh, start)?;
+    }
+    sample.numeric(page, false, |count, tick| resident.project(count, tick))?;
+    sample.nested(page, "publishItems", |tick| {
+        Ok(Value::String(resident.items(tick)?))
+    })?;
     Ok(sample)
 }
 
@@ -305,39 +260,70 @@ fn stats(mut samples: [u128; ROUNDS]) -> String {
     )
 }
 
-pub(super) fn run(page: &mut Page) -> Result<()> {
-    let ts = format!("export function project(count: number, tick: number): number {{ {PROJECT} }}\nexport function items(tick: number): string {{ {MODEL} return JSON.stringify(model); }}");
-    let compiled = vm(ExecMode::Interpreter).compile("kernel.ts", &ts)?;
-    // Each backend starts equally often. With three backends cover all six orders.
-    let mut rows = [[Sample::default(); BACKENDS.len()]; ROUNDS];
+pub(super) fn run() -> Result<()> {
+    let images = Images::kernel()?;
+    let mut services = Vec::with_capacity(MODES.len());
+    for &mode in MODES {
+        services.push(Compute::resident(mode, &images.get(mode).module)?);
+    }
+    let ts = typescript();
+    let bridge = page_module();
+    // Rotate both directions; each backend starts twice. Each new QuickJS
+    // page reuses the same compute instances, never the previous page state.
+    let mut rows = [[Sample::default(); BACKENDS]; ROUNDS];
     for (round, row) in rows.iter_mut().enumerate() {
-        let step = if round < ROUNDS / 2 {
-            1
-        } else {
-            BACKENDS.len() - 1
-        };
-        for offset in 0..BACKENDS.len() {
-            let index = (round + offset * step) % BACKENDS.len();
-            row[index] = trial(page, BACKENDS[index], &ts, &compiled)?;
+        let mut page = Page::new(&bridge)?;
+        let step = if round < BACKENDS { 1 } else { BACKENDS - 1 };
+        for offset in 0..BACKENDS {
+            let index = (round + offset * step) % BACKENDS;
+            row[index] = if index == 0 {
+                quick_js(&mut page)?
+            } else {
+                let mode = MODES[index - 1];
+                trial(
+                    &mut page,
+                    mode,
+                    &ts,
+                    images.get(mode),
+                    &mut services[index - 1],
+                )?
+            };
         }
     }
-    println!("{ROUNDS} rotated rounds; {WARMUP} warmups + {CALLS} calls per timed batch; median [min,max] ns; no rendering");
-    for (index, backend) in BACKENDS.iter().enumerate() {
+    println!("{ROUNDS} pages, rotated; {WARMUP} warmups + {CALLS} calls per resident batch; median [min,max] ns; no rendering");
+    for index in 0..BACKENDS {
         let rounds = rows.each_ref().map(|row| &row[index]);
-        println!(
-            "{backend:?}: create={} source_ready={}",
-            stats(rounds.map(|r| r.create)),
-            stats(rounds.map(|r| r.ready))
-        );
-        if let Backend::Nshs(mode) = backend {
+        if index == 0 {
             println!(
-                "  compile={} cached_ready={}",
-                stats(rounds.map(|r| r.compile)),
+                "QuickJs: create={} source_ready={}",
+                stats(rounds.map(|r| r.create)),
+                stats(rounds.map(|r| r.ready))
+            );
+        } else {
+            let mode = MODES[index - 1];
+            println!(
+                "Nshs({mode:?}): image={} bytes",
+                images.get(mode).bytes.len()
+            );
+            if !mode.prebuilt() {
+                println!(
+                    "  create={} source_ready={} compile={} jit_setup={}",
+                    stats(rounds.map(|r| r.create)),
+                    stats(rounds.map(|r| r.ready)),
+                    stats(rounds.map(|r| r.compile)),
+                    stats(rounds.map(|r| r.setup))
+                );
+            }
+            println!(
+                "  decode={} cached_ready={}",
+                stats(rounds.map(|r| r.decode)),
                 stats(rounds.map(|r| r.cached))
             );
-            if *mode == ExecMode::Jit {
-                println!("  codegen={}", stats(rounds.map(|r| r.codegen)));
-            }
+            println!(
+                "  first_4096_to_page: image={} cached={}",
+                stats(rounds.map(|r| r.cold_page)),
+                stats(rounds.map(|r| r.cached_page))
+            );
         }
         for (i, count) in SIZES.into_iter().enumerate() {
             println!(
