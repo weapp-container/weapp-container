@@ -8,9 +8,9 @@ use crate::{
 };
 use container_bridge::BridgeError;
 use container_ir::{
-    parse_inline_wxss, resolve_wxss_style_for_node_with_inline, ViewNode, WxssIr, WxssSelectorNode,
+    markup::resolve_wxss_style_with_generated, parse_inline_wxss, ViewNode, WxssIr, WxssSelectorNode,
 };
-use container_render_skia::{DisplayMode, Rect, RenderNode};
+use container_render_skia::{Rect, RenderNode};
 
 /// Preserve the existing generated native ids. The occurrence suffix is an
 /// opaque identity: keyed scopes/values may contain dots and colons, so never
@@ -22,11 +22,26 @@ fn legacy_id(prefix: &str, occurrence: &str) -> String {
     )
 }
 
+// State defaults precede author sheets, so explicit disabled styles and
+// inline declarations can override them without changing event semantics.
+static DISABLED_BUTTON: std::sync::LazyLock<WxssIr> = std::sync::LazyLock::new(|| {
+    container_ir::parse_wxss(
+        concat!(
+            "button[disabled],button[disabled]:not([type]),button[disabled][type=default]",
+            "{color:rgba(0,0,0,0.3);background:#f7f7f7}"
+        ),
+    )
+    .expect("native button defaults")
+});
+
 pub(super) fn materialize_nodes(
     nodes: &[ViewNode],
     styles: &WxssIr,
     viewport: Rect,
     ancestors: &[WxssSelectorNode],
+    controls: &crate::text_controls::TextControls,
+    sites: &crate::text_controls::InputSites,
+    page: Option<u64>,
 ) -> Result<Vec<RenderNode>, BridgeError> {
     let sibling_count = nodes
         .iter()
@@ -80,8 +95,14 @@ pub(super) fn materialize_nodes(
                     .get("style")
                     .map(|style| parse_inline_wxss(style))
                     .unwrap_or_default();
-                let declarations =
-                    resolve_wxss_style_for_node_with_inline(styles, &selector, ancestors, &inline);
+                let defaults = if tag == "button" && attrs.contains_key("disabled") {
+                    DISABLED_BUTTON.rules.as_slice()
+                } else {
+                    &[]
+                };
+                let [declarations, before, after] = resolve_wxss_style_with_generated(
+                    styles, &selector, ancestors, &inline, Some(attrs), defaults,
+                );
                 let mut render = RenderNode::new(id, empty_bounds());
                 render.key = key.clone();
                 render.event_identity = Some(occurrence_id.clone());
@@ -92,18 +113,19 @@ pub(super) fn materialize_nodes(
                 render.dataset = project_dataset(attrs, typed_attrs);
                 render.mark = project_mark(attrs, typed_attrs);
                 render.attributes = attrs.clone();
-                apply_render_declarations(&mut render, &declarations, viewport);
-                if attrs
-                    .get("hidden")
-                    .is_some_and(|value| value.is_empty() || value.eq_ignore_ascii_case("true"))
-                {
-                    if let Some(style) = render.style.as_mut() {
-                        style.display = DisplayMode::None;
-                    }
-                }
+                apply_render_declarations(&mut render, declarations, viewport);
+                controls.project(page, sites, &mut render);
                 let mut child_ancestors = ancestors.to_vec();
                 child_ancestors.push(selector);
-                render.children = materialize_nodes(children, styles, viewport, &child_ancestors)?;
+                render.children = materialize_nodes(
+                    children, styles, viewport, &child_ancestors, controls, sites, page,
+                )?;
+                if let Some(node) = generated_box(occurrence_id, "before", before, viewport) {
+                    render.children.insert(0, node);
+                }
+                if let Some(node) = generated_box(occurrence_id, "after", after, viewport) {
+                    render.children.push(node);
+                }
                 render
             }
         };
@@ -112,6 +134,37 @@ pub(super) fn materialize_nodes(
     Ok(output)
 }
 
+// A generated box participates in paint and layout only. It has no WXML
+// selector, component, listener, or capture identity of its own.
+fn generated_box(
+    occurrence: &str,
+    side: &str,
+    mut declarations: std::collections::BTreeMap<String, container_ir::WxssDeclaration>,
+    viewport: Rect,
+) -> Option<RenderNode> {
+    let content = declarations.get("content")?.value.trim();
+    let quote = content.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+    let text = content.strip_prefix(quote)?.strip_suffix(quote)?;
+    if text.contains([quote, '\\', '\n', '\r']) {
+        return None;
+    }
+    let mut node = RenderNode::new(legacy_id(side, occurrence), empty_bounds());
+    if !text.is_empty() {
+        node.text = Some(text.to_owned());
+    }
+    node.hit_testable = false;
+    // A flex item's outer display is blockified. Keep explicit none out of
+    // the line altogether, including its margins.
+    match declarations.get("display").map(|display| display.value.as_str()) {
+        Some("none") => return None,
+        Some("inline" | "inline-block") => {
+            declarations.remove("display");
+        }
+        _ => {}
+    }
+    apply_render_declarations(&mut node, declarations, viewport);
+    Some(node)
+}
 fn empty_bounds() -> Rect {
     Rect {
         x: 0.0,
@@ -128,6 +181,103 @@ mod tests {
     use container_ir::{parse_wxml, parse_wxss, ContainerManifestV1, WxmlNode};
     use serde_json::json;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn disabled_action_uses_native_colors_until_an_equally_specific_rule_or_inline_override() {
+        let ast = parse_wxml(r#"<view class="bar"><button class="accent" disabled="true"/><button class="accent" disabled="false"/><button class="accent" disabled="true" style="color:green"/><button class="accent" type="default" disabled="true"/></view>"#).unwrap();
+        let document = view_document::project_view_document(view_document::ViewDocumentInput {
+            ast: &ast,
+            ownership: &BTreeMap::new(),
+            manifest: &ContainerManifestV1::default(),
+            blobs: &BTreeMap::new(),
+            style_roots: &[],
+            session_id: "disabled-controls",
+            page_id: 1,
+            revision: 1,
+            route_path: "pages/index/index",
+        })
+        .unwrap();
+        let resolve = |extra: &str| {
+            let mut styles = parse_wxss(".bar .accent{color:white;background:purple}").unwrap();
+            styles.rules.extend(parse_wxss(extra).unwrap().rules);
+            let mut nodes = materialize_nodes(
+                &document.nodes,
+                &styles,
+                empty_bounds(),
+                &[],
+                &Default::default(),
+                &Default::default(),
+                None,
+            )
+            .unwrap();
+            nodes.remove(0).children
+        };
+        let buttons = resolve("");
+        assert_eq!(buttons[0].computed_style["background-color"], "#f7f7f7");
+        assert_eq!(buttons[1].computed_style["background-color"], "purple");
+        assert_eq!(buttons[2].computed_style["color"], "green");
+        assert_eq!(buttons[3].computed_style["background-color"], "#f7f7f7");
+        let overridden = resolve(".bar > button[disabled]{background:gray}");
+        assert_eq!(overridden[0].computed_style["background-color"], "gray");
+        assert_eq!(overridden[1].computed_style["background-color"], "purple");
+    }
+    #[test]
+    fn generated_label_boxes_use_local_flow_without_becoming_controls() {
+        let ast =
+            parse_wxml(r#"<view><button id="toggle">speed</button><text>plain</text></view>"#).unwrap();
+        let styles = parse_wxss(r#"
+            button{height:44px;width:150px}
+            button:before, button::after, text::before{content:'';display:inline-block;width:10px;height:10px;background:red}
+            button::before{margin-right:4px}
+            text::before{content:none}
+            text:nth-child(2){color:blue}
+        "#).unwrap();
+        let document = view_document::project_view_document(view_document::ViewDocumentInput {
+            ast: &ast,
+            ownership: &BTreeMap::new(),
+            manifest: &ContainerManifestV1::default(),
+            blobs: &BTreeMap::new(),
+            style_roots: &[],
+            session_id: "generated-labels",
+            page_id: 1,
+            revision: 1,
+            route_path: "pages/labels/index",
+        })
+        .unwrap();
+        let viewport = Rect {
+            width: 200.0,
+            height: 100.0,
+            ..empty_bounds()
+        };
+        let mut root = materialize_nodes(
+            &document.nodes,
+            &styles,
+            viewport,
+            &[],
+            &Default::default(),
+            &Default::default(),
+            None,
+        )
+        .unwrap()
+        .remove(0);
+        crate::style_text::resolve_tree(&mut root, viewport).unwrap();
+        crate::style_flex::resolve_tree(&mut root, viewport).unwrap();
+        container_render_skia::layout_tree(&mut root, viewport);
+        let button = &root.children[0];
+        let [before, label, after] = button.children.as_slice() else {
+            panic!("missing label decoration")
+        };
+        assert_eq!(before.bounds.width, 10.0);
+        assert!(before.bounds.x + 13.9 <= label.bounds.x && label.bounds.x < after.bounds.x);
+        assert_eq!(
+            root.hit_test(before.bounds.x + 5.0, before.bounds.y + 5.0)
+                .unwrap()
+                .id,
+            "toggle"
+        );
+        assert_eq!(root.children[1].children.len(), 1);
+        assert_eq!(root.children[1].computed_style["color"], "blue");
+    }
 
     #[test]
     fn flattened_document_preserves_keyed_ids_text_siblings_and_typed_metadata() {
@@ -204,7 +354,9 @@ mod tests {
             &ownership,
         )
         .unwrap();
-        let lowered = materialize_nodes(&document.nodes, &styles, viewport, &[]).unwrap();
+        let lowered = materialize_nodes(
+            &document.nodes, &styles, viewport, &[], &Default::default(), &Default::default(), None,
+        ).unwrap();
         assert_eq!(lowered, legacy);
         assert_eq!(lowered.len(), 3);
         assert_eq!(lowered[1].id, format!("node:{block}.2"));

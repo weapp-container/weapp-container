@@ -855,6 +855,33 @@ impl Session {
         Ok(vec![self.response(request, json!({"ok": true, "pageId": page_id.0, "changed": changed, "revision": self.view.revision})), self.diagnostic(request, "debug", "data patch batch applied", json!({"pageId": page_id.0, "patches": patch_count, "changed": changed}))])
     }
 
+    // Test the current committed path, not caller-supplied flags. A disabled
+    // button can contain nested label nodes or become disabled during a press.
+    fn disabled_activation(&self, value: &Value) -> bool {
+        if !matches!(
+            value.get("type").and_then(Value::as_str),
+            Some("tap" | "longpress" | "confirm")
+        ) {
+            return false;
+        }
+        let Some(id) = value.get("target").and_then(Value::as_str) else {
+            return false;
+        };
+        self.skia_backend
+            .renderer
+            .last_frame()
+            .and_then(|frame| find_render_path(&frame.root, id))
+            .is_some_and(|path| {
+                path.iter().any(|node| {
+                    node.tag.as_deref() == Some("button")
+                        && node
+                            .attributes
+                            .get("disabled")
+                            .is_some_and(|v| !matches!(v.as_str(), "false" | "0"))
+                })
+            })
+    }
+
     pub(super) fn handle_event_batch(
         &mut self,
         request: &BridgeEnvelope,
@@ -888,16 +915,28 @@ impl Session {
                 ));
             }
         };
-        let mut events = Vec::with_capacity(event_values.len());
+        let mut event_count = 0usize;
         let mut dispatches = Vec::new();
         let mut hook_results: Vec<Value> = Vec::new();
         for value in event_values {
-            let Some(ResolvedTouchInput { value, captured }) = self.resolve_touch_input(value)?
+            let Some(ResolvedTouchInput {
+                value,
+                captured,
+                slider,
+            }) = self.resolve_touch_input(value)?
             else {
                 continue;
             };
-            let checkbox_page = self.current_page_id();
-            let pending_checkbox = if value.get("type").and_then(Value::as_str) == Some("tap") {
+            if self.is_host_slider_notification(&value) || self.disabled_activation(&value) {
+                continue;
+            }
+            let Some(value) = self.prepare_text_input(value) else {
+                continue;
+            };
+            let control_page = self.current_page_id();
+            let pending_checkbox = if slider.is_none()
+                && value.get("type").and_then(Value::as_str) == Some("tap")
+            {
                 value
                     .get("target")
                     .and_then(Value::as_str)
@@ -907,34 +946,48 @@ impl Session {
             };
             let (event, event_dispatches, hook_result) =
                 self.dispatch_view_event(value.clone(), captured.as_deref())?;
+            self.accept_text_input(control_page, &event);
             if event.event_type == "tap" {
                 self.maybe_authorize_phone_tap(&event.target)?;
             }
-            self.apply_scroll_default(
-                &value,
-                &event,
-                &event_dispatches,
-                hook_result.as_ref(),
-                captured.as_deref(),
-            )?;
-            events.push(event);
+            let slider_event = if let Some(action) = slider {
+                action.notification(self, &event, hook_result.as_ref())
+            } else {
+                self.apply_scroll_default(
+                    &value,
+                    &event,
+                    &event_dispatches,
+                    hook_result.as_ref(),
+                    captured.as_deref(),
+                )?;
+                None
+            };
+            event_count += 1;
             dispatches.extend(event_dispatches);
             if let Some(result) = hook_result {
                 hook_results.push(result);
             }
+            if let Some(value) = slider_event {
+                let (_, route, result) = self.dispatch_view_event(value, captured.as_deref())?;
+                event_count += 1;
+                dispatches.extend(route);
+                if let Some(result) = result {
+                    hook_results.push(result);
+                }
+            }
             if let Some(change) = pending_checkbox {
-                if self.current_page_id() == checkbox_page {
+                if self.current_page_id() == control_page {
                     let change_value = json!({
                         "type": "change",
                         "target": change.group_id,
                         "detail": {"value": change.values},
                         "bubbles": true
                     });
-                    if let Ok((change_event, change_dispatches, change_hook)) =
+                    if let Ok((_, change_dispatches, change_hook)) =
                         self.dispatch_view_event(change_value, None)
                     {
-                        self.commit_checkbox(checkbox_page, &change);
-                        events.push(change_event);
+                        self.commit_checkbox(control_page, &change);
+                        event_count += 1;
                         dispatches.extend(change_dispatches);
                         if let Some(result) = change_hook {
                             hook_results.push(result);
@@ -943,17 +996,17 @@ impl Session {
                 }
             }
         }
-        self.view.record_event_batch(events.len());
+        self.view.record_event_batch(event_count);
         let mut messages = vec![
             self.response(
                 request,
-                json!({"ok": true, "events": events.len(), "dispatches": dispatches, "hooks": hook_results, "revision": self.view.revision}),
+                json!({"ok": true, "events": event_count, "dispatches": dispatches, "hooks": hook_results, "revision": self.view.revision}),
             ),
             self.diagnostic(
                 request,
                 "debug",
                 "event batch consumed",
-                json!({"events": events.len()}),
+                json!({"events": event_count}),
             ),
         ];
         self.append_scroll_notifications(&mut messages);

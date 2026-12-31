@@ -1,6 +1,10 @@
 use super::*;
 
 impl HostApiProvider for SandboxProvider {
+    fn stable_sync_capabilities(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "sandbox"
     }

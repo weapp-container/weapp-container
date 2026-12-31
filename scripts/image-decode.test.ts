@@ -49,6 +49,27 @@ function png(width, height, rgba) {
   ])
 }
 
+test('packed PNG rows restart after padding and keep palette alpha', () => {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(3, 0)
+  header.writeUInt32BE(2, 4)
+  header[9] = 3
+  const palette = Buffer.from([21, 87, 123, 34, 45, 89])
+  for (const bits of [1, 2, 4]) {
+    header[8] = bits
+    const odd = 1 << (8 - bits)
+    const even = 1 << (8 - 2 * bits)
+    const bytes = bits === 4 ? [0, odd, odd, 0, even, 0] : [0, odd | (1 << (8 - 3 * bits)), 0, even]
+    const make = rows => Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('PLTE', palette),
+      chunk('tRNS', Buffer.from([0, 241])), chunk('IDAT', deflateSync(Buffer.from(rows))), chunk('IEND', Buffer.alloc(0)),
+    ])
+    const decoded = decode(make(bytes))
+    assert.deepEqual([...decoded.rgba], [1, 0, 1, 0, 1, 0].flatMap(i => i ? [34, 45, 89, 241] : [21, 87, 123, 0]))
+    assert.equal(decode(make([...bytes, 0])), null)
+  }
+})
+
 function bmp(width, height, rgba) {
   const stride = Math.ceil((width * 3) / 4) * 4
   const pixels = Buffer.alloc(stride * height)

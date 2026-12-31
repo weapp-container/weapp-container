@@ -293,31 +293,42 @@ fn named_wxss_color(value: &str) -> Option<u32> {
     })
 }
 
+// Count the supported selector compounds, including types after combinators.
+// :not() contributes only its argument; punctuation inside [attr] is not a
+// second selector (for example, WXML's [bind:tap]).
 fn selector_specificity(selector: &str) -> (usize, usize, usize) {
     let mut ids = 0;
     let mut classes = 0;
     let mut tags = 0;
     let bytes = selector.as_bytes();
+    let mut start = true;
     let mut index = 0;
-    if bytes
-        .first()
-        .is_some_and(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    {
-        tags = 1;
-        index += 1;
-        while index < bytes.len()
-            && (bytes[index].is_ascii_alphanumeric() || matches!(bytes[index], b'-' | b'_'))
-        {
-            index += 1;
-        }
-    }
     while index < bytes.len() {
-        match bytes[index] {
+        let byte = bytes[index];
+        index += 1;
+        match byte {
             b'#' => ids += 1,
+            b':' if bytes
+                .get(index..index + 4)
+                .is_some_and(|name| name.eq_ignore_ascii_case(b"not(")) =>
+            {
+                index += 4;
+                start = true;
+                continue;
+            }
             b'.' | b':' => classes += 1,
+            b'[' => {
+                classes += 1;
+                while index < bytes.len() && bytes[index] != b']' {
+                    index += 1;
+                }
+            }
+            _ if start && (byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) => {
+                tags += 1
+            }
             _ => {}
         }
-        index += 1;
+        start = byte == b'>' || byte.is_ascii_whitespace();
     }
     (ids, classes, tags)
 }

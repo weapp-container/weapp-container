@@ -9,6 +9,10 @@
 cargo test -p weapp-container-engine-quickjs --features quickjs-native
 ```
 
+macOS 下的 `quickjs-native` 支持 `wx.createWorker`。在 `app.json` 的 `workers` 目录声明脚本，使用独立 OS 线程、独立 QuickJS 运行域和限定的包内 WASM 资源。主线程使用 `postMessage`、`onMessage`、`onError`、`terminate`；子线程使用 `worker.onMessage` 和 `worker.postMessage`。宿主须持续驱动运行域微任务或定时器检查点。停止页面任务时应主动 `terminate()`，不再投递旧消息。
+
+每运行域至多 4 个 Worker，各方向队列上限 32 条；对象、数组和二进制消息的单条上限为 16 MiB、4096 个节点、32 层。视图只复制可见范围，接收端获得独立的 `ArrayBuffer`；不支持共享内存和循环引用。单个 Worker 堆上限 128 MiB，每轮来宾代码及其微任务共享 5 秒时限。可信包需要编译加速时使用 `compiled-wasm` 并设置 `WEAPP_CONTAINER_NATIVE_WASM=1`。
+
 原生适配器应用内存/栈限制，安装中断处理程序，批量边界内评估 CommonJS 风格模块，使用 JSON 值批量调用全局或模块导出，并处理待处理任务。其启动程序暴露注册全局（`App`、`Page`、`Component`、`getApp`）和确定性的 `wx` 代理，用于存储、导航、定时器、能力检测和 `setData`。副作用被排队，并可通过 `QuickJsEngine::drain_host_events` 消费；宿主适配器应将这些记录通过正常的桥接/提供者边界路由。不支持的 API 返回结构化的 `ERR_UNSUPPORTED_CAPABILITY` 拒绝，并且永远不会静默执行无操作。运行时是线程相关的；宿主必须代理调用，而不是在不同线程间移动运行时。
 移动端和 Harmony 目标可能需要 `rquickjs/bindgen` 以及平台 C 编译器，并由宿主工具链独立验证。
 

@@ -22,7 +22,7 @@ use container_ir::{
 };
 #[cfg(test)]
 use container_ir::{
-    parse_inline_wxss, resolve_wxss_style_for_node_with_inline, WxssIr, WxssSelectorNode,
+    parse_inline_wxss, WxssIr, WxssSelectorNode,
 };
 #[cfg(test)]
 use container_render_skia::layout_tree;
@@ -166,12 +166,14 @@ pub mod provider;
 mod render_backend;
 mod scrolling;
 mod skia_frame_authority;
+mod slider;
 mod style_borders;
 mod style_compositing;
 mod style_conditions;
 mod style_flex;
 mod style_stacking;
 mod style_text;
+mod text_controls;
 mod style_transforms;
 mod style_visibility;
 mod styles;
@@ -291,12 +293,14 @@ impl TouchRoute {
 struct ResolvedTouchInput {
     value: Value,
     captured: Option<Arc<TouchRoute>>,
+    slider: Option<slider::SliderAction>,
 }
 
 #[derive(Clone, Debug)]
 struct CapturedTouch {
     route: Arc<TouchRoute>,
     last_input: Map<String, Value>,
+    slider_active: bool,
     ended: bool,
 }
 
@@ -782,6 +786,7 @@ struct PreparedAnimations {
 /// The only evaluated declaration tree passed to either backend. Source AST,
 /// template maps, page data and planner ownership never cross this boundary.
 struct PreparedViewDocument {
+    input_sites: text_controls::InputSites,
     buffer_urls: Arc<container_core::BufferUrlStore>,
     input: ViewRenderInputs,
     document: container_ir::ViewDocument,

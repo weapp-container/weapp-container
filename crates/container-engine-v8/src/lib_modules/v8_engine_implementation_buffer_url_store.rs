@@ -1,4 +1,16 @@
 impl V8Engine {
+    #[cfg(feature = "v8-native")]
+    #[doc(hidden)]
+    pub fn offscreen_text_slot(&self) -> Option<&container_core::offscreen_text::Slot> {
+        Some(self.native.as_ref()?.offscreen_text.as_ref())
+    }
+
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    /// 把原生上下文的所有权从待绑定表转交给页面的接收器。
+    pub fn take_webgl_lease(&self, id: u64) -> Option<container_core::native_webgl::CanvasLease> {
+        self.native.as_ref()?.webgl.layers.take_lease(id)
+    }
+
     /// 只由已经验证接收者、页面与结点代次的宿主调用。画布纹理不会跨运行域共享。
     #[cfg(all(feature = "native-webgl", target_os = "macos"))]
     pub fn compose_webgl(

@@ -445,6 +445,48 @@ fn native_font_negative_character_cache_is_bounded_for_session_lifetime() {
 }
 
 #[test]
+fn offscreen_text_font_follows_late_install_replacement_and_rejection() {
+    use container_core::offscreen_text::Reply;
+    let Some(source) = latin_font() else { return };
+    let mut canvas = crate::CanvasService::default();
+    let mut read = canvas.offscreen_text_provider().unwrap();
+    // A host without a default font manager must depend on the injected face.
+    canvas.install_native_fonts_only(&[]).unwrap();
+    let text = r#"{"text":"A","size":24,"bold":false,"monospace":false}"#;
+    assert!(read(text).is_none());
+    let mut renderer = SkiaRenderer::new_with_validated_mode_and_canvas(
+        crate::ValidatedPageRenderMode::new(crate::PageRenderMode::Raster).unwrap(),
+        canvas,
+    );
+    renderer
+        .install_native_fonts(std::slice::from_ref(&source))
+        .unwrap();
+    let Reply::Width(advance) = read(text).unwrap() else {
+        panic!("missing advance")
+    };
+    assert!(advance > 0.0);
+    let draw = serde_json::json!({
+        "text":"A", "size":24, "bold":false, "monospace":false,
+        "draw": { "left":0, "top":0, "width":2048, "height":2048,
+            "pixelBudget":4096, "matrix":[0,1,-1,0,100,50], "x":10, "y":30,
+            "align":"left", "baseline":"alphabetic", "stroke":0 }
+    })
+    .to_string();
+    let Reply::Coverage(mask) = read(&draw).unwrap() else {
+        panic!("missing coverage")
+    };
+    assert!(mask[8..].iter().any(|&alpha| alpha != 0));
+    assert!(mask.len() <= 4096 + 8);
+    let corrupt = NativeFontData::new(Arc::from(&b"broken"[..]), 0);
+    assert!(renderer.install_native_fonts(&[corrupt]).is_err());
+    assert!(matches!(read(&draw), Some(Reply::Coverage(after)) if after == mask));
+    renderer.install_native_fonts(&[]).unwrap();
+    assert!(read(text).is_none());
+    renderer.install_native_fonts(&[source]).unwrap();
+    assert!(matches!(read(text), Some(Reply::Width(width)) if width == advance));
+}
+
+#[test]
 fn native_font_install_is_transactional_and_clears_cached_misses() {
     let Some(source) = latin_font() else { return };
     let mut fonts = NativeFonts::from_manager(skia::FontMgr::empty());

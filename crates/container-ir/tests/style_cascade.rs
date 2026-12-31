@@ -20,6 +20,112 @@ fn style(
 }
 
 #[test]
+fn generated_content_cascades_independently_from_the_originating_element() {
+    let ir = parse_wxss(
+        r#"
+        .keys button::before, .keys button::after { content:""; width:8px; background:red }
+        .keys button:first-child:before { width:10px !important }
+        #speed.on:before { background:lime; width:9px }
+        .keys button, .keys button:after { color:blue }
+        .keys button:after { content:none }
+    "#,
+    )
+    .unwrap();
+    let mut item = WxssSelectorNode {
+        tag: Some("button".into()),
+        id: Some("speed".into()),
+        classes: vec!["on".into()],
+        child_index: Some(1),
+        sibling_count: Some(2),
+    };
+    let ancestors = [WxssSelectorNode {
+        classes: vec!["keys".into()],
+        ..Default::default()
+    }];
+    let inline = parse_inline_wxss("width:90px;color:black");
+    let resolve = |node: &WxssSelectorNode| {
+        container_ir::markup::resolve_wxss_style_with_generated(
+            &ir, node, &ancestors, &inline, None, &[],
+        )
+    };
+    let [origin, before, after] = resolve(&item);
+    assert_eq!(origin["width"].value, "90px");
+    assert_eq!(origin["color"].value, "black");
+    assert!(!origin.contains_key("content"));
+    assert_eq!(before["width"].value, "10px");
+    assert_eq!(before["background"].value, "lime");
+    assert!(!before.contains_key("color"));
+    assert_eq!(after["content"].value, "none");
+    assert_eq!(after["color"].value, "blue");
+    item.classes.clear();
+    assert_eq!(resolve(&item)[1]["background"].value, "red");
+}
+
+#[test]
+fn attribute_equality_contributes_one_class_and_not_uses_only_its_argument() {
+    let ir = parse_wxss(
+        r#"
+        button[disabled]:not([type]) { color:red }
+        .row > button[disabled] { color:blue }
+        button[data-mode='mark.2'] { width:12px }
+        .row button[data-mode] { width:20px }
+        button[type=default] { height:18px }
+        button[type="primary"] { height:30px }
+    "#,
+    )
+    .unwrap();
+    let row = WxssSelectorNode {
+        classes: vec!["row".into()],
+        ..Default::default()
+    };
+    let button = WxssSelectorNode {
+        tag: Some("button".into()),
+        ..Default::default()
+    };
+    for (kind, height) in [
+        (None, None),
+        (Some("default"), Some("18px")),
+        (Some("primary"), Some("30px")),
+        (Some("warn"), None),
+    ] {
+        let mut attrs = std::collections::BTreeMap::from([
+            ("data-mode".into(), "mark.2".into()),
+            ("disabled".into(), "true".into()),
+        ]);
+        if let Some(kind) = kind {
+            attrs.insert("type".into(), kind.into());
+        }
+        let styles = container_ir::markup::resolve_wxss_style_for_element(
+            &ir,
+            &button,
+            std::slice::from_ref(&row),
+            &[],
+            Some(&attrs),
+        );
+        assert_eq!(styles["color"].value, "blue");
+        assert_eq!(styles["width"].value, "20px");
+        assert_eq!(
+            styles.get("height").map(|value| value.value.as_str()),
+            height
+        );
+    }
+}
+
+#[test]
+fn evaluated_boolean_attribute_controls_the_subject_and_its_specificity() {
+    let ir = parse_wxss(".row button[disabled]{color:red}.row button{color:blue}").unwrap();
+    let parent = WxssSelectorNode { classes: vec!["row".into()], ..Default::default() };
+    let button = WxssSelectorNode { tag: Some("button".into()), ..Default::default() };
+    for (value, expected) in [("true", "red"), ("", "red"), ("false", "blue"), ("0", "blue")] {
+        let attrs = std::collections::BTreeMap::from([("disabled".into(), value.into())]);
+        let result = container_ir::markup::resolve_wxss_style_for_element(
+            &ir, &button, std::slice::from_ref(&parent), &[], Some(&attrs),
+        );
+        assert_eq!(result["color"].value, expected);
+    }
+}
+
+#[test]
 fn inline_and_stylesheet_share_importance_specificity_and_source_order() {
     let result = style(
         "#box { width: 50px; height: 60px !important; color: red !important; }",

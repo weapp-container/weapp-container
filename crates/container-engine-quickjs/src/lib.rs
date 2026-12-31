@@ -11,7 +11,11 @@
 #[allow(unused_macros)]
 macro_rules! include_engine_source {
     ($path:literal) => {
-        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/guest/", $path))
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/generated/guest/",
+            $path
+        ))
     };
 }
 
@@ -20,14 +24,12 @@ mod execution;
 mod metal_preview;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 mod native_wasm;
-#[cfg(all(
-    feature = "quickjs-native",
-    feature = "native-webgl",
-    target_os = "macos"
-))]
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
 mod native_webgl;
 #[cfg(feature = "quickjs-native")]
 mod sprites;
+#[cfg(all(feature = "quickjs-native", target_os = "macos"))]
+mod worker;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 pub use metal_preview::MetalPreview;
 mod view;
@@ -109,8 +111,8 @@ struct NativeQuickJs {
     metal: Option<metal_preview::Registry>,
     #[cfg(all(feature = "native-webgl", target_os = "macos"))]
     webgl: native_webgl::Layers,
-    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-    wasm_assets: native_wasm::Assets,
+    #[cfg(target_os = "macos")]
+    workers: std::rc::Rc<std::cell::RefCell<worker::Host>>,
     #[cfg(feature = "testing")]
     testing: rquickjs::Persistent<rquickjs::Function<'static>>,
     batch_call: rquickjs::Persistent<rquickjs::Function<'static>>,
@@ -123,6 +125,7 @@ struct NativeQuickJs {
     flush_rejections: rquickjs::Persistent<rquickjs::Function<'static>>,
     promise_rejections: std::rc::Rc<NativePromiseRejections>,
     route_rewrite: std::rc::Rc<container_core::RouteRewriteSlot>,
+    offscreen_text: std::rc::Rc<container_core::offscreen_text::Slot>,
     api_delivery_provider: std::sync::Arc<container_core::ApiDeliveryProviderSlot>,
     log_manager: std::sync::Arc<container_core::LogManagerJournal>,
     performance_lifetime: std::sync::Arc<container_core::PerformanceLifetime>,
@@ -139,6 +142,8 @@ struct NativeQuickJs {
 #[cfg(feature = "quickjs-native")]
 impl Drop for NativeQuickJs {
     fn drop(&mut self) {
+        #[cfg(target_os = "macos")]
+        self.workers.borrow_mut().shutdown();
         self.log_manager.retire();
         self.performance_lifetime.retire();
         self.buffer_urls.retire();
@@ -273,6 +278,46 @@ impl EngineError {
     }
 }
 
+#[cfg(feature = "quickjs-native")]
+fn drain_native_jobs(
+    execution: &ExecutionControl,
+    ctx: &rquickjs::Ctx<'_>,
+) -> Result<(), container_core::EngineError> {
+    // Context::with holds the runtime lock. Check the deadline between jobs,
+    // including workers which can otherwise queue promises indefinitely.
+    loop {
+        execution.check()?;
+        let runtime = unsafe { rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()) };
+        let mut job_context = std::ptr::null_mut();
+        let status = unsafe { rquickjs::qjs::JS_ExecutePendingJob(runtime, &mut job_context) };
+        if status == 0 {
+            break;
+        }
+        if status == 1 {
+            execution.check()?;
+            continue;
+        }
+        let same_context = !job_context.is_null() && job_context == ctx.as_raw().as_ptr();
+        let owned = if same_context {
+            None
+        } else {
+            let Some(pointer) = std::ptr::NonNull::new(job_context) else {
+                return Err(container_core::EngineError::new(
+                    container_core::EngineErrorCode::Microtasks,
+                    "QuickJS job failed without a context",
+                ));
+            };
+            Some(unsafe { rquickjs::Ctx::from_raw(pointer) })
+        };
+        return Err(native_execution_error(
+            execution,
+            owned.as_ref().unwrap_or(ctx),
+            rquickjs::Error::Exception,
+            container_core::EngineErrorCode::Microtasks,
+        ));
+    }
+    Ok(())
+}
 #[cfg(feature = "quickjs-native")]
 fn native_execution_error(
     execution: &ExecutionControl,
@@ -540,50 +585,13 @@ impl QuickJsEngine {
         }
         #[cfg(feature = "quickjs-native")]
         if let Some(native) = &self.native {
-            // rquickjs 0.15 runs one job through JS_ExecutePendingJob while
-            // Context::with holds the runtime lock. The host deadline is
-            // checked between jobs, so an infinite microtask chain still stops.
-            let execution = self.execution.clone();
-            native
-                .context
-                .with(|ctx| -> Result<(), container_core::EngineError> {
-                    loop {
-                        execution.check()?;
-                        let runtime =
-                            unsafe { rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()) };
-                        let mut job_context = std::ptr::null_mut();
-                        let status = unsafe {
-                            rquickjs::qjs::JS_ExecutePendingJob(runtime, &mut job_context)
-                        };
-                        if status == 0 {
-                            break;
-                        }
-                        if status == 1 {
-                            execution.check()?;
-                            continue;
-                        }
-                        let same_context =
-                            !job_context.is_null() && job_context == ctx.as_raw().as_ptr();
-                        let owned = if same_context {
-                            None
-                        } else {
-                            let Some(pointer) = std::ptr::NonNull::new(job_context) else {
-                                return Err(container_core::EngineError::new(
-                                    container_core::EngineErrorCode::Microtasks,
-                                    "QuickJS job failed without a context",
-                                ));
-                            };
-                            Some(unsafe { rquickjs::Ctx::from_raw(pointer) })
-                        };
-                        return Err(native_execution_error(
-                            &execution,
-                            owned.as_ref().unwrap_or(&ctx),
-                            rquickjs::Error::Exception,
-                            container_core::EngineErrorCode::Microtasks,
-                        ));
-                    }
-                    Ok(())
-                })?;
+            let execution = &self.execution;
+            native.context.with(|ctx| {
+                drain_native_jobs(execution, &ctx)?;
+                #[cfg(target_os = "macos")]
+                worker::Host::drain(&ctx, &native.workers, execution)?;
+                Ok::<_, container_core::EngineError>(())
+            })?;
             if native.promise_rejections.failed.get() {
                 return Err(container_core::EngineError::new(
                     container_core::EngineErrorCode::Microtasks,

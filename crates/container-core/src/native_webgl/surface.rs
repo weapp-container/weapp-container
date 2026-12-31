@@ -145,6 +145,44 @@ fn check(gl: &glow::Context) -> Result<(), String> {
     }
 }
 
+const SAMPLES: i32 = 4;
+
+// 用户 FBO 仍为单采样。只有页面默认缓冲需要一张多采样颜色附件，
+// 通过同尺寸 blit 解析到原有的可采样纹理；深度不复制到解析目标。
+struct Multisample {
+    color: glow::Renderbuffer,
+    resolve: glow::Framebuffer,
+    dirty: std::cell::Cell<bool>,
+}
+
+impl Multisample {
+    fn new(gl: &glow::Context) -> Result<Self, String> {
+        unsafe {
+            if gl.get_parameter_i32(glow::MAX_SAMPLES) < SAMPLES {
+                return Err("4x canvas MSAA unavailable".into());
+            }
+            let resolve = gl.create_framebuffer()?;
+            let color = gl.create_renderbuffer().inspect_err(|_| {
+                gl.delete_framebuffer(resolve);
+            })?;
+            Ok(Self {
+                color,
+                resolve,
+                dirty: std::cell::Cell::new(true),
+            })
+        }
+    }
+}
+
+fn complete(gl: &glow::Context) -> Result<(), String> {
+    check(gl)?;
+    let status = unsafe { gl.check_framebuffer_status(glow::FRAMEBUFFER) };
+    if status != glow::FRAMEBUFFER_COMPLETE {
+        return Err(format!("Incomplete OpenGL framebuffer 0x{status:04x}"));
+    }
+    Ok(())
+}
+
 // Only the unattached CGL context may cross from the prewarm thread. The host
 // creates the framebuffer and its attachments, including any IOSurface.
 pub(super) struct PrewarmedContext {
@@ -195,6 +233,7 @@ pub(super) struct Surface {
     pub(super) gl: glow::Context,
     pub(super) renderer: String,
     pub(super) max_vertex_texture_units: u32,
+    pub(super) max_texture_units: u32,
     pub(super) max_texture_size: u32,
     context: Context,
     vao: glow::VertexArray,
@@ -208,6 +247,8 @@ struct Attachments {
     color: glow::Texture,
     depth: glow::Renderbuffer,
     size: (i32, i32),
+    stencil: bool,
+    multisample: Option<Multisample>,
     metal: Option<MetalSurface>,
 }
 
@@ -228,6 +269,13 @@ impl Surface {
             if renderer.is_empty() || renderer.to_ascii_lowercase().contains("software") {
                 return Err("hardware OpenGL renderer not available".into());
             }
+            let max_texture_units = gl
+                .get_parameter_i32(glow::MAX_TEXTURE_IMAGE_UNITS)
+                .min(gl.get_parameter_i32(glow::MAX_COMBINED_TEXTURE_IMAGE_UNITS))
+                .min(super::MAX_TEXTURE_UNITS as i32);
+            if max_texture_units < 8 {
+                return Err("insufficient texture image units".into());
+            }
             let max_vertex_texture_units = gl
                 .get_parameter_i32(glow::MAX_VERTEX_TEXTURE_IMAGE_UNITS)
                 .clamp(0, 8) as u32;
@@ -240,11 +288,13 @@ impl Surface {
             gl.bind_vertex_array(Some(vao));
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
             check(&gl)?;
-            let attachments = Attachments::new(&gl, &context, (1, 1), None)?;
+            let attachments =
+                Attachments::new(&gl, &context, framebuffer, (1, 1), false, false, None)?;
             Ok(Self {
                 gl,
                 renderer,
                 max_vertex_texture_units,
+                max_texture_units: max_texture_units as u32,
                 max_texture_size,
                 context,
                 vao,
@@ -259,12 +309,20 @@ impl Surface {
         self.context.current()
     }
 
+    pub(super) fn size(&self) -> (i32, i32) {
+        self.attachments.size
+    }
+
     pub(super) fn enable_metal_surface(&mut self) -> Result<(), String> {
         if self.has_metal_surface() {
             return Ok(());
         }
         let _guard = self.current()?;
-        self.install_shared(self.attachments.size)
+        self.install_shared(
+            self.size(),
+            self.attachments.multisample.is_some(),
+            self.attachments.stencil,
+        )
     }
 
     pub(super) fn has_metal_surface(&self) -> bool {
@@ -278,38 +336,111 @@ impl Surface {
             .as_ref()
             .ok_or("No shared Metal surface")?;
         let _guard = self.current()?;
+        self.resolve_canvas()?;
         // GL and Metal do not share a command queue. Flush alone is not a fence.
         unsafe { self.gl.finish() };
         check(&self.gl)?;
         Ok(MetalFrame(metal))
     }
 
-    pub(super) fn resize(&mut self, width: i32, height: i32) -> Result<(), String> {
+    pub(super) fn resize(
+        &mut self,
+        width: i32,
+        height: i32,
+        antialias: bool,
+        stencil: bool,
+    ) -> Result<(), String> {
         if !(1..=2048).contains(&width) || !(1..=2048).contains(&height) {
             return Err("Invalid OpenGL surface dimensions".into());
         }
         self.context.require_current()?;
         let size = (width, height);
-        if self.attachments.size == size {
-            return self.attachments.clear(&self.gl);
+        if self.size() == size
+            && self.attachments.multisample.is_some() == antialias
+            && self.attachments.stencil == stencil
+        {
+            self.attachments.clear(&self.gl)?;
+            self.mark_written();
+            return Ok(());
         }
-        if self.has_metal_surface() && self.install_shared(size).is_ok() {
+        if self.has_metal_surface() && self.install_shared(size, antialias, stencil).is_ok() {
             return Ok(());
         }
         // A surface unavailable at the new extent must not disable explicit GL reads.
-        self.replace_attachments(size, None)
+        self.replace_attachments(size, antialias, stencil, None)
     }
 
-    fn install_shared(&mut self, size: (i32, i32)) -> Result<(), String> {
-        self.replace_attachments(size, Some(MetalSurface::new(size)?))
+    pub(super) fn mark_written(&self) {
+        if let Some(ms) = &self.attachments.multisample {
+            ms.dirty.set(true);
+        }
+    }
+
+    // 解析只在默认目标被写入后发生一次，readPixels 和页面合成共享结果。
+    fn resolve_canvas(&self) -> Result<(), String> {
+        let Some(ms) = self
+            .attachments
+            .multisample
+            .as_ref()
+            .filter(|ms| ms.dirty.get())
+        else {
+            return Ok(());
+        };
+        let (w, h) = self.size();
+        let gl = &self.gl;
+        unsafe {
+            let clipped = gl.is_enabled(glow::SCISSOR_TEST);
+            if clipped {
+                gl.disable(glow::SCISSOR_TEST);
+            }
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(ms.resolve));
+            gl.blit_framebuffer(
+                0,
+                0,
+                w,
+                h,
+                0,
+                0,
+                w,
+                h,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.framebuffer));
+            if clipped {
+                gl.enable(glow::SCISSOR_TEST);
+            }
+            check(gl)?;
+        }
+        ms.dirty.set(false);
+        Ok(())
+    }
+
+    fn install_shared(
+        &mut self,
+        size: (i32, i32),
+        antialias: bool,
+        stencil: bool,
+    ) -> Result<(), String> {
+        self.replace_attachments(size, antialias, stencil, Some(MetalSurface::new(size)?))
     }
 
     fn replace_attachments(
         &mut self,
         size: (i32, i32),
+        antialias: bool,
+        stencil: bool,
         metal: Option<MetalSurface>,
     ) -> Result<(), String> {
-        match Attachments::new(&self.gl, &self.context, size, metal) {
+        match Attachments::new(
+            &self.gl,
+            &self.context,
+            self.framebuffer,
+            size,
+            antialias,
+            stencil,
+            metal,
+        ) {
             Ok(new) => {
                 std::mem::replace(&mut self.attachments, new).dispose(&self.gl);
                 Ok(())
@@ -323,8 +454,8 @@ impl Surface {
 
     pub(super) fn read(&self) -> Result<Vec<u8>, String> {
         self.context.require_current()?;
-        let (width, height) = self.attachments.size;
-        self.read_rgba(width, height)
+        let (width, height) = self.size();
+        self.read_canvas_region([0, 0, width, height])
     }
 
     // 用户 FBO 的绑定只在单条命令内生效。任何错误均须恢复呈现画布，而非系统的 FBO 0。
@@ -351,7 +482,13 @@ impl Surface {
     }
 
     pub(super) fn read_canvas_region(&self, rect: [i32; 4]) -> Result<Vec<u8>, String> {
-        self.read_region(self.attachments.size.into(), rect)
+        let size = self.size().into();
+        if let Some(ms) = &self.attachments.multisample {
+            self.resolve_canvas()?;
+            self.with_target(ms.resolve, || self.read_region(size, rect))
+        } else {
+            self.read_region(size, rect)
+        }
     }
 
     pub(super) fn read_region(
@@ -429,7 +566,10 @@ impl Attachments {
     fn new(
         gl: &glow::Context,
         context: &Context,
+        framebuffer: glow::Framebuffer,
         size: (i32, i32),
+        antialias: bool,
+        stencil: bool,
         metal: Option<MetalSurface>,
     ) -> Result<Self, String> {
         unsafe {
@@ -437,13 +577,15 @@ impl Attachments {
             let depth = gl
                 .create_renderbuffer()
                 .inspect_err(|_| gl.delete_texture(color))?;
-            let pair = Self {
+            let mut pair = Self {
                 color,
                 depth,
                 size,
+                stencil,
+                multisample: None,
                 metal,
             };
-            if let Err(error) = pair.initialize(gl, context) {
+            if let Err(error) = pair.initialize(gl, context, framebuffer, antialias) {
                 pair.dispose(gl);
                 return Err(error);
             }
@@ -453,6 +595,10 @@ impl Attachments {
 
     fn dispose(self, gl: &glow::Context) {
         unsafe {
+            if let Some(ms) = self.multisample {
+                gl.delete_framebuffer(ms.resolve);
+                gl.delete_renderbuffer(ms.color);
+            }
             gl.delete_texture(self.color);
             gl.delete_renderbuffer(self.depth);
         }
@@ -466,7 +612,13 @@ impl Attachments {
         }
     }
 
-    fn initialize(&self, gl: &glow::Context, context: &Context) -> Result<(), String> {
+    fn initialize(
+        &mut self,
+        gl: &glow::Context,
+        context: &Context,
+        framebuffer: glow::Framebuffer,
+        antialias: bool,
+    ) -> Result<(), String> {
         let (width, height) = self.size;
         let target = self.color_target();
         unsafe {
@@ -480,15 +632,35 @@ impl Attachments {
             let result = check(gl).and_then(|_| self.allocate_color(gl, context));
             gl.bind_texture(target, previous);
             result?;
+            let samples = if antialias {
+                let ms = self.multisample.insert(Multisample::new(gl)?);
+                gl.bind_renderbuffer(glow::RENDERBUFFER, Some(ms.color));
+                gl.renderbuffer_storage_multisample(
+                    glow::RENDERBUFFER,
+                    SAMPLES,
+                    glow::RGBA8,
+                    width,
+                    height,
+                );
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(ms.resolve));
+                self.attach_color_texture(gl);
+                let result = complete(gl);
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+                result?;
+                SAMPLES
+            } else {
+                0
+            };
             gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.depth));
-            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, width, height);
+            let format = if self.stencil {
+                glow::DEPTH24_STENCIL8
+            } else {
+                glow::DEPTH_COMPONENT24
+            };
+            gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, samples, format, width, height);
             gl.bind_renderbuffer(glow::RENDERBUFFER, None);
             self.attach(gl);
-            check(gl)?;
-            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-            if status != glow::FRAMEBUFFER_COMPLETE {
-                return Err(format!("Incomplete OpenGL framebuffer 0x{status:04x}"));
-            }
+            complete(gl)?;
         }
         self.clear(gl)
     }
@@ -523,7 +695,7 @@ impl Attachments {
         Ok(())
     }
 
-    fn attach(&self, gl: &glow::Context) {
+    fn attach_color_texture(&self, gl: &glow::Context) {
         unsafe {
             gl.framebuffer_texture_2d(
                 glow::FRAMEBUFFER,
@@ -532,11 +704,32 @@ impl Attachments {
                 Some(self.color),
                 0,
             );
+        }
+    }
+
+    fn attach(&self, gl: &glow::Context) {
+        unsafe {
+            if let Some(ms) = &self.multisample {
+                gl.framebuffer_renderbuffer(
+                    glow::FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::RENDERBUFFER,
+                    Some(ms.color),
+                );
+            } else {
+                self.attach_color_texture(gl);
+            }
             gl.framebuffer_renderbuffer(
                 glow::FRAMEBUFFER,
                 glow::DEPTH_ATTACHMENT,
                 glow::RENDERBUFFER,
                 Some(self.depth),
+            );
+            gl.framebuffer_renderbuffer(
+                glow::FRAMEBUFFER,
+                glow::STENCIL_ATTACHMENT,
+                glow::RENDERBUFFER,
+                self.stencil.then_some(self.depth),
             );
         }
     }
@@ -550,7 +743,13 @@ impl Attachments {
             gl.depth_mask(true);
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
             gl.clear_depth_f64(1.0);
-            gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+            let mut mask = glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT;
+            if self.stencil {
+                gl.stencil_mask(0xff);
+                gl.clear_stencil(0);
+                mask |= glow::STENCIL_BUFFER_BIT;
+            }
+            gl.clear(mask);
         }
         check(gl)
     }

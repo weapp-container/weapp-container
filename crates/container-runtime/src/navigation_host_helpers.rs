@@ -437,6 +437,11 @@ pub(super) fn pin_touch_route(value: Value, route: &TouchRoute) -> Result<Value,
             .map(|node| &node.identity)
             .collect::<Vec<_>>()),
     );
+    pin_event_receiver(&mut object, route.page);
+    Ok(Value::Object(object))
+}
+
+pub(super) fn pin_event_receiver(object: &mut Map<String, Value>, page: Option<PageId>) {
     for key in [
         "pageIndex",
         "page_index",
@@ -450,12 +455,11 @@ pub(super) fn pin_touch_route(value: Value, route: &TouchRoute) -> Result<Value,
     ] {
         object.remove(key);
     }
-    if let Some(page) = route.page {
+    if let Some(page) = page {
         object.insert("pageId".into(), json!(page.0));
     } else {
         object.remove("pageId");
     }
-    Ok(Value::Object(object))
 }
 
 pub(super) fn find_render_path<'a>(node: &'a RenderNode, id: &str) -> Option<Vec<&'a RenderNode>> {

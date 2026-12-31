@@ -1,4 +1,4 @@
-//! Adapt a primary mouse gesture that starts on Canvas to a native contact.
+//! Adapt primary mouse gestures on Canvas and enabled sliders to native contacts.
 
 use super::dispatch_logical_desktop_events;
 use container_bridge::BridgeBatch;
@@ -29,7 +29,7 @@ pub(super) struct DesktopMouse {
 
 enum PrimaryPress {
     Pointer,
-    Canvas(MouseTouch),
+    Touch(MouseTouch),
 }
 
 struct MouseTouch {
@@ -182,7 +182,7 @@ impl DesktopMouse {
         match input {
             MouseInput::Move(_) => {
                 if let Some((frame, position)) = visible {
-                    if let Some(PrimaryPress::Canvas(contact)) = &mut self.primary {
+                    if let Some(PrimaryPress::Touch(contact)) = &mut self.primary {
                         if in_viewport(frame, position) {
                             contact.last_position = position;
                             events.push(contact.event("touchmove", position));
@@ -192,7 +192,7 @@ impl DesktopMouse {
                     }
                     // A simultaneous secondary-button drag still gets its
                     // desktop pointer stream.
-                    if !matches!(self.primary, Some(PrimaryPress::Canvas(_)))
+                    if !matches!(self.primary, Some(PrimaryPress::Touch(_)))
                         || self.buttons & !1 != 0
                     {
                         events.push(self.pointer("pointermove", position, None, modifiers));
@@ -252,7 +252,7 @@ impl DesktopMouse {
         }
         if !pressed {
             return match self.primary.take()? {
-                PrimaryPress::Canvas(contact) => {
+                PrimaryPress::Touch(contact) => {
                     self.pending_terminal = Some(TerminalTouch { contact, release });
                     None
                 }
@@ -272,18 +272,21 @@ impl DesktopMouse {
         }
         // Share the runtime's paint-order hit test. The runtime still resolves
         // the full route on touchstart and owns capture for all later phases.
-        let canvas = frame
+        let touch = frame
             .root
             .hit_test(position.0 as f32, position.1 as f32)
-            .is_some_and(|node| node.tag.as_deref() == Some("canvas"));
-        if canvas {
+            .is_some_and(|node| {
+                node.tag.as_deref() == Some("canvas")
+                    || node.slider().is_some_and(|slider| !slider.disabled)
+            });
+        if touch {
             let contact = MouseTouch {
                 id: self.next_touch_id,
                 last_position: position,
             };
             self.next_touch_id = self.next_touch_id.saturating_add(1);
             let start = contact.event("touchstart", position);
-            self.primary = Some(PrimaryPress::Canvas(contact));
+            self.primary = Some(PrimaryPress::Touch(contact));
             Some(start)
         } else {
             self.primary = Some(PrimaryPress::Pointer);
@@ -293,7 +296,7 @@ impl DesktopMouse {
 
     fn cancel_primary(&mut self) {
         self.buttons &= !1;
-        if let Some(PrimaryPress::Canvas(contact)) = self.primary.take() {
+        if let Some(PrimaryPress::Touch(contact)) = self.primary.take() {
             self.pending_terminal = Some(TerminalTouch {
                 contact,
                 release: None,

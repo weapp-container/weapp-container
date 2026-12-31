@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 import { routeStyleIds } from '../examples/hosts/web-wasm/render-inputs.mjs'
+import { webTimers } from './lib/web-timer-fixture.ts'
 
 const sourceRoot = new URL(process.env.PRESENTER_SOURCE_ROOT || '../', import.meta.url)
 const source = await readFile(new URL('examples/hosts/web-wasm/app.mjs', sourceRoot), 'utf8')
@@ -11,33 +12,9 @@ const wrapperSource = source.replace(/^import .+$/gm, '').replace(/^export /gm, 
 const inputSource = (await readFile(new URL('examples/hosts/web-wasm/surface-input.mjs', sourceRoot), 'utf8')).replace(/^export /gm, '')
 const epoch = 1_792_563_456_789
 
-// Execute the checked-in timer JavaScript from both engine adapters, rather
-// than copying its scheduling rules into the test. This is Node/JS evidence;
-// it is not execution of QuickJS/V8 native providers, WASM or a browser.
-async function engineTimers(engine, clock) {
-  const setup = engine === 'quickjs' ? 'quickjs_setup.rs' : 'map_core_error.rs'
-  const adapter = await readFile(new URL(`crates/container-engine-${engine}/src/lib_modules/${setup}`, sourceRoot), 'utf8')
-  assert.ok(adapter.includes('timer-tasks.js'), `${engine} uses the shared scheduling source`)
-  const text = await readFile(new URL('crates/container-core/src/timer-tasks.ts', sourceRoot), 'utf8')
-  const DateClock = class extends Date { static now() { return clock.now } }
-  const context = vm.createContext({ Date: DateClock })
-  return vm.runInContext(`
-    const __container_events = [];
-    function __container_report_error(error) { throw error; }
-    ${text}
-    // This synchronous stand-in verifies only the Web clock/wrapper. Native
-    // engine tests separately prove checkpoints between callback tasks.
-    ({ schedule: __container_schedule, cancel: __container_cancel_timer, drain(now) {
-      __container_timer_begin(now);
-      while (__container_timer_task()) {}
-      return __container_timer_end();
-    } })
-  `, context)
-}
-
-async function fixture(engine = 'quickjs') {
+async function fixture() {
   const clock = { now: epoch }
-  const timers = await engineTimers(engine, clock)
+  const timers = await webTimers(clock, 'source', sourceRoot)
   const calls = { polls: [], callbacks: [], requests: [], renders: 0, unloaded: 0, freed: 0, order: [], acknowledgements: [],
     renderRevision: 1000n, viewRevision: 0n, frameId: 0, ackEffect: null, ackBatch: null }
   const manifest = { app: { appJson: 'app.json' }, modules: [], components: [], styles: [],

@@ -91,10 +91,14 @@ impl Registry {
         );
         drop(entries);
         let owner = self.owner.clone();
-        let canvas = canvas.clone();
+        // A saved JS callback must not extend a retired page's GPU lease.
+        let canvas = Rc::downgrade(canvas);
         host.set(
             "present",
             Function::new(ctx.clone(), move || {
+                let Some(canvas) = canvas.upgrade() else {
+                    return false;
+                };
                 if owner.strong_count() == 0 || !canvas.borrow().has_metal_surface() {
                     return false;
                 }

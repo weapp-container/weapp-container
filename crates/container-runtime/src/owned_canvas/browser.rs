@@ -227,13 +227,11 @@ impl Session {
         let live = |key: &CanvasOwnerKey| {
             key.page_id != prepared.page || prepared.active.contains(&key.node_generation)
         };
+        state.declarations.retain(|_, entry| live(&entry.key));
+        state.declarations.append(&mut prepared.additions);
         state
             .contexts
             .retain(|_, context| context.binding.as_ref().is_none_or(live));
-        state.declarations.retain(|_, entry| live(&entry.key));
-        state.declarations.append(&mut prepared.additions);
-        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-        drop(state.take_retired_gpu_layer());
     }
 
     #[cfg(any(feature = "quickjs-native", feature = "v8-native"))]

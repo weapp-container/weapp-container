@@ -110,6 +110,9 @@ function __container_capability(name) {
   // public short form ("request"). Keep component capability strings such as
   // "button.open-type.getUserInfo" untouched because they are not API names.
   const canonical = raw.indexOf(".") < 0 && raw !== "getCurrentPages" ? "wx." + raw : raw;
+  if (canonical === "wx.createWorker" && typeof __container_native_worker_create === "function") {
+    return __container_worker_available() ? "partial" : "unsupported";
+  }
   return __container_capabilities[raw]
     || __container_capabilities[canonical]
     || (raw === "createOffscreenCanvas.object.type" || raw === "wx.createOffscreenCanvas.object.type"

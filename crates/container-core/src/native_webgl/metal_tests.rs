@@ -1,4 +1,4 @@
-use super::super::{binary, packet::Command, Canvas, MetalFrame, Reply};
+use super::super::{binary, packet::Command, Canvas, MetalFrame, PrewarmedSurface, Reply};
 use glow::HasContext;
 use objc2_metal::{MTLOrigin, MTLPixelFormat, MTLRegion, MTLSize, MTLTexture, MTLTextureType};
 use std::{cell::Cell, ptr::NonNull, rc::Rc};
@@ -172,6 +172,67 @@ fn default_draws_alias_metal_across_fbo_switches_and_explicit_reads() {
     }
     drop(canvas);
     assert_eq!(live.get(), 0);
+}
+
+#[test]
+#[ignore = "requires accelerated CGL and a Metal device"]
+fn prewarmed_msaa_resolves_the_whole_canvas_to_metal_before_readback() {
+    let mut prewarm = PrewarmedSurface::spawn(true);
+    let mut canvas =
+        Canvas::open_with_prewarm(&Rc::default(), false, true, Some(&mut prewarm)).unwrap();
+    canvas.enable_metal_surface().unwrap();
+    let resize = r#"{"op":"resize","width":2,"height":2,"antialias":true,"stencil":true}"#;
+    canvas.execute(resize, &[]).unwrap();
+    {
+        let _guard = canvas.surface.current().unwrap();
+        let gl = &canvas.surface.gl;
+        unsafe {
+            assert_eq!(gl.get_parameter_i32(glow::SAMPLES), 4);
+            assert_eq!(
+                gl.get_framebuffer_attachment_parameter_i32(
+                    glow::FRAMEBUFFER,
+                    glow::STENCIL_ATTACHMENT,
+                    glow::FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE,
+                ),
+                8
+            );
+        }
+    }
+
+    // A scissored second clear must not clip the still-pending resolve of the first.
+    let mut clear = vec![binary::MAGIC, binary::VERSION, binary::OP_CLEAR, 0];
+    clear.extend((glow::COLOR_BUFFER_BIT | glow::STENCIL_BUFFER_BIT).to_le_bytes());
+    for value in [1.0f32, 0.0, 0.0, 1.0, 1.0] {
+        clear.extend(value.to_le_bytes());
+    }
+    clear.extend([1, 1, 1, 1, 1, 0, 7, 255]);
+    canvas.execute_binary(&clear, &[]).unwrap();
+    clear[8..12].copy_from_slice(&0f32.to_le_bytes());
+    clear[12..16].copy_from_slice(&1f32.to_le_bytes());
+    clear[33] = 1;
+    for value in [0i32, 0, 2, 1] {
+        clear.extend(value.to_le_bytes());
+    }
+    canvas.execute_binary(&clear, &[]).unwrap();
+    let frame = canvas.metal_frame().unwrap();
+    assert_eq!(bgra(&frame, 0, 0), [0, 255, 0, 255]);
+    assert_eq!(bgra(&frame, 0, 1), [0, 0, 255, 255]);
+    assert_eq!(canvas.reads, 0);
+    assert_eq!(
+        read(
+            &mut canvas,
+            r#"{"op":"readtarget","id":0,"rect":[0,1,1,1]}"#
+        ),
+        [255, 0, 0, 255]
+    );
+
+    canvas.execute(resize, &[]).unwrap();
+    assert_eq!(bgra(&canvas.metal_frame().unwrap(), 0, 1), [0; 4]);
+    canvas
+        .execute(r#"{"op":"resize","width":2,"height":2}"#, &[])
+        .unwrap();
+    canvas.execute_binary(&clear, &[]).unwrap();
+    assert_eq!(bgra(&canvas.metal_frame().unwrap(), 0, 0), [0, 255, 0, 255]);
 }
 
 #[test]

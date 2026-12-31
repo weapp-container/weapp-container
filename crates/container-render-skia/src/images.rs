@@ -317,6 +317,30 @@ pub(super) fn validate(frame: &RenderFrame) -> Result<(), RenderError> {
     visit(&frame.root, frame)
 }
 
+// 微信将 WebGL 像素作为矩形图层合成。节点圆角只作用于其背景；
+// 普通图片、2D 画布和祖先的裁剪仍按各自的样式处理。
+fn image_radii(node: &RenderNode, style: &LayoutStyle) -> [CornerRadius; 4] {
+    if node.tag.as_deref() == Some("canvas")
+        && matches!(
+            node.attributes.get("type").map(String::as_str),
+            Some("webgl" | "webgl2")
+        )
+    {
+        [CornerRadius::ZERO; 4]
+    } else {
+        style.border_radius
+    }
+}
+
+// 页面合成依据最终像素中心缩放，和画布内部 drawImage 的平滑开关无关。
+fn linear_canvas(node: &RenderNode) -> bool {
+    node.tag.as_deref() == Some("canvas")
+        && matches!(
+            node.attributes.get("type").map(String::as_str),
+            None | Some("2d" | "webgl" | "webgl2")
+        )
+}
+
 pub(super) fn draw_software(
     pixels: &mut [u8],
     surface: (u32, u32),
@@ -338,7 +362,22 @@ pub(super) fn draw_software(
     let Some(inverse) = transform.inverse() else {
         return;
     };
+    let radii = image_radii(node, &style);
     let dest = geometry.destination;
+    // 未变换且像素中心对齐时，软件路径保留每像素一次寻址。
+    let linear = linear_canvas(node)
+        && (transform != Transform2D::IDENTITY
+            || geometry.source.width != dest.width
+            || geometry.source.height != dest.height
+            || dest.x.fract() != geometry.source.x.fract()
+            || dest.y.fract() != geometry.source.y.fract());
+    let texel = |x: i32, y: i32| {
+        let sx = x.clamp(0, resource.width as i32 - 1) as usize;
+        let sy = y.clamp(0, resource.height as i32 - 1) as usize;
+        let offset = (sy * resource.width as usize + sx) * 4;
+        let pixel = &resource.pixels[offset..offset + 4];
+        [pixel[0], pixel[1], pixel[2], pixel[3]]
+    };
     let corners = [
         transform.apply((dest.x, dest.y)),
         transform.apply((dest.x + dest.width, dest.y)),
@@ -382,18 +421,17 @@ pub(super) fn draw_software(
             let local = inverse.apply((x as f32 + 0.5, y as f32 + 0.5));
             if !dest.contains(local.0, local.1)
                 || !geometry.clip.contains(local.0, local.1)
-                || !rounded_rect_contains(node.bounds, local.0, local.1, style.border_radius)
+                || !rounded_rect_contains(node.bounds, local.0, local.1, radii)
             {
                 continue;
             }
-            let sx = (geometry.source.x + (local.0 - dest.x) * geometry.source.width / dest.width)
-                .floor()
-                .clamp(0.0, resource.width as f32 - 1.0) as usize;
-            let sy = (geometry.source.y + (local.1 - dest.y) * geometry.source.height / dest.height)
-                .floor()
-                .clamp(0.0, resource.height as f32 - 1.0) as usize;
-            let source = (sy * resource.width as usize + sx) * 4;
-            let rgba = &resource.pixels[source..source + 4];
+            let sx = geometry.source.x + (local.0 - dest.x) * geometry.source.width / dest.width;
+            let sy = geometry.source.y + (local.1 - dest.y) * geometry.source.height / dest.height;
+            let rgba = if linear {
+                canvas_image::bilinear(sx, sy, texel)
+            } else {
+                texel(sx.floor() as i32, sy.floor() as i32)
+            };
             let alpha = (f32::from(rgba[3]) * opacity).round().clamp(0.0, 255.0) as u8;
             let offset = (y as usize * surface.0 as usize + x as usize) * 4;
             blend_pixel(
@@ -425,15 +463,26 @@ pub(super) fn prepare_native(
             {
                 return Ok((id.clone(), previous.clone()));
             }
+            // Skia 在采样之后才对 Unpremul 图像乘 alpha，透明邻居会渗色。
+            // 在首次缓存时转换，原始 RGBA 留给软件绘制和客体回读。
+            let mut pixels = resource.pixels.clone();
+            for rgba in pixels.as_chunks_mut::<4>().0 {
+                let alpha = u16::from(rgba[3]);
+                if alpha != 255 {
+                    for channel in &mut rgba[..3] {
+                        *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+                    }
+                }
+            }
             let info = skia::ImageInfo::new(
                 (resource.width as i32, resource.height as i32),
                 skia::ColorType::RGBA8888,
-                skia::AlphaType::Unpremul,
+                skia::AlphaType::Premul,
                 None,
             );
             let image = skia::images::raster_from_data(
                 &info,
-                skia::Data::new_copy(&resource.pixels),
+                skia::Data::new_with_owner(pixels),
                 resource.width as usize * 4,
             )
             .ok_or(RenderError::Unsupported("skia-raster-image"))?;
@@ -470,7 +519,7 @@ pub(super) fn draw_native(
     canvas.clip_rrect(
         skia::RRect::new_rect_radii(
             rect(node.bounds),
-            &normalized_corner_radii(node.bounds, style.border_radius)
+            &normalized_corner_radii(node.bounds, image_radii(node, &style))
                 .map(|r| skia::Vector::new(r.x, r.y)),
         ),
         skia::ClipOp::Intersect,
@@ -486,7 +535,14 @@ pub(super) fn draw_native(
             skia::canvas::SrcRectConstraint::Strict,
         )),
         rect(geometry.destination),
-        skia::SamplingOptions::new(skia::FilterMode::Nearest, skia::MipmapMode::None),
+        skia::SamplingOptions::new(
+            if linear_canvas(node) {
+                skia::FilterMode::Linear
+            } else {
+                skia::FilterMode::Nearest
+            },
+            skia::MipmapMode::None,
+        ),
         &paint,
     );
     canvas.restore();
@@ -562,6 +618,96 @@ mod tests {
             ImageMode::BottomLeft,
             ImageMode::BottomRight,
         ]
+    }
+
+    #[test]
+    fn scaled_canvas_smooths_high_frequency_texels_without_blurring_pixel_aligned_art() {
+        let mut scene = frame(ImageMode::ScaleToFill);
+        let canvas = &mut scene.root.children[0];
+        canvas.tag = Some("canvas".into());
+        canvas.attributes.insert("type".into(), "2d".into());
+        canvas.bounds = rect(2.0, 2.0, 2.0, 2.0);
+        let mut software = SoftwareRenderer::new();
+        software.commit(scene.clone()).unwrap();
+        let check = |snapshot: &RenderSnapshot| {
+            let pixel = sample(snapshot, 2, 2);
+            assert!((127..=128).contains(&pixel[0]), "{pixel:?}");
+            assert!((127..=128).contains(&pixel[2]), "{pixel:?}");
+            assert_eq!(pixel[3], 255);
+        };
+        check(&software.snapshot().unwrap());
+        #[cfg(feature = "skia-backend")]
+        {
+            let mut native = SkiaRenderer::new();
+            native.commit(scene.clone()).unwrap();
+            check(&native.snapshot().unwrap());
+        }
+        scene.root.children[0].bounds.width = 4.0;
+        software.commit(scene).unwrap();
+        assert_eq!(sample(&software.snapshot().unwrap(), 2, 2), [255,255,0,255]);
+    }
+
+    #[test]
+    fn scaled_canvas_bitmap_filters_in_premultiplied_space() {
+        for tag in ["2d", "webgl", "webgl2"] {
+            let mut scene = frame(ImageMode::ScaleToFill);
+            let canvas = &mut scene.root.children[0];
+            canvas.tag = Some("canvas".into());
+            canvas.attributes.insert("type".into(), tag.into());
+            canvas.bounds = rect(0.0, 0.0, 4.0, 2.0);
+            scene.images.insert("sha256:fixture".into(), Arc::new(ImageResource {
+                width: 2,
+                height: 1,
+                pixels: vec![255, 0, 0, 255, 0, 0, 255, 0],
+            }));
+            let check = |shot: &RenderSnapshot| {
+                for (x, expected) in [0u8, 64, 191, 255].into_iter().enumerate() {
+                    let p = sample(shot, x, 0);
+                    assert_eq!([p[0], p[3]], [255, 255], "{tag} x={x}: {p:?}");
+                    assert!(p[1].abs_diff(expected) <= 1 && p[2].abs_diff(expected) <= 1,
+                        "{tag} x={x}: {p:?}");
+                }
+            };
+            let mut software = SoftwareRenderer::new();
+            software.commit(scene.clone()).unwrap();
+            check(&software.snapshot().unwrap());
+            #[cfg(feature = "skia-backend")]
+            {
+                let mut native = SkiaRenderer::new();
+                native.commit(scene).unwrap();
+                check(&native.snapshot().unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn canvas_sampling_follows_the_final_pixel_grid_not_only_the_layout_size() {
+        let mut scene = frame(ImageMode::ScaleToFill);
+        let canvas = &mut scene.root.children[0];
+        canvas.tag = Some("canvas".into());
+        canvas.bounds = rect(2., 2., 4., 2.);
+        canvas.style = Some(LayoutStyle {
+            transform: Some(Transform2D {
+                e: 0.5,
+                ..Transform2D::IDENTITY
+            }),
+            ..LayoutStyle::default()
+        });
+        let check = |snapshot: &RenderSnapshot| {
+            let middle = sample(snapshot, 3, 2);
+            assert!((127..=128).contains(&middle[0]), "{middle:?}");
+            assert!((127..=128).contains(&middle[2]), "{middle:?}");
+            assert_eq!(middle[3], 255);
+        };
+        let mut software = SoftwareRenderer::new();
+        software.commit(scene.clone()).unwrap();
+        check(&software.snapshot().unwrap());
+        #[cfg(feature = "skia-backend")]
+        {
+            let mut skia = SkiaRenderer::new();
+            skia.commit(scene).unwrap();
+            check(&skia.snapshot().unwrap());
+        }
     }
 
     #[test]

@@ -19,7 +19,7 @@ required-features = ["native-launcher"]
 
 [features]
 default = ["native-webgl", "skia-raster"]
-native-webgl = ["quickjs-native", "container-runtime/native-webgl", "dep:cc"]
+native-webgl = ["quickjs-native", "container-runtime/native-webgl", "dep:cc", "dep:container-render-skia"]
 v8-native-webgl = ["native-webgl", "v8-native", "container-runtime/v8-native-webgl"]
 compiled-wasm = ["native-webgl", "container-runtime/compiled-wasm"]
 quickjs-native = ["container-runtime/quickjs-native", "dep:rquickjs"]
@@ -63,6 +63,9 @@ nix = { version = "0.32", default-features = false, features = ["signal", "proce
 cc = { version = "1", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# WebGL composites onto page pixels. Only the native macOS host needs Skia
+# glyphs in that underlay when the simulator is built without default features.
+container-render-skia = { path = "../container-render-skia", package = "weapp-container-render-skia", optional = true, features = ["skia-backend"] }
 container-host-desktop = { path = "../container-host-desktop", optional = true, features = ["metal-window"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]

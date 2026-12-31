@@ -163,7 +163,7 @@ impl PreparedPageFrame<'_> {
         self.data
             .canvas_update
             .as_ref()
-            .map(|update| update.snapshot())
+            .and_then(|update| update.snapshot())
     }
 
     pub fn snapshot(&self) -> Option<&RenderSnapshot> {
@@ -189,7 +189,7 @@ impl PreparedPageFrame<'_> {
                     &mut renderer.canvas.owned,
                     update.surfaces,
                 )),
-                Some(update.owner),
+                update.owner,
             ),
             None => (None, None),
         };

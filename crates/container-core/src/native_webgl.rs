@@ -21,19 +21,81 @@ use std::{
 /// 最多允许同一运行域同时存活的原生 WebGL 上下文数量。
 pub const MAX_LIVE_CONTEXTS: usize = 4;
 
-/// Up to sixteen vertex buffers, an index buffer and eight textures.
-pub const MAX_UPLOADS: usize = 16 + 1 + 8;
+// 纹理单元去重使用 u32 位图，二进制和 JSON 两条路径共享此上界。
+const MAX_TEXTURE_UNITS: u32 = 16;
+/// 一条绘制命令最多携带 16 个属性缓冲、1 个索引缓冲和每个纹理单元的上传数据。
+pub const MAX_UPLOADS: usize = 16 + 1 + MAX_TEXTURE_UNITS as usize;
 
-/// 同一运行域内的原生 WebGL 图层弱引用注册表，仅用于已验证页面的本地合成。
+/// 绘图命令可以先于宿主接收注册到达。注册后，只有存活的页面上下文及其事务副本持有租约。
+#[derive(Clone)]
+pub struct CanvasLease {
+    _canvas: Rc<RefCell<Canvas>>,
+}
+
+impl CanvasLease {
+    /// 仅当页面需要按普通绘制次序混合多层时读取。输出为页面原点、预乘 RGBA8，
+    /// 不走客体 JS、不序列化 Base64，也不改动客体的 readPixels 数据。
+    pub fn read_page_bitmap(&self) -> Result<(u32, u32, Vec<u8>), String> {
+        let mut canvas = self
+            ._canvas
+            .try_borrow_mut()
+            .map_err(|_| "WebGL layer busy")?;
+        let _guard = canvas.surface.current()?;
+        let (width, height) = canvas.surface.size();
+        let mut pixels = canvas.surface.read()?;
+        canvas.reads += 1;
+        let stride = width as usize * 4;
+        for y in 0..height as usize / 2 {
+            let top = y * stride;
+            let bottom = pixels.len() - top - stride;
+            let (head, tail) = pixels.split_at_mut(bottom);
+            head[top..top + stride].swap_with_slice(&mut tail[..stride]);
+        }
+        if !canvas.premultiplied {
+            for rgba in pixels.as_chunks_mut::<4>().0 {
+                let alpha = u16::from(rgba[3]);
+                for channel in &mut rgba[..3] {
+                    *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+                }
+            }
+        }
+        Ok((width as u32, height as u32, pixels))
+    }
+}
+
+struct Layer {
+    canvas: Weak<RefCell<Canvas>>,
+    pending: Option<CanvasLease>,
+}
+
+/// 未交接的画布暂存在表中；已交接的画布只保留弱引用，不等待 JS GC 释放显存。
 #[derive(Clone, Default)]
-pub struct Layers(Rc<RefCell<BTreeMap<u64, Weak<RefCell<Canvas>>>>>);
+pub struct Layers(Rc<RefCell<BTreeMap<u64, Layer>>>);
 
 impl Layers {
     /// 注册一个页面级 GPU 合成画布图层。
     pub fn register(&self, id: u64, canvas: &Rc<RefCell<Canvas>>) {
         let mut registry = self.0.borrow_mut();
-        registry.retain(|_, weak| weak.strong_count() > 0);
-        registry.insert(id, Rc::downgrade(canvas));
+        registry.retain(|_, layer| layer.canvas.strong_count() > 0);
+        registry.insert(
+            id,
+            Layer {
+                canvas: Rc::downgrade(canvas),
+                pending: Some(CanvasLease {
+                    _canvas: canvas.clone(),
+                }),
+            },
+        );
+    }
+
+    /// 每个运行域的私有上下文序号单调递增，注册租约只能领取一次。
+    pub fn take_lease(&self, id: u64) -> Option<CanvasLease> {
+        self.0.borrow_mut().get_mut(&id)?.pending.take()
+    }
+
+    /// 引擎的私有回调仅在调用期间临时借用画布。
+    pub fn lookup(&self, id: u64) -> Option<Rc<RefCell<Canvas>>> {
+        self.0.borrow().get(&id)?.canvas.upgrade()
     }
 
     /// 合成指定上下文的 WebGL 图层到页面背景上，按需返回 RGBA 像素快照。
@@ -46,24 +108,21 @@ impl Layers {
         rect: [f32; 6],
         capture: bool,
     ) -> Result<Option<Vec<u8>>, String> {
-        let layer = self
-            .0
-            .borrow()
-            .get(&context)
-            .and_then(Weak::upgrade)
-            .ok_or("retired WebGL layer")?;
+        let layer = self.lookup(context).ok_or("retired WebGL layer")?;
         let mut c = layer.try_borrow_mut().map_err(|_| "WebGL layer busy")?;
         // IOSurface uses TEXTURE_RECTANGLE, not the page shader's sampler2D.
         if c.has_metal_surface() {
             return Err("Metal preview cannot be a page layer".into());
         }
         let _guard = c.surface.current()?;
-        if !capture || c.background != Some(revision) {
-            let premultiplied = c.premultiplied;
+        // 同一逻辑帧可被桌面和诊断接口按不同物理尺寸捕获。
+        let target = (revision, size);
+        if !capture || c.background != Some(target) {
             c.background = None;
+            let premultiplied = c.premultiplied;
             c.surface
                 .compose(size[0], size[1], background, revision, rect, premultiplied)?;
-            c.background = Some(revision);
+            c.background = Some(target);
             c.composites += 1;
         }
         if capture {
@@ -87,7 +146,7 @@ pub struct Canvas {
     reads: u64,
     composites: u64,
     captures: u64,
-    background: Option<u64>,
+    background: Option<(u64, [u32; 2])>,
     premultiplied: bool,
 }
 
@@ -220,12 +279,17 @@ impl Canvas {
         self.surface.max_vertex_texture_units
     }
 
+    /// 片元和合计纹理单元均使用当前上下文可安全绑定的公共范围。
+    pub fn max_texture_units(&self) -> u32 {
+        self.surface.max_texture_units
+    }
+
     /// 返回硬件支持的最大纹理尺寸（上限钳制为 4096）。
     pub fn max_texture_size(&self) -> u32 {
         self.surface.max_texture_size
     }
 
-    /// 校验并同步执行一条二进制热路径命令（`clear` / `draw`），避免逐帧 JSON 序列化。
+    /// 校验并同步执行一条二进制热路径命令（清屏、绘制或纹理区域更新）。
     pub fn execute_binary(&mut self, cmd_bytes: &[u8], buffers: &[&[u8]]) -> Result<(), String> {
         if buffers.len() > MAX_UPLOADS {
             return Err("too many WebGL uploads".into());
@@ -266,7 +330,9 @@ impl Canvas {
         }
         let op = || draw::clear(&self.surface.gl, clear);
         if clear.target == 0 {
-            return op();
+            op()?;
+            self.surface.mark_written();
+            return Ok(());
         }
         let (fbo, _) = self.pipeline.target(clear.target, &[])?;
         self.surface.with_target(fbo, op)
@@ -280,9 +346,17 @@ impl Canvas {
             return Err("upload budget exceeded".into());
         }
         command.validate(buffers, &self.pipeline)?;
+        if command
+            .textures
+            .iter()
+            .any(|t| t.unit >= self.surface.max_texture_units)
+        {
+            return Err("texture unit exceeds device limit".into());
+        }
         let gl = &self.surface.gl;
         if command.target == 0 {
             self.pipeline.draw(gl, command, buffers)?;
+            self.surface.mark_written();
         } else {
             let (fbo, _) = self.pipeline.target(command.target, &command.textures)?;
             self.surface
@@ -308,9 +382,17 @@ impl Canvas {
             return Err("command budget exceeded".into());
         }
         let cmd: Command = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if !buffers.is_empty() && !matches!(cmd, Command::Target { .. } | Command::Mipmap { .. }) {
+            return Err("unexpected WebGL upload".into());
+        }
         let _guard = self.surface.current()?;
         match cmd {
-            Command::Resize { width, height } => self.surface.resize(width, height)?,
+            Command::Resize {
+                width,
+                height,
+                antialias,
+                stencil,
+            } => self.surface.resize(width, height, antialias, stencil)?,
             Command::Target { id, color, depth } => {
                 let result =
                     self.pipeline
@@ -330,11 +412,19 @@ impl Canvas {
                 return Ok(Reply::Pixels(pixels));
             }
             Command::DeleteTarget { id } => self.pipeline.delete_target(&self.surface.gl, id),
-            Command::Depth { id, width, height } => {
-                self.pipeline
-                    .depth_storage(&self.surface.gl, id, [width, height])?
-            }
+            Command::Depth {
+                id,
+                width,
+                height,
+                format,
+            } => self
+                .pipeline
+                .depth_storage(&self.surface.gl, id, [width, height], format)?,
             Command::DeleteDepth { id } => self.pipeline.delete_depth(&self.surface.gl, id),
+            Command::Mipmap { color } => {
+                self.pipeline
+                    .generate_mipmap(&self.surface.gl, &color, buffers)?
+            }
             Command::Compile { vertex, source } => {
                 return Ok(Reply::Shader(draw::compile(
                     &self.surface.gl,

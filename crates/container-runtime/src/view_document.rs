@@ -26,11 +26,19 @@ fn error(message: impl Into<String>) -> BridgeError {
 
 /// No expressions, lifecycle hooks, image decoding or geometry work occurs
 /// here. The caller publishes the result only after its render transaction.
+#[cfg(test)]
 pub(super) fn project_view_document(
     input: ViewDocumentInput<'_>,
 ) -> Result<ViewDocument, BridgeError> {
+    project_with_input_sites(input).map(|(document, _)| document)
+}
+
+pub(super) fn project_with_input_sites(
+    input: ViewDocumentInput<'_>,
+) -> Result<(ViewDocument, crate::text_controls::InputSites), BridgeError> {
     let mut projection = Projection {
         input: &input,
+        input_sites: BTreeMap::new(),
         component_documents: BTreeMap::new(),
         node_count: 0,
     };
@@ -51,10 +59,11 @@ pub(super) fn project_view_document(
     document
         .validate()
         .map_err(|cause| error(cause.to_string()))?;
-    Ok(document)
+    Ok((document, projection.input_sites))
 }
 
 struct Projection<'a, 'b> {
+    input_sites: crate::text_controls::InputSites,
     input: &'a ViewDocumentInput<'b>,
     component_documents: BTreeMap<String, String>,
     node_count: usize,
@@ -161,6 +170,7 @@ impl Projection<'_, '_> {
                     attrs,
                     bound_values,
                     key,
+                    source_site,
                     children,
                     ..
                 } => {
@@ -169,8 +179,20 @@ impl Projection<'_, '_> {
                         output.extend(children);
                         continue;
                     }
+                    let occurrence_id = format!("event:{path}");
+                    if tag == "input" {
+                        // Input identity outlives a change in a preceding wx:if.
+                        // Preserve the public event path and document wire format.
+                        if let Some(site) = source_site {
+                            let scope = ownership.event_owner.as_deref().unwrap_or("");
+                            self.input_sites.insert(
+                                occurrence_id.clone(),
+                                format!("input:{}:{scope}{site}", scope.len()),
+                            );
+                        }
+                    }
                     output.push(ViewNode::Element {
-                        occurrence_id: format!("event:{path}"),
+                        occurrence_id,
                         tag: tag.clone(),
                         attrs: attrs.clone(),
                         typed_attrs: bound_values.clone(),

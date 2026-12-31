@@ -334,6 +334,16 @@ impl Session {
         &mut self,
     ) -> Result<Option<container_render_skia::RenderSnapshot>, container_render_skia::RenderError>
     {
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if self.has_gpu_layer() {
+            let base = self
+                .renderer_if_initialized()
+                .and_then(SkiaRenderer::snapshot_ref)
+                .ok_or(container_render_skia::RenderError::Unsupported(
+                    "missing page underlay",
+                ))?;
+            return self.composite_snapshot(base).map(Some);
+        }
         match self.skia_backend.renderer.peek_mut() {
             Some(renderer) => renderer.capture_snapshot(),
             None => Ok(None),

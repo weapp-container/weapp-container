@@ -43,7 +43,8 @@ impl Session {
                     .iter_mut()
                     .find_map(|(id, context)| {
                         let owner = context.binding.as_ref()?;
-                        (owner.page_id == key.page_id
+                        (context.native.is_some()
+                            && owner.page_id == key.page_id
                             && owner.node_identity == occurrence
                             && context.node_generation == Some(owner.node_generation))
                         .then_some((*id, Some(&mut context.metal_bitmap)))

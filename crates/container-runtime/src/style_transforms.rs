@@ -400,6 +400,7 @@ fn finish(node: &RenderNode, prepared: PreparedNode) -> Result<FinishedNode, Bri
 
 fn apply(node: &mut RenderNode, finished: FinishedNode) {
     if let Some(style) = &mut node.style {
+        super::finish_border_radii(style, &node.computed_style, node.bounds);
         style.transform = finished.transform;
         style.transform_origin = Some(finished.origin);
     }
@@ -496,6 +497,27 @@ mod tests {
 
     fn matrix(node: &RenderNode) -> Transform2D {
         node.style.unwrap().transform.unwrap()
+    }
+
+    #[test]
+    fn percentage_corners_follow_each_axis_of_the_final_border_box() {
+        let mut root = node("label", &[]);
+        let declarations = container_ir::resolve_wxss_style_for_node_with_inline(
+            &Default::default(),
+            &Default::default(),
+            &[],
+            &container_ir::parse_inline_wxss(
+                "border-radius:50%;border-bottom-left-radius:4rpx 25%;border-top-left-radius:10% 2px",
+            ),
+        );
+        crate::apply_render_declarations(&mut root, declarations, viewport());
+        let prepared = prepare_tree(&mut root, viewport()).unwrap();
+        root.bounds = bounds(24.0, 12.0);
+        finish_tree(&mut root, prepared).unwrap();
+        let radii = root.style.unwrap().border_radius;
+        assert_eq!((radii[1].x, radii[1].y), (12.0, 6.0));
+        assert_eq!((radii[0].x, radii[0].y), (2.4, 2.0));
+        assert_eq!((radii[3].x, radii[3].y), (4.0, 3.0));
     }
 
     #[test]

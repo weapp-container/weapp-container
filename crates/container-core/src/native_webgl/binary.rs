@@ -1,7 +1,8 @@
 //! 零 JSON 热路径二进制 WebGL 命令缓冲区解码器，覆盖清屏、绘制与纹理区域更新。
 //! 所有字段均按小端序严格边界检查解码，并复用 `Clear::valid` 与 `Draw::validate` 安全校验。
 
-use super::packet::{Attribute, BufferRef, Clear, Draw, Indices, Texture};
+use super::packet::{Attribute, BufferRef, Clear, Draw, Indices, Stencil, StencilFace, Texture};
+use super::MAX_TEXTURE_UNITS;
 
 pub(super) const MAGIC: u8 = b'W';
 pub(super) const VERSION: u8 = 1;
@@ -15,6 +16,7 @@ pub(super) const FLAG_HAS_DEPTH_FUNC: u8 = 1 << 2;
 pub(super) const FLAG_DEPTH_MASK: u8 = 1 << 3;
 pub(super) const FLAG_HAS_CULL_FACE: u8 = 1 << 4;
 pub(super) const FLAG_HAS_BLEND: u8 = 1 << 5;
+pub(super) const FLAG_HAS_STENCIL: u8 = 1 << 6;
 
 pub(super) enum BinaryCommand {
     Clear(Clear),
@@ -187,7 +189,8 @@ pub(super) fn decode<'a>(
             let depth_mask = r.flag()?;
             let color_mask = [r.flag()?, r.flag()?, r.flag()?, r.flag()?];
             let has_scissor = r.flag()?;
-            r.padding::<2>()?;
+            let stencil = r.u8()?;
+            let stencil_mask = r.u8()?;
             let scissor = if has_scissor { Some(r.i32x4()?) } else { None };
             r.ensure_eof()?;
             Ok(BinaryCommand::Clear(Clear {
@@ -195,6 +198,8 @@ pub(super) fn decode<'a>(
                 mask,
                 color,
                 depth,
+                stencil,
+                stencil_mask,
                 depth_mask,
                 color_mask,
                 scissor,
@@ -210,19 +215,21 @@ pub(super) fn decode<'a>(
             let depth_range = [r.f64()?, r.f64()?];
             let viewport = r.i32x4()?;
             let flags = r.u8()?;
+            if flags & 0x80 != 0 {
+                return Err("invalid binary draw flags".into());
+            }
             let color_bits = r.u8()?;
             let attr_count = r.u8()? as usize;
             let tex_count = r.u8()? as usize;
             let uniform_count = r.u16()? as usize;
             r.padding::<2>()?;
             let front_face = r.u32()?;
-            if flags & !0x3f != 0
-                || color_bits & !0x0f != 0
+            if color_bits & !0x0f != 0
                 || attr_count != layout.attributes.len()
                 || uniform_count != layout.uniforms.len()
                 || attr_count > 16
                 || uniform_count > 128
-                || tex_count > 8
+                || tex_count > MAX_TEXTURE_UNITS as usize
             {
                 return Err("binary draw layout mismatch".into());
             }
@@ -265,6 +272,27 @@ pub(super) fn decode<'a>(
             } else {
                 None
             };
+            let stencil = if flags & FLAG_HAS_STENCIL != 0 {
+                let reference = r.u8()?;
+                let read_mask = r.u8()?;
+                let write_mask = r.u8()?;
+                let mut face = || -> Result<StencilFace, String> {
+                    Ok(StencilFace {
+                        func: u32::from(r.u16()?),
+                        fail: u32::from(r.u16()?),
+                        depth_fail: u32::from(r.u16()?),
+                        pass: u32::from(r.u16()?),
+                    })
+                };
+                Some(Stencil {
+                    reference,
+                    read_mask,
+                    write_mask,
+                    faces: [face()?, face()?],
+                })
+            } else {
+                None
+            };
             let mut attributes = Vec::with_capacity(attr_count);
             for &location in &layout.attributes {
                 if r.u32()? != location {
@@ -296,8 +324,13 @@ pub(super) fn decode<'a>(
                 });
             }
             let mut textures = Vec::with_capacity(tex_count);
+            let mut bound_units = 0u32;
             for _ in 0..tex_count {
                 let unit = r.u32()?;
+                if unit >= MAX_TEXTURE_UNITS || bound_units & (1 << unit) != 0 {
+                    return Err("invalid or duplicate native texture unit".into());
+                }
+                bound_units |= 1 << unit;
                 let id = r.u32()?;
                 let alloc_version = r.u64()?;
                 let data_version = r.u64()?;
@@ -336,7 +369,9 @@ pub(super) fn decode<'a>(
                 if len != expected {
                     return Err("invalid binary uniform length".into());
                 }
-                if kind == glow::SAMPLER_2D && !textures.iter().any(|t| t.unit == unit) {
+                let sampler = kind == glow::SAMPLER_2D;
+                let bound = |unit: u32| unit < MAX_TEXTURE_UNITS && bound_units & (1 << unit) != 0;
+                if sampler && !bound(unit) {
                     return Err("missing sampler texture".into());
                 }
                 for _ in 0..len {
@@ -344,11 +379,16 @@ pub(super) fn decode<'a>(
                     if !value.is_finite() {
                         return Err("invalid uniform value".into());
                     }
-                    uniforms.push(if kind == glow::SAMPLER_2D {
-                        unit as f32
+                    // Scalar samplers use the header unit. Arrays carry one unit per
+                    // element, including repeated bindings to the same texture.
+                    if sampler && len == 1 {
+                        uniforms.push(unit as f32);
                     } else {
-                        value
-                    });
+                        if sampler && (value != value as u32 as f32 || !bound(value as u32)) {
+                            return Err("invalid sampler binding".into());
+                        }
+                        uniforms.push(value);
+                    }
                 }
             }
             r.ensure_eof()?;
@@ -365,6 +405,7 @@ pub(super) fn decode<'a>(
                 scissor,
                 color_mask,
                 depth_func,
+                stencil,
                 depth_mask,
                 cull_face,
                 front_face,
@@ -441,6 +482,18 @@ mod tests {
         assert_eq!(clear.color, [0.25, 0.5, 0.75, 1.0]);
         assert!(clear.valid());
         assert_eq!(clear.target, 0);
+        let mut masked = buf.clone();
+        masked[4..8].copy_from_slice(&glow::STENCIL_BUFFER_BIT.to_le_bytes());
+        masked[34..36].copy_from_slice(&[0xa7, 0x0f]);
+        let BinaryCommand::Clear(clear) = decode(&masked).unwrap() else {
+            panic!("expected stencil clear");
+        };
+        assert_eq!((clear.stencil, clear.stencil_mask), (0xa7, 0x0f));
+        for offset in 28..=33 {
+            let mut invalid = buf.clone();
+            invalid[offset] = 2;
+            assert!(decode(&invalid).is_err());
+        }
         let mut offscreen = buf.clone();
         offscreen[3] = 1;
         assert!(decode(&offscreen).is_err());
@@ -497,22 +550,54 @@ mod tests {
         };
         assert_eq!(draw.attributes[0].location, 0);
         assert_eq!(draw.uniforms, vec![1.0, 0.0, 0.0, 1.0]);
+        let mut masked = buf.clone();
+        masked[56] |= FLAG_HAS_STENCIL;
+        let mut state = vec![7, 0xff, 0x0f];
+        for op in [
+            glow::LESS,
+            glow::KEEP,
+            glow::INCR,
+            glow::REPLACE,
+            glow::ALWAYS,
+            glow::ZERO,
+            glow::KEEP,
+            glow::INVERT,
+        ] {
+            state.extend_from_slice(&(op as u16).to_le_bytes());
+        }
+        masked.splice(68..68, state);
+        let BinaryCommand::Draw(draw) = decode(&masked).unwrap() else {
+            panic!("expected stencil draw");
+        };
+        let state = draw.stencil.unwrap();
+        assert_eq!(state.faces[0].depth_fail, glow::INCR);
+        assert_eq!(state.faces[1].pass, glow::INVERT);
+        assert_eq!(
+            (state.reference, state.read_mask, state.write_mask),
+            (7, 255, 15)
+        );
+        assert!(decode(&masked[..85]).is_err());
+        masked[56] |= 0x80;
+        assert!(decode(&masked).is_err());
         for cut in 0..buf.len() {
             assert!(decode(&buf[..cut]).is_err(), "accepted truncation at {cut}");
         }
         for (offset, value) in [
-            (56, 0x80), // unknown flags
-            (57, 0x10), // reserved mask bit
-            (58, 2),    // attribute count
-            (59, 9),    // texture count
-            (60, 2),    // uniform count
-            (62, 1),    // reserved padding
-            (68, 1),    // attribute location
-            (72, 2),    // non-boolean buffer flag
-            (92, 0),    // zero buffer ID
-            (96, 0),    // zero version
-            (104, 25),  // out-of-range upload slot
-            (108, 3),   // uniform size mismatch
+            (56, 0x80),                             // unknown flags
+            (57, 0x10),                             // reserved mask bit
+            (58, 2),                                // attribute count
+            (59, MAX_TEXTURE_UNITS as u8 + 1),      // texture count
+            (60, 2),                                // uniform count
+            (62, 1),                                // reserved padding
+            (68, 1),                                // attribute location
+            (72, 2),                                // non-boolean buffer flag
+            (74, 2),                                // non-boolean normalization flag
+            (75, 1),                                // attribute padding
+            (92, 0),                                // zero buffer ID
+            (96, 0),                                // zero version
+            (104, super::super::MAX_UPLOADS as u8), // out-of-range upload slot
+            (108, 3),                               // uniform size mismatch
+            (111, 1),                               // uniform padding
         ] {
             let mut bad = buf.clone();
             bad[offset] = value;
@@ -526,5 +611,63 @@ mod tests {
         let mut bad_prog = buf.clone();
         bad_prog[4..8].copy_from_slice(&99u32.to_le_bytes());
         assert!(decode(&bad_prog).is_err());
+    }
+
+    #[test]
+    fn sampler_arrays_require_each_element_to_name_a_bound_unit() {
+        let layout = ProgramLayout {
+            attributes: vec![],
+            uniforms: vec![(glow::SAMPLER_2D, 3)],
+            uniform_floats: 3,
+        };
+        let decode = |bytes: &[u8]| super::decode(bytes, |id| (id == 1).then_some(&layout));
+        let mut buf = vec![0; 68];
+        buf[..5].copy_from_slice(&[MAGIC, VERSION, OP_DRAW, 0, 1]);
+        buf[8] = glow::TRIANGLES as u8;
+        buf[16] = 3;
+        buf[20] = 1;
+        buf[59] = 2;
+        buf[60] = 1;
+        buf[64..68].copy_from_slice(&glow::CCW.to_le_bytes());
+        for (slot, unit) in [(0, 0), (1, MAX_TEXTURE_UNITS - 1)] {
+            for field in [
+                unit,
+                unit + 1,
+                1,
+                0,
+                1,
+                0,
+                slot,
+                0,
+                1,
+                1,
+                glow::NEAREST,
+                glow::NEAREST,
+                glow::CLAMP_TO_EDGE,
+                glow::CLAMP_TO_EDGE,
+            ] {
+                buf.extend_from_slice(&field.to_le_bytes());
+            }
+        }
+        buf.extend_from_slice(&[3, 0, 0, 0]);
+        for value in [0.0f32, 0.0, 15.0] {
+            buf.extend_from_slice(&value.to_le_bytes());
+        }
+        let BinaryCommand::Draw(draw) = decode(&buf).unwrap() else {
+            panic!("expected sampler array draw");
+        };
+        assert_eq!(draw.uniforms, [0.0, 0.0, 15.0]);
+        draw.validate(&[&[0; 4], &[0; 4]], &super::super::draw::Pipeline::new())
+            .unwrap();
+        for (offset, value) in [(68, 15), (68, 16), (96, 2), (97, 1), (182, 1)] {
+            let mut bad = buf.clone();
+            bad[offset] = value;
+            assert!(decode(&bad).is_err(), "accepted invalid field at {offset}");
+        }
+        let last = buf.len() - 4;
+        for invalid in [-1.0, 0.5, 1.0, 16.0, f32::NAN] {
+            buf[last..].copy_from_slice(&invalid.to_le_bytes());
+            assert!(decode(&buf).is_err());
+        }
     }
 }

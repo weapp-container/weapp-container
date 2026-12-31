@@ -504,6 +504,17 @@ pub(super) fn draw_software(
     if src[2] == 0.0 || src[3] == 0.0 || dest[2] == 0.0 || dest[3] == 0.0 {
         return;
     }
+    // Match Skia's strict source rectangle: reject clipped-away sample
+    // centres, but extend the edge texels for bilinear taps inside the tile.
+    let limits = state.smoothing.then(|| {
+        let axis = |start: f32, size: f32, bound: u32| {
+            let end = start + size;
+            let first = start.min(end).floor().max(0.0) as i32;
+            let last = start.max(end).ceil().min(bound as f32) as i32;
+            (first, last.saturating_sub(1).max(first))
+        };
+        (axis(src[0], src[2], bitmap.width), axis(src[1], src[3], bitmap.height))
+    });
     let corners = dest_corners(dest, state.transform);
     let mut min_x = corners
         .iter()
@@ -545,7 +556,7 @@ pub(super) fn draw_software(
                 x: x as f32 + 0.5,
                 y: y as f32 + 0.5,
             });
-            let Some(color) = sample(bitmap, src, dest, user.x, user.y, state.smoothing) else {
+            let Some(color) = sample(bitmap, src, dest, user.x, user.y, limits) else {
                 continue;
             };
             let color = scale_alpha(color, state.global_alpha);
@@ -579,7 +590,7 @@ fn sample(
     dest: [f32; 4],
     x: f32,
     y: f32,
-    smoothing: bool,
+    limits: Option<((i32, i32), (i32, i32))>,
 ) -> Option<[u8; 4]> {
     let [sx, sy, sw, sh] = src;
     let [dx, dy, dw, dh] = dest;
@@ -590,23 +601,20 @@ fn sample(
     }
     let sample_x = sx + nx * sw;
     let sample_y = sy + ny * sh;
-    let color = if smoothing {
-        bilinear(bitmap, sample_x, sample_y)
-    } else {
-        nearest(bitmap, sample_x, sample_y)
+    if !(0.0..bitmap.width as f32).contains(&sample_x)
+        || !(0.0..bitmap.height as f32).contains(&sample_y)
+    {
+        return None;
+    }
+    let Some(((left, right), (top, bottom))) = limits else {
+        return Some(texel(bitmap, sample_x as i32, sample_y as i32));
     };
-    Some(color)
+    Some(bilinear(sample_x, sample_y, |x, y| {
+        texel(bitmap, x.clamp(left, right), y.clamp(top, bottom))
+    }))
 }
 
-#[cfg(any(not(feature = "skia-backend"), test))]
-fn nearest(bitmap: &DecodedBitmap, x: f32, y: f32) -> [u8; 4] {
-    let px = x.floor() as i32;
-    let py = y.floor() as i32;
-    texel(bitmap, px, py).unwrap_or([0, 0, 0, 0])
-}
-
-#[cfg(any(not(feature = "skia-backend"), test))]
-fn bilinear(bitmap: &DecodedBitmap, x: f32, y: f32) -> [u8; 4] {
+pub(super) fn bilinear(x: f32, y: f32, read: impl Fn(i32, i32) -> [u8; 4]) -> [u8; 4] {
     let x = x - 0.5;
     let y = y - 0.5;
     let x0 = x.floor() as i32;
@@ -617,7 +625,7 @@ fn bilinear(bitmap: &DecodedBitmap, x: f32, y: f32) -> [u8; 4] {
     for (oy, wy) in [(0, 1.0 - ty), (1, ty)] {
         for (ox, wx) in [(0, 1.0 - tx), (1, tx)] {
             let weight = wx * wy;
-            let pixel = texel(bitmap, x0 + ox, y0 + oy).unwrap_or([0, 0, 0, 0]);
+            let pixel = read(x0 + ox, y0 + oy);
             let alpha = f32::from(pixel[3]) / 255.0;
             for channel in 0..3 {
                 accum[channel] += f32::from(pixel[channel]) / 255.0 * alpha * weight;
@@ -639,13 +647,10 @@ fn bilinear(bitmap: &DecodedBitmap, x: f32, y: f32) -> [u8; 4] {
 }
 
 #[cfg(any(not(feature = "skia-backend"), test))]
-fn texel(bitmap: &DecodedBitmap, x: i32, y: i32) -> Option<[u8; 4]> {
-    if x < 0 || y < 0 || x as u32 >= bitmap.width || y as u32 >= bitmap.height {
-        return None;
-    }
+fn texel(bitmap: &DecodedBitmap, x: i32, y: i32) -> [u8; 4] {
     let offset = (y as usize * bitmap.width as usize + x as usize) * 4;
     let pixel = &bitmap.rgba[offset..offset + 4];
-    Some([pixel[0], pixel[1], pixel[2], pixel[3]])
+    [pixel[0], pixel[1], pixel[2], pixel[3]]
 }
 
 pub(super) fn bitmap_from_snapshot(snapshot: &RenderSnapshot) -> DecodedBitmap {
@@ -658,16 +663,7 @@ pub(super) fn bitmap_from_snapshot(snapshot: &RenderSnapshot) -> DecodedBitmap {
 }
 
 #[cfg(feature = "skia-backend")]
-pub(super) fn draw_native(
-    canvas: &skia_safe::Canvas,
-    bitmap: &DecodedBitmap,
-    src: [f32; 4],
-    dest: [f32; 4],
-    state: &CanvasRasterState,
-) -> Result<(), RenderError> {
-    if src[2] == 0.0 || src[3] == 0.0 || dest[2] == 0.0 || dest[3] == 0.0 {
-        return Ok(());
-    }
+fn native_image(bitmap: &DecodedBitmap) -> Result<skia_safe::Image, RenderError> {
     if bitmap.width > i32::MAX as u32 || bitmap.height > i32::MAX as u32 {
         return Err(RenderError::InvalidCanvas(
             "canvas bitmap exceeds Skia limits".into(),
@@ -679,12 +675,32 @@ pub(super) fn draw_native(
         skia_safe::AlphaType::Unpremul,
         None,
     );
-    let image = skia_safe::images::raster_from_data(
+    skia_safe::images::raster_from_data(
         &info,
         skia_safe::Data::new_copy(&bitmap.rgba),
         bitmap.width as usize * 4,
     )
-    .ok_or(RenderError::Unsupported("skia-canvas-image"))?;
+    .ok_or(RenderError::Unsupported("skia-canvas-image"))
+}
+
+#[cfg(feature = "skia-backend")]
+pub(super) fn draw_native<'a>(
+    canvas: &skia_safe::Canvas,
+    last: &mut Option<(&'a DecodedBitmap, skia_safe::Image)>,
+    bitmap: &'a DecodedBitmap,
+    src: [f32; 4],
+    dest: [f32; 4],
+    state: &CanvasRasterState,
+) -> Result<(), RenderError> {
+    if src[2] == 0.0 || src[3] == 0.0 || dest[2] == 0.0 || dest[3] == 0.0 {
+        return Ok(());
+    }
+    // Each tile uses a different CTM and source rect, but may share an atlas.
+    // Borrow the batch-owned bitmap, never a numeric ID from another surface.
+    let image = match last {
+        Some((source, image)) if std::ptr::eq(*source, bitmap) => &*image,
+        _ => &last.insert((bitmap, native_image(bitmap)?)).1,
+    };
     let mut paint = skia_safe::Paint::default();
     paint.set_anti_alias(false);
     paint.set_alpha_f(state.global_alpha.clamp(0.0, 1.0));
@@ -697,7 +713,7 @@ pub(super) fn draw_native(
     let [sx, sy, sw, sh] = src;
     let [dx, dy, dw, dh] = dest;
     canvas.draw_image_rect_with_sampling_options(
-        &image,
+        image,
         Some((
             &skia_safe::Rect::from_xywh(sx, sy, sw, sh),
             skia_safe::canvas::SrcRectConstraint::Strict,

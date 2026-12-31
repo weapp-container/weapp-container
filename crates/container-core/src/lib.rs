@@ -6,13 +6,21 @@
 
 macro_rules! include_guest_source {
     ($path:literal) => {
-        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/guest/src/", $path))
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/generated/guest/src/",
+            $path
+        ))
     };
 }
 
 macro_rules! include_guest_bootstrap {
     ($path:literal) => {
-        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/guest/bootstrap/", $path))
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/generated/guest/bootstrap/",
+            $path
+        ))
     };
 }
 
@@ -32,16 +40,24 @@ mod engine_terminal_resources;
 pub use engine_terminal_resources::EngineTerminalResources;
 mod engine_execution;
 pub use engine_execution::{EngineExecutionBudget, EngineTurnGuard};
+mod worker_thread;
+#[doc(hidden)]
+pub use worker_thread::spawn_worker_thread;
 mod buffer_urls;
 #[cfg(feature = "conformance-observation")]
 mod conformance_observation;
 mod host_environment;
-#[cfg(feature = "static-images")]
-#[doc(hidden)]
-pub mod static_image;
 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
 #[doc(hidden)]
 pub mod native_webgl;
+#[doc(hidden)]
+pub mod offscreen_text;
+#[cfg(all(feature = "native-webgl", target_os = "macos"))]
+#[doc(hidden)]
+pub mod software_filter;
+#[cfg(feature = "static-images")]
+#[doc(hidden)]
+pub mod static_image;
 pub use buffer_urls::{BufferUrlStore, BUFFER_URL_MAX_BYTES};
 #[cfg(feature = "conformance-observation")]
 pub use conformance_observation::{

@@ -42,6 +42,7 @@ impl CanvasOwnerKey {
 
 pub(super) struct OwnedCanvasSurface {
     pub(super) history: Vec<CanvasCommand>,
+    pub(super) bitmaps: BTreeMap<u32, Arc<canvas_image::DecodedBitmap>>,
     pub(super) batch_starts: Vec<usize>,
     pub(super) snapshot: RenderSnapshot,
     pub(super) image: Option<Arc<ImageResource>>,
@@ -82,8 +83,10 @@ fn redraw_history(
             _ => return None,
         }
     }
-    // Balanced save groups leave default paint, matrix and clipping. The
-    // current path is not saved: keep a replay of only its construction.
+    // Pixel writes (including drawImage) vanish after a full clear. Unscoped
+    // paint settings and the current path survive, even across save/restore.
+    // Do not compact when an inherited transform or clip may limit the clear.
+    let mut paint = BTreeMap::new();
     let mut depth = 0usize;
     let mut path_start = 0;
     let mut path_end = 0;
@@ -95,10 +98,13 @@ fn redraw_history(
                 path_start = index;
                 path_end = 0;
             }
-            op if depth != 0 => {
-                if changes_path(op) {
-                    path_end = index + 1;
-                }
+            op if changes_path(op) => path_end = index + 1,
+            _ if depth != 0 => {}
+            "clearRect" | "fillRect" | "strokeRect" | "fillText" | "strokeText" | "fill"
+            | "stroke" | "drawImage" => {}
+            "setTransform" if exact_args(command, [1., 0., 0., 1., 0., 0.]) => {}
+            op if op.starts_with("set") && op != "setTransform" && is_path_independent(op) => {
+                paint.insert(op, command);
             }
             _ => return None,
         }
@@ -106,17 +112,17 @@ fn redraw_history(
     if depth != 0 {
         return None;
     }
+    let mut path: Vec<_> = paint.into_values().cloned().collect();
     if path_end == 0
         || resets_path
         || commands
             .find(|command| !is_path_independent(&command.op))
             .is_some_and(|command| command.op == "beginPath")
     {
-        return Some(Vec::new());
+        return Some(path);
     }
     // Retain the transforms that construct this path, but not any discarded
     // pixels, styling or clipping. Restore saves open at its last vertex.
-    let mut path = Vec::new();
     for (index, command) in history[..path_end].iter().enumerate() {
         let keep = match command.op.as_str() {
             "save" => {
@@ -188,6 +194,7 @@ fn is_path_independent(op: &str) -> bool {
             | "setFontSize"
             | "setTextAlign"
             | "setTextBaseline"
+            | "drawImage"
             | "fillRect"
             | "strokeRect"
             | "clearRect"
@@ -201,12 +208,13 @@ pub(super) type OwnedCanvasSurfaces = BTreeMap<CanvasOwnerKey, Arc<OwnedCanvasSu
 /// Owns complete replacement maps so accept only moves fields and never
 /// allocates a BTreeMap node or drops the former surface in a joint publisher.
 pub(super) struct PreparedOwnedCanvasUpdate {
-    pub(super) owner: CanvasOwnerKey,
+    // 只有单条客体绘制请求需要回送对应表面的快照。
+    pub(super) owner: Option<CanvasOwnerKey>,
     pub(super) surfaces: OwnedCanvasSurfaces,
 }
 impl PreparedOwnedCanvasUpdate {
-    pub(super) fn snapshot(&self) -> &RenderSnapshot {
-        &self.surfaces[&self.owner].snapshot
+    pub(super) fn snapshot(&self) -> Option<&RenderSnapshot> {
+        self.surfaces.get(self.owner.as_ref()?).map(|s| &s.snapshot)
     }
 }
 
@@ -429,15 +437,102 @@ impl SkiaRenderer {
         if !self.canvas_bindings.contains(owner) || self.snapshot_ref().is_none() {
             return Err(RenderError::InvalidCanvas("retired GPU canvas".into()));
         }
-        self.software_fallback.snapshot_revision = self.snapshot_revision().checked_add(1)
+        self.software_fallback.snapshot_revision = self
+            .snapshot_revision()
+            .checked_add(1)
             .ok_or_else(|| RenderError::InvalidCanvas("GPU revision overflow".into()))?;
         Ok(())
     }
 
-    pub(super) fn commit_retained_page_frame(
+    /// 布局变更可同时卸下和挂回多个 WebGL 表面。先移除所有被替换的旧表面，
+    /// 再按最终保留量计费；任何失败都不会发布中间状态。
+    pub fn prepare_page_with_webgl_layers(
         &mut self,
         frame: RenderFrame,
-    ) -> Result<(), RenderError> {
+        policy: PageFrameTargetPolicy,
+        bindings: Vec<CanvasOwnerKey>,
+        updates: impl AsRef<[(CanvasOwnerKey, Option<RenderSnapshot>)]>
+            + IntoIterator<Item = (CanvasOwnerKey, Option<RenderSnapshot>)>,
+    ) -> Result<PreparedPageFrame<'_>, RenderError> {
+        let changes = updates.as_ref();
+        if changes.is_empty() {
+            return self.prepare_page_frame_with_canvas_bindings(frame, policy, bindings);
+        }
+        let mut surfaces = self.canvas.owned.clone();
+        for (index, (owner, _)) in changes.iter().enumerate() {
+            owner.validate()?;
+            if !bindings.contains(owner)
+                || changes[..index].iter().any(|(earlier, _)| earlier == owner)
+            {
+                return Err(RenderError::InvalidCanvas(
+                    "invalid WebGL layer binding".into(),
+                ));
+            }
+            surfaces.remove(owner);
+        }
+        let mut bytes = surfaces.values().map(|s| s.retained_bytes).sum::<usize>();
+        for (owner, pixels) in updates {
+            let Some(snapshot) = pixels else { continue };
+            let retained_bytes = retained_bytes(&owner, &[], 0, 0, snapshot.pixels.capacity())?;
+            bytes = bytes
+                .checked_add(retained_bytes)
+                .filter(|n| *n <= MAX_OWNED_CANVAS_BYTES)
+                .ok_or_else(|| {
+                    RenderError::InvalidCanvas("owned canvas total byte budget exceeded".into())
+                })?;
+            let image = image_from_snapshot(&snapshot)?;
+            surfaces.insert(
+                owner,
+                Arc::new(OwnedCanvasSurface {
+                    history: Vec::new(),
+                    bitmaps: BTreeMap::new(),
+                    batch_starts: Vec::new(),
+                    snapshot,
+                    image,
+                    retained_bytes,
+                }),
+            );
+        }
+        self.prepare_page_frame_with_owned_update(
+            frame,
+            policy,
+            bindings,
+            Some(PreparedOwnedCanvasUpdate {
+                owner: None,
+                surfaces,
+            }),
+        )
+    }
+
+    /// WebGL 位图重绘不重建页面绑定；单画布提交复用同一个事务。
+    pub fn prepare_webgl_layer_repaint(
+        &mut self,
+        owner: &CanvasOwnerKey,
+        snapshot: RenderSnapshot,
+    ) -> Result<PreparedPageFrame<'_>, RenderError> {
+        let frame = self
+            .last_frame()
+            .cloned()
+            .ok_or(RenderError::Unsupported("owned-canvas-without-page"))?;
+        self.prepare_retained_webgl_layers(frame, [(owner.clone(), Some(snapshot))])
+    }
+
+    /// 滚动只改变几何，不重新申请页面绑定，也不采用新的组件数据。
+    pub fn prepare_retained_webgl_layers(
+        &mut self,
+        frame: RenderFrame,
+        updates: impl AsRef<[(CanvasOwnerKey, Option<RenderSnapshot>)]>
+            + IntoIterator<Item = (CanvasOwnerKey, Option<RenderSnapshot>)>,
+    ) -> Result<PreparedPageFrame<'_>, RenderError> {
+        self.prepare_page_with_webgl_layers(
+            frame,
+            PageFrameTargetPolicy::Legacy,
+            self.canvas_bindings.clone(),
+            updates,
+        )
+    }
+
+    pub fn commit_retained_page_frame(&mut self, frame: RenderFrame) -> Result<(), RenderError> {
         let bindings = self.canvas_bindings.clone();
         drop(
             self.prepare_page_frame_with_canvas_bindings(

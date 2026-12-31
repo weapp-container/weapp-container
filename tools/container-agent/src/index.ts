@@ -458,6 +458,10 @@ function isLoopbackUrl(value) {
   }
 }
 
+async function removePreviewSession(file, token) {
+  if ((await readJson(file, null))?.token === token) await rm(file, { force: true })
+}
+
 export async function runPreviewDaemon(options) {
   const root = resolve(options.projectRoot)
   const pathsRoot = join(root, '.weapp-container', 'preview')
@@ -577,7 +581,7 @@ export async function runPreviewDaemon(options) {
     await exitRecord
     closeServer()
     log.end()
-    await rm(sessionPath, { force: true })
+    await removePreviewSession(sessionPath, token)
   }
 }
 
@@ -674,13 +678,17 @@ export class PreviewStore {
       daemon.once('error', error => { daemonError = error })
     } finally { await daemonLog.close() }
     daemon.unref()
+    let announced
     try {
       const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
       const deadline = Date.now() + timeoutMs
       while (Date.now() < deadline) {
         if (options.signal?.aborted) throw options.signal.reason ?? new AgentError('ERR_CANCELLED', 'Preview start cancelled')
         const session = await readJson(this.file, null)
-        if (session?.token === token) return await waitForPreviewReady(this, timeoutMs, options.signal)
+        if (session?.token === token) {
+          announced = session
+          return await waitForPreviewReady(this, timeoutMs, options.signal)
+        }
         const failure = await readJson(errorPath, null)
         if (failure) throw new AgentError(failure.code ?? 'ERR_PREVIEW_START_FAILED', failure.message ?? 'Preview daemon failed')
         if (daemonError || daemon.exitCode !== null || daemon.signalCode !== null) {
@@ -690,9 +698,11 @@ export class PreviewStore {
       }
       throw new AgentError('ERR_PREVIEW_START_FAILED', `Preview daemon did not become ready. See ${logPath}`)
     } catch (error) {
-      const session = await readJson(this.file, null)
+      // The daemon unlinks preview.json before exiting. Keep the authenticated
+      // session so cleanup still waits for both PIDs and never stops a replacement.
+      const session = announced ?? await readJson(this.file, null)
       if (session?.token === token) {
-        try { await this.stop() } catch (stopError) {
+        try { await this.#stopSession(session) } catch (stopError) {
           throw new AgentError(error?.code ?? 'ERR_PREVIEW_START_FAILED', `${error?.message ?? String(error)}. Preview cleanup failed: ${stopError.message}`, { cause: { error, stopError } })
         }
       } else {
@@ -704,7 +714,10 @@ export class PreviewStore {
   }
 
   async stop() {
-    const session = await readJson(this.file, null)
+    return this.#stopSession(await readJson(this.file, null))
+  }
+
+  async #stopSession(session) {
     if (!session) return { status: 'closed' }
     if (session.controlUrl && session.token) {
       let requestError
@@ -713,7 +726,7 @@ export class PreviewStore {
         throw new AgentError('ERR_PREVIEW_STOP_FAILED', requestError?.message ?? error.message, { cause: { requestError, error } })
       }
     } else throw new AgentError('ERR_PREVIEW_STOP_FAILED', 'Preview session is not owned by this agent')
-    if ((await readJson(this.file, null))?.token === session.token) await rm(this.file, { force: true })
+    await removePreviewSession(this.file, session.token)
     return { status: 'closed', pid: session.pid, daemonPid: session.daemonPid }
   }
 

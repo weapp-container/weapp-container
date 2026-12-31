@@ -21,7 +21,11 @@ use super::{
 };
 #[cfg(feature = "skia-backend")]
 use skia_safe as skia;
+#[cfg(feature = "skia-backend")]
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+#[cfg(feature = "skia-backend")]
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[derive(PartialEq, Eq)]
@@ -42,6 +46,8 @@ pub struct CanvasService {
     pub(super) owned: super::owned_canvas::OwnedCanvasSurfaces,
     #[cfg(feature = "skia-backend")]
     pub(super) native_fonts: NativeFonts,
+    #[cfg(feature = "skia-backend")]
+    offscreen_fonts: Option<Rc<RefCell<NativeFonts>>>,
 }
 
 #[cfg(feature = "skia-backend")]
@@ -56,6 +62,7 @@ impl Default for CanvasService {
             owned: BTreeMap::new(),
             #[cfg(feature = "skia-backend")]
             native_fonts: NativeFonts::new(),
+            offscreen_fonts: None,
         }
     }
 }
@@ -92,12 +99,39 @@ impl CanvasService {
         self.snapshots.keys().map(String::as_str)
     }
 
+    /// Bind the AppService reader before the Canvas owner moves into a page.
+    /// No page, surface, or borrowed Session is retained by the callback.
+    #[doc(hidden)]
+    pub fn offscreen_text_provider(&mut self) -> Option<container_core::offscreen_text::Provider> {
+        #[cfg(feature = "skia-backend")]
+        {
+            let fonts = self.offscreen_fonts.get_or_insert_with(|| {
+                let mut fonts = NativeFonts::new();
+                self.native_fonts.sync_offscreen(&mut fonts);
+                Rc::new(RefCell::new(fonts))
+            });
+            Some(super::offscreen_text::provider(Rc::clone(fonts)))
+        }
+        #[cfg(not(feature = "skia-backend"))]
+        None
+    }
+
+    #[cfg(feature = "skia-backend")]
+    fn sync_offscreen_fonts(&self) {
+        if let Some(fonts) = &self.offscreen_fonts {
+            let mut fonts = fonts.borrow_mut();
+            self.native_fonts.sync_offscreen(&mut fonts);
+        }
+    }
+
     #[cfg(feature = "skia-backend")]
     pub fn install_native_fonts(
         &mut self,
         sources: &[NativeFontData],
     ) -> Result<NativeFontInfo, RenderError> {
-        self.native_fonts.install(sources)
+        let info = self.native_fonts.install(sources)?;
+        self.sync_offscreen_fonts();
+        Ok(info)
     }
 
     /// Install the complete native font set before any Canvas/page work and
@@ -107,7 +141,9 @@ impl CanvasService {
         &mut self,
         sources: &[NativeFontData],
     ) -> Result<NativeFontInfo, RenderError> {
-        self.native_fonts.install_only(sources)
+        let info = self.native_fonts.install_only(sources)?;
+        self.sync_offscreen_fonts();
+        Ok(info)
     }
 
     #[cfg(feature = "skia-backend")]
@@ -300,16 +336,27 @@ impl CanvasService {
                 "canvas command budget exceeded".into(),
             ));
         };
-        // Node Canvas replay must not use mutable, service-wide image sources.
-        // Legacy image lookup and its publication behavior are unchanged.
-        if preserve_state
-            && (!frame.bitmaps.is_empty()
-                || previous_commands
-                    .iter()
-                    .chain(&frame.commands)
-                    .any(|command| command.op == "drawImage"))
-        {
-            return Err(RenderError::UnsupportedCanvasCommand("drawImage".into()));
+        // A retained draw may only sample immutable pixels from its own node.
+        // Never resolve a guest-supplied canvas ID against the service map.
+        let mut node_images = BTreeMap::new();
+        if preserve_state {
+            if frame.commands.iter().any(|cmd| {
+                cmd.op == "drawImage" && cmd.args.first().and_then(serde_json::Value::as_str) != Some("bitmap")
+            }) {
+                return Err(RenderError::UnsupportedCanvasCommand("drawImage".into()));
+            }
+            if let Some(old) = previous {
+                node_images.clone_from(&old.bitmaps);
+            }
+            for bitmap in frame.bitmaps.drain(..) {
+                if let Some(old) = node_images.get(&bitmap.id) {
+                    if old.as_ref() != &bitmap {
+                        return Err(RenderError::InvalidCanvas("cannot change a retained image".into()));
+                    }
+                } else {
+                    node_images.insert(bitmap.id, Arc::new(bitmap));
+                }
+            }
         }
         let mut batch_starts = previous_starts.to_vec();
         if new_boundary {
@@ -335,7 +382,7 @@ impl CanvasService {
             PreparedCanvasBatch::prepare_batches(
                 &frame,
                 &batch_starts,
-                &BTreeMap::new(),
+                &node_images,
                 &BTreeMap::new(),
             )?
         };
@@ -344,13 +391,17 @@ impl CanvasService {
         if mode == OwnedDraw::WebGl {
             frame.commands.clear();
         }
+        let image_bytes = node_images.values().try_fold(0usize, |bytes, bitmap| {
+            bytes.checked_add(bitmap.rgba.capacity() + std::mem::size_of::<canvas_image::DecodedBitmap>())
+        }).filter(|bytes| *bytes <= canvas_image::MAX_BITMAP_TABLE_BYTES)
+            .ok_or_else(|| RenderError::InvalidCanvas("canvas image budget exceeded".into()))?;
         let retained_bytes = owned_canvas::retained_bytes(
             owner,
             &frame.commands,
             frame.commands.capacity(),
             batch_starts.capacity(),
             prepared.byte_len,
-        )?;
+        )?.saturating_add(image_bytes);
         let total = self
             .owned
             .iter()
@@ -368,6 +419,7 @@ impl CanvasService {
         let image = owned_canvas::image_from_snapshot(&snapshot)?;
         let surface = std::sync::Arc::new(OwnedCanvasSurface {
             history: frame.commands,
+            bitmaps: node_images,
             batch_starts,
             snapshot,
             image,
@@ -379,7 +431,7 @@ impl CanvasService {
             self.bitmaps = known;
         }
         Ok(PreparedOwnedCanvasUpdate {
-            owner: owner.clone(),
+            owner: Some(owner.clone()),
             surfaces,
         })
     }
@@ -489,6 +541,7 @@ fn execute_native_canvas(
     let result = (|| {
         let mut state = CanvasRasterState::default();
         let mut path = skia::PathBuilder::new();
+        let mut last_image = None;
         for command in &frame.commands {
             match command {
                 PreparedCanvasCommand::PendingArcTo(_) => {
@@ -503,8 +556,8 @@ fn execute_native_canvas(
                     state = CanvasRasterState::default();
                     path.reset();
                 }
-                PreparedCanvasCommand::SetFillStyle(color) => state.fill = *color,
-                PreparedCanvasCommand::SetStrokeStyle(color) => state.stroke = *color,
+                PreparedCanvasCommand::SetFillStyle(paint) => state.fill = paint.clone(),
+                PreparedCanvasCommand::SetStrokeStyle(paint) => state.stroke = paint.clone(),
                 PreparedCanvasCommand::SetLineWidth(width) => state.line_width = *width,
                 PreparedCanvasCommand::SetLineDash { pattern, offset } => {
                     state.line_dash = pattern.clone().into();
@@ -574,7 +627,13 @@ fn execute_native_canvas(
                     // a save/restore pair here would undo the new clip.
                     let matrix = canvas.local_to_device();
                     canvas.set_matrix(&initial_matrix);
-                    canvas.clip_path(&path.clone().detach(), None, true);
+                    let clip = path.snapshot();
+                    // Adjacent mesh triangles must partition a pixel, not blend
+                    // two fractional masks over the previous background. Keep
+                    // curved and general path masks antialiased.
+                    let triangle = clip.count_points() == 3
+                        && clip.segment_masks() == skia::PathSegmentMask::LINE;
+                    canvas.clip_path(&clip, None, !triangle);
                     canvas.set_matrix(&matrix);
                 }
                 PreparedCanvasCommand::FillRect(rect)
@@ -590,25 +649,12 @@ fn execute_native_canvas(
                         let mut paint = skia::Paint::default();
                         paint.set_blend_mode(skia::BlendMode::Clear);
                         canvas.draw_rect(rect, &paint);
+                    } else if matches!(command, PreparedCanvasCommand::StrokeRect(_)) {
+                        let mut paint = state.stroke.native(&state, None)?;
+                        configure_native_stroke(&mut paint, &state)?;
+                        draw_native_canvas_path(canvas, &skia::Path::rect(rect, None), &paint)?;
                     } else {
-                        let color = if matches!(command, PreparedCanvasCommand::FillRect(_)) {
-                            state.color(state.fill)
-                        } else {
-                            state.color(state.stroke)
-                        };
-                        let mut paint = skia::Paint::new(
-                            skia::Color4f::from(skia::Color::from_argb(
-                                color[3], color[0], color[1], color[2],
-                            )),
-                            None,
-                        );
-                        paint.set_anti_alias(true);
-                        if matches!(command, PreparedCanvasCommand::StrokeRect(_)) {
-                            configure_native_stroke(&mut paint, &state)?;
-                            draw_native_canvas_path(canvas, &skia::Path::rect(rect, None), &paint)?;
-                        } else {
-                            canvas.draw_rect(rect, &paint);
-                        }
+                        canvas.draw_rect(rect, &state.fill.native(&state, None)?);
                     }
                 }
                 PreparedCanvasCommand::BeginPath => {
@@ -704,18 +750,6 @@ fn execute_native_canvas(
                 }
 
                 PreparedCanvasCommand::Fill | PreparedCanvasCommand::Stroke => {
-                    let color = if matches!(command, PreparedCanvasCommand::Fill) {
-                        state.color(state.fill)
-                    } else {
-                        state.color(state.stroke)
-                    };
-                    let mut paint = skia::Paint::new(
-                        skia::Color4f::from(skia::Color::from_argb(
-                            color[3], color[0], color[1], color[2],
-                        )),
-                        None,
-                    );
-                    paint.set_anti_alias(true);
                     let path_snapshot = path.clone().detach();
                     if matches!(command, PreparedCanvasCommand::Stroke) {
                         if state.line_width == 0.0 {
@@ -730,11 +764,19 @@ fn execute_native_canvas(
                                 "canvas stroke transform overflow".into(),
                             ));
                         };
+                        let mut paint = state.stroke.native(&state, None)?;
                         configure_native_stroke(&mut paint, &state)?;
                         draw_native_canvas_path(canvas, &user_path, &paint)?;
                     } else {
-                        // Path points capture each path command's CTM. Fill uses
-                        // only the host baseline instead of transforming again.
+                        // Path points already contain their construction CTMs.
+                        // With only the host baseline on the canvas, apply the
+                        // current guest CTM to the shader, not the geometry.
+                        if matches!(state.fill, super::canvas_paint::CanvasPaint::Gradient(_))
+                            && state.transform.inverse().is_none()
+                        {
+                            continue;
+                        }
+                        let paint = state.fill.native(&state, Some(state.transform))?;
                         canvas.save();
                         canvas.set_matrix(&initial_matrix);
                         let drawn = draw_native_canvas_path(canvas, &path_snapshot, &paint);
@@ -744,18 +786,11 @@ fn execute_native_canvas(
                 }
                 PreparedCanvasCommand::FillText { text, position }
                 | PreparedCanvasCommand::StrokeText { text, position } => {
-                    let color = if matches!(command, PreparedCanvasCommand::FillText { .. }) {
-                        state.color(state.fill)
+                    let mut paint = if matches!(command, PreparedCanvasCommand::FillText { .. }) {
+                        state.fill.native(&state, None)?
                     } else {
-                        state.color(state.stroke)
+                        state.stroke.native(&state, None)?
                     };
-                    let mut paint = skia::Paint::new(
-                        skia::Color4f::from(skia::Color::from_argb(
-                            color[3], color[0], color[1], color[2],
-                        )),
-                        None,
-                    );
-                    paint.set_anti_alias(true);
                     if matches!(command, PreparedCanvasCommand::StrokeText { .. }) {
                         if state.line_width == 0.0 || state.transform.inverse().is_none() {
                             continue;
@@ -781,7 +816,9 @@ fn execute_native_canvas(
                 }
                 PreparedCanvasCommand::DrawImage { bitmap, src, dest } => {
                     if let Some(bitmap) = bitmap {
-                        super::canvas_image::draw_native(canvas, bitmap, *src, *dest, &state)?;
+                        canvas_image::draw_native(
+                            canvas, &mut last_image, bitmap, *src, *dest, &state,
+                        )?;
                     }
                 }
             }

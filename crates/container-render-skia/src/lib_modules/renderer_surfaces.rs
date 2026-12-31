@@ -25,8 +25,8 @@ impl SkiaRenderer {
             let entry = &plan.nodes[command.node];
             match command.op {
                 paint::Op::Begin => groups.push(
-                    (entry.paint_active && entry.node.opacity < 1.0)
-                        .then(|| compositing::save_native_layer(canvas, entry.node.opacity)),
+                    (entry.paint_active && entry.opacity < 1.0)
+                        .then(|| compositing::save_native_layer(canvas, entry.opacity)),
                 ),
                 paint::Op::End => {
                     if let Some(save_count) = groups.pop().flatten() {
@@ -37,9 +37,8 @@ impl SkiaRenderer {
                     if entry.paint_active && entry.transform.inverse().is_some() {
                         Self::draw_phase(
                             canvas,
-                            entry.node,
-                            entry.foreground,
-                            entry.transform,
+                            entry,
+                            entry.parent.map(|parent| plan.nodes[parent].node),
                             plan.clips(command.node),
                             fonts,
                             images,
@@ -52,17 +51,16 @@ impl SkiaRenderer {
     }
 
     #[cfg(feature = "skia-backend")]
-    #[allow(clippy::too_many_arguments)]
     fn draw_phase(
         canvas: &skia::Canvas,
-        node: &RenderNode,
-        foreground: Color,
-        transform: Transform2D,
+        entry: &paint::PaintNode<'_>,
+        parent: Option<&RenderNode>,
         clips: impl Iterator<Item = WorldOverflowClip>,
         fonts: &mut NativeFonts,
         images: &BTreeMap<String, images::NativeImage>,
         phase: paint::Op,
     ) {
+        let (node, foreground, transform) = (entry.node, entry.foreground, entry.transform);
         let style = node.style.unwrap_or_default();
         let effective_opacity = 1.0;
         let matrix = |transform: Transform2D| {
@@ -121,6 +119,13 @@ impl SkiaRenderer {
             }
             Self::draw_border(canvas, node, effective_opacity);
         } else {
+            paint::control(node, |bounds, radius, [r, g, b, a]| {
+                let rect = skia::Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+                let color = skia::Color4f::from(skia::Color::from_argb(a, r, g, b));
+                let mut paint = skia::Paint::new(color, None);
+                paint.set_anti_alias(true);
+                canvas.draw_round_rect(rect, radius, radius, &paint);
+            });
             if let Some(resource) = node
                 .image
                 .as_ref()
@@ -167,6 +172,7 @@ impl SkiaRenderer {
                             &paint,
                         );
                     } else {
+                        let face = node.page_font();
                         let measured;
                         let plan = if let Some(plan) = &node.text_layout {
                             plan
@@ -175,15 +181,66 @@ impl SkiaRenderer {
                                 text,
                                 text_style,
                                 Some(content.width),
-                                &mut NativeTextMeasurer(&mut *fonts),
+                                &mut NativeTextMeasurer(&mut *fonts, face),
                             );
                             &measured
                         };
+                        let y = if node.tag.as_deref() == Some("input") {
+                            canvas.clip_rect(
+                                skia::Rect::from_xywh(
+                                    content.x,
+                                    content.y,
+                                    content.width,
+                                    content.height,
+                                ),
+                                skia::ClipOp::Intersect,
+                                false,
+                            );
+                            content.y + (content.height - plan.metrics.height) * 0.5
+                        } else {
+                            content.y
+                        };
+                        // Anonymous WXML text is clipped by its immediate
+                        // formatting box. text-overflow itself is not inherited.
+                        let owner = if node.tag.is_none() {
+                            parent.unwrap_or(node)
+                        } else {
+                            node
+                        };
+                        let ellipsis = Self::ellipsis_edge(owner, content.x)
+                            .filter(|&edge| {
+                                plan.flow.as_ref().is_some_and(|flow| {
+                                    flow.lines
+                                        .iter()
+                                        .any(|line| line.x + line.advance_width > edge)
+                                })
+                            })
+                            .map(|edge| {
+                                if let Some(clip) = canvas.local_clip_bounds() {
+                                    canvas.clip_rect(
+                                        skia::Rect::new(
+                                            clip.left,
+                                            clip.top,
+                                            content.x + edge,
+                                            clip.bottom,
+                                        ),
+                                        skia::ClipOp::Intersect,
+                                        false,
+                                    );
+                                }
+                                let advance = NativeTextMeasurer(&mut *fonts, face)
+                                    .glyph('…', text_style.font_size)
+                                    .advance;
+                                (edge, advance)
+                            });
                         Self::draw_positioned_text(
                             canvas,
                             plan,
-                            (content.x, content.y),
+                            text,
+                            ellipsis,
+                            (content.x, y),
                             text_style.font_size,
+                            face,
                             fonts,
                             &paint,
                         );
@@ -197,7 +254,7 @@ impl SkiaRenderer {
 
     #[cfg(feature = "skia-backend")]
     fn draw_border(canvas: &skia::Canvas, node: &RenderNode, opacity: f32) {
-        let style = node.style.unwrap_or_default();
+        let (style, button_outline) = node.border_paint_style();
         let geometry = BorderGeometry::new(node.bounds, style);
         if !geometry.has_border() || node.bounds.width <= 0.0 || node.bounds.height <= 0.0 {
             return;
@@ -208,19 +265,36 @@ impl SkiaRenderer {
                 &radii.map(|radius| skia::Vector::new(radius.x, radius.y)),
             )
         };
+        let border_paint = |color: Color| {
+            let alpha = (f32::from(color.alpha) * opacity).clamp(0.0, 255.0).round() as u8;
+            skia::Paint::new(
+                skia::Color4f::from(skia::Color::from_argb(
+                    alpha,
+                    color.red,
+                    color.green,
+                    color.blue,
+                )),
+                None,
+            )
+        };
         canvas.save();
-        canvas.clip_rrect(
-            rounded(geometry.outer, geometry.outer_radii),
-            skia::ClipOp::Intersect,
-            false,
-        );
+        let outer = rounded(geometry.outer, geometry.outer_radii);
         if geometry.inner.width > 0.0 && geometry.inner.height > 0.0 {
             canvas.clip_rrect(
                 rounded(geometry.inner, geometry.inner_radii),
                 skia::ClipOp::Difference,
-                false,
+                button_outline,
             );
         }
+        if button_outline {
+            // Paint the uniform hairline once, with coverage on both curves.
+            let mut paint = border_paint(style.border[0].color);
+            paint.set_anti_alias(true);
+            canvas.draw_rrect(outer, &paint);
+            canvas.restore();
+            return;
+        }
+        canvas.clip_rrect(outer, skia::ClipOp::Intersect, false);
         for (index, side) in style.border.into_iter().enumerate() {
             if side.used_width() <= 0.0 || side.color.alpha == 0 {
                 continue;
@@ -235,17 +309,7 @@ impl SkiaRenderer {
                 path.line_to(*point);
             }
             path.close();
-            let color = side.color;
-            let alpha = (f32::from(color.alpha) * opacity).clamp(0.0, 255.0).round() as u8;
-            let mut paint = skia::Paint::new(
-                skia::Color4f::from(skia::Color::from_argb(
-                    alpha,
-                    color.red,
-                    color.green,
-                    color.blue,
-                )),
-                None,
-            );
+            let mut paint = border_paint(side.color);
             // Each diagonal belongs to a single side. Antialiasing every
             // side polygon separately would blend different translucent colors
             // twice at their join. Curved outer/inner geometry is clipped.
@@ -296,23 +360,42 @@ impl SkiaRenderer {
     }
 
     #[cfg(feature = "skia-backend")]
+    fn ellipsis_edge(owner: &RenderNode, origin_x: f32) -> Option<f32> {
+        let overflow = owner.computed_style.get("text-overflow")?;
+        let style = owner.style.unwrap_or_default();
+        if !overflow.trim().eq_ignore_ascii_case("ellipsis")
+            || !owner.descendant_clip(style.border_radius)?.clip_x
+        {
+            return None;
+        }
+        let content = style.content_box(owner.bounds);
+        Some(content.x + content.width - origin_x)
+    }
+
+    #[cfg(feature = "skia-backend")]
+    #[allow(clippy::too_many_arguments)]
     fn draw_positioned_text(
         canvas: &skia::Canvas,
         layout: &TextLayout,
+        source: &str,
+        ellipsis: Option<(f32, f32)>,
         origin: (f32, f32),
         font_size: f32,
+        face: text::PageFont,
         fonts: &mut NativeFonts,
         paint: &skia::Paint,
     ) {
-        for glyph in &layout.glyphs {
+        layout.paint_glyphs(source, ellipsis, |glyph| {
             if layout.flow.is_some() && text::zero_advance(glyph.character) {
-                continue;
+                return;
             }
             let mut encoded = [0; 4];
             let text: &str = glyph.character.encode_utf8(&mut encoded);
             let baseline = (origin.0 + glyph.x, origin.1 + glyph.baseline_y);
-            if let Some(font) = fonts.for_character(glyph.character, font_size) {
-                canvas.draw_str(text, baseline, &font, paint);
+            if let Some((font, cell)) = fonts.page_glyph(glyph.character, font_size, face) {
+                let offset =
+                    cell.map_or(0.0, |width| (width - font.measure_str(text, None).0) * 0.5);
+                canvas.draw_str(text, (baseline.0 + offset, baseline.1), &font, paint);
             } else {
                 canvas.save();
                 canvas.translate((baseline.0, baseline.1 - font_size));
@@ -320,7 +403,7 @@ impl SkiaRenderer {
                 native_raster::draw_fallback_text(canvas, text, (0.0, 0.0), paint);
                 canvas.restore();
             }
-        }
+        });
     }
 
     #[cfg(feature = "skia-backend")]
@@ -363,5 +446,4 @@ impl SkiaRenderer {
             self.gl_surface_attached = false;
         }
     }
-
 }

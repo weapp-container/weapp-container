@@ -5,6 +5,7 @@ mod targets;
 
 use super::{Clear, Draw};
 use glow::{Context, HasContext};
+use std::cell::Cell;
 use std::collections::hash_map::{Entry, HashMap};
 
 use super::binary::ProgramLayout;
@@ -24,7 +25,9 @@ struct Program {
 }
 
 fn shader(gl: &Context, vertex: bool, source: &str) -> Result<glow::Shader, String> {
-    let translated = desktop(source, vertex)?;
+    let extended = std::env::var_os("WEAPP_CONTAINER_WEBGL_HIGH_BUDGET").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    let translated = desktop(source, vertex, extended)?;
     unsafe {
         let shader = gl.create_shader(if vertex {
             glow::VERTEX_SHADER
@@ -126,7 +129,8 @@ impl Program {
                 let key = u.name.strip_suffix("[0]").unwrap_or(&u.name);
                 if !name(key)
                     || !(1..=128).contains(&u.size)
-                    || u.size > 1 && matches!(u.utype, glow::INT | glow::BOOL | glow::SAMPLER_2D)
+                    || u.size > 1 && matches!(u.utype, glow::INT | glow::BOOL)
+                    || u.utype == glow::SAMPLER_2D && u.size as u32 > super::MAX_TEXTURE_UNITS
                 {
                     return Err("unsupported uniform layout".into());
                 }
@@ -170,6 +174,13 @@ impl Program {
                     glow::FLOAT_MAT2 => gl.uniform_matrix_2_f32_slice(l, false, v),
                     glow::FLOAT_MAT3 => gl.uniform_matrix_3_f32_slice(l, false, v),
                     glow::FLOAT_MAT4 => gl.uniform_matrix_4_f32_slice(l, false, v),
+                    glow::SAMPLER_2D if len > 1 => {
+                        let mut units = [0; super::MAX_TEXTURE_UNITS as usize];
+                        for (unit, value) in units.iter_mut().zip(v) {
+                            *unit = *value as i32;
+                        }
+                        gl.uniform_1_i32_slice(l, &units[..len]);
+                    }
                     glow::INT | glow::BOOL | glow::SAMPLER_2D => gl.uniform_1_i32(l, v[0] as i32),
                     _ => return Err("unsupported uniform type".into()),
                 }
@@ -184,8 +195,8 @@ struct NativeBuffer {
     version: u64,
     byte_len: usize,
     index_bytes: Option<Vec<u8>>,
-    max_u8_full: Option<usize>,
-    max_u16_full: Option<usize>,
+    // Cache only the most recent validated (type, offset, count) for these bytes.
+    max_index: Cell<Option<(u32, usize, usize, usize)>>,
 }
 
 struct NativeTexture {
@@ -196,6 +207,17 @@ struct NativeTexture {
     height: i32,
     is_float: bool,
     byte_len: usize,
+    // Redefining level zero does not release previously generated mip levels.
+    mip_bytes: usize,
+}
+
+impl NativeTexture {
+    fn replaces_mip_chain(&self, image: &Texture) -> bool {
+        self.mip_bytes != 0
+            && (self.width != image.width
+                || self.height != image.height
+                || self.is_float != image.float)
+    }
 }
 
 #[derive(Default)]
@@ -257,20 +279,14 @@ impl ResourceLookup for Pipeline {
         count: usize,
     ) -> Option<usize> {
         let buffer = self.buffers.get(&id).filter(|b| b.version == version)?;
-        if offset == 0
-            && kind == glow::UNSIGNED_SHORT
-            && count.checked_mul(2) == Some(buffer.byte_len)
-        {
-            if let Some(max) = buffer.max_u16_full {
+        if let Some((ty, start, len, max)) = buffer.max_index.get() {
+            if (ty, start, len) == (kind, offset, count) {
                 return Some(max);
             }
         }
-        if offset == 0 && kind == glow::UNSIGNED_BYTE && count == buffer.byte_len {
-            if let Some(max) = buffer.max_u8_full {
-                return Some(max);
-            }
-        }
-        slice_max_index(buffer.index_bytes.as_deref()?, kind, offset, count)
+        let max = slice_max_index(buffer.index_bytes.as_deref()?, kind, offset, count)?;
+        buffer.max_index.set(Some((kind, offset, count, max)));
+        Some(max)
     }
 
     fn texture_ready(&self, t: &Texture) -> bool {
@@ -334,9 +350,87 @@ impl Pipeline {
     pub(super) fn delete_texture(&mut self, gl: &Context, id: u32) {
         self.targets.detach(gl, |color, _| color == id);
         if let Some(texture) = self.textures.remove(&id) {
-            self.storage_bytes -= texture.byte_len;
+            self.storage_bytes -= texture.byte_len + texture.mip_bytes;
             unsafe { gl.delete_texture(texture.handle) }
         }
+    }
+
+    // Check all allocations in replay order before any earlier upload can
+    // replace a live store. Repeated references to one ID share its upload.
+    fn validate_draw_storage(&self, draw: &Draw, buffers: &[&[u8]]) -> Result<(), String> {
+        if buffers.is_empty() {
+            return Ok(());
+        }
+        let mut seen = SeenBuffers::default();
+        let mut count = self.buffers.len();
+        let mut total = self.storage_bytes;
+        for buffer in draw
+            .attributes
+            .iter()
+            .filter_map(|a| a.buffer.as_ref())
+            .chain(draw.indices.as_ref().map(|idx| &idx.buffer))
+        {
+            let Some(slot) = buffer.upload else { continue };
+            if !seen.insert(buffer.id) {
+                continue;
+            }
+            if let Some(old) = self.buffers.get(&buffer.id) {
+                total -= old.byte_len;
+            } else {
+                count += 1;
+                if count > MAX_BUFFERS {
+                    return Err("too many live native buffers".into());
+                }
+            }
+            total += buffers[slot].len();
+            if total > MAX_STORAGE_BYTES {
+                return Err("WebGL buffer storage budget exceeded".into());
+            }
+        }
+        self.validate_texture_uploads(&draw.textures, buffers, total)
+    }
+
+    fn validate_texture_storage(&self, color: &Texture, buffers: &[&[u8]]) -> Result<(), String> {
+        if color.id == 0
+            || color.float
+            || color.unit != 0
+            || buffers.len() != usize::from(color.upload.is_some())
+        {
+            return Err("expected a single RGBA8 texture".into());
+        }
+        color.validate(buffers, self)?;
+        self.validate_texture_uploads(std::slice::from_ref(color), buffers, self.storage_bytes)
+    }
+
+    fn validate_texture_uploads(
+        &self,
+        textures: &[Texture],
+        buffers: &[&[u8]],
+        mut total: usize,
+    ) -> Result<(), String> {
+        let mut count = self.textures.len();
+        for (i, t) in textures.iter().enumerate() {
+            let Some(slot) = t.upload else { continue };
+            if textures[..i].iter().any(|other| other.id == t.id) {
+                continue;
+            }
+            if let Some(old) = self.textures.get(&t.id) {
+                total -= old.byte_len;
+                if old.replaces_mip_chain(t) {
+                    total -= old.mip_bytes;
+                }
+            } else {
+                count += 1;
+                if count > MAX_TEXTURES {
+                    return Err("too many live native textures".into());
+                }
+            }
+            total += buffers[slot].len();
+            if total > MAX_STORAGE_BYTES {
+                return Err("WebGL texture storage budget exceeded".into());
+            }
+        }
+        Ok(())
     }
 
     fn bind_buffer(
@@ -352,31 +446,21 @@ impl Pipeline {
         unsafe {
             if let Some(slot) = buf_ref.upload {
                 let bytes = buffers.get(slot).ok_or("missing WebGL buffer")?;
-                let count = self.buffers.len();
                 let buffer = match self.buffers.entry(buf_ref.id) {
                     Entry::Occupied(e) => e.into_mut(),
-                    Entry::Vacant(e) => {
-                        if count >= MAX_BUFFERS {
-                            return Err("too many live native buffers".into());
-                        }
-                        e.insert(NativeBuffer {
-                            handle: gl.create_buffer()?,
-                            version: 0,
-                            byte_len: 0,
-                            index_bytes: None,
-                            max_u8_full: None,
-                            max_u16_full: None,
-                        })
-                    }
+                    Entry::Vacant(e) => e.insert(NativeBuffer {
+                        handle: gl.create_buffer()?,
+                        version: 0,
+                        byte_len: 0,
+                        index_bytes: None,
+                        max_index: Cell::new(None),
+                    }),
                 };
                 gl.bind_buffer(target, Some(buffer.handle));
                 // A supplied upload is authoritative even if an untrusted version is
                 // reused: range checks (including max_index) inspected THESE bytes.
                 if first_in_draw {
                     let total = self.storage_bytes - buffer.byte_len + bytes.len();
-                    if total > MAX_STORAGE_BYTES {
-                        return Err("WebGL buffer storage budget exceeded".into());
-                    }
                     if buffer.version != 0 {
                         // 对逐帧更新的动态 VBO 使用 STREAM_DRAW 孤立重分配，避免驱动等待上一帧 GPU 读取完成产生尖峰停顿。
                         gl.buffer_data_u8_slice(target, bytes, glow::STREAM_DRAW);
@@ -386,26 +470,17 @@ impl Pipeline {
                     if let Err(err) = check(gl, "buffer upload") {
                         buffer.version = 0;
                         buffer.index_bytes = None;
-                        buffer.max_u8_full = None;
-                        buffer.max_u16_full = None;
+                        buffer.max_index.set(None);
                         return Err(err);
                     }
                     self.storage_bytes = total;
                     buffer.version = buf_ref.version;
                     buffer.byte_len = bytes.len();
                     buffer.index_bytes = None;
-                    buffer.max_u8_full = None;
-                    buffer.max_u16_full = None;
+                    buffer.max_index.set(None);
                     self.stats.vbo_uploads += 1;
                 }
                 if is_index && buffer.index_bytes.is_none() {
-                    buffer.max_u16_full = bytes
-                        .len()
-                        .is_multiple_of(2)
-                        .then(|| slice_max_index(bytes, glow::UNSIGNED_SHORT, 0, bytes.len() / 2))
-                        .flatten();
-                    buffer.max_u8_full =
-                        slice_max_index(bytes, glow::UNSIGNED_BYTE, 0, bytes.len());
                     buffer.index_bytes = Some(bytes.to_vec());
                 }
             } else {
@@ -470,24 +545,32 @@ impl Pipeline {
         buffers: &[&[u8]],
     ) -> Result<(), String> {
         unsafe {
-            for t in textures {
-                let count = self.textures.len();
+            for (i, t) in textures.iter().enumerate() {
+                let upload = t
+                    .upload
+                    .filter(|_| !textures[..i].iter().any(|other| other.id == t.id));
+                // A smaller chain would otherwise leave inaccessible higher
+                // levels allocated. Attachments to the old size are stale too.
+                if upload.is_some()
+                    && self
+                        .textures
+                        .get(&t.id)
+                        .is_some_and(|old| old.replaces_mip_chain(t))
+                {
+                    self.delete_texture(gl, t.id);
+                }
                 let tex = match self.textures.entry(t.id) {
                     Entry::Occupied(e) => e.into_mut(),
-                    Entry::Vacant(e) => {
-                        if count >= MAX_TEXTURES {
-                            return Err("too many live native textures".into());
-                        }
-                        e.insert(NativeTexture {
-                            handle: gl.create_texture()?,
-                            alloc_version: 0,
-                            data_version: 0,
-                            width: 0,
-                            height: 0,
-                            is_float: false,
-                            byte_len: 0,
-                        })
-                    }
+                    Entry::Vacant(e) => e.insert(NativeTexture {
+                        handle: gl.create_texture()?,
+                        alloc_version: 0,
+                        data_version: 0,
+                        width: 0,
+                        height: 0,
+                        is_float: false,
+                        byte_len: 0,
+                        mip_bytes: 0,
+                    }),
                 };
                 gl.active_texture(glow::TEXTURE0 + t.unit);
                 gl.bind_texture(glow::TEXTURE_2D, Some(tex.handle));
@@ -499,19 +582,8 @@ impl Pipeline {
                 ] {
                     gl.tex_parameter_i32(glow::TEXTURE_2D, key, value as i32);
                 }
-                if let Some(slot) = t.upload {
-                    let pixels = *buffers.get(slot).ok_or("missing WebGL texture")?;
-                    let bpp = if t.float { 16usize } else { 4usize };
-                    if t.width <= 0
-                        || t.height <= 0
-                        || pixels.len() != t.width as usize * t.height as usize * bpp
-                    {
-                        return Err("invalid WebGL texture extent".into());
-                    }
-                    let total = self.storage_bytes - tex.byte_len + pixels.len();
-                    if total > MAX_STORAGE_BYTES {
-                        return Err("WebGL texture storage budget exceeded".into());
-                    }
+                if let Some(slot) = upload {
+                    let pixels = buffers[slot];
                     let (internal, pixel_type) = if t.float {
                         (glow::RGBA32F as i32, glow::FLOAT)
                     } else {
@@ -562,7 +634,7 @@ impl Pipeline {
                             tex.height = 0;
                             return Err(err);
                         }
-                        self.storage_bytes = total;
+                        self.storage_bytes = self.storage_bytes - tex.byte_len + pixels.len();
                         tex.byte_len = pixels.len();
                         tex.alloc_version = t.alloc_version;
                         tex.data_version = t.data_version;
@@ -586,6 +658,7 @@ impl Pipeline {
         draw: &Draw,
         buffers: &[&[u8]],
     ) -> Result<(), String> {
+        self.validate_draw_storage(draw, buffers)?;
         self.programs
             .get(&draw.program)
             .ok_or("unknown native program")?
@@ -610,6 +683,21 @@ impl Pipeline {
                 gl.depth_func(func);
             } else {
                 gl.disable(glow::DEPTH_TEST);
+            }
+            if let Some(state) = &draw.stencil {
+                gl.enable(glow::STENCIL_TEST);
+                gl.stencil_mask(u32::from(state.write_mask));
+                for (side, face) in [glow::FRONT, glow::BACK].into_iter().zip(&state.faces) {
+                    gl.stencil_func_separate(
+                        side,
+                        face.func,
+                        i32::from(state.reference),
+                        u32::from(state.read_mask),
+                    );
+                    gl.stencil_op_separate(side, face.fail, face.depth_fail, face.pass);
+                }
+            } else {
+                gl.disable(glow::STENCIL_TEST);
             }
             if let Some([src, dst, src_a, dst_a]) = draw.blend {
                 gl.enable(glow::BLEND);
@@ -664,6 +752,10 @@ pub(super) fn clear(gl: &Context, clear: &Clear) -> Result<(), String> {
         let [r, g, b, a] = clear.color;
         gl.clear_color(r, g, b, a);
         gl.clear_depth_f64(clear.depth.into());
+        if clear.mask & glow::STENCIL_BUFFER_BIT != 0 {
+            gl.stencil_mask(u32::from(clear.stencil_mask));
+            gl.clear_stencil(i32::from(clear.stencil));
+        }
         gl.clear(clear.mask);
     }
     check(gl, "clear")

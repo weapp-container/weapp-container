@@ -210,6 +210,11 @@ pub(super) fn runtime_owned(name: &str) -> bool {
         || matches!(
             name,
             "wx.nextTick"
+                | "wx.createWorker"
+                | "object:Worker.onError"
+                | "object:Worker.onMessage"
+                | "object:Worker.postMessage"
+                | "object:Worker.terminate"
                 | "wx.requestIdleCallback"
                 | "wx.cancelIdleCallback"
                 | "wx.onError"
@@ -533,6 +538,10 @@ impl DelegatingProvider {
 }
 
 impl HostApiProvider for DelegatingProvider {
+    fn stable_sync_capabilities(&self) -> bool {
+        self.fallback.stable_sync_capabilities()
+    }
+
     fn name(&self) -> &'static str {
         "registered-host-services"
     }

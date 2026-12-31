@@ -401,6 +401,13 @@ impl Session {
     }
 
     pub(super) fn effective_capabilities(&self) -> BTreeMap<String, CapabilitySupport> {
+        self.effective_capabilities_including(&[])
+    }
+
+    pub(super) fn effective_capabilities_including(
+        &self,
+        additional: &[&str],
+    ) -> BTreeMap<String, CapabilitySupport> {
         // Publish exactly the admission policy, from one provider inventory
         // snapshot. The key sources remain manifest + runtime-owned additions
         // + registered host extensions and their explicit legacy cleanup
@@ -425,7 +432,11 @@ impl Session {
                 );
             }
         }
-        for name in SYSTEM_TAB_BAR_APIS.into_iter().chain(tab_bar::ITEM_APIS) {
+        for name in SYSTEM_TAB_BAR_APIS
+            .into_iter()
+            .chain(tab_bar::ITEM_APIS)
+            .chain(["wx.createWorker"])
+        {
             capabilities.insert(
                 name.to_owned(),
                 self.effective_capability_with_provider(name, &provider),
@@ -437,7 +448,10 @@ impl Session {
                 self.effective_capability_with_provider(name, &provider),
             );
         }
-        for name in finite_notifications::OFF_APIS {
+        for name in finite_notifications::OFF_APIS
+            .into_iter()
+            .chain(additional.iter().copied())
+        {
             capabilities.insert(
                 name.to_owned(),
                 self.effective_capability_with_provider(name, &provider),
@@ -659,6 +673,29 @@ impl Session {
         }
         if let Some(support) = self.log_manager_capability(name, provider_capabilities) {
             return support;
+        }
+        if name == "wx.createWorker" {
+            let native = match self.config.engine {
+                EngineKind::Quickjs => cfg!(all(feature = "quickjs-native", target_os = "macos")),
+                EngineKind::V8 => cfg!(feature = "v8-native"),
+            };
+            if !native
+                || !self.engine_provider_available()
+                || self.host_calls.is_closed()
+                || self.app_service.lifecycle().state() == container_core::LifecycleState::Destroyed
+            {
+                return CapabilitySupport::Unsupported;
+            }
+            // 老包用 app.json 的 workers 目录声明脚本，不另列 API；显式拒绝仍优先。
+            return [
+                self.manifest.capabilities.get(name),
+                self.config.capabilities.get(name),
+                provider_capabilities.get(name),
+            ]
+            .into_iter()
+            .flatten()
+            .copied()
+            .fold(CapabilitySupport::Partial, min_support);
         }
         if matches!(name, "wx.createBufferURL" | "wx.revokeBufferURL") {
             if !self.engine_provider_available()

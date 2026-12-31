@@ -3,9 +3,9 @@
 
 use super::{
     canvas_arg_f32, canvas_arg_string, canvas_bounds, canvas_command_is_supported, canvas_image,
-    parse_canvas_color, parse_canvas_line_cap, parse_canvas_line_join, parse_canvas_text_align,
+    canvas_paint::CanvasPaint, parse_canvas_line_cap, parse_canvas_line_join, parse_canvas_text_align,
     parse_canvas_text_baseline, CanvasCommand, CanvasFrame, CanvasLineCap, CanvasLineJoin,
-    CanvasTextAlign, CanvasTextBaseline, Color, RenderError, RenderSnapshot,
+    CanvasTextAlign, CanvasTextBaseline, RenderError, RenderSnapshot,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -15,8 +15,8 @@ use std::sync::Arc;
 pub(super) enum PreparedCanvasCommand {
     // Host-only replay boundary. No guest op maps to this variant.
     ResetState,
-    SetFillStyle(Color),
-    SetStrokeStyle(Color),
+    SetFillStyle(CanvasPaint),
+    SetStrokeStyle(CanvasPaint),
     SetLineWidth(f32),
     SetLineDash {
         pattern: Vec<f32>,
@@ -212,12 +212,8 @@ impl PreparedCanvasCommand {
             return Err(RenderError::UnsupportedCanvasCommand(command.op.clone()));
         }
         Ok(match command.op.as_str() {
-            "setFillStyle" => {
-                Self::SetFillStyle(parse_canvas_color(canvas_arg_string(command, 0)?)?)
-            }
-            "setStrokeStyle" => {
-                Self::SetStrokeStyle(parse_canvas_color(canvas_arg_string(command, 0)?)?)
-            }
+            "setFillStyle" => Self::SetFillStyle(CanvasPaint::parse(command)?),
+            "setStrokeStyle" => Self::SetStrokeStyle(CanvasPaint::parse(command)?),
             "setLineWidth" => Self::SetLineWidth(canvas_arg_f32(command, 0)?.max(0.0)),
             "setLineDash" => {
                 let pattern = command
@@ -503,6 +499,7 @@ fn numbers<const N: usize>(command: &CanvasCommand) -> Result<[f32; N], RenderEr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Color;
     use serde_json::json;
 
     fn frame(commands: &[(&str, Value)]) -> CanvasFrame {
@@ -664,18 +661,18 @@ mod tests {
         assert_eq!(
             prepared.commands,
             vec![
-                PreparedCanvasCommand::SetFillStyle(Color {
+                PreparedCanvasCommand::SetFillStyle(CanvasPaint::Solid(Color {
                     red: 17,
                     green: 34,
                     blue: 51,
                     alpha: 68,
-                }),
-                PreparedCanvasCommand::SetStrokeStyle(Color {
+                })),
+                PreparedCanvasCommand::SetStrokeStyle(CanvasPaint::Solid(Color {
                     red: 255,
                     green: 0,
                     blue: 1,
                     alpha: 128,
-                }),
+                })),
                 PreparedCanvasCommand::SetLineWidth(0.0),
                 PreparedCanvasCommand::SetMiterLimit(0.0),
                 PreparedCanvasCommand::SetGlobalAlpha(1.0),
@@ -711,18 +708,18 @@ mod tests {
         assert_eq!(
             prepared.commands,
             vec![
-                PreparedCanvasCommand::SetFillStyle(Color {
+                PreparedCanvasCommand::SetFillStyle(CanvasPaint::Solid(Color {
                     red: 255,
                     green: 0,
                     blue: 0,
                     alpha: 255,
-                }),
-                PreparedCanvasCommand::SetStrokeStyle(Color {
+                })),
+                PreparedCanvasCommand::SetStrokeStyle(CanvasPaint::Solid(Color {
                     red: 0,
                     green: 128,
                     blue: 0,
                     alpha: 128,
-                }),
+                })),
             ]
         );
     }

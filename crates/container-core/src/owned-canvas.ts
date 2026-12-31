@@ -17,9 +17,6 @@ const __container_owned_canvases = (function() {
   const queued = setPrototype([], null);
   const dirty = setPrototype([], null);
   const nodes = new WeakMap();
-  const scheduleFrame = __container_schedule_frame, cancelFrame = __container_cancel_frame;
-  const frames = __host_create(null);
-  let frameCount = 0;
   const nodeCacheLimit = 256;
   const delivered = __host_create(null), deliveredOrder = setPrototype([], null);
   let session = false, retired = false, sequence = 0n, contextSequence = 0n;
@@ -76,6 +73,79 @@ const __container_owned_canvases = (function() {
     sequence += 1n;bytes += entry.bytes;items += entry.items;
   }
 
+  // The simulator advances timers in host turns, not one callback per canvas.
+  // Freeze one frame's ids so callbacks can cancel siblings or request the next frame.
+  const scheduleImage = globalThis.setTimeout;
+  const cancelFrameTimer = globalThis.__container_cancel_frame;
+  const frameClock = globalThis.__container_canvas_frame_clock;
+  delete globalThis.__container_canvas_frame_clock;
+  const frames = __host_create(null);
+  let frameTimer = null, frameCount = 0, frameSequence = 0, visible = true;
+  let frameOrigin = null, lastFrameTime = 0, delivering = false;
+  function frameTime(refreshTime) {
+    const now = frameClock.now();
+    if (now === null) {
+      // Display-driven callbacks share the host's captured refresh timestamp.
+      frameOrigin = null;
+      if (refreshTime > lastFrameTime) lastFrameTime = refreshTime;
+      return lastFrameTime;
+    }
+    // Align the first Unix-ms poll with the realm's elapsed clock. Subsequent
+    // frames follow host cadence even when scripted polls run back-to-back.
+    if (frameOrigin === null) frameOrigin = now - __host_scheduler_clock();
+    const elapsed = now - frameOrigin;
+    // Rebase a backwards host clock without rewinding or stalling later frames.
+    if (elapsed < lastFrameTime) frameOrigin = now - lastFrameTime;
+    else lastFrameTime = elapsed;
+    return lastFrameTime;
+  }
+  // The native timer turn rearms the frame before invoking its callback.
+  // Nested RAFs must not add the rendering cost to the display period.
+  // Missed periods coalesce; idle canvases never keep the host clock running.
+  function stopFrameTimer() {
+    if (frameTimer !== null) {
+      cancelFrameTimer(frameTimer);
+      frameTimer = null;
+    }
+  }
+  function scheduleFrame() {
+    if (frameTimer === null && visible && frameCount && !retired) {
+      frameTimer = frameClock.start(deliverFrame);
+    }
+  }
+  function cancelFrame(canvas,id) {
+    if (typeof id !== 'number' || !frames[id] || frames[id].canvas !== canvas) return;
+    delete frames[id];
+    if (--frameCount === 0 && !delivering) stopFrameTimer();
+  }
+  function deliverFrame(refreshTime) {
+    if (!visible || retired) return;
+    const ids = __host_keys(frames);
+    const timestamp = frameTime(refreshTime);
+    delivering = true;
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i], entry = frames[id];
+        if (!entry) continue;
+        delete frames[id];
+        frameCount--;
+        if (!live(entry.owner) || !entry.current()) continue;
+        try {
+          __container_turn_scheduler.withOwner(entry.owner.receiver, function() {
+            apply(entry.callback,entry.canvas,[timestamp]);
+          });
+        } catch (error) { __container_report_error(error); }
+      }
+    } finally {
+      delivering = false;
+      if (!frameCount) stopFrameTimer();
+    }
+  }
+  function visibility(value) {
+    visible = value;
+    if (visible) scheduleFrame();
+    else stopFrameTimer();
+  }
   function context(canvasId, receiver, generation) {
     if (!session) return null;
     if (retired) return {__proto__:null,failure:fail('owned canvas realm was retired')};
@@ -117,14 +187,15 @@ const __container_owned_canvases = (function() {
     const canvasId = '__page_canvas_' + details.generation;
     const size = {width:details.width,height:details.height};
     const declared = __receiver_value(details, 'kind') || '2d';
-    const gpuLayer = declared === 'webgl' && __receiver_value(details, 'gpuLayer') === true && !domEnabled();
+    const gpuLayer = (declared === 'webgl' || declared === 'webgl2')
+      && __receiver_value(details, 'gpuLayer') === true && !domEnabled();
     let ctx = null, selected;
     function schedule(flush) {
       if (dirty.length >= MAX_PENDING) throw fail('dirty Canvas budget exceeded','ERR_RESOURCE_LIMIT');
       push(dirty,{owner:captured,flush:flush});
     }
-    function webglPresentation(registration, kind) {
-      registration.layer = kind === 'webgl' && gpuLayer && !domEnabled();
+    function webglPresentation(registration) {
+      registration.layer = gpuLayer && !domEnabled();
       // Only bitmap replacements await a DOM permit. Native layer updates
       // must be captured on the current turn, even before the previous ACK.
       let inFlight = false, deferred;
@@ -150,34 +221,36 @@ const __container_owned_canvases = (function() {
       if (ctx) ctx.__containerResizeGameCanvas();
       size[axis] = number;
     }
+    function current() {
+      const entry = __receiver_value(cache.values,key);
+      return entry && entry.canvas === canvas;
+    }
     const canvas = {
       get width() {return size.width;},
       set width(value) {resize('width',value);},
       get height() {return size.height;},
       set height(value) {resize('height',value);},
+      createImage:function() {
+        if (retired || !live(captured) || !current()) throw fail('retired Canvas');
+        return __container_new_image(function(callback) {
+          scheduleImage(function() {
+            if (!retired && live(captured) && current()) {
+              __container_turn_scheduler.withOwner(captured.receiver,callback);
+            }
+          },0);
+        },function(){return !retired && live(captured) && current();});
+      },
       requestAnimationFrame:function(callback) {
         if (typeof callback !== 'function') throw new TypeError('requestAnimationFrame requires a function');
-        if (retired || !live(captured)) return 0;
-        if (frameCount >= MAX_PENDING) throw fail('Canvas callback budget exceeded','ERR_RESOURCE_LIMIT');
-        const id = scheduleFrame(function(timestamp) {
-          delete frames[id];
-          frameCount--;
-          if (!retired && live(captured)) {
-            __container_turn_scheduler.withOwner(captured.receiver, function() {
-              apply(callback, undefined, [timestamp]);
-            });
-          }
-        });
-        put(frames, id, canvas);
+        if (retired || !live(captured) || !current()) throw fail('retired Canvas');
+        if (frameCount >= MAX_PENDING) throw fail('frame callback limit exceeded','ERR_RESOURCE_LIMIT');
+        const id = ++frameSequence;
+        frames[id] = {__proto__:null,canvas,callback,owner:captured,current};
         frameCount++;
+        scheduleFrame();
         return id;
       },
-      cancelAnimationFrame:function(id) {
-        if (typeof id !== 'number' || frames[id] !== canvas) return;
-        delete frames[id];
-        frameCount--;
-        cancelFrame(id);
-      },
+      cancelAnimationFrame:function(id) { cancelFrame(canvas,id); },
       getContext:function(kind, attributes) {
         if (!live(captured)) return null;
         if (kind === 'experimental-webgl') kind = 'webgl';
@@ -187,13 +260,21 @@ const __container_owned_canvases = (function() {
         // Attribute getters can reenter getContext before registration finishes.
         selected = kind;
         try {
-          if (kind !== '2d' && attributes?.failIfMajorPerformanceCaveat) return null;
+          // Resolve all user getters before committing an identity or acquiring
+          // a GPU lease. A failed attempt must leave the node retryable.
+          if (kind !== '2d') {
+            if (attributes?.failIfMajorPerformanceCaveat) return null;
+            attributes = {
+              __proto__:null, premultipliedAlpha:attributes?.premultipliedAlpha,
+              depth:attributes?.depth, stencil:attributes?.stencil, antialias:attributes?.antialias
+            };
+          }
           const registration = context(canvasId,receiver,details.generation);
           if (kind === '2d') {
             ctx = __container_canvas_context_impl(canvasId,size,registration,schedule);
             __host_define(ctx,'canvas',{__proto__:null,value:canvas,enumerable:true});
           } else {
-            const presentation = webglPresentation(registration,kind);
+            const presentation = webglPresentation(registration);
             ctx = kind === 'webgl2' ? __container_create_webgl2_context(canvas,attributes,presentation)
               : __container_create_webgl_context(canvas,presentation,false,attributes);
           }
@@ -296,13 +377,11 @@ const __container_owned_canvases = (function() {
   }
   function retire() {
     retired=true;splice(queued,0,queued.length);bytes=0;items=0;
-    const timers = __host_keys(frames);
-    for (let i=0;i<timers.length;i++) {
-      cancelFrame(timers[i]);
-      delete frames[timers[i]];
-    }
-    frameCount = 0;
     splice(dirty,0,dirty.length);
+    visibility(false);
+    const ids=__host_keys(frames);
+    for(let i=0;i<ids.length;i++)delete frames[ids[i]];
+    frameCount=0;
     const keys=__host_keys(pending);
     for(let i=0;i<keys.length;i++){const record=__receiver_value(pending,keys[i]);delete pending[keys[i]];record.reject(fail('owned canvas realm was retired'));}
     count=0;
@@ -310,5 +389,5 @@ const __container_owned_canvases = (function() {
     for(let i=0;i<receipts.length;i++)delete delivered[receipts[i]];
     splice(deliveredOrder,0,deliveredOrder.length);
   }
-  return {context:context,node:node,draw:draw,capture:capture,deliver:deliver,retire:retire,enable:function(){session=true;}};
+  return {context:context,node:node,draw:draw,capture:capture,deliver:deliver,retire:retire,visibility:visibility,enable:function(){session=true;}};
 })();

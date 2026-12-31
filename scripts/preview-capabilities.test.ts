@@ -51,6 +51,18 @@ for (const engine of ['quickjs','v8']) {
     assert.deepEqual(r.json('log'), ['ERR_CANCELLED','complete'])
     assert.deepEqual(r.events(), [])
   })
+  test(`${engine}: a verified browser worker can start without the native thread hook and honors withdrawal`, () => {
+    const r = setup(engine)
+    assert.equal(r.run(`wx.canIUse('createWorker')`), true)
+    r.run(`const startWorker = wx.createWorker; startWorker('workers/job.js')`)
+    const [call] = r.events()
+    assert.equal(call.name, 'wx.createWorker')
+    assert.equal(call.options.command, 'create')
+    assert.equal(call.options.scriptPath, 'workers/job.js')
+    r.transports.installHostEnvironment({kind:'capabilities', capabilities:{...r.capabilities, 'wx.createWorker':'unsupported'}})
+    assert.throws(() => r.run(`startWorker('workers/job.js')`), error => error.code === 'ERR_UNSUPPORTED_CAPABILITY')
+    assert.deepEqual(r.events(), [])
+  })
   test(`${engine}: worker preload reports verified local bytes and rejects unknown packages`, async () => {
     const r = setup(engine)
     r.run(`const progress=[];for(const packageType of ['workers','other']){

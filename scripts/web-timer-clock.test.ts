@@ -4,39 +4,16 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 import { routeStyleIds } from '../examples/hosts/web-wasm/render-inputs.mjs'
+import { webTimers } from './lib/web-timer-fixture.ts'
 
 const source = await readFile(new URL('../examples/hosts/web-wasm/app.mjs', import.meta.url), 'utf8')
 const wrapperSource = source.replace(/^import .+$/gm, '').replace(/^export /gm, '')
 const inputSource = (await readFile(new URL('../examples/hosts/web-wasm/surface-input.mjs', import.meta.url), 'utf8')).replace(/^export /gm, '')
 const epoch = 1_792_563_456_789
 
-// Execute the checked-in timer JavaScript from both engine adapters, rather
-// than copying its scheduling rules into the test. This is Node/JS evidence;
-// it is not execution of QuickJS/V8 native providers, WASM or a browser.
-async function engineTimers(engine, clock) {
-  const setup = engine === 'quickjs' ? 'quickjs_setup.rs' : 'map_core_error.rs'
-  const adapter = await readFile(new URL(`../crates/container-engine-${engine}/src/lib_modules/${setup}`, import.meta.url), 'utf8')
-  assert.ok(adapter.includes('timer-tasks.js'), `${engine} uses the shared scheduling source`)
-  const text = await readFile(new URL('../crates/container-core/src/timer-tasks.ts', import.meta.url), 'utf8')
-  const DateClock = class extends Date { static now() { return clock.now } }
-  const context = vm.createContext({ Date: DateClock })
-  return vm.runInContext(`
-    const __container_events = [];
-    function __container_report_error(error) { throw error; }
-    ${text}
-    // This synchronous stand-in verifies only the Web clock/wrapper. Native
-    // engine tests separately prove checkpoints between callback tasks.
-    ({ schedule: __container_schedule, cancel: __container_cancel_timer, drain(now) {
-      __container_timer_begin(now);
-      while (__container_timer_task()) {}
-      return __container_timer_end();
-    } })
-  `, context)
-}
-
-async function fixture(engine = 'quickjs') {
+async function fixture(variant = 'source') {
   const clock = { now: epoch }
-  const timers = await engineTimers(engine, clock)
+  const timers = await webTimers(clock, variant)
   const calls = { polls: [], callbacks: [], requests: [], renders: 0, unloaded: 0, freed: 0, order: [], acknowledgements: [],
     renderRevision: 1000n, viewRevision: 0n, frameId: 0, ackEffect: null, ackBatch: null }
   const manifest = { app: { appJson: 'app.json' }, modules: [], components: [], styles: [],
@@ -126,9 +103,9 @@ test('Web Unix timer conversion preserves every millisecond and rejects unsafe/u
   assert.equal(f.raf.size, 0)
 })
 
-for (const engine of ['quickjs', 'v8']) {
-  test(`${engine} timer JS: RAF pump fires epoch deadline once, redraws only callbacks, and frees its owner`, async () => {
-    const f = await fixture(engine)
+for (const variant of ['source', 'packaged']) {
+  test(`${variant} timer JS: RAF pump fires epoch deadline once, redraws only callbacks, and frees its owner`, async () => {
+    const f = await fixture(variant)
     try {
       assert.equal(f.calls.renders, 1)
       f.frame(516)
@@ -150,8 +127,8 @@ for (const engine of ['quickjs', 'v8']) {
     assert.equal(f.calls.freed, 1)
   })
 
-  test(`${engine} timer JS: rollback, delayed delivery, interval and cancellation use current wall time`, async () => {
-    const f = await fixture(engine)
+  test(`${variant} timer JS: rollback, delayed delivery, interval and cancellation use current wall time`, async () => {
+    const f = await fixture(variant)
     try {
       const repeated = f.timers.schedule(() => f.calls.callbacks.push('interval'), 10, true)
       const cancelled = f.timers.schedule(() => f.calls.callbacks.push('cancelled'), 5, false)
@@ -258,9 +235,9 @@ test('CanvasKit submit failure retains the receipt and advances business timers 
   assert.equal(f.raf.size, 0)
 })
 
-for (const engine of ['quickjs', 'v8']) {
-  test(`${engine} timer JS: automatic redraw failure keeps the timer clock running until explicit recovery`, async () => {
-    const f = await fixture(engine)
+for (const variant of ['source', 'packaged']) {
+  test(`${variant} timer JS: automatic redraw failure keeps the timer clock running until explicit recovery`, async () => {
+    const f = await fixture(variant)
     try {
       let attempts = 0
       f.session.presenter = { submit() { attempts += 1; throw new Error('ERR_RENDER: lost context') }, dispose() {} }

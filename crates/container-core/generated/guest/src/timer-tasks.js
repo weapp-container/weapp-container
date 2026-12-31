@@ -39,6 +39,14 @@
 		const maximumTasks = 1e3;
 		let nextId = 0;
 		let turn = null;
+		globalThis.__container_canvas_frame_clock = {
+			now: function() {
+				return displayDriven ? null : turn.now;
+			},
+			start: function(callback) {
+				return enqueue(frames, callback, 16, true, null);
+			}
+		};
 		function clock(value) {
 			const current = value === undefined ? Date.now() : Number(value);
 			if (!Number.isSafeInteger(current) || current < 0) {
@@ -129,10 +137,12 @@
 				if (turn.count === turn.limit) return false;
 				turn.cursor += 1;
 				turn.count += 1;
-				if (timer.repeat) timer.due = addDelay(turn.now, timer.delay);
-				else timer.queue.delete(timer.id);
-				turn.fired.push(timer.id);
 				const frame = timer.queue === frames;
+				if (timer.repeat) {
+					const keepPhase = frame && !displayDriven && turn.now - timer.due < timer.delay / 2;
+					timer.due = addDelay(keepPhase ? timer.due : turn.now, timer.delay);
+				} else timer.queue.delete(timer.id);
+				turn.fired.push(timer.id);
 				if (frame) turn.frameTasks += 1;
 				try {
 					timer.callback.apply(globalThis, frame ? [turn.timestamp] : timer.args);

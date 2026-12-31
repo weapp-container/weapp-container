@@ -1287,6 +1287,13 @@ fn native_metal_presentation_requires_a_current_webgl_declaration() {
         Page({data:{kind:'webgl'}});
         exports.query=()=>{
           wx.createSelectorQuery().select('#stage').fields({node:true,size:true}).exec(([{node}])=>{
+            const rejected = new Error('failed option');
+            try {
+              node.getContext('webgl2', {get antialias(){ throw rejected; }});
+              throw new Error('option getter was not evaluated');
+            } catch (error) {
+              if (error !== rejected) throw error;
+            }
             const gl=node.getContext('webgl2');
             gl.clearColor(1,0,0,1);
             gl.clear(gl.COLOR_BUFFER_BIT);

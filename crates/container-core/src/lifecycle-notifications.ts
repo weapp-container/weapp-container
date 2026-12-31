@@ -163,6 +163,7 @@ const __container_lifecycle_notifications = (function() {
     if (name === 'ownedCanvas') return __container_owned_canvases.deliver(payload);
     if (name === 'show' || name === 'hide') {
       __container_turn_scheduler.visibility(name === 'show');
+      __container_owned_canvases.visibility(name === 'show');
       emit(name, function() { return payload; });
       return true;
     }

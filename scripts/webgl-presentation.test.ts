@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readCoreSource } from './lib/core-bootstrap-source.ts'
 
-const source = ['image-decode.ts', 'webgl-raster.ts', 'webgl-native.ts', 'webgl.ts', 'canvas.ts']
+const source = [
+  'image-decode.ts', 'webgl-depth.ts', 'webgl-shader.ts', 'webgl-filter.ts',
+  'webgl-raster.ts', 'webgl-native.ts', 'webgl-targets.ts', 'webgl-pixels.ts', 'webgl.ts', 'canvas.ts',
+]
   .map(readCoreSource).join('\n')
 const { createContext, frame } = new Function(`${source}
   return { createContext: __container_create_webgl_context, frame: __container_gl_frame };

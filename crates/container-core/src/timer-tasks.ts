@@ -48,6 +48,13 @@
   let nextId = 0;
   let turn = null;
 
+  // Captured and removed by owned-canvas during bootstrap. Its shared frame
+  // follows the same display gate as game RAF, but rearms before callbacks.
+  globalThis.__container_canvas_frame_clock = {
+    now: function() { return displayDriven ? null : turn.now; },
+    start: function(callback) { return enqueue(frames, callback, 16, true, null); }
+  };
+
   function clock(value) {
     const current = value === undefined ? Date.now() : Number(value);
     if (!Number.isSafeInteger(current) || current < 0) {
@@ -135,12 +142,14 @@
       turn.cursor += 1;
       turn.count += 1;
       // Requeue before invoking the callback so cancellation in the callback
-      // or its checkpoint wins. An interval fires at most once in this turn;
-      // missed periods coalesce and its next deadline uses this poll's clock.
-      if (timer.repeat) timer.due = addDelay(turn.now, timer.delay);
-      else timer.queue.delete(timer.id);
-      turn.fired.push(timer.id);
+      // or its checkpoint wins. Coalesce missed intervals, but keep small
+      // poll delays from accumulating on deadline-driven page frames.
       const frame = timer.queue === frames;
+      if (timer.repeat) {
+        const keepPhase = frame && !displayDriven && turn.now - timer.due < timer.delay / 2;
+        timer.due = addDelay(keepPhase ? timer.due : turn.now, timer.delay);
+      } else timer.queue.delete(timer.id);
+      turn.fired.push(timer.id);
       if (frame) turn.frameTasks += 1;
       try { timer.callback.apply(globalThis, frame ? [turn.timestamp] : timer.args); }
       catch (error) { report(error); }

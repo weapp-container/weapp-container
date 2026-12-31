@@ -20,12 +20,15 @@ pub(super) struct OwnedCanvasState {
     declarations: BTreeMap<(u64, String), Declaration>,
     pending: VecDeque<PendingDraw>,
     pending_bytes: usize,
-    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-    gpu_layer: Option<GpuLayer>,
 }
 
 #[derive(Clone)]
 struct Context {
+    // 实际 GPU 资源随接收器及事务副本一起释放，不由 JS 对象的 GC 时机决定。
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    native: Option<container_core::native_webgl::CanvasLease>,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    layer: Option<GpuLayer>,
     canvas_id: String,
     node_generation: Option<u64>,
     owner: browser_query::QueryOwner,
@@ -45,19 +48,45 @@ struct Declaration {
     height: u32,
 }
 
+#[derive(Default)]
+pub(super) struct CanvasPresentation {
+    keys: Vec<CanvasOwnerKey>,
+    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+    transitions: Vec<(CanvasOwnerKey, Option<RenderSnapshot>)>,
+}
+
+impl CanvasPresentation {
+    pub(super) fn prepare(
+        self,
+        renderer: &mut SkiaRenderer,
+        frame: RenderFrame,
+        policy: container_render_skia::PageFrameTargetPolicy,
+    ) -> Result<container_render_skia::PreparedPageFrame<'_>, container_render_skia::RenderError>
+    {
+        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+        if !self.transitions.is_empty() {
+            return renderer.prepare_page_with_webgl_layers(
+                frame,
+                policy,
+                self.keys,
+                self.transitions,
+            );
+        }
+        renderer.prepare_page_frame_with_canvas_bindings(frame, policy, self.keys)
+    }
+}
+
 pub(super) struct PreparedCanvasBindings {
     contexts: BTreeMap<u64, Context>,
     declarations: BTreeMap<(u64, String), Declaration>,
     generation: u64,
-    pub(super) keys: Vec<CanvasOwnerKey>,
+    pub(super) presentation: CanvasPresentation,
 }
 
+#[must_use = "retain canvas leases until the page and its authority are published"]
 pub(super) struct RetiredCanvasBindings {
-    _keys: Vec<CanvasOwnerKey>,
     _contexts: BTreeMap<u64, Context>,
     _declarations: BTreeMap<(u64, String), Declaration>,
-    #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-    _gpu_layer: Option<GpuLayer>,
 }
 
 impl OwnedCanvasState {
@@ -67,11 +96,8 @@ impl OwnedCanvasState {
     ) -> RetiredCanvasBindings {
         self.generation = prepared.generation;
         RetiredCanvasBindings {
-            _keys: prepared.keys,
             _contexts: std::mem::replace(&mut self.contexts, prepared.contexts),
             _declarations: std::mem::replace(&mut self.declarations, prepared.declarations),
-            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-            _gpu_layer: self.take_retired_gpu_layer(),
         }
     }
 }
@@ -172,6 +198,42 @@ mod gpu_layer;
 use gpu_layer::GpuLayer;
 
 impl Session {
+    pub(super) fn localize_canvas_touches(
+        &self,
+        event: &mut Map<String, Value>,
+        path: &[&RenderNode],
+    ) {
+        let Some(canvas) = path
+            .last()
+            .filter(|node| node.tag.as_deref() == Some("canvas"))
+        else {
+            return;
+        };
+        if !event.contains_key("touches") && !event.contains_key("changedTouches") {
+            return;
+        }
+        let Some(inverse) = self.pointer_inverse(path) else {
+            return;
+        };
+        // Keep viewport and page fields intact, including on captured drags
+        // beyond the canvas. Backing-store dimensions and DPR do not apply.
+        for key in ["touches", "changedTouches"] {
+            let Some(points) = event.get_mut(key).and_then(Value::as_array_mut) else {
+                continue;
+            };
+            for point in points.iter_mut().filter_map(Value::as_object_mut) {
+                let Some(client) = scrolling::client_coordinates(point) else {
+                    continue;
+                };
+                let (x, y) = inverse.apply(client);
+                let (x, y) = (x - canvas.bounds.x, y - canvas.bounds.y);
+                if x.is_finite() && y.is_finite() {
+                    point.insert("x".into(), Value::from(x));
+                    point.insert("y".into(), Value::from(y));
+                }
+            }
+        }
+    }
     pub(super) fn prepare_owned_canvas_bindings(
         &mut self,
         frame: &RenderFrame,
@@ -303,23 +365,28 @@ impl Session {
             })
             .map(|(id, context)| (*id, context.clone()))
             .collect();
-        Ok(PreparedCanvasBindings {
+        let prepared = PreparedCanvasBindings {
             contexts,
             declarations,
             generation,
-            keys,
-        })
-    }
-
-    pub(super) fn accept_owned_canvas_bindings(&mut self, prepared: PreparedCanvasBindings) {
-        drop(self.owned_canvases.accept_bindings(prepared));
-        self.retire_unbound_canvas_images();
-    }
-
-    fn retire_unbound_canvas_resources(&mut self) {
+            presentation: CanvasPresentation {
+                keys,
+                #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                transitions: Vec::new(),
+            },
+        };
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-        drop(self.owned_canvases.take_retired_gpu_layer());
+        let prepared = prepared.with_layers(frame)?;
+        Ok(prepared)
+    }
+
+    pub(super) fn accept_owned_canvas_bindings(
+        &mut self,
+        prepared: PreparedCanvasBindings,
+    ) -> RetiredCanvasBindings {
+        let retired = self.owned_canvases.accept_bindings(prepared);
         self.retire_unbound_canvas_images();
+        retired
     }
 
     fn retire_unbound_canvas_images(&mut self) {
@@ -338,7 +405,7 @@ impl Session {
     pub(super) fn retire_all_owned_canvases(&mut self) {
         self.owned_canvases.contexts.clear();
         self.owned_canvases.declarations.clear();
-        self.retire_unbound_canvas_resources();
+        self.retire_unbound_canvas_images();
     }
 
     pub(super) fn retire_owned_canvas_owners(
@@ -355,7 +422,7 @@ impl Session {
         self.owned_canvases.contexts.retain(|_, entry| {
             entry.owner.page_id != page.0.to_string() || !retired(&entry.owner.scope_id)
         });
-        self.retire_unbound_canvas_resources();
+        self.retire_unbound_canvas_images();
     }
 
     pub(super) fn forget_retired_owned_canvas_requests(&mut self) {
@@ -431,7 +498,7 @@ impl Session {
                 });
             }
         }
-        self.retire_unbound_canvas_resources();
+        self.retire_unbound_canvas_images();
     }
 
     fn owned_canvas_receiver_snapshot(
@@ -552,8 +619,7 @@ impl Session {
             .filter(|entry| entry.browser.is_some() == browser)?;
         let kind = declaration.node_kind?;
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-        let layer =
-            self.gpu_layer_enabled(declaration) && self.gpu_layer_rect(&declaration.key).is_some();
+        let layer = self.gpu_layer_enabled(declaration);
         #[cfg(not(all(feature = "native-webgl", target_os = "macos")))]
         let layer = false;
         Some(json!({
@@ -573,28 +639,20 @@ impl Session {
             .get(&id)
             .ok_or_else(|| cancelled("owned Canvas context was retired"))?;
         let page = number(&context.owner.page_id, "page")?;
-        if self.observer_frame_page != Some(PageId(page)) {
-            return Ok(false);
-        }
         let browser = self.browser_route_active();
-        if browser {
-            if !self
-                .presented_browser_key()
-                .is_some_and(|key| key.page_id == page)
-            {
-                return Ok(false);
-            }
-        } else if self
-            .last_frame_input(self.render_revision())
-            .is_some_and(|input| input.template_revision != self.view.template_revision)
-        {
-            // AppService has scheduled a different declaration tree. Wait for
-            // its normal layout transaction before resolving a new occurrence
-            // or drawing through a potentially removed old occurrence.
-            return Ok(false);
-        }
-        if context.binding.is_some() {
-            return Ok(true);
+        let ready = self.observer_frame_page == Some(PageId(page))
+            && if browser {
+                self.presented_browser_key()
+                    .is_some_and(|key| key.page_id == page)
+            } else {
+                self.last_frame_input(self.render_revision())
+                    .is_none_or(|input| input.template_revision == self.view.template_revision)
+            };
+        // A selector node already names an exact generation. Bind it even
+        // during a pending layout so removal retires its lease without a draw.
+        // Legacy canvas IDs must wait for layout to resolve the occurrence.
+        if context.binding.is_some() || (!ready && context.node_generation.is_none()) {
+            return Ok(ready);
         }
         if !browser && !self.accepted_skia_scene {
             return Err(cancelled(
@@ -634,7 +692,7 @@ impl Session {
             .get_mut(&id)
             .expect("context retained")
             .binding = Some(entry.key.clone());
-        Ok(true)
+        Ok(ready)
     }
 
     fn submit_owned_canvas_draw(
@@ -737,14 +795,18 @@ impl Session {
             // Only the engine's registered context can supply the texture. The
             // draw flag cannot grant a layer or bypass the current layout check.
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-            Some(Value::Bool(true)) if canvas_node && self.gpu_layer_enabled(declaration) => {
-                let (width, height) = self.submit_gpu_layer(context_id, key, payload)?;
+            Some(Value::Bool(true))
+                if canvas_node
+                    && context.native.is_some()
+                    && self.gpu_layer_enabled(declaration) =>
+            {
+                let (width, height, retired) = self.submit_gpu_layer(context_id, &key, payload)?;
                 (
                     width,
                     height,
                     width * 4,
                     String::from("rgba8-premultiplied"),
-                    None,
+                    retired,
                 )
             }
             None | Some(Value::Bool(false)) => {
@@ -770,7 +832,9 @@ impl Session {
                 );
                 let retired = prepared.accept();
                 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-                self.owned_canvases.retire_replaced_gpu_layer(&key);
+                if matches!(declaration.node_kind, Some("webgl" | "webgl2")) {
+                    self.owned_canvases.retire_replaced_gpu_layer(&key);
+                }
                 (width, height, stride, format, Some(retired))
             }
             _ => return Err(BridgeError::invalid("unauthorized GPU canvas layer")),
@@ -833,6 +897,21 @@ impl Session {
                     ));
                 }
                 self.owned_canvases.last_context = context_id;
+                // 先领取再校验，失效接收器及配额拒绝也会立即归还原生槽位。
+                #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                let native = match self.config.engine {
+                    EngineKind::Quickjs => self
+                        .quickjs_engine
+                        .as_ref()
+                        .and_then(|engine| engine.take_webgl_lease(context_id)),
+                    #[cfg(feature = "v8-native")]
+                    EngineKind::V8 => self
+                        .v8_engine
+                        .as_ref()
+                        .and_then(|engine| engine.take_webgl_lease(context_id)),
+                    #[cfg(not(feature = "v8-native"))]
+                    EngineKind::V8 => None,
+                };
                 if self
                     .canvas_receivers_live(&request.owner, &request.receivers)
                     .is_err()
@@ -858,6 +937,10 @@ impl Session {
                 self.owned_canvases.contexts.insert(
                     context_id,
                     Context {
+                        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                        native,
+                        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
+                        layer: None,
                         canvas_id,
                         node_generation,
                         owner: request.owner,

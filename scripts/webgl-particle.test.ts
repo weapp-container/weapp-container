@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readCoreSource } from './lib/core-bootstrap-source.ts'
 
-const createContext = new Function(`${readCoreSource('webgl-raster.ts')}\n${readCoreSource('webgl.ts')}\nreturn __container_create_webgl_context;`)()
+const createContext = new Function(`${readCoreSource('webgl-shader.ts')}\n${readCoreSource('webgl-filter.ts')}\n${readCoreSource('webgl-raster.ts')}\n${readCoreSource('webgl-depth.ts')}\n${readCoreSource('webgl-targets.ts')}\n${readCoreSource('webgl-pixels.ts')}\n${readCoreSource('webgl.ts')}\nreturn __container_create_webgl_context;`)()
 
 // @wevu/pixijs 的 quadBuffer 公共声明和 particleBatch 顶点着色器。
 const varying = `

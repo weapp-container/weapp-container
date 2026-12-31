@@ -15,37 +15,24 @@
 		const stripped = __webgl300_strip(original);
 		const version = /^\s*#\s*version\s+300\s+es\s*(?:\n|$)/.exec(stripped);
 		if (!version) {
-			if (/#\s*version\s+300\s+es\b/.test(stripped)) {
-				empty.error = "software GLSL subset: #version 300 es must be the first statement";
+			if (/#\s*version\b/.test(stripped) && !/^\s*#\s*version\s+100\s*(?:\n|$)/.test(stripped)) {
+				empty.error = "expected a leading #version 300 es or #version 100";
 				empty.source = "";
 			}
 			return empty;
 		}
 		let text = stripped.slice(version[0].length);
+		if (/#\s*version\b|\b(?:attribute|varying|gl_FragColor)\b/.test(text)) {
+			return { error: "invalid GLSL ES 3.00 declaration" };
+		}
 		if (/\b(?:flat|centroid|noperspective)\b/.test(text)) {
-			return {
-				source: "",
-				blocks: [],
-				attribLocations: null,
-				error: "software GLSL subset: interpolation qualifiers are not supported"
-			};
+			return { error: "GLSL subset: interpolation qualifiers are not supported" };
 		}
 		text = text.replace(/\bsmooth\s+/g, "");
 		const blocks = __webgl300_blocks(text);
-		if (blocks.error) return {
-			source: "",
-			blocks: [],
-			attribLocations: null,
-			error: blocks.error
-		};
-		text = blocks.source;
-		const lowered = __webgl300_io(stage, text);
-		if (lowered.error) return {
-			source: "",
-			blocks: [],
-			attribLocations: null,
-			error: lowered.error
-		};
+		if (blocks.error) return blocks;
+		const lowered = __webgl300_io(stage, blocks.source);
+		if (lowered.error) return lowered;
 		text = lowered.source;
 		if (stage !== "vertex" && /\bgl_(?:InstanceID|VertexID)\b/.test(text)) return {
 			...empty,
@@ -165,18 +152,21 @@
 		const types = "float|int|vec2|vec3|vec4|mat4|sampler2D";
 		const prec = "(?:(?:lowp|mediump|highp)\\s+)?";
 		function qualify(qual, type, name, location) {
+			if (name.startsWith("gl_") || name === "discard") error = "cannot declare " + name;
 			if (qual === "in" && stage === "vertex") {
 				if (location != null) {
-					if (Number(location) >= 16) error = "vertex input location out of range";
+					if (Number(location) >= 16) error = "attribute location exceeds MAX_VERTEX_ATTRIBS";
 					locations[name] = Number(location);
 				}
 				return "attribute " + type + " " + name + ";";
 			}
+			if (location != null && (stage !== "fragment" || qual !== "out" || Number(location) !== 0)) {
+				error = "only fragment output location 0 is supported";
+			}
 			if (qual === "out" && stage === "vertex") return "varying " + type + " " + name + ";";
 			if (qual === "in" && stage === "fragment") return "varying " + type + " " + name + ";";
 			if (qual === "out" && stage === "fragment") {
-				if (location != null && Number(location) !== 0) error = "only fragment output location 0 is supported";
-				else if (type !== "vec4") error = "software GLSL subset: the fragment output must be vec4";
+				if (type !== "vec4") error = "software GLSL subset: the fragment output must be vec4";
 				else if (fragOut) error = "software GLSL subset: only one fragment output is supported";
 				else fragOut = name;
 				return "";
@@ -184,14 +174,14 @@
 			error = "software GLSL subset: unsupported " + qual + " declaration";
 			return qual + " " + type + " " + name;
 		}
-		const declaration = prec + "(in|out)\\s+" + prec + "(" + types + ")\\s+([A-Za-z_]\\w*)\\s*;";
-		let text = source.replace(new RegExp("layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*" + declaration, "g"), function(_all, loc, qual, type, name) {
+		const layout = "(?:layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*)?";
+		const declaration = new RegExp("\\b" + layout + prec + "(in|out)\\s+" + prec + "(" + types + ")\\s+([A-Za-z_]\\w*)\\s*;", "g");
+		let text = source.replace(declaration, function(_all, loc, qual, type, name) {
 			return qualify(qual, type, name, loc);
 		});
-		text = text.replace(new RegExp("\\b" + declaration, "g"), function(_all, qual, type, name) {
-			return qualify(qual, type, name, null);
-		});
-		if (fragOut) text = text.replace(new RegExp("\\b" + fragOut + "\\b", "g"), "gl_FragColor");
+		if (fragOut) {
+			text = text.replace(new RegExp("(\\.\\s*)?\\b" + fragOut + "\\b", "g"), (word, member) => member ? word : "gl_FragColor");
+		}
 		return {
 			source: text,
 			locations,

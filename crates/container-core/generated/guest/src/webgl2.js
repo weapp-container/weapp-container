@@ -2,14 +2,11 @@
 	function __container_create_webgl2_context(canvas, attributes, presentation) {
 		const options = attributes && typeof attributes === "object" ? attributes : {};
 		if (options.failIfMajorPerformanceCaveat) return null;
-		return __container_create_webgl_context(canvas, presentation, true, {
-			depth: options.depth !== false,
-			stencil: !!options.stencil,
-			premultipliedAlpha: options.premultipliedAlpha
-		});
+		return __container_create_webgl_context(canvas, presentation, true, options);
 	}
 	function __container_webgl2_layout(vertex, fragment, savedBindings) {
 		if (vertex.error || fragment.error) return { log: "cannot link an uncompiled shader" };
+		if (vertex.es300 !== fragment.es300) return { log: "vertex and fragment shaders must use the same GLSL ES version" };
 		const bindings = vertex.attribLocations ? {
 			__proto__: null,
 			...savedBindings,
@@ -48,30 +45,14 @@
 			log: ""
 		};
 	}
-	function __container_install_webgl2(gl, options, core) {
-		const { native, fail, lookup, expose, angle, currentVAO, defaultVAO } = core;
-		const depthRequested = options.depth;
-		const stencilRequested = options.stencil;
-		const compare = {};
-		[
-			gl.NEVER,
-			gl.LESS,
-			gl.EQUAL,
-			gl.LEQUAL,
-			gl.GREATER,
-			gl.NOTEQUAL,
-			gl.GEQUAL,
-			gl.ALWAYS
-		].forEach(function(value) {
-			compare[value] = true;
-		});
+	function __container_install_webgl2(gl, core) {
+		const { native, fail, lookup, expose, angle, currentVAO, defaultVAO, clearBuffers } = core;
 		const extra = {
 			RGBA8: 32856,
 			RGB8: 32849,
 			RG8: 33322,
 			R8: 33321,
 			RGB565: 36194,
-			RGBA4: 32854,
 			RGB5_A1: 32855,
 			RG: 33319,
 			RED: 6403,
@@ -105,18 +86,18 @@
 			COLOR: 6144,
 			DEPTH: 6145,
 			STENCIL: 6146,
-			DEPTH_STENCIL: 34041,
+			DEPTH24_STENCIL8: 35056,
 			VERTEX_ATTRIB_ARRAY_DIVISOR: 35070,
+			READ_FRAMEBUFFER: 36008,
+			DRAW_FRAMEBUFFER: 36009,
+			READ_FRAMEBUFFER_BINDING: 36010,
+			DRAW_FRAMEBUFFER_BINDING: gl.FRAMEBUFFER_BINDING,
+			PACK_ROW_LENGTH: 3330,
+			PACK_SKIP_ROWS: 3331,
+			PACK_SKIP_PIXELS: 3332,
 			UNPACK_ROW_LENGTH: 3314,
 			UNPACK_SKIP_ROWS: 3315,
 			UNPACK_SKIP_PIXELS: 3316,
-			KEEP: 7680,
-			REPLACE: 7681,
-			INCR: 7682,
-			DECR: 7683,
-			INVERT: 5386,
-			INCR_WRAP: 34055,
-			DECR_WRAP: 34056,
 			TEXTURE_3D: 32879,
 			TEXTURE_2D_ARRAY: 35866,
 			HALF_FLOAT: 5131
@@ -129,78 +110,16 @@
 			});
 			else gl[name] = extra[name];
 		});
-		let depthBuffer = null;
-		let stencilBuffer = null;
-		let bufferWidth = -1;
-		let bufferHeight = -1;
-		let stencilFunc = gl.ALWAYS;
-		let stencilRef = 0;
-		let stencilCompareMask = 255;
-		let stencilWriteMask = 255;
-		let stencilClear = 0;
-		let stencilFail = gl.KEEP;
-		let stencilDepthFail = gl.KEEP;
-		let stencilPass = gl.KEEP;
 		let unpackRowLength = 0;
 		let unpackSkipRows = 0;
 		let unpackSkipPixels = 0;
 		const uniformBindings = { __proto__: null };
 		const bindingCount = 24;
-		function syncTargets() {
-			const width = gl.drawingBufferWidth;
-			const height = gl.drawingBufferHeight;
-			if (width === bufferWidth && height === bufferHeight && (!depthRequested || depthBuffer) && (!stencilRequested || stencilBuffer)) return;
-			bufferWidth = width;
-			bufferHeight = height;
-			const count = width * height;
-			if (depthRequested) {
-				depthBuffer = new Float32Array(count);
-				depthBuffer.fill(1);
-			}
-			if (stencilRequested) {
-				stencilBuffer = new Uint8Array(count);
-			}
-		}
-		function clearSoftwareTargets(mask, depthClear, depthMask) {
-			if (!(mask & (gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT))) return;
-			syncTargets();
-			if (depthMask && depthBuffer && mask & gl.DEPTH_BUFFER_BIT) depthBuffer.fill(__webgl_depth_quantize(depthClear));
-			if (stencilBuffer && mask & gl.STENCIL_BUFFER_BIT) stencilBuffer.fill(stencilClear & 255);
-		}
-		function softwareTargets(state) {
-			syncTargets();
-			state.depthBuffer = depthBuffer;
-			state.stencilBuffer = stencilBuffer;
-			state.stencilFunc = stencilFunc;
-			state.stencilRef = stencilRef;
-			state.stencilCompareMask = stencilCompareMask;
-			state.stencilWriteMask = stencilWriteMask;
-			state.stencilFail = stencilFail;
-			state.stencilDepthFail = stencilDepthFail;
-			state.stencilPass = stencilPass;
-		}
-		const originalGetContextAttributes = gl.getContextAttributes;
-		gl.getContextAttributes = function() {
-			const attributes = originalGetContextAttributes();
-			attributes.depth = depthRequested;
-			attributes.stencil = stencilRequested;
-			return attributes;
-		};
 		const originalGetParameter = gl.getParameter;
 		gl.getParameter = function(name) {
 			switch (name) {
 				case gl.VERSION: return native ? "WebGL 2.0 (weapp-container native)" : "WebGL 2.0 (weapp-container software)";
 				case gl.SHADING_LANGUAGE_VERSION: return native ? "WebGL GLSL ES 3.00 (weapp-container native subset)" : "WebGL GLSL ES 3.00 (weapp-container software subset)";
-				case gl.DEPTH_BITS: return native ? originalGetParameter(name) : depthRequested ? 24 : 0;
-				case gl.STENCIL_BITS: return stencilRequested ? 8 : 0;
-				case gl.STENCIL_CLEAR_VALUE: return stencilClear;
-				case gl.STENCIL_FUNC: return stencilFunc;
-				case gl.STENCIL_REF: return stencilRef;
-				case gl.STENCIL_VALUE_MASK: return stencilCompareMask;
-				case gl.STENCIL_WRITEMASK: return stencilWriteMask;
-				case gl.STENCIL_FAIL: return stencilFail;
-				case gl.STENCIL_PASS_DEPTH_FAIL: return stencilDepthFail;
-				case gl.STENCIL_PASS_DEPTH_PASS: return stencilPass;
 				case gl.MAX_UNIFORM_BUFFER_BINDINGS: return bindingCount;
 				case gl.MAX_VERTEX_UNIFORM_BLOCKS: return 12;
 				case gl.MAX_FRAGMENT_UNIFORM_BLOCKS: return 12;
@@ -212,92 +131,40 @@
 				case gl.UNPACK_ROW_LENGTH: return unpackRowLength;
 				case gl.UNPACK_SKIP_ROWS: return unpackSkipRows;
 				case gl.UNPACK_SKIP_PIXELS: return unpackSkipPixels;
-				case gl.MAX_DRAW_BUFFERS: return 4;
-				case gl.MAX_COLOR_ATTACHMENTS: return 4;
+				case gl.MAX_DRAW_BUFFERS:
+				case gl.MAX_COLOR_ATTACHMENTS: return native ? 1 : 4;
 				case gl.MAX_SAMPLES: return 4;
 				case gl.MAX_3D_TEXTURE_SIZE: return 256;
 				case gl.MAX_ARRAY_TEXTURE_LAYERS: return 256;
-				case gl.MAX_ELEMENT_INDEX: return 0xffffffff;
+				case gl.MAX_ELEMENT_INDEX: return native ? 0xfffffffe : 0xffffffff;
 				default: return originalGetParameter(name);
 			}
 		};
-		function stencilOpValue(op) {
-			return op === gl.KEEP || op === 0 || op === gl.REPLACE || op === gl.INCR || op === gl.DECR || op === gl.INVERT || op === gl.INCR_WRAP || op === gl.DECR_WRAP;
-		}
-		gl.stencilFunc = function(func, ref, mask) {
-			if (!compare[func]) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			stencilFunc = func;
-			stencilRef = ref | 0;
-			stencilCompareMask = mask | 0;
-		};
-		gl.stencilOp = function(failOp, zFail, zPass) {
-			if (!stencilOpValue(failOp) || !stencilOpValue(zFail) || !stencilOpValue(zPass)) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			stencilFail = failOp;
-			stencilDepthFail = zFail;
-			stencilPass = zPass;
-		};
-		gl.stencilMask = function(mask) {
-			stencilWriteMask = mask | 0;
-		};
-		gl.clearStencil = function(value) {
-			stencilClear = value | 0;
-		};
-		function faceOk(face) {
-			return face === gl.FRONT || face === gl.BACK || face === gl.FRONT_AND_BACK;
-		}
-		gl.stencilFuncSeparate = function(face, func, ref, mask) {
-			if (!faceOk(face)) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			gl.stencilFunc(func, ref, mask);
-		};
-		gl.stencilOpSeparate = function(face, failOp, zFail, zPass) {
-			if (!faceOk(face)) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			gl.stencilOp(failOp, zFail, zPass);
-		};
-		gl.clearBufferfv = function(buffer, drawbuffer, values) {
-			if (!values || values.length < 1) {
-				fail(gl.INVALID_VALUE);
-				return;
-			}
-			if (buffer === gl.COLOR && (drawbuffer | 0) === 0 && values.length >= 4) {
-				const previous = originalGetParameter(gl.COLOR_CLEAR_VALUE);
-				gl.clearColor(values[0], values[1], values[2], values[3]);
-				gl.clear(gl.COLOR_BUFFER_BIT);
-				gl.clearColor(previous[0], previous[1], previous[2], previous[3]);
-				return;
-			}
-			if (buffer === gl.DEPTH && (drawbuffer | 0) === 0) {
-				const previous = originalGetParameter(gl.DEPTH_CLEAR_VALUE);
-				gl.clearDepth(values[0]);
-				gl.clear(gl.DEPTH_BUFFER_BIT);
-				gl.clearDepth(previous);
-				return;
-			}
-			fail(gl.INVALID_ENUM);
+		gl.clearBufferfv = function(buffer, index, values, offset = 0) {
+			if (buffer !== gl.COLOR && buffer !== gl.DEPTH) return fail(gl.INVALID_ENUM);
+			const color = buffer === gl.COLOR;
+			if (index !== 0 || !values || !Number.isInteger(offset) || offset < 0 || offset + (color ? 4 : 1) > values.length) return fail(gl.INVALID_VALUE);
+			if (color) {
+				const rgba = [
+					values[offset],
+					values[offset + 1],
+					values[offset + 2],
+					values[offset + 3]
+				];
+				clearBuffers(gl.COLOR_BUFFER_BIT, rgba, 1);
+			} else clearBuffers(gl.DEPTH_BUFFER_BIT, null, values[offset]);
 		};
 		gl.clearBufferfi = function(buffer, drawbuffer, depth, stencil) {
-			if (buffer !== gl.DEPTH_STENCIL || (drawbuffer | 0) !== 0) {
-				fail(gl.INVALID_ENUM);
-				return;
-			}
-			const previous = originalGetParameter(gl.DEPTH_CLEAR_VALUE), previousStencil = stencilClear;
-			gl.clearDepth(depth);
-			gl.clearStencil(stencil);
-			gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-			gl.clearDepth(previous);
-			gl.clearStencil(previousStencil);
+			if (buffer !== gl.DEPTH_STENCIL) return fail(gl.INVALID_ENUM);
+			if ((drawbuffer | 0) !== 0) return fail(gl.INVALID_VALUE);
+			clearBuffers(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT, null, depth, stencil | 0);
 		};
+		gl.clearBufferiv = function(buffer, index, values, offset = 0) {
+			if (buffer !== gl.STENCIL) return fail(gl.INVALID_ENUM);
+			if (index !== 0 || !values || !Number.isInteger(offset) || offset < 0 || offset >= values.length) return fail(gl.INVALID_VALUE);
+			clearBuffers(gl.STENCIL_BUFFER_BIT, null, 1, values[offset] | 0);
+		};
+		if (native) gl.clearBufferuiv = gl.polygonOffset = () => fail(gl.INVALID_OPERATION);
 		gl.drawArraysInstanced = angle.drawArraysInstancedANGLE;
 		gl.drawElementsInstanced = angle.drawElementsInstancedANGLE;
 		gl.vertexAttribDivisor = function(index, divisor) {
@@ -660,9 +527,7 @@
 			defaultRows: () => !unpackRowLength && !unpackSkipPixels && !unpackSkipRows,
 			validFormat,
 			viewBytes,
-			unpack,
-			softwareTargets,
-			clearSoftwareTargets
+			unpack
 		};
 		return hooks;
 	}

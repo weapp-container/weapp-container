@@ -276,7 +276,6 @@ impl Session {
             .pending
             .take()
             .expect("validated candidate");
-        self.accept_browser_canvas_bindings(canvas_bindings);
         let mut observer_receivers = pending.observer_receivers;
         if let Some(mut development) = pending.development {
             if pending.live.is_none() && self.browser_intersection_configured() {
@@ -311,6 +310,7 @@ impl Session {
             observer_receivers,
         });
         self.browser_view.suspended = false;
+        self.accept_browser_canvas_bindings(canvas_bindings);
         // Publication is irreversible even if a ready hook throws or navigates.
         // The result contains committed diagnostics; never roll this key back.
         let request = BridgeEnvelope::event(

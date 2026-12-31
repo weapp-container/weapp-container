@@ -157,36 +157,8 @@ globalThis.__container_enable_game_runtime = (function() {
     const gameGlobal = globalThis;
     gameGlobal.canvas = canvas;
     globalThis.GameGlobal = gameGlobal;
-    let bitmapId = 0;
     function image() {
-      let source = "";
-      const value = { width: 0, height: 0, complete: false, onload: null, onerror: null };
-      Object.defineProperty(value, "src", {
-        enumerable: true,
-        get: function() { return source; },
-        set: function(next) {
-          source = String(next == null ? "" : next);
-          value.width = 0;
-          value.height = 0;
-          value.complete = false;
-          delete value.__containerBitmap;
-          const decoded = __container_load_image_source(source);
-          if (!decoded) {
-            value.complete = true;
-            const callback = value.onerror;
-            if (typeof callback === "function") scheduleTimer(function() { callback.call(value); }, 0);
-            return;
-          }
-          bitmapId += 1;
-          value.width = decoded.width;
-          value.height = decoded.height;
-          value.__containerBitmap = __container_sprite_bitmap(bitmapId, decoded);
-          value.complete = true;
-          const callback = value.onload;
-          if (typeof callback === "function") scheduleTimer(function() { callback.call(value); }, 0);
-        }
-      });
-      return value;
+      return __container_new_image(scheduleTimer);
     }
     wx.createImage = image;
     globalThis.Image = function Image() { return image(); };

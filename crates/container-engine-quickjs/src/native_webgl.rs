@@ -1,5 +1,5 @@
-//! Only bootstrap captures these callbacks. Each pair of invoke closures owns
-//! one isolated canvas; no ID supplied by JavaScript can look up another one.
+//! Bootstrap binds each callback pair to a single canvas. Page callbacks
+//! expire with the host lease; the game screen is owned by its callbacks.
 pub(super) use container_core::native_webgl::Layers;
 use container_core::native_webgl::{
     encode_rgba_base64, env_composite_enabled, env_trace_enabled, Canvas, Reply, MAX_UPLOADS,
@@ -9,10 +9,15 @@ use rquickjs::{
 };
 use std::{
     cell::{Cell, RefCell},
-    rc::Rc,
+    rc::{Rc, Weak},
 };
 
 impl super::QuickJsEngine {
+    /// Transfer the pending native canvas to its validated page owner exactly once.
+    pub fn take_webgl_lease(&self, id: u64) -> Option<container_core::native_webgl::CanvasLease> {
+        self.native.as_ref()?.webgl.take_lease(id)
+    }
+
     /// Only the host can compose a layer after validating the receiver, page and node generation.
     pub fn compose_webgl(
         &self,
@@ -28,10 +33,17 @@ impl super::QuickJsEngine {
     }
 }
 
-enum Presentation<'a> {
-    Metal(&'a super::metal_preview::Registry, &'a str),
-    Layer(&'a Layers, u64),
-    Bitmap,
+struct Presentation<'a> {
+    name: &'a str,
+    layers: &'a Layers,
+    composite: bool,
+    metal: Option<&'a super::metal_preview::Registry>,
+}
+
+#[derive(Clone)]
+enum Binding {
+    Page(Weak<RefCell<Canvas>>),
+    Game(Rc<RefCell<Canvas>>),
 }
 
 enum Command<'js> {
@@ -39,45 +51,65 @@ enum Command<'js> {
     Control(String),
 }
 
-fn invoke<'js>(
-    ctx: Ctx<'js>,
-    canvas: &RefCell<Canvas>,
-    trace: bool,
-    command: Command<'js>,
+// Indexed getters may resize/detach earlier buffers or reenter another callback.
+// Finish all JS reads before taking backing pointers or borrowing a canvas.
+fn with_uploads<'js, T>(
     args: Array<'js>,
-) -> rquickjs::Result<Value<'js>> {
-    // Snapshot the length once. Indexed getters may resize/detach the command or
-    // earlier uploads, or reenter via the other callback. Resolve ALL of them
-    // before borrowing the canvas or asking QuickJS for any backing pointer.
+    limit: usize,
+    consume: impl FnOnce(&[&[u8]]) -> Option<T>,
+) -> rquickjs::Result<Option<T>> {
     let count = args.as_object().get::<_, usize>("length")?;
-    if count > MAX_UPLOADS {
-        return Ok(Value::new_bool(ctx, false));
+    if count > limit {
+        return Ok(None);
     }
     let mut handles = Vec::with_capacity(count);
     for i in 0..count {
         handles.push(args.get::<ArrayBuffer>(i)?);
     }
-    let outcome = {
-        let mut canvas = canvas.borrow_mut();
-        let mut buffers = Vec::with_capacity(count);
-        for handle in &handles {
-            // SAFETY: rooted in handles, on the owning VM thread. No guest code,
-            // property access or JS allocation until synchronous GL consumption ends.
-            let Some(bytes) = (unsafe { handle.as_bytes() }) else {
-                return Ok(Value::new_bool(ctx, false));
-            };
-            buffers.push(bytes);
-        }
-        match &command {
-            Command::Binary(buffer, len) => {
-                // SAFETY: same lifetime and no-reentry constraint as uploads above.
-                let Some(bytes) = (unsafe { buffer.as_bytes() }).and_then(|b| b.get(..*len)) else {
-                    return Ok(Value::new_bool(ctx, false));
-                };
-                canvas.execute_binary(bytes, &buffers).map(|()| Reply::Ok)
+    let mut buffers = [&[][..]; MAX_UPLOADS];
+    for (slot, handle) in buffers.iter_mut().zip(&handles) {
+        // SAFETY: handles are rooted on the VM thread and both consumers run
+        // synchronously without JS calls or allocations until they return.
+        let Some(bytes) = (unsafe { handle.as_bytes() }) else {
+            return Ok(None);
+        };
+        *slot = bytes;
+    }
+    Ok(consume(&buffers[..count]))
+}
+
+fn invoke<'js>(
+    ctx: Ctx<'js>,
+    binding: &Binding,
+    trace: bool,
+    command: Command<'js>,
+    args: Array<'js>,
+) -> rquickjs::Result<Value<'js>> {
+    let limit = match command {
+        Command::Binary(..) => MAX_UPLOADS,
+        Command::Control(_) => 1,
+    };
+    let Some(outcome) = with_uploads(args, limit, |buffers| {
+        let page;
+        let canvas = match binding {
+            Binding::Page(weak) => {
+                page = weak.upgrade()?;
+                &page
             }
-            Command::Control(json) => canvas.execute(json, &buffers),
-        }
+            Binding::Game(game) => game,
+        };
+        let mut canvas = canvas.try_borrow_mut().ok()?;
+        Some(match &command {
+            Command::Binary(buffer, len) => {
+                // SAFETY: all guest accessors have completed; no reentry until execution ends.
+                let bytes = unsafe { buffer.as_bytes() }?.get(..*len)?;
+                canvas.execute_binary(bytes, buffers).map(|()| Reply::Ok)
+            }
+            Command::Control(json) => canvas.execute(json, buffers),
+        })
+    })?
+    else {
+        return Ok(Value::new_bool(ctx, false));
     };
     match outcome {
         Ok(Reply::Ok) => Ok(Value::new_bool(ctx, true)),
@@ -102,6 +134,13 @@ fn create<'js>(
     presentation: Presentation<'_>,
     premultiplied: bool,
 ) -> rquickjs::Result<Value<'js>> {
+    let id = match presentation.name {
+        "game" => None,
+        name => match name.parse::<u64>() {
+            Ok(id) if id != 0 => Some(id),
+            _ => return Ok(Value::new_null(ctx)),
+        },
+    };
     let canvas = match Canvas::open(live, trace, premultiplied) {
         Ok(canvas) => canvas,
         Err(error) => {
@@ -118,24 +157,45 @@ fn create<'js>(
         "maxVertexTextureImageUnits",
         canvas.max_vertex_texture_units(),
     )?;
+    result.set("maxTextureImageUnits", canvas.max_texture_units())?;
     result.set("maxTextureSize", canvas.max_texture_size())?;
     let canvas = Rc::new(RefCell::new(canvas));
-    result.set("layer", matches!(presentation, Presentation::Layer(..)))?;
-    match presentation {
-        Presentation::Metal(registry, id) => {
-            registry.attach(&ctx, &result, id, &canvas, premultiplied, trace)?;
-        }
-        Presentation::Layer(layers, id) => layers.register(id, &canvas),
-        Presentation::Bitmap => {}
+    result.set(
+        "layer",
+        id.is_some() && presentation.metal.is_none() && presentation.composite,
+    )?;
+    if let Some(registry) = presentation.metal {
+        registry.attach(
+            &ctx,
+            &result,
+            presentation.name,
+            &canvas,
+            premultiplied,
+            trace,
+        )?;
     }
-    let binary = canvas.clone();
+    let binding = if id.is_some() {
+        Binding::Page(Rc::downgrade(&canvas))
+    } else {
+        Binding::Game(canvas.clone())
+    };
+    let binary = binding.clone();
     result.set(
         "invokeBin",
         Function::new(
             ctx.clone(),
             MutFn::new(
-                move |ctx: Ctx<'js>, buf: ArrayBuffer<'js>, len: usize, args: Array<'js>| {
-                    invoke(ctx, &binary, trace, Command::Binary(buf, len), args)
+                move |ctx: Ctx<'js>, buf: ArrayBuffer<'js>, len: f64, args: Array<'js>| {
+                    if len != f64::from(len as u32) {
+                        return Ok(Value::new_bool(ctx, false));
+                    }
+                    invoke(
+                        ctx,
+                        &binary,
+                        trace,
+                        Command::Binary(buf, len as usize),
+                        args,
+                    )
                 },
             ),
         )?,
@@ -145,10 +205,14 @@ fn create<'js>(
         Function::new(
             ctx,
             MutFn::new(move |ctx: Ctx<'js>, json: String, args: Array<'js>| {
-                invoke(ctx, &canvas, trace, Command::Control(json), args)
+                invoke(ctx, &binding, trace, Command::Control(json), args)
             }),
         )?,
     )?;
+    if let Some(id) = id {
+        // Lease ownership is independent of bitmap, composite or Metal presentation.
+        presentation.layers.register(id, &canvas);
+    }
     Ok(result.into_value())
 }
 
@@ -165,13 +229,44 @@ fn encode(
     encode_rgba_base64(bytes, premultiplied, offset, length).map_err(|_| invalid())
 }
 
+fn cpu_filter<'js>(
+    ctx: Ctx<'js>,
+    command: ArrayBuffer<'js>,
+    images: Array<'js>,
+) -> rquickjs::Result<Value<'js>> {
+    let pixels = with_uploads(images, 9, |inputs| {
+        // SAFETY: all image getters have finished; the filter owns its output.
+        let packet = unsafe { command.as_bytes() }?;
+        container_core::software_filter::execute(packet, inputs)
+    })?;
+    match pixels {
+        Some(output) => Ok(ArrayBuffer::new(ctx, output)?.into_value()),
+        None => Ok(Value::new_null(ctx)),
+    }
+}
+
 pub(super) fn install<'js>(
     ctx: &Ctx<'js>,
     layers: &Layers,
     registry: Option<super::metal_preview::Registry>,
 ) -> rquickjs::Result<()> {
-    // QuickJS preview opts out; the V8 host still requires an explicit opt-in.
-    if std::env::var_os("WEAPP_CONTAINER_WEBGL_GPU").as_deref() == Some(std::ffi::OsStr::new("0")) {
+    // QuickJS preview opts out; CPU filters are an independent explicit opt-in.
+    let gpu =
+        std::env::var_os("WEAPP_CONTAINER_WEBGL_GPU").as_deref() != Some(std::ffi::OsStr::new("0"));
+    let cpu = container_core::software_filter::enabled();
+    if cpu {
+        ctx.globals().set(
+            "__container_host_cpu_filter",
+            Function::new(ctx.clone(), cpu_filter)?,
+        )?;
+    }
+    if gpu || cpu {
+        ctx.globals().set(
+            "__container_host_encode",
+            Function::new(ctx.clone(), encode)?,
+        )?;
+    }
+    if !gpu {
         return Ok(());
     }
     let trace = env_trace_enabled();
@@ -181,24 +276,16 @@ pub(super) fn install<'js>(
     let open = Function::new(
         ctx.clone(),
         move |ctx: Ctx<'js>, id: String, layer: bool, premultiplied: bool| {
-            let presentation = if let Some(registry) = &registry {
-                Presentation::Metal(registry, &id)
-            } else if composite && layer {
-                match id.parse::<u64>() {
-                    Ok(id) if id != 0 => Presentation::Layer(&layers, id),
-                    _ => Presentation::Bitmap,
-                }
-            } else {
-                Presentation::Bitmap
+            let presentation = Presentation {
+                name: &id,
+                layers: &layers,
+                composite: composite && layer,
+                metal: registry.as_ref(),
             };
             create(ctx, &live, trace, presentation, premultiplied)
         },
     )?;
-    ctx.globals().set("__container_host_webgl", open)?;
-    ctx.globals().set(
-        "__container_host_encode",
-        Function::new(ctx.clone(), encode)?,
-    )
+    ctx.globals().set("__container_host_webgl", open)
 }
 
 #[cfg(test)]
@@ -212,11 +299,44 @@ mod tests {
         let context = Context::full(&runtime).unwrap();
         context.with(|ctx| {
             install(&ctx, &Layers::default(), None).unwrap();
-            let installed: bool = ctx
-                .eval("typeof __container_host_webgl === 'function' && typeof __container_host_encode === 'function'")
-                .unwrap();
-            let opt_out = std::env::var("WEAPP_CONTAINER_WEBGL_GPU").as_deref() == Ok("0");
-            assert_eq!(installed, !opt_out);
+            let gpu = std::env::var("WEAPP_CONTAINER_WEBGL_GPU").as_deref() != Ok("0");
+            let cpu = container_core::software_filter::enabled();
+            let installed = |name: &str| {
+                ctx.eval::<bool, _>(format!("typeof {name} === 'function'"))
+                    .unwrap()
+            };
+            assert_eq!(installed("__container_host_webgl"), gpu);
+            assert_eq!(installed("__container_host_cpu_filter"), cpu);
+            assert_eq!(installed("__container_host_encode"), gpu || cpu);
+        });
+    }
+
+    #[test]
+    fn filter_rechecks_command_and_earlier_uploads_after_indexed_getters() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            ctx.globals().set("filter", Function::new(ctx.clone(), cpu_filter).unwrap()).unwrap();
+            let result: String = ctx.eval(r#"(() => {
+                const tape = new Float64Array([
+                    2,1,1,0,0,1,1,15,0,0, 1,1,33071,33071,0,
+                    1,0,4,1,0,0,1,0, 3,0,0,1,2,0,1,0,2,1
+                ]).buffer;
+                const target = new ArrayBuffer(4), texture = new ArrayBuffer(4);
+                const pixels = filter(tape,[target,texture]);
+                if (new Uint8Array(pixels).join() !== "255,0,0,255" ||
+                    new Uint8Array(target).join() !== "0,0,0,0") return "invalid filter output";
+                for (const index of [0,1]) {
+                    const buffers = [tape.slice(0),target.slice(0)];
+                    const args = [buffers[1],texture];
+                    Object.defineProperty(args,1,{get(){buffers[index].transfer();return texture;}});
+                    if (filter(buffers[0],args) !== null || buffers[index].byteLength) return "accepted detached input";
+                }
+                const excess = new Array(10);
+                Object.defineProperty(excess,0,{get(){throw Error("read over-budget image")}});
+                return filter(tape,excess) === null ? "ok" : "over-budget filter";
+            })()"#).unwrap();
+            assert_eq!(result, "ok");
         });
     }
 
@@ -230,15 +350,18 @@ mod tests {
         let runtime = Runtime::new().unwrap();
         let context = Context::full(&runtime).unwrap();
         let result: String = context.with(|ctx| {
-            install(&ctx, &Layers::default(), None).unwrap();
+            let layers = Layers::default();
+            install(&ctx, &layers, None).unwrap();
             ctx.globals().set("composite", env_composite_enabled()).unwrap();
-            ctx.eval(
+            let result: String = ctx.eval(
                 r#"(() => {
                     const gl = __container_host_webgl("1", true, false);
                     if (!gl || !gl.renderer) return "no hardware canvas";
                     if (gl.layer !== composite || gl.present !== undefined) return "wrong presentation";
+                    if (!(gl.maxTextureImageUnits >= 1 && gl.maxTextureImageUnits <= 16)) return "sampler cap";
+                    globalThis.page = gl;
                     const control = (op, buffers = []) => gl.invoke(JSON.stringify(op), buffers);
-                    if (!control({op:"resize",width:4,height:4})) return "resize";
+                    if (!control({op:"resize",width:4,height:4,stencil:true,antialias:false})) return "resize";
                     const info = JSON.parse(control({
                         op:"link", bindings:{position:0},
                         vertex:"attribute vec2 position; void main(){gl_Position=vec4(position,0.,1.);}",
@@ -248,11 +371,15 @@ mod tests {
                     const clear = new ArrayBuffer(36);
                     const c = new DataView(clear);
                     new Uint8Array(clear).set([87,1,1,0]);
-                    c.setUint32(4,0x4000,true);
+                    c.setUint32(4,0x4400,true);
                     c.setFloat32(8,1,true);
                     c.setFloat32(20,1,true);
                     c.setFloat32(24,1,true);
-                    new Uint8Array(clear,28).set([1,1,1,1,1]);
+                    new Uint8Array(clear,28).set([1,1,1,1,1,0,7,255]);
+                    c.setUint8(30,2);
+                    if (gl.invokeBin(clear,36,[])) return "invalid clear mask";
+                    c.setUint8(30,1);
+                    if (gl.invokeBin(clear,35,[]) || gl.invokeBin(clear,36,[clear])) return "invalid clear inputs";
                     if (!gl.invokeBin(clear,36,[])) return "clear";
                     const cmd = new ArrayBuffer(128);
                     const d = new DataView(cmd);
@@ -268,8 +395,20 @@ mod tests {
                     u(108,4);
                     new Float32Array(cmd,112).set([0,1,0,1]);
                     const verts = new Float32Array([-1,-1,1,-1,-1,1]).buffer;
-                    if (gl.invokeBin(cmd,129,[verts]) || gl.invokeBin(cmd,127,[verts]))
-                        return "bad length accepted";
+                    for (const length of [129,127,128.5,2**32+128]) {
+                        if (gl.invokeBin(cmd,length,[verts])) return "bad length accepted";
+                    }
+                    for (const [offset, bad] of [[56,128],[57,16],[58,2],[59,17],[60,2],[62,1],[72,2],[75,1],[111,1]]) {
+                        const old = d.getUint8(offset);
+                        d.setUint8(offset,bad);
+                        if (gl.invokeBin(cmd,128,[verts])) return "bad draw field " + offset;
+                        d.setUint8(offset,old);
+                    }
+                    const excess = new Array(34);
+                    Object.defineProperty(excess,0,{get(){throw Error("read over-budget upload")}});
+                    if (gl.invokeBin(cmd,128,excess)) return "too many binary uploads";
+                    excess.length = 2;
+                    if (control({op:"flush"},excess)) return "too many control uploads";
                     const args = [verts];
                     Object.defineProperty(args,0,{get(){
                         control({op:"flush"});
@@ -293,9 +432,26 @@ mod tests {
                     })).join(",");
                     if (read(0,0,0) !== "0,255,0,255" || read(0,3,3) !== "255,0,0,255")
                         return "triangle coverage";
+                    const masked = new Uint8Array(147);
+                    masked.set(new Uint8Array(cmd,0,68));
+                    masked[56] |= 0x40;
+                    masked.set([7,255,255],68);
+                    const state = new DataView(masked.buffer);
+                    [0x202,0x1e00,0x1e00,0x1e00,0x202,0x1e00,0x1e00,0x1e00].forEach(
+                        (v,i)=>state.setUint16(71+i*2,v,true));
+                    masked.set(new Uint8Array(cmd,68),87);
+                    state.setInt32(123,-1,true);
+                    state.setFloat32(135,0,true);
+                    state.setFloat32(139,1,true);
+                    masked[68] = 6;
+                    if (gl.invokeBin(masked.buffer,146,[]) || !gl.invokeBin(masked.buffer,147,[]) ||
+                        read(0,0,0) !== "0,255,0,255") return "stencil mismatch";
+                    masked[68] = 7;
+                    if (!gl.invokeBin(masked.buffer,147,[]) || read(0,0,0) !== "0,0,255,255")
+                        return "stencil match";
                     const color = {id:1,unit:0,allocVersion:1,dataVersion:1,upload:0,
                         width:4,height:4,min:9728,mag:9728,wrapS:33071,wrapT:33071};
-                    if (!control({op:"depth",id:1,width:4,height:4}) ||
+                    if (!control({op:"depth",id:1,width:4,height:4,format:"depth16"}) ||
                         !control({op:"target",id:7,color,depth:1},[new ArrayBuffer(64)]))
                         return "attach target";
                     u(104,-1); // cache hit in the same canvas, now targeting an FBO
@@ -323,13 +479,21 @@ mod tests {
                         return "patch version or rectangle";
                     control({op:"deletetexture",id:1});
                     if (gl.invokeBin(target.buffer,132,[])) return "stale target accepted";
-                    const other = __container_host_webgl("1",false,false);
+                    const other = __container_host_webgl("2",false,false);
                     if (!other || other.layer !== false || other.invokeBin(cmd,128,[]))
                         return "cross-canvas handles";
                     return "renderer=" + gl.renderer;
                 })()"#,
             )
-            .unwrap()
+            .unwrap();
+            if result.starts_with("renderer=") {
+                let lease = layers.take_lease(1).unwrap();
+                assert!(layers.take_lease(1).is_none());
+                assert!(ctx.eval::<bool, _>(r#"page.invoke('{"op":"flush"}',[])"#).unwrap());
+                drop(lease);
+                assert!(!ctx.eval::<bool, _>(r#"page.invoke('{"op":"flush"}',[])"#).unwrap());
+            }
+            result
         });
         assert!(result.starts_with("renderer="), "{result}");
         assert!(

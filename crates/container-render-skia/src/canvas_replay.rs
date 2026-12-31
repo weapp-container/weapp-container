@@ -5,8 +5,8 @@ fn apply_canvas_state_command(
     use canvas_batch::PreparedCanvasCommand;
     match command {
         PreparedCanvasCommand::ResetState => *state = CanvasRasterState::default(),
-        PreparedCanvasCommand::SetFillStyle(color) => state.fill = *color,
-        PreparedCanvasCommand::SetStrokeStyle(color) => state.stroke = *color,
+        PreparedCanvasCommand::SetFillStyle(paint) => state.fill = paint.clone(),
+        PreparedCanvasCommand::SetStrokeStyle(paint) => state.stroke = paint.clone(),
         PreparedCanvasCommand::SetLineWidth(width) => state.line_width = *width,
         PreparedCanvasCommand::SetLineDash { pattern, offset } => {
             state.line_dash = pattern.clone().into();
@@ -500,8 +500,8 @@ fn rasterize_prepared_canvas(frame: &PreparedCanvasBatch) -> RenderSnapshot {
                         frame.width,
                         frame.height,
                         &points,
-                        state.color(state.fill),
-                        state.clip.as_deref(),
+                        state.fill.sample(&state),
+                        &state,
                     ),
                     PreparedCanvasCommand::ClearRect(_) => clear_canvas_polygon(
                         &mut pixels,
@@ -524,14 +524,15 @@ fn rasterize_prepared_canvas(frame: &PreparedCanvasBatch) -> RenderSnapshot {
             }
             PreparedCanvasCommand::Fill | PreparedCanvasCommand::Stroke => {
                 if matches!(command, PreparedCanvasCommand::Fill) {
+                    let paint = state.fill.sample(&state);
                     for subpath in &state.path.subpaths {
                         draw_canvas_polygon(
                             &mut pixels,
                             frame.width,
                             frame.height,
                             subpath,
-                            state.color(state.fill),
-                            state.clip.as_deref(),
+                            paint,
+                            &state,
                         );
                     }
                 } else {
@@ -551,10 +552,10 @@ fn rasterize_prepared_canvas(frame: &PreparedCanvasBatch) -> RenderSnapshot {
                     x: position[0],
                     y: position[1],
                 });
-                let color = if matches!(command, PreparedCanvasCommand::FillText { .. }) {
-                    state.color(state.fill)
+                let paint = if matches!(command, PreparedCanvasCommand::FillText { .. }) {
+                    state.fill.sample(&state)
                 } else {
-                    state.color(state.stroke)
+                    state.stroke.sample(&state)
                 };
                 canvas_text(
                     &mut pixels,
@@ -563,7 +564,7 @@ fn rasterize_prepared_canvas(frame: &PreparedCanvasBatch) -> RenderSnapshot {
                     &state,
                     text,
                     point,
-                    color,
+                    paint,
                 );
             }
             PreparedCanvasCommand::DrawImage { bitmap, src, dest } => {

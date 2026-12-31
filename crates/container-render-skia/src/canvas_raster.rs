@@ -100,8 +100,8 @@ impl CanvasTransform {
 
 #[derive(Debug, Clone)]
 struct CanvasSavedState {
-    fill: Color,
-    stroke: Color,
+    fill: canvas_paint::CanvasPaint,
+    stroke: canvas_paint::CanvasPaint,
     composite: canvas_image::Composite,
     smoothing: bool,
     global_alpha: f32,
@@ -298,7 +298,8 @@ impl CanvasPath {
             state.transform,
             state.clip.as_deref(),
             canvas_stroke::StrokeStyle {
-                color: state.color(state.stroke),
+                paint: state.stroke.sample(state),
+                composite: state.composite,
                 width: state.line_width,
                 cap: state.line_cap,
                 join: state.line_join,
@@ -312,8 +313,8 @@ impl CanvasPath {
 
 #[derive(Debug, Clone)]
 struct CanvasRasterState {
-    fill: Color,
-    stroke: Color,
+    fill: canvas_paint::CanvasPaint,
+    stroke: canvas_paint::CanvasPaint,
     composite: canvas_image::Composite,
     smoothing: bool,
     global_alpha: f32,
@@ -335,18 +336,8 @@ struct CanvasRasterState {
 impl Default for CanvasRasterState {
     fn default() -> Self {
         Self {
-            fill: Color {
-                red: 0,
-                green: 0,
-                blue: 0,
-                alpha: 255,
-            },
-            stroke: Color {
-                red: 0,
-                green: 0,
-                blue: 0,
-                alpha: 255,
-            },
+            fill: canvas_paint::CanvasPaint::Solid(Color::BLACK),
+            stroke: canvas_paint::CanvasPaint::Solid(Color::BLACK),
             composite: canvas_image::Composite::SourceOver,
             smoothing: true,
             global_alpha: 1.0,
@@ -379,8 +370,8 @@ impl CanvasRasterState {
 
     fn saved(&self) -> CanvasSavedState {
         CanvasSavedState {
-            fill: self.fill,
-            stroke: self.stroke,
+            fill: self.fill.clone(),
+            stroke: self.stroke.clone(),
             composite: self.composite,
             smoothing: self.smoothing,
             global_alpha: self.global_alpha,
@@ -683,14 +674,38 @@ fn draw_canvas_polygon(
     width: u32,
     height: u32,
     points: &[CanvasPoint],
-    color: [u8; 4],
-    clip: Option<&[u64]>,
+    paint: canvas_paint::Sample<'_>,
+    state: &CanvasRasterState,
 ) {
+    let inverse = match paint {
+        canvas_paint::Sample::Solid(_) => CanvasTransform::IDENTITY,
+        canvas_paint::Sample::Gradient(..) => {
+            let Some(inverse) = state.transform.inverse() else {
+                return;
+            };
+            inverse
+        }
+    };
     canvas_polygon_spans(width, height, points, |row, start, end| {
+        let y = row / width as usize;
         for x in start..end {
             let index = row + x;
-            if canvas_clip::allows(clip, index) {
-                blend_pixel(&mut pixels[index * 4..index * 4 + 4], color);
+            if canvas_clip::allows(state.clip.as_deref(), index) {
+                let color = match paint {
+                    canvas_paint::Sample::Solid(color) => color,
+                    canvas_paint::Sample::Gradient(..) => {
+                        let p = inverse.apply(CanvasPoint {
+                            x: x as f32 + 0.5,
+                            y: y as f32 + 0.5,
+                        });
+                        paint.at(f64::from(p.x), f64::from(p.y))
+                    }
+                };
+                canvas_image::blend_pixel(
+                    &mut pixels[index * 4..index * 4 + 4],
+                    color,
+                    state.composite,
+                );
             }
         }
     });
@@ -789,7 +804,7 @@ fn canvas_text(
     state: &CanvasRasterState,
     text: &str,
     origin: CanvasPoint,
-    color: [u8; 4],
+    paint: canvas_paint::Sample<'_>,
 ) {
     // Keep the headless renderer deterministic when no platform font manager
     // exists. Native Skia hosts replace this with actual glyph rasterization.
@@ -846,7 +861,7 @@ fn canvas_text(
                             y: y + (row as f32 + 1.0) * scale,
                         },
                     ];
-                    draw_canvas_polygon(pixels, width, height, &rect, color, state.clip.as_deref());
+                    draw_canvas_polygon(pixels, width, height, &rect, paint, state);
                 }
             }
         }

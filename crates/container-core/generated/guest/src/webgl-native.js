@@ -5,6 +5,7 @@
 	delete globalThis.__container_host_encode;
 	const __container_open_native_gl = (function() {
 		const Bytes = Uint8Array;
+		const Values = Float64Array;
 		const BufCtor = ArrayBuffer;
 		const ViewCtor = DataView;
 		const parse = JSON.parse;
@@ -40,6 +41,9 @@
 			const invoke = host.invoke;
 			const invokeBin = host.invokeBin;
 			const push = __container_canvas_intrinsics.append;
+			const textureUnits = [];
+			const limit = host.maxTextureImageUnits | 0 || 8;
+			for (let i = 0; i < limit; i++) push(textureUnits, null);
 			let cmdBuf = new BufCtor(4096);
 			let cmdView = new ViewCtor(cmdBuf);
 			function ensureCmd(needed) {
@@ -67,7 +71,7 @@
 			}
 			function compile(stage, source, es300 = false) {
 				try {
-					const prepared = __webgl_preprocess(source);
+					const prepared = __webgl_preprocess(source, true);
 					if (prepared.error) return {
 						ok: false,
 						log: prepared.error
@@ -104,212 +108,42 @@
 					bindings
 				}), []));
 			}
-			function installTargets(gl, fail, bind) {
-				let next = 1, current = null, renderbuffer = null;
-				function record(handle, kind) {
-					const item = lookup(handle);
-					return item && item.__kind === kind && !item.deleted ? item : null;
-				}
-				function invalidate(fbo) {
-					if (fbo.ready) invoke(__receiver_snapshot_json({
-						op: "deletetarget",
-						id: fbo.id
-					}), []);
-					fbo.ready = false;
-				}
-				function status() {
-					if (!current) return gl.FRAMEBUFFER_COMPLETE;
-					const color = current.color, depth = current.depth;
-					if (!color || color.deleted) return depth && !depth.deleted ? gl.FRAMEBUFFER_UNSUPPORTED : gl.FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT;
-					if (!color.width || !color.height || depth && (depth.deleted || !depth.width || !depth.height)) return gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
-					if (color.type !== gl.UNSIGNED_BYTE || color.format !== gl.RGBA) return gl.FRAMEBUFFER_UNSUPPORTED;
-					if (depth && (color.width !== depth.width || color.height !== depth.height)) return gl.FRAMEBUFFER_INCOMPLETE_DIMENSIONS;
-					const depthVersion = depth ? depth.version : 0;
-					if (current.ready && current.allocation === color.allocVersion && current.depthVersion === depthVersion && color.resident) return gl.FRAMEBUFFER_COMPLETE;
-					const upload = !uploaded(color);
-					const spec = {
-						op: "target",
-						id: current.id,
-						depth: depth ? depth.id : null,
-						color: {
-							id: color.id,
-							unit: 0,
-							allocVersion: color.allocVersion,
-							dataVersion: color.dataVersion,
-							width: color.width,
-							height: color.height,
-							min: gl.NEAREST,
-							mag: gl.NEAREST,
-							wrapS: gl.CLAMP_TO_EDGE,
-							wrapT: gl.CLAMP_TO_EDGE,
-							upload: upload ? 0 : null
-						}
-					};
-					if (upload && !color.data || !invoke(__receiver_snapshot_json(spec), upload ? [color.data.buffer] : [])) return gl.FRAMEBUFFER_UNSUPPORTED;
-					mapSet(uploadedTextures, color.id, {
-						allocVersion: color.allocVersion,
-						dataVersion: color.dataVersion
-					});
-					color.resident = true;
-					color.data = null;
-					current.ready = true;
-					current.allocation = color.allocVersion;
-					current.depthVersion = depthVersion;
-					return gl.FRAMEBUFFER_COMPLETE;
-				}
-				gl.createFramebuffer = () => expose({
-					__kind: "framebuffer",
-					id: next++,
-					color: null,
-					depth: null,
-					ready: false,
-					deleted: false
+			function syncColor(gl, color, attachment, plane) {
+				const upload = !uploaded(color);
+				const image = {
+					id: color.id,
+					unit: 0,
+					allocVersion: color.allocVersion,
+					dataVersion: color.dataVersion,
+					width: color.width,
+					height: color.height,
+					min: gl.NEAREST,
+					mag: gl.NEAREST,
+					wrapS: gl.CLAMP_TO_EDGE,
+					wrapT: gl.CLAMP_TO_EDGE,
+					upload: upload ? 0 : null
+				};
+				const command = attachment ? {
+					op: "target",
+					id: attachment.id,
+					depth: plane ? plane.id : null,
+					color: image
+				} : {
+					op: "mipmap",
+					color: image
+				};
+				if (upload && !color.data || !invoke(__receiver_snapshot_json(command), upload ? [color.data.buffer] : [])) return false;
+				if (upload) mapSet(uploadedTextures, color.id, {
+					allocVersion: color.allocVersion,
+					dataVersion: color.dataVersion
 				});
-				gl.createRenderbuffer = () => expose({
-					__kind: "renderbuffer",
-					id: next++,
-					width: 0,
-					height: 0,
-					version: 0,
-					deleted: false
-				});
-				gl.bindFramebuffer = function(target, handle) {
-					if (target !== gl.FRAMEBUFFER) return fail(gl.INVALID_ENUM);
-					const fbo = record(handle, "framebuffer");
-					if (handle != null && !fbo) return fail(gl.INVALID_OPERATION);
-					current = fbo;
-					bind(fbo);
-				};
-				gl.bindRenderbuffer = function(target, handle) {
-					if (target !== gl.RENDERBUFFER) return fail(gl.INVALID_ENUM);
-					const rb = record(handle, "renderbuffer");
-					if (handle != null && !rb) return fail(gl.INVALID_OPERATION);
-					renderbuffer = rb;
-				};
-				gl.renderbufferStorage = function(target, format, width, height) {
-					if (target !== gl.RENDERBUFFER || format !== gl.DEPTH_COMPONENT16) return fail(gl.INVALID_ENUM);
-					if (!renderbuffer) return fail(gl.INVALID_OPERATION);
-					width |= 0;
-					height |= 0;
-					if (width < 0 || height < 0 || width > 2048 || height > 2048) return fail(gl.INVALID_VALUE);
-					if (!invoke(__receiver_snapshot_json({
-						op: "depth",
-						id: renderbuffer.id,
-						width,
-						height
-					}), [])) return fail(gl.OUT_OF_MEMORY);
-					renderbuffer.width = width;
-					renderbuffer.height = height;
-					renderbuffer.version++;
-				};
-				gl.getRenderbufferParameter = function(target, name) {
-					if (target !== gl.RENDERBUFFER) return fail(gl.INVALID_ENUM);
-					if (!renderbuffer) return fail(gl.INVALID_OPERATION);
-					switch (name) {
-						case gl.RENDERBUFFER_WIDTH: return renderbuffer.width;
-						case gl.RENDERBUFFER_HEIGHT: return renderbuffer.height;
-						case gl.RENDERBUFFER_INTERNAL_FORMAT: return gl.DEPTH_COMPONENT16;
-						case gl.RENDERBUFFER_DEPTH_SIZE: return renderbuffer.width && renderbuffer.height ? 16 : 0;
-						default: return fail(gl.INVALID_ENUM);
-					}
-				};
-				gl.framebufferTexture2D = function(target, attachment, textarget, handle, level) {
-					if (target !== gl.FRAMEBUFFER || attachment !== gl.COLOR_ATTACHMENT0 || textarget !== gl.TEXTURE_2D) return fail(gl.INVALID_ENUM);
-					if ((level | 0) !== 0) return fail(gl.INVALID_VALUE);
-					const texture = record(handle, "texture");
-					if (!current || handle != null && !texture) return fail(gl.INVALID_OPERATION);
-					if (current.color !== texture) {
-						invalidate(current);
-						current.color = texture;
-					}
-				};
-				gl.framebufferRenderbuffer = function(target, attachment, rbTarget, handle) {
-					if (target !== gl.FRAMEBUFFER || attachment !== gl.DEPTH_ATTACHMENT || rbTarget !== gl.RENDERBUFFER) return fail(gl.INVALID_ENUM);
-					const rb = record(handle, "renderbuffer");
-					if (!current || handle != null && !rb) return fail(gl.INVALID_OPERATION);
-					if (current.depth !== rb) {
-						invalidate(current);
-						current.depth = rb;
-					}
-				};
-				gl.getFramebufferAttachmentParameter = function(target, attachment, name) {
-					if (target !== gl.FRAMEBUFFER || attachment !== gl.COLOR_ATTACHMENT0 && attachment !== gl.DEPTH_ATTACHMENT) return fail(gl.INVALID_ENUM);
-					if (!current) return fail(gl.INVALID_OPERATION);
-					const texture = attachment === gl.COLOR_ATTACHMENT0;
-					const item = texture ? current.color : current.depth;
-					const linked = item && !item.deleted;
-					switch (name) {
-						case gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE: return linked ? texture ? gl.TEXTURE : gl.RENDERBUFFER : gl.NONE;
-						case gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME: return linked ? expose(item) : null;
-						case gl.FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL:
-						case gl.FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE:
-							if (!linked || !texture) return fail(gl.INVALID_ENUM);
-							return 0;
-						default: return fail(gl.INVALID_ENUM);
-					}
-				};
-				gl.checkFramebufferStatus = function(target) {
-					if (target !== gl.FRAMEBUFFER) {
-						fail(gl.INVALID_ENUM);
-						return 0;
-					}
-					return status();
-				};
-				gl.deleteFramebuffer = function(handle) {
-					if (handle == null) return;
-					const fbo = lookup(handle);
-					if (fbo?.__kind !== "framebuffer") return fail(gl.INVALID_OPERATION);
-					if (fbo.deleted) return;
-					if (fbo === current) {
-						current = null;
-						bind(null);
-					}
-					invalidate(fbo);
-					fbo.color = fbo.depth = null;
-					fbo.deleted = true;
-				};
-				gl.deleteRenderbuffer = function(handle) {
-					if (handle == null) return;
-					const rb = lookup(handle);
-					if (rb?.__kind !== "renderbuffer") return fail(gl.INVALID_OPERATION);
-					if (rb.deleted) return;
-					if (rb === renderbuffer) renderbuffer = null;
-					if (current && current.depth === rb) {
-						current.depth = null;
-						current.ready = false;
-					}
-					rb.deleted = true;
-					invoke(__receiver_snapshot_json({
-						op: "deletedepth",
-						id: rb.id
-					}), []);
-				};
-				gl.isFramebuffer = (handle) => !!record(handle, "framebuffer");
-				gl.isRenderbuffer = (handle) => !!record(handle, "renderbuffer");
-				return {
-					status,
-					depth() {
-						return expose(renderbuffer);
-					},
-					uploaded,
-					patch(texture, x, y, w, h, data) {
-						const version = texture.dataVersion + 1;
-						cmdView.setUint32(0, 196951, true);
-						cmdView.setUint32(4, texture.id, true);
-						writeU64(8, texture.allocVersion);
-						writeU64(16, version);
-						cmdView.setInt32(24, x, true);
-						cmdView.setInt32(28, y, true);
-						cmdView.setInt32(32, w, true);
-						cmdView.setInt32(36, h, true);
-						if (!invokeBin(cmdBuf, 40, [data.buffer])) return false;
-						texture.data = null;
-						texture.resident = true;
-						texture.dataVersion = version;
-						mapGet(uploadedTextures, texture.id).dataVersion = version;
-						return true;
-					}
-				};
+				return true;
+			}
+			function writeFace(o, face) {
+				cmdView.setUint16(o, face.func, true);
+				cmdView.setUint16(o + 2, face.fail, true);
+				cmdView.setUint16(o + 4, face.depthFail, true);
+				cmdView.setUint16(o + 6, face.pass, true);
 			}
 			function draw(state, instances) {
 				const buffers = [];
@@ -330,49 +164,22 @@
 				}
 				const attrCount = state.linked.attributes.length;
 				const uniformCount = state.linked.uniforms.length;
-				const textures = [];
-				let units = 0;
-				let uniformFloats = 0;
+				let units = 0, textureCount = 0, uniformFloats = 0;
 				for (let i = 0; i < uniformCount; i++) {
 					const input = state.linked.uniforms[i];
 					const entry = state.uniforms[input.name];
 					uniformFloats += entry.data.length;
-					if (input.type !== "sampler2D" || units & 1 << entry.unit) continue;
-					units |= 1 << entry.unit;
-					const bound = state.textures[entry.unit];
-					if (bound && state.target?.color === bound) return false;
-					const isFloat = bound?.type === 5126;
-					const complete = bound?.resident ? (bound.mipmap || bound.minFilter <= 9729) && (__webgl_pot(bound.width) && __webgl_pot(bound.height) || bound.minFilter <= 9729 && bound.wrapS === 33071 && bound.wrapT === 33071) : __webgl_texture_complete(bound) && (!isFloat || bound.minFilter === 9728 && bound.magFilter === 9728);
-					const texture = complete ? bound : black;
-					const floatTex = texture.type === 5126;
-					let uploadSlot = -1;
-					if (!uploaded(texture)) {
-						if (!texture.data) return false;
-						uploadSlot = upload(texture.data);
-						push(pendingTextures, [
-							texture.id,
-							texture.allocVersion,
-							texture.dataVersion
-						]);
+					if (input.type !== "sampler2D") continue;
+					for (let j = 0; j < entry.data.length; j++) {
+						const unit = entry.data[j];
+						if (units & 1 << unit) continue;
+						units |= 1 << unit;
+						textureCount++;
 					}
-					push(textures, {
-						unit: entry.unit,
-						id: texture.id,
-						allocVersion: texture.allocVersion,
-						dataVersion: texture.dataVersion,
-						upload: uploadSlot,
-						float: floatTex,
-						width: texture.width,
-						height: texture.height,
-						min: floatTex ? 9728 : 9728 + (texture.minFilter & 1),
-						mag: floatTex ? 9728 : texture.magFilter,
-						wrapS: texture.wrapS,
-						wrapT: texture.wrapT
-					});
 				}
 				const index = state.indices;
 				if (index && !index.buffer.data) return false;
-				const estimated = 160 + attrCount * 40 + textures.length * 56 + uniformCount * 4 + uniformFloats * 4;
+				const estimated = 160 + (state.front ? 19 : 0) + attrCount * 40 + textureCount * 56 + uniformCount * 4 + uniformFloats * 4;
 				if (!ensureCmd(estimated)) return false;
 				let o = 0;
 				cmdView.setUint8(o++, 87);
@@ -405,13 +212,13 @@
 				o += 4;
 				cmdView.setInt32(o, state.viewport[3], true);
 				o += 4;
-				const flags = (index ? 1 : 0) | (state.scissorEnabled ? 2 : 0) | (state.depthFunc != null ? 4 : 0) | (state.depthMask ? 8 : 0) | (state.cullEnabled ? 16 : 0) | (state.blendEnabled ? 32 : 0);
+				const flags = (index ? 1 : 0) | (state.scissorEnabled ? 2 : 0) | (state.depthFunc != null ? 4 : 0) | (state.depthMask ? 8 : 0) | (state.cullEnabled ? 16 : 0) | (state.blendEnabled ? 32 : 0) | (state.front ? 64 : 0);
 				const cm = state.colorMask;
 				const cmBits = (cm[0] ? 1 : 0) | (cm[1] ? 2 : 0) | (cm[2] ? 4 : 0) | (cm[3] ? 8 : 0);
 				cmdView.setUint8(o++, flags);
 				cmdView.setUint8(o++, cmBits);
 				cmdView.setUint8(o++, attrCount);
-				cmdView.setUint8(o++, textures.length);
+				cmdView.setUint8(o++, textureCount);
 				cmdView.setUint16(o, uniformCount, true);
 				o += 2;
 				cmdView.setUint16(o, 0, true);
@@ -454,6 +261,14 @@
 					cmdView.setUint32(o, state.blendDstA, true);
 					o += 4;
 				}
+				if (state.front) {
+					cmdView.setUint8(o++, state.front.ref);
+					cmdView.setUint8(o++, state.front.compareMask);
+					cmdView.setUint8(o++, state.front.writeMask);
+					writeFace(o, state.front);
+					writeFace(o + 8, state.back);
+					o += 16;
+				}
 				for (let i = 0; i < attrCount; i++) {
 					const location = state.linked.attributes[i].location;
 					const a = state.attribs[location];
@@ -486,9 +301,23 @@
 						o += 4;
 					}
 				}
-				for (let i = 0; i < textures.length; i++) {
-					const t = textures[i];
-					cmdView.setUint32(o, t.unit, true);
+				for (let unit = 0; units; unit++, units >>>= 1) {
+					if (!(units & 1)) continue;
+					const bound = state.textures[unit];
+					if (bound && state.target?.color === bound) return false;
+					const complete = __webgl_texture_complete(bound) && (bound.type !== 5126 || bound.minFilter === 9728 && bound.magFilter === 9728);
+					const t = complete ? bound : black;
+					let slot = -1;
+					if (!uploaded(t)) {
+						if (!t.data) return false;
+						slot = upload(t.data);
+						push(pendingTextures, {
+							id: t.id,
+							allocVersion: t.allocVersion,
+							dataVersion: t.dataVersion
+						});
+					}
+					cmdView.setUint32(o, unit, true);
 					o += 4;
 					cmdView.setUint32(o, t.id, true);
 					o += 4;
@@ -496,9 +325,9 @@
 					o += 8;
 					writeU64(o, t.dataVersion);
 					o += 8;
-					cmdView.setInt32(o, t.upload, true);
+					cmdView.setInt32(o, slot, true);
 					o += 4;
-					cmdView.setUint8(o++, t.float ? 1 : 0);
+					cmdView.setUint8(o++, t.type === 5126 ? 1 : 0);
 					cmdView.setUint8(o++, 0);
 					cmdView.setUint8(o++, 0);
 					cmdView.setUint8(o++, 0);
@@ -506,9 +335,9 @@
 					o += 4;
 					cmdView.setInt32(o, t.height, true);
 					o += 4;
-					cmdView.setUint32(o, t.min, true);
+					cmdView.setUint32(o, t.minFilter, true);
 					o += 4;
-					cmdView.setUint32(o, t.mag, true);
+					cmdView.setUint32(o, t.magFilter, true);
 					o += 4;
 					cmdView.setUint32(o, t.wrapS, true);
 					o += 4;
@@ -532,10 +361,8 @@
 				if (ok) {
 					for (let i = 0; i < pendingBuffers.length; i++) mapSet(uploadedBuffers, pendingBuffers[i].id, pendingBuffers[i].version);
 					for (let i = 0; i < pendingTextures.length; i++) {
-						mapSet(uploadedTextures, pendingTextures[i][0], {
-							allocVersion: pendingTextures[i][1],
-							dataVersion: pendingTextures[i][2]
-						});
+						const version = pendingTextures[i];
+						mapSet(uploadedTextures, version.id, version);
 					}
 				}
 				return ok;
@@ -545,13 +372,54 @@
 				layer: host.layer === true,
 				present: host.present,
 				maxVertexTextureImageUnits: host.maxVertexTextureImageUnits | 0,
+				textureUnits,
+				zeroes: (n) => new Values(n),
 				maxTextureSize: host.maxTextureSize | 0 || 2048,
 				expose,
 				lookup,
 				compile,
 				link,
 				draw,
-				installTargets,
+				uploaded,
+				syncColor,
+				allocateDepth(id, width, height, format) {
+					return invoke(__receiver_snapshot_json({
+						op: "depth",
+						id,
+						width,
+						height,
+						format
+					}), []);
+				},
+				deleteDepth(id) {
+					invoke(__receiver_snapshot_json({
+						op: "deletedepth",
+						id
+					}), []);
+				},
+				deleteTarget(id) {
+					invoke(__receiver_snapshot_json({
+						op: "deletetarget",
+						id
+					}), []);
+				},
+				patch(texture, x, y, w, h, data) {
+					const version = texture.dataVersion + 1;
+					cmdView.setUint32(0, 196951, true);
+					cmdView.setUint32(4, texture.id, true);
+					writeU64(8, texture.allocVersion);
+					writeU64(16, version);
+					cmdView.setInt32(24, x, true);
+					cmdView.setInt32(28, y, true);
+					cmdView.setInt32(32, w, true);
+					cmdView.setInt32(36, h, true);
+					if (!invokeBin(cmdBuf, 40, [data.buffer])) return false;
+					texture.data = null;
+					texture.resident = true;
+					texture.dataVersion = version;
+					mapGet(uploadedTextures, texture.id).dataVersion = version;
+					return true;
+				},
 				remove(program) {
 					invoke(__receiver_snapshot_json({
 						op: "delete",
@@ -578,14 +446,16 @@
 				flush() {
 					invoke("{\"op\":\"flush\"}", []);
 				},
-				resize(width, height) {
+				resize(width, height, antialias, stencil) {
 					return invoke(__receiver_snapshot_json({
 						op: "resize",
 						width,
-						height
+						height,
+						antialias,
+						stencil
 					}), []);
 				},
-				clear(mask, color, depth, depthMask, colorMask, scissor, target) {
+				clear(mask, color, depth, depthMask, colorMask, scissor, target, stencil, writeMask) {
 					let o = 0;
 					cmdView.setUint8(o++, 87);
 					cmdView.setUint8(o++, 1);
@@ -613,8 +483,8 @@
 					cmdView.setUint8(o++, colorMask[2] ? 1 : 0);
 					cmdView.setUint8(o++, colorMask[3] ? 1 : 0);
 					cmdView.setUint8(o++, scissor ? 1 : 0);
-					cmdView.setUint16(o, 0, true);
-					o += 2;
+					cmdView.setUint8(o++, stencil);
+					cmdView.setUint8(o++, writeMask);
 					if (scissor) {
 						cmdView.setInt32(o, scissor[0], true);
 						o += 4;

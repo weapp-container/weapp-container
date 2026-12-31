@@ -1,4 +1,30 @@
 impl QuickJsEngine {
+    #[cfg(feature = "quickjs-native")]
+    #[doc(hidden)]
+    pub fn offscreen_text_slot(&self) -> Option<&container_core::offscreen_text::Slot> {
+        Some(self.native.as_ref()?.offscreen_text.as_ref())
+    }
+
+    #[cfg(feature = "quickjs-native")]
+    fn install_offscreen_text<'js>(
+        ctx: &rquickjs::Ctx<'js>,
+        slot: std::rc::Rc<container_core::offscreen_text::Slot>,
+    ) -> rquickjs::Result<()> {
+        use container_core::offscreen_text::Reply;
+        use rquickjs::{ArrayBuffer, Ctx, Function, Value};
+        let text = Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, request: String| -> rquickjs::Result<Value<'js>> {
+                match slot.invoke(&request) {
+                    Some(Reply::Width(width)) => Ok(Value::new_float(ctx, f64::from(width))),
+                    Some(Reply::Coverage(mask)) => Ok(ArrayBuffer::new(ctx, mask)?.into_value()),
+                    None => Ok(Value::new_null(ctx)),
+                }
+            },
+        )?;
+        ctx.globals().set("__container_host_offscreen_text", text)
+    }
+
     pub fn buffer_url_store(&self) -> Option<std::sync::Arc<container_core::BufferUrlStore>> {
         #[cfg(feature = "quickjs-native")]
         {
@@ -220,14 +246,15 @@ impl QuickJsEngine {
         execution.retire_on_fault(move || performance_retirement.retire());
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
         let webgl = native_webgl::Layers::default();
-        #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-        let wasm_assets = native_wasm::Assets::default();
+        #[cfg(target_os = "macos")]
+        let workers = worker::Host::new(execution);
         let buffer_urls = std::sync::Arc::new(container_core::BufferUrlStore::default());
         let buffer_callback = buffer_urls.clone();
         let buffer_retirement = buffer_urls.clone();
         execution.retire_on_fault(move || buffer_retirement.retire());
         let route_rewrite = std::rc::Rc::new(container_core::RouteRewriteSlot::default());
         let route_callback = route_rewrite.clone();
+        let offscreen_text = std::rc::Rc::new(container_core::offscreen_text::Slot::default());
         #[cfg(all(feature = "native-webgl", target_os = "macos"))]
         let metal = metal_preview::Registry::current();
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
@@ -240,8 +267,10 @@ impl QuickJsEngine {
                 #[cfg(all(feature = "native-webgl", target_os = "macos"))]
                 {
                     native_webgl::install(&ctx, &webgl, metal.clone())?;
-                    native_wasm::install(&ctx, &wasm_assets)?;
+                    native_wasm::install(&ctx, &workers.borrow().wasm)?;
                 }
+                #[cfg(target_os = "macos")]
+                worker::Host::install(&ctx, &workers)?;
                 let log_callback = rquickjs::Function::new(ctx.clone(), move |text: rquickjs::function::Opt<String>| {
                     text.0.map_or_else(|| log_writer.is_active(), |text| log_writer.append_json(&text))
                 })?;
@@ -254,6 +283,7 @@ impl QuickJsEngine {
                     route_callback.invoke_json(&url, preserve)
                 })?;
                 ctx.globals().set("__container_host_route_rewrite", route)?;
+                Self::install_offscreen_text(&ctx, offscreen_text.clone())?;
                 let callback = rquickjs::Function::new(
                     ctx.clone(),
                     move |request_id: f64, ticket: String| {
@@ -467,8 +497,8 @@ impl QuickJsEngine {
             metal,
             #[cfg(all(feature = "native-webgl", target_os = "macos"))]
             webgl,
-            #[cfg(all(feature = "native-webgl", target_os = "macos"))]
-            wasm_assets,
+            #[cfg(target_os = "macos")]
+            workers,
             #[cfg(feature = "testing")]
             testing,
             batch_call,
@@ -481,6 +511,7 @@ impl QuickJsEngine {
             flush_rejections,
             promise_rejections,
             route_rewrite,
+            offscreen_text,
             api_delivery_provider,
             log_manager,
             performance_lifetime,
