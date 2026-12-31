@@ -301,16 +301,18 @@ export function declaresCheckboxToggle(tables, occurrenceId) {
 function hoverState(node) {
   const button = node.tag === 'button';
   const name = scalar(attr(node, 'hover-class') ?? (button ? 'button-hover' : ''), 'hover-class').trim();
+  const classes = name && name !== 'none' ? name.split(/\s+/) : [];
+  if (classes.some(token => !/^[a-zA-Z_-][\w-]*$/.test(token))) fail(`invalid ${node.tag} hover-class`);
   const stop = attr(node, 'hover-stop-propagation');
   scalar(stop, 'hover-stop-propagation');
   const delay = (key, fallback) => {
     const value = attr(node, key);
-    if (value == null) return fallback;
+    if (value == null || value === '') return fallback;
     const ms = Number(scalar(value, key));
-    if (!Number.isFinite(ms) || ms < 0 || ms > 2147483647) fail(`invalid ${key}`);
+    if (!Number.isFinite(ms) || ms < 0 || ms > 60000) fail(`invalid ${key}`);
     return ms;
   };
-  return { classes: name && name !== 'none' ? name.split(/\s+/) : [], stop: truth(stop),
+  return { classes, stop: truth(stop),
     start: delay('hover-start-time', button ? 20 : 50), stay: delay('hover-stay-time', button ? 70 : 400) };
 }
 function buttonState(node) {
@@ -758,7 +760,7 @@ export async function prepareDomDocument(document, viewport, { resolveResource, 
       const scopeToken = token(node.ownership.eventOwner);
       const planned = { ...node, domAttributes, domTag: domTag(node.tag), scopeToken, inlineStyle: await inline(attr(node, 'style'), node.ownership.documentId, scopeToken) };
       if (node.tag === 'button' || (node.tag === 'view' && hoverAttributes.some(name => attr(node, name) != null))) planned.hover = hoverState(node);
-      planned.clickable = (node.tag === 'view' || node.tag === 'text') && !truth(attr(node, 'disabled'))
+      planned.clickable = !truth(attr(node, 'disabled'))
         && (node.events.some(binding => binding.event === 'tap') || Boolean(planned.hover?.classes.length));
       // Runtime samples must measure a stable baseline, not a moving CSS frame.
       if (animationOccurrences.has(node.occurrenceId)) {
@@ -918,15 +920,14 @@ export function planDomEvent(document, targetOccurrenceId, type, detail = {}, ta
 
 // Zero-specificity button defaults let authored WXSS and inline declarations
 // override every visual choice. Native type/disabled semantics stay separate.
-const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}wx-view,:where(wx-scroll-view),wx-component{display:block;}:where(wx-scroll-view[enable-flex]){display:flex;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
-:where([data-wc-clickable]){cursor:pointer;}
+const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:16px;}body{overflow:hidden;}wx-page{display:block;min-height:100%;}:where(wx-view,wx-scroll-view,wx-component,canvas){display:block;}:where(wx-scroll-view[enable-flex]){display:flex;}wx-text{display:inline;white-space:pre-wrap;}img{display:inline-block;width:320px;height:240px;vertical-align:middle;}input,textarea{display:block;box-sizing:border-box;padding:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;}input{height:1.4em;}textarea{resize:none;}
 :where(wx-text){-webkit-user-select:none;user-select:none;}
 :where(wx-text[selectable]:not([selectable="false"],[selectable="0"])){-webkit-user-select:text;user-select:text;}
 :where(img[mode="aspectFit"]){object-fit:contain;}:where(img[mode="aspectFill"]){object-fit:cover;}
 :where(wx-scroll-view){overflow:hidden;}
 :where(wx-scroll-view[scroll-x]:not([scroll-x="false"],[scroll-x="0"])){overflow-x:auto;}
 :where(wx-scroll-view[scroll-y]:not([scroll-y="false"],[scroll-y="0"])){overflow-y:auto;}
-:where(canvas){display:block;}:where(canvas[data-wc-disable-scroll]){touch-action:none;}
+:where(canvas[data-wc-disable-scroll]){touch-action:none;}
 :where(canvas[data-wc-canvas-type]){width:var(--wc-canvas-width);height:var(--wc-canvas-height);overflow:hidden;}
 :where(button[data-wc-tag="button"]){appearance:none;box-sizing:border-box;display:block;width:100%;min-height:46px;margin:0 auto;padding:0 14px;border:1px solid #ddd;border-radius:5px;background:#f8f8f8;color:#000;font:inherit;font-size:18px;line-height:2.5;text-align:center;cursor:pointer;}
 :where(button[data-wc-button-type="primary"]){background:#07c160;border-color:#07c160;color:#fff;}
@@ -937,6 +938,8 @@ const baseCss = `html,body{margin:0;padding:0;width:100%;height:100%;font-size:1
 :where(button[data-wc-button-plain="true"][data-wc-button-type="warn"]){color:#fa5151;}
 :where(button[data-wc-tag="button"].button-hover:not(:disabled)){filter:brightness(.9);}
 :where(button[data-wc-tag="button"]:disabled){opacity:.5;cursor:default;}
+:where([data-wc-clickable="true"]){cursor:pointer;}
+:where([data-wc-clickable="true"]:disabled,[data-wc-clickable="true"][aria-disabled="true"]){cursor:default;}
 :where(button[data-wc-tag="button"]:focus-visible){outline:2px solid currentColor;outline-offset:2px;}
 :where(button[data-wc-button-loading="true"])::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.4em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.1em;animation:wc-dom-button-spin .8s linear infinite;}
 @keyframes wc-dom-button-spin{to{transform:rotate(360deg);}}

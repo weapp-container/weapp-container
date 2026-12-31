@@ -249,7 +249,9 @@ export async function createBrowserCandidate(container, viewport, signal) {
       // The permit binds exact rectangles. Transform keyframes must not move
       // the candidate between measurement and the runtime acknowledgement.
       const style = document.createElement('style');
-      style.textContent = DOM_BASE_CSS + plan.css + 'wx-page[data-wc-preparing],wx-page[data-wc-preparing] *{animation-play-state:paused!important;}';
+      style.textContent = DOM_BASE_CSS + plan.css
+        + 'wx-page[data-wc-preparing],wx-page[data-wc-preparing] *{animation-play-state:paused!important;}'
+        + 'wx-page[data-wc-preparing]::before,wx-page[data-wc-preparing]::after,wx-page[data-wc-preparing] *::before,wx-page[data-wc-preparing] *::after{animation-play-state:paused!important;transition:none!important;}';
       document.head.append(style);
       root = document.createElement('wx-page'); root.setAttribute('data-wc-owner', 'p'); root.setAttribute('data-wc-tag', 'page');
       root.setAttribute('data-wc-preparing', ''); document.body.append(root);
