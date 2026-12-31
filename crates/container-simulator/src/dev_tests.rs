@@ -2,6 +2,9 @@ use super::*;
 use container_ir::{AppInfo, CompilerInfo, ContainerManifestV1, Integrity};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "dev_fingerprint_tests.rs"]
+mod fingerprint_tests;
+
 struct WorkspaceDiscoveryFixture {
     root: PathBuf,
 }

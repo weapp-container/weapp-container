@@ -280,9 +280,9 @@ fn tracked_input_fingerprint(paths: &BTreeSet<PathBuf>) -> io::Result<u64> {
 }
 
 fn input_content_identity(bytes: Option<&[u8]>) -> u64 {
-    let mut hash = DefaultHasher::new();
-    bytes.hash(&mut hash);
-    hash.finish()
+    // Local watch state only; dependency receipts still require SHA-256.
+    // Reserve zero for a missing input, distinct from every present file.
+    bytes.map_or(0, |bytes| xxhash_rust::xxh3::xxh3_64(bytes).max(1))
 }
 
 fn input_identities_fingerprint(inputs: &BTreeMap<PathBuf, u64>) -> u64 {
@@ -337,7 +337,9 @@ fn project_input_fingerprint(project: &Path, ignored: &[PathBuf]) -> io::Result<
     let mut hash = DefaultHasher::new();
     visit_project_inputs(project, project, ignored, &mut |path, relative| {
         relative.hash(&mut hash);
-        fs::read(path)?.hash(&mut hash);
+        let bytes = fs::read(path)?;
+        bytes.len().hash(&mut hash);
+        input_content_identity(Some(&bytes)).hash(&mut hash);
         Ok(())
     })?;
     Ok(hash.finish())
@@ -349,9 +351,8 @@ fn project_input_identities(
 ) -> io::Result<BTreeMap<PathBuf, u64>> {
     let mut inputs = BTreeMap::new();
     visit_project_inputs(project, project, ignored, &mut |path, relative| {
-        let mut hash = DefaultHasher::new();
-        fs::read(path)?.hash(&mut hash);
-        inputs.insert(relative.to_owned(), hash.finish());
+        let identity = input_content_identity(Some(&fs::read(path)?));
+        inputs.insert(relative.to_owned(), identity);
         Ok(())
     })?;
     Ok(inputs)
@@ -507,14 +508,13 @@ fn collect_files(root: &Path, path: &Path, output: &mut Vec<(String, u64, u64)>)
             // cycle, changing mtimes even when the bytes are identical. Use
             // content as the fingerprint so those cycles do not trigger
             // needless pack/reload generations or flood the SSE stream.
-            let mut content_hasher = DefaultHasher::new();
-            fs::read(&child)?.hash(&mut content_hasher);
+            let content_hash = input_content_identity(Some(&fs::read(&child)?));
             let relative = child
                 .strip_prefix(root)
                 .unwrap_or(&child)
                 .to_string_lossy()
                 .into_owned();
-            output.push((relative, metadata.len(), content_hasher.finish()));
+            output.push((relative, metadata.len(), content_hash));
         }
     }
     Ok(())
