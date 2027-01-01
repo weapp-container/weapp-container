@@ -1,8 +1,104 @@
-//! 固定内存、无导入的数值模块。两端都可能改写任意字节，不假设业务 ABI。
+//! 两种原生通道的 Wasmtime 编译器，以及固定内存、无导入的数值模块。
 use super::*;
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use wasmtime::{
-    Config, Engine, Func, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, Val, ValType,
+    Config, Engine, Func, Memory, Module, OptLevel, Store, StoreLimits, StoreLimitsBuilder, Val,
+    ValType,
 };
+
+#[cfg(test)]
+#[path = "compiled_wasm_tests.rs"]
+mod tests;
+
+// Each VM installs one compiler per profile. Bound both the number of live
+// module handles and the combined binary keys + Wasmtime compilation images.
+const MAX_MODULES: usize = 4;
+const CACHE_BYTES: usize = 8 << 20;
+
+pub(super) enum Profile {
+    Fixed,
+    Linked,
+}
+
+struct Entry {
+    binary: Box<[u8]>,
+    module: Module,
+    size: usize,
+}
+
+#[derive(Default)]
+struct Cache {
+    entries: VecDeque<Entry>,
+    bytes: usize,
+}
+
+impl Cache {
+    fn insert(&mut self, binary: &[u8], module: &Module, budget: usize) {
+        let image = module.image_range();
+        let size = binary.len() + (image.end.addr() - image.start.addr());
+        if size > budget {
+            return;
+        }
+        // FIFO. Eviction releases only our reference, not any running instance.
+        while self.entries.len() >= MAX_MODULES || self.bytes + size > budget {
+            self.bytes -= self.entries.pop_front().unwrap().size;
+        }
+        self.entries.push_back(Entry {
+            binary: binary.into(),
+            module: module.clone(),
+            size,
+        });
+        self.bytes += size;
+    }
+}
+
+pub(super) struct Compiler {
+    profile: Profile,
+    cache: Option<RefCell<Cache>>,
+}
+
+impl Compiler {
+    pub(super) fn new(profile: Profile, cache: bool) -> Self {
+        Self {
+            profile,
+            cache: cache.then(RefCell::default),
+        }
+    }
+
+    pub(super) fn compile(&self, binary: &ArrayBuffer<'_>) -> Option<Module> {
+        if !(8..=MAX_BINARY).contains(&binary.len()) {
+            return None;
+        }
+        // No QuickJS callbacks while borrowing the bytes. Only retain an owned
+        // copy on admission; package paths and mutable JS identities are not keys.
+        let bytes = unsafe { binary.as_bytes() }?;
+        let mut cache = self.cache.as_ref().map(RefCell::borrow_mut);
+        if let Some(entry) = cache.as_ref().and_then(|c| {
+            c.entries
+                .iter()
+                .find(|entry| entry.binary.as_ref() == bytes)
+        }) {
+            return Some(entry.module.clone());
+        }
+        let engine = match cache.as_ref().and_then(|c| c.entries.front()) {
+            Some(entry) => entry.module.engine().clone(),
+            None => {
+                let mut config = Config::new();
+                config.consume_fuel(true);
+                if matches!(self.profile, Profile::Linked) {
+                    config.cranelift_opt_level(OptLevel::None);
+                }
+                Engine::new(&config).ok()?
+            }
+        };
+        let module = Module::new(&engine, bytes).ok()?;
+        if let Some(cache) = cache.as_mut() {
+            cache.insert(bytes, &module, CACHE_BYTES);
+        }
+        Some(module)
+    }
+}
 
 pub(super) const DEFAULT_FUEL: u64 = 500_000_000;
 
@@ -41,29 +137,22 @@ pub(super) fn sync(from: &[u8], to: &mut [u8]) -> usize {
 
 impl Machine {
     pub(super) fn open(
+        compiler: &Compiler,
         binary: &ArrayBuffer<'_>,
         buffer: &ArrayBuffer<'_>,
         live: &Rc<Cell<usize>>,
         trace: bool,
     ) -> Option<Self> {
-        let bytes = unsafe { binary.as_bytes() }?;
         let raw = buffer.as_raw()?;
-        if live.get() >= MAX_INSTANCES
-            || bytes.len() > MAX_BINARY
-            || raw.is_empty()
-            || raw.len() > MAX_MEMORY
-        {
+        if live.get() >= MAX_INSTANCES || raw.is_empty() || raw.len() > MAX_MEMORY {
             return None;
         }
-        let mut config = Config::new();
-        config.consume_fuel(true);
-        let engine = Engine::new(&config).ok()?;
-        let module = Module::new(&engine, bytes).ok()?;
+        let module = compiler.compile(binary)?;
         if module.imports().next().is_some() {
             return None;
         }
         let mut store = Store::new(
-            &engine,
+            module.engine(),
             StoreLimitsBuilder::new()
                 .memory_size(MAX_MEMORY)
                 .memories(1)

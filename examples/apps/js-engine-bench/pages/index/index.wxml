@@ -1,0 +1,10 @@
+<view class="content">
+  <view class="title">纯 JS 计算耗时</view>
+  <view class="note">每项取 7 批中位数，不计页面渲染。运行时页面会短暂停顿。</view>
+  <button type="primary" bindtap="measure">{{rows.length ? '重新测量' : '开始测量'}}</button>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:for="{{rows}}" wx:key="label" class="result">
+    <view><view>{{item.label}}</view><text class="note">校验值 {{item.checksum}}</text></view>
+    <text>{{item.time}} μs</text>
+  </view>
+</view>

@@ -1,0 +1,5 @@
+.content { padding: 48rpx 36rpx; color: #182433; }
+.title { font-size: 42rpx; font-weight: bold; }
+.note { color: #566373; font-size: 26rpx; line-height: 1.6; margin: 16rpx 0 36rpx; }
+.result { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #dae0e7; padding: 32rpx 0; font-size: 30rpx; }
+.error { margin-top: 24rpx; color: #a12624; }

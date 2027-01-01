@@ -283,7 +283,12 @@ fn install_enabled<'js>(ctx: &Ctx<'js>, assets: &Assets) -> rquickjs::Result<()>
     ctx.globals().set("__container_native_wasm_asset", read)?;
     let live = Rc::new(Cell::new(0));
     #[cfg(feature = "compiled-wasm")]
-    linked::install(ctx, live.clone(), trace)?;
+    let compiler = {
+        let cache =
+            std::env::var_os("WEAPP_CONTAINER_WASM_CACHE").as_deref() == Some(OsStr::new("1"));
+        linked::install(ctx, live.clone(), trace, cache)?;
+        compiled::Compiler::new(compiled::Profile::Fixed, cache)
+    };
     let open = Function::new(
         ctx.clone(),
         move |ctx: Ctx<'js>,
@@ -291,7 +296,8 @@ fn install_enabled<'js>(ctx: &Ctx<'js>, assets: &Assets) -> rquickjs::Result<()>
               buffer: ArrayBuffer<'js>|
               -> rquickjs::Result<Value<'js>> {
             #[cfg(feature = "compiled-wasm")]
-            if let Some(mut vm) = compiled::Machine::open(&binary, &buffer, &live, trace) {
+            if let Some(mut vm) = compiled::Machine::open(&compiler, &binary, &buffer, &live, trace)
+            {
                 let invoke = Function::new(
                     ctx,
                     MutFn::new(
@@ -468,7 +474,9 @@ mod tests {
             #[cfg(feature = "compiled-wasm")]
             {
                 let binary = ArrayBuffer::new_copy(ctx.clone(), &bytes[..]).unwrap();
-                let mut machine = compiled::Machine::open(&binary, &buffer, &live, false).unwrap();
+                let compiler = compiled::Compiler::new(compiled::Profile::Fixed, false);
+                let mut machine =
+                    compiled::Machine::open(&compiler, &binary, &buffer, &live, false).unwrap();
                 unsafe {
                     *data = 17;
                 }

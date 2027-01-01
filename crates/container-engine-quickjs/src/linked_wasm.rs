@@ -1,12 +1,15 @@
 //! Numeric, function-importing modules for the opt-in macOS Wasmtime host.
 //! Avoid expanding decoder instructions into QuickJS objects. The two VMs never
 //! share an allocation: copy changes only at guest/host call boundaries.
-use super::{compiled::sync, *};
+use super::{
+    compiled::{sync, Compiler, Profile},
+    *,
+};
 use rquickjs::{qjs, BigInt, Persistent};
 use std::ptr::NonNull;
 use wasmtime::{
-    AsContextMut, Caller, Config, Engine, Extern, ExternType, Func, FuncType, Memory, Module,
-    OptLevel, Store, StoreLimits, StoreLimitsBuilder, Val, ValType,
+    AsContextMut, Caller, Extern, ExternType, Func, FuncType, Memory, Store, StoreLimits,
+    StoreLimitsBuilder, Val, ValType,
 };
 
 // Match the interpreter's per-memory limit, not the fixed-memory accelerator's
@@ -141,22 +144,21 @@ fn imported(
 }
 
 impl Linked {
-    fn open(binary: &ArrayBuffer<'_>, live: &Rc<Cell<usize>>, trace: bool) -> Option<Self> {
-        if live.get() >= MAX_INSTANCES || !(8..=MAX_BINARY).contains(&binary.len()) {
+    fn open(
+        compiler: &Compiler,
+        binary: &ArrayBuffer<'_>,
+        live: &Rc<Cell<usize>>,
+        trace: bool,
+    ) -> Option<Self> {
+        if live.get() >= MAX_INSTANCES {
             return None;
         }
-        let mut config = Config::new();
-        config
-            .consume_fuel(true)
-            .cranelift_opt_level(OptLevel::None);
-        let engine = Engine::new(&config).ok()?;
-        // Module::new validates all code and consumes the slice before returning.
-        let module = Module::new(&engine, unsafe { binary.as_bytes() }?).ok()?;
+        let module = compiler.compile(binary)?;
         if module.imports().len() > MAX_IMPORTS || module.exports().len() > 256 {
             return None;
         }
         let mut store = Store::new(
-            &engine,
+            module.engine(),
             Host {
                 limits: StoreLimitsBuilder::new()
                     .memory_size(MAX_LINEAR)
@@ -270,11 +272,13 @@ pub(super) fn install<'js>(
     ctx: &Ctx<'js>,
     live: Rc<Cell<usize>>,
     trace: bool,
+    cache: bool,
 ) -> rquickjs::Result<()> {
+    let compiler = Compiler::new(Profile::Linked, cache);
     let open = Function::new(
         ctx.clone(),
         move |ctx: Ctx<'js>, binary: ArrayBuffer<'js>| {
-            let Some(mut machine) = Linked::open(&binary, &live, trace) else {
+            let Some(mut machine) = Linked::open(&compiler, &binary, &live, trace) else {
                 return Ok::<_, rquickjs::Error>(Value::new_null(ctx));
             };
             if trace {
@@ -288,14 +292,12 @@ pub(super) fn install<'js>(
                 ctx,
                 MutFn::new(
                     move |ctx: Ctx<'js>, index: i32, args: Array<'js>, relay: Function<'js>| {
-                        machine
-                            .invoke(&ctx, index, args, relay)
-                            .unwrap_or_else(|| {
-                                if trace {
-                                    eprintln!("native-wasm: failed numeric export={index}");
-                                }
-                                Value::new_null(ctx)
-                            })
+                        machine.invoke(&ctx, index, args, relay).unwrap_or_else(|| {
+                            if trace {
+                                eprintln!("native-wasm: failed numeric export={index}");
+                            }
+                            Value::new_null(ctx)
+                        })
                     },
                 ),
             )?
@@ -313,15 +315,15 @@ mod tests {
     fn linked_guest_growth_recovers_before_upload_and_exhausted_slots_use_software() {
         // run(x): grow up to 2 pages, increment byte 1, return env.f(x) + byte 1.
         let bytes: &[u8] = &[
-            0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 2, 9, 1, 3, 101, 110, 118,
-            1, 102, 0, 0, 3, 2, 1, 0, 5, 4, 1, 1, 1, 2, 7, 16, 2, 6, 109, 101, 109, 111, 114,
-            121, 2, 0, 3, 114, 117, 110, 0, 1, 10, 32, 1, 30, 0, 65, 1, 64, 0, 26, 65, 1, 65,
-            1, 45, 0, 0, 65, 1, 106, 58, 0, 0, 32, 0, 16, 0, 65, 1, 45, 0, 0, 106, 11,
+            0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 1, 127, 1, 127, 2, 9, 1, 3, 101, 110, 118, 1,
+            102, 0, 0, 3, 2, 1, 0, 5, 4, 1, 1, 1, 2, 7, 16, 2, 6, 109, 101, 109, 111, 114, 121, 2,
+            0, 3, 114, 117, 110, 0, 1, 10, 32, 1, 30, 0, 65, 1, 64, 0, 26, 65, 1, 65, 1, 45, 0, 0,
+            65, 1, 106, 58, 0, 0, 32, 0, 16, 0, 65, 1, 45, 0, 0, 106, 11,
         ];
         let rt = rquickjs::Runtime::new().unwrap();
         let js = rquickjs::Context::full(&rt).unwrap();
         js.with(|ctx| {
-            install(&ctx, Rc::new(Cell::new(MAX_INSTANCES - 1)), false).unwrap();
+            install(&ctx, Rc::new(Cell::new(MAX_INSTANCES - 1)), false, true).unwrap();
             let buffer = ArrayBuffer::new_copy::<u8>(ctx.clone(), bytes).unwrap();
             ctx.globals().set("input", buffer).unwrap();
             ctx.eval::<(), _>("globalThis.__container_native_wasm_asset = () => input").unwrap();
@@ -341,10 +343,10 @@ mod tests {
   delete memory.grow;
   const value = run(3);
   const second = new WXWebAssembly.Instance(result.module, {env:{ f(x) { return x*2; }}});
-  return [original, rejected, value, memory.buffer.byteLength, second.exports.run(4), run(5)].join('/');
+  return [original, rejected, value, memory.buffer.byteLength, second.nativeBackend || 'js', second.exports.run(4), run(5)].join('/');
 })()
 "#).unwrap();
-            assert_eq!(pending.finish::<String>().unwrap(), "true/true/5/131072/9/8");
+            assert_eq!(pending.finish::<String>().unwrap(), "true/true/5/131072/js/9/8");
         });
     }
 
@@ -361,10 +363,10 @@ mod tests {
         ];
         let rt = rquickjs::Runtime::new().unwrap();
         let live = Rc::new(Cell::new(0));
-        {
+        for cache in [false, true] {
             let js = rquickjs::Context::full(&rt).unwrap();
             js.with(|ctx| {
-                install(&ctx, live.clone(), false).unwrap();
+                install(&ctx, live.clone(), false, cache).unwrap();
                 let buffer = ArrayBuffer::new_copy::<u8>(ctx.clone(), bytes).unwrap();
                 ctx.globals().set("input", buffer).unwrap();
                 ctx.eval::<(), _>("globalThis.__container_native_wasm_asset = () => input").unwrap();
@@ -389,10 +391,13 @@ mod tests {
   try { run(5) } catch(e) { failure = e.message; }
   const b = run(2);
   const second = new WXWebAssembly.Instance(result.module, {env:{ f(x) { return x; }}});
-  return [instance.nativeBackend,a,b,old,memory.buffer.byteLength,calls,failure,second.exports.run(4),typeof globalThis.__container_link_numeric_wasm].join('/');
+  const c = second.exports.run(4);
+  return [instance.nativeBackend,a,b,old,memory.buffer.byteLength,calls,failure,second.nativeBackend,c,
+    second.exports.memory.buffer.byteLength,new Uint8Array(memory.buffer)[0],run(1),
+    typeof globalThis.__container_link_numeric_wasm].join('/');
 })()
 "#).unwrap();
-                assert_eq!(pending.finish::<String>().unwrap(), "wasmtime/16/21/1/131072/3/callback error/4/undefined");
+                assert_eq!(pending.finish::<String>().unwrap(), "wasmtime/16/21/1/131072/3/callback error/wasmtime/4/65536/2/20/undefined");
             });
         }
         rt.run_gc();
