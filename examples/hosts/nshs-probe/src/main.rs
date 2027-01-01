@@ -1,9 +1,14 @@
-//! Local experiment on fixed, trusted fixtures. No user code or host extensions.
+//! Local experiment on fixed, trusted fixtures. No external JS or native images.
 //! Run `cargo run --locked --release --manifest-path examples/hosts/nshs-probe/Cargo.toml`
 //! and add `--features jit` on a desktop that permits native code generation.
+//! Add `-- --migration` for the bootstrap survey and boundary benchmarks (Node 24).
 //! A compiler rejection is a compatibility finding, not a successful migration.
 mod bench;
+mod board_cost;
+mod boundary_cost;
 mod compute;
+mod game;
+mod migration;
 mod workloads;
 
 use container_core::{CallTarget, EngineExecutionBudget, JsEngine, ModuleId};
@@ -37,24 +42,7 @@ fn compatibility() -> Result<()> {
         ("dynamic-function", "new Function('return 42')();"),
         ("reflect", "Reflect.get({x: 1}, 'x');"),
     ] {
-        match vm(ExecMode::Interpreter).compile(&format!("{name}.ts"), source) {
-            Ok(_) => println!("nshs compile {name}: accepted (not executed)"),
-            Err(nshs::Error::Compile { diagnostics, .. }) => {
-                let mut errors = diagnostics
-                    .iter()
-                    .filter(|d| d.severity == nshs::Severity::Error);
-                let first = errors
-                    .next()
-                    .ok_or("compiler rejected input without an error")?;
-                println!(
-                    "nshs compile {name}: rejected (errors={}); {}: {}",
-                    1 + errors.count(),
-                    first.code,
-                    first.message
-                );
-            }
-            Err(error) => return Err(error.into()),
-        }
+        migration::report(name, source)?;
     }
     Ok(())
 }
@@ -198,6 +186,17 @@ fn check_guests(page: &mut Page) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    match (args.next().as_deref(), args.next()) {
+        (None, None) => {}
+        (Some("--migration"), None) => {
+            compatibility()?;
+            migration::run()?;
+            boundary_cost::run()?;
+            return board_cost::run();
+        }
+        _ => return Err("usage: weapp-nshs-probe [--migration]".into()),
+    }
     let mut page = Page::new(&bench::page_module())?;
     println!("QuickJS: dataset-values-app lifecycle, event, setData and Promise checkpoint passed");
     compatibility()?;
@@ -208,6 +207,18 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Both original bootstraps capture Reflect.apply before invoking it.
+    // Check the receiver and arguments independently of the remaining JS gaps.
+    #[test]
+    fn captured_reflect_apply_preserves_receiver_and_arguments() -> Result<()> {
+        let mut guest = vm(ExecMode::Interpreter);
+        guest.load("callback.ts", boundary_cost::APPLY)?;
+        let invoke = guest.get_func::<(i32, i32), i32>("applyOnce")?;
+        assert_eq!(invoke.call(&mut guest, (40, 2))?, 42);
+        assert_eq!(invoke.call(&mut guest, (3, -7))?, -4);
+        Ok(())
+    }
 
     #[test]
     fn malformed_result_cannot_publish_a_partial_patch() -> Result<()> {

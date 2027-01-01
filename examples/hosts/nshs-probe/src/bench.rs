@@ -23,30 +23,36 @@ pub(super) fn page_module() -> String {
     "#
 }
 
-/// Load the real game module without rewriting it. Reference moves and cascade
-/// scores come from running the same seeded board in Node.js.
+/// Reference moves and cascade scores from running the same seeded board in Node.js.
+pub(super) fn board_cases() -> [(i32, Value); 3] {
+    [
+        (7, (0, 6), (0, 7), &[90][..]),
+        (42, (0, 4), (1, 4), &[90][..]),
+        (1234, (1, 2), (1, 3), &[90, 135][..]),
+    ]
+    .map(|(seed, from, to, scores)| {
+        (
+            seed,
+            json!({
+                "from":{"r":from.0,"c":from.1}, "to":{"r":to.0,"c":to.1},
+                "scores":scores, "matched":false
+            }),
+        )
+    })
+}
+
 pub(super) fn check_board(page: &mut Page, mode: Mode, game: &CompiledModule) -> Result<()> {
     let mut guest = mode.guest();
     guest.load_compiled(game)?;
     let play = guest.get_func::<(i32,), String>("play")?;
-    for (seed, from, to, scores) in [
-        (7, (0, 6), (0, 7), &[90][..]),
-        (42, (0, 4), (1, 4), &[90][..]),
-        (1234, (1, 2), (1, 3), &[90, 135][..]),
-    ] {
+    for (seed, expected) in board_cases() {
         guest.set_fuel(FUEL);
         let result = play.call(&mut guest, (seed,))?;
         if seed == 7 {
             mode.check_first(&guest, &["play"]);
         }
         page.call("publishItems", vec![Value::String(result)])?;
-        assert_eq!(
-            effect(&page.drain()?),
-            &json!({
-                "from":{"r":from.0,"c":from.1}, "to":{"r":to.0,"c":to.1},
-                "scores":scores, "matched":false
-            })
-        );
+        assert_eq!(effect(&page.drain()?), &expected);
     }
     println!("nshs {mode:?}: board.ts → QuickJS setData passed for seeds 7, 42, 1234");
     Ok(())
@@ -75,16 +81,27 @@ const CALLS: usize = 16;
 const SIZES: [u32; 2] = [32, 4096];
 
 // Keep the results until after timing. Check every tick, including warmup.
-fn measure<T>(mut call: impl FnMut(u32) -> Result<T>, check: impl Fn(u32, &T)) -> Result<u128> {
-    let mut observed = Vec::with_capacity(WARMUP + CALLS);
+pub(super) fn measure<T>(
+    call: impl FnMut(u32) -> Result<T>,
+    check: impl Fn(u32, &T),
+) -> Result<u128> {
+    measure_batch(CALLS, call, check)
+}
+
+pub(super) fn measure_batch<T>(
+    calls: usize,
+    mut call: impl FnMut(u32) -> Result<T>,
+    check: impl Fn(u32, &T),
+) -> Result<u128> {
+    let mut observed = Vec::with_capacity(WARMUP + calls);
     for tick in 0..WARMUP {
         observed.push(call(tick as u32)?);
     }
     let start = Instant::now();
-    for tick in WARMUP..WARMUP + CALLS {
+    for tick in WARMUP..WARMUP + calls {
         observed.push(call(tick as u32)?);
     }
-    let ns = start.elapsed().as_nanos() / CALLS as u128;
+    let ns = start.elapsed().as_nanos() / calls as u128;
     for (tick, result) in observed.iter().enumerate() {
         check(tick as u32, result);
     }
@@ -111,7 +128,7 @@ fn direct(
     Ok(samples)
 }
 
-fn effect(batch: &Value) -> &Value {
+pub(super) fn effect(batch: &Value) -> &Value {
     assert_eq!(batch["errors"], json!([]));
     let [event] = batch["events"].as_array().unwrap().as_slice() else {
         panic!("expected one event: {batch}")
@@ -271,13 +288,14 @@ fn trial(
     Ok(sample)
 }
 
-fn stats(mut samples: [u128; ROUNDS]) -> String {
+pub(super) fn stats<const N: usize>(mut samples: [u128; N]) -> String {
+    assert!(N >= 2 && N.is_multiple_of(2));
     samples.sort_unstable();
     format!(
         "{} [{},{}]",
-        (samples[ROUNDS / 2 - 1] + samples[ROUNDS / 2]) / 2,
+        (samples[N / 2 - 1] + samples[N / 2]) / 2,
         samples[0],
-        samples[ROUNDS - 1]
+        samples[N - 1]
     )
 }
 

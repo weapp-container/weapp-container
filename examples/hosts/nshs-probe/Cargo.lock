@@ -822,8 +822,8 @@ checksum = "610a5acd306ec67f907abe5567859a3c693fb9886eb1f012ab8f2a47bef3db51"
 
 [[package]]
 name = "nshs"
-version = "0.1.0"
-source = "git+https://github.com/longbridge/nshs.git?rev=dc2b8fa8c36bef2b82eb6f68b2d704a3bea73f9a#dc2b8fa8c36bef2b82eb6f68b2d704a3bea73f9a"
+version = "0.0.3"
+source = "git+https://github.com/nsh-core/nshs.git?rev=658e03be6532779ca46daefb9a2a2e45aac70e0a#658e03be6532779ca46daefb9a2a2e45aac70e0a"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -833,9 +833,11 @@ dependencies = [
  "cranelift-module",
  "cranelift-native",
  "encoding_rs",
+ "foldhash",
  "icu_normalizer",
  "idna",
  "libc",
+ "memchr",
  "memmap2",
  "nshs-macros",
  "oxc_allocator",
@@ -857,8 +859,8 @@ dependencies = [
 
 [[package]]
 name = "nshs-macros"
-version = "0.1.0"
-source = "git+https://github.com/longbridge/nshs.git?rev=dc2b8fa8c36bef2b82eb6f68b2d704a3bea73f9a#dc2b8fa8c36bef2b82eb6f68b2d704a3bea73f9a"
+version = "0.0.3"
+source = "git+https://github.com/nsh-core/nshs.git?rev=658e03be6532779ca46daefb9a2a2e45aac70e0a#658e03be6532779ca46daefb9a2a2e45aac70e0a"
 dependencies = [
  "proc-macro2",
  "quote",
