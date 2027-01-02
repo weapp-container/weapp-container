@@ -30,6 +30,7 @@ static dispatch_source_t WCReadSource(mach_port_t port, dispatch_block_t handler
     mach_port_t producer;
     dispatch_source_t input, death;
     uint64_t generation, inFlight;
+    uint32_t binding;
     NSData *geometry;
     id<MTLTexture> textures[WCSlots];
 }
@@ -139,6 +140,7 @@ static BOOL WCPlacementRect(CGRect rect) {
 
     WCMetalPeer *peer = [WCMetalPeer new];
     peer->url = url;
+    peer->binding = 1;
     peer->identity = token;
     mach_port_t producer = peer->producer = WCTakeRight(hello);
     peer->death = dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_SEND, producer, DISPATCH_MACH_SEND_DEAD,
@@ -157,7 +159,7 @@ static BOOL WCPlacementRect(CGRect rect) {
         if (live) [server receive:inbox peer:live];
     });
     if (!peer->input) return;
-    WCPacket welcome = { .header.msgh_id = WCWelcome, .value = hello->value,
+    WCPacket welcome = { .header.msgh_id = WCWelcome, .value = hello->value, .slot = WCLayerCapability,
         .right = { .name = inbox, .disposition = MACH_MSG_TYPE_MAKE_SEND } };
     if (WCSend(producer, &welcome, sizeof(welcome), 0)) _peers[url] = peer;
 }
@@ -167,7 +169,8 @@ static BOOL WCPlacementRect(CGRect rect) {
 - (BOOL)pushGeometry:(WCMetalPeer *)peer {
     if (peer->inFlight) return YES;
     uint32_t length = (uint32_t)peer->geometry.length;
-    _outgoing.packet = (WCPacket){ .header.msgh_id = WCGeometry, .generation = peer->generation, .value = length };
+    _outgoing.packet = (WCPacket){ .header.msgh_id = WCGeometry, .generation = peer->generation,
+                                   .slot = peer->binding, .value = length };
     memcpy(_outgoing.json, peer->geometry.bytes, length);
     memset(_outgoing.json + length, 0, round_msg(length) - length);
     if (!WCSend(peer->producer, &_outgoing.packet, sizeof(WCPacket) + round_msg(length), 0)) return NO;
@@ -175,10 +178,14 @@ static BOOL WCPlacementRect(CGRect rect) {
     return YES;
 }
 
-- (BOOL)sendGeometry:(NSData *)json forURL:(NSURL *)url {
+- (BOOL)sendGeometry:(NSData *)json forURL:(NSURL *)url resetBinding:(BOOL)reset {
     WCMetalPeer *peer = _peers[url];
     if (!peer || !json.length || json.length > WCMaxJSON || memchr(json.bytes, 0, json.length)) return NO;
-    if ([json isEqualToData:peer->geometry]) return YES;
+    // Coalescing can skip arbitrary layout generations, including the empty
+    // message on detach. Carry that ownership boundary on every later update.
+    if (reset) {
+        if (++peer->binding == 0) peer->binding = 1;
+    } else if ([json isEqualToData:peer->geometry]) return YES;
     peer->geometry = [json copy];
     // Invalidate frames immediately, even while an older update is in flight.
     ++peer->generation;
@@ -187,14 +194,19 @@ static BOOL WCPlacementRect(CGRect rect) {
     return NO;
 }
 
-- (uint32_t)draw:(WCFramePacket *)frame peer:(WCMetalPeer *)peer {
+- (uint32_t)draw:(WCFramePacket *)frame peer:(WCMetalPeer *)peer count:(uint32_t)count {
     WCPacket *packet = &frame->packet;
     if (!peer->generation || peer->inFlight || packet->generation != peer->generation) return WCEmbedCancelled;
     uint32_t slot = packet->slot;
     if (_present && WCPlacementRect(frame->frame) && WCPlacementRect(frame->clip) &&
         frame->radius >= 0 && frame->radius <= 8192) {
+        if (packet->value == WCFrameLayout) {
+            return peer->textures[slot] && _present(peer->url, slot, nil, NO, frame->frame, frame->clip,
+                frame->radius, frame->covers, count) ? WCEmbedPresented : WCEmbedFallback;
+        }
         id<MTLTexture> texture = packet->right.name ? WCImport(_device, packet->right.name) : peer->textures[slot];
-        if (texture && _present(peer->url, slot, texture, packet->value, frame->frame, frame->clip, frame->radius)) {
+        if (texture && _present(peer->url, slot, texture, packet->value, frame->frame, frame->clip,
+                                frame->radius, frame->covers, count)) {
             peer->textures[slot] = texture;
             return WCEmbedPresented;
         }
@@ -206,8 +218,12 @@ static BOOL WCPlacementRect(CGRect rect) {
 - (BOOL)handle:(WCFramePacket *)message peer:(WCMetalPeer *)peer {
     WCPacket *packet = &message->packet;
     if (packet->header.msgh_id == WCFrame) {
-        if (packet->header.msgh_size != sizeof(*message) || packet->slot >= WCSlots || packet->value > 1) return NO;
-        uint32_t result = [self draw:message peer:peer];
+        mach_msg_size_t size = packet->header.msgh_size;
+        if (size < WCFramePrefix || size > sizeof(*message) || (size - WCFramePrefix) % sizeof(WCCover) ||
+            packet->slot >= WCSlots || packet->value > WCFrameLayout ||
+            (packet->value == WCFrameLayout && packet->right.name)) return NO;
+        uint32_t count = (size - WCFramePrefix) / sizeof(WCCover);
+        uint32_t result = [self draw:message peer:peer count:count];
         // present returned only after the GPU stopped sampling this storage.
         WCPacket ack = { .header.msgh_id = WCFrameAck, .generation = packet->generation,
                          .slot = packet->slot, .value = result };

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "metal_layers.h"
+#include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -12,7 +14,7 @@ extern "C" {
 void *wc_embed_open(const char *endpoint, const char *url);
 bool wc_embed_pump(void *producer);
 const char *wc_embed_geometry(void *producer);
-uint64_t wc_embed_geometry_generation(void *producer);
+uint64_t wc_embed_geometry_generation(void *producer, uint32_t *binding);
 
 enum {
     WCEmbedFatal = -1,     // No fence: stop before another guest write.
@@ -22,7 +24,8 @@ enum {
 };
 int wc_embed_present(void *producer, uint32_t slot, void *texture, bool premultiplied,
                      double x, double y, double width, double height,
-                     double clipX, double clipY, double clipWidth, double clipHeight, double radius);
+                     double clipX, double clipY, double clipWidth, double clipHeight, double radius,
+                     const WCCover *covers, uint32_t count);
 void wc_embed_hide(void *producer, uint32_t slot);
 void wc_embed_close(void *producer);
 
@@ -42,9 +45,10 @@ void wc_embed_close(void *producer);
 - (instancetype)initWithSimulatorPath:(NSString *)path;
 @property(nonatomic, readonly) NSString *endpoint;
 @property(nonatomic, copy) BOOL (^present)(NSURL *url, uint32_t slot, id<MTLTexture> texture,
-                                          BOOL premultiplied, CGRect frame, CGRect clip, CGFloat radius);
+                                          BOOL premultiplied, CGRect frame, CGRect clip, CGFloat radius,
+                                          const WCCover *covers, uint32_t count);
 @property(nonatomic, copy) void (^hide)(NSURL *url, uint32_t slot);
-- (BOOL)sendGeometry:(NSData *)json forURL:(NSURL *)url;
+- (BOOL)sendGeometry:(NSData *)json forURL:(NSURL *)url resetBinding:(BOOL)reset;
 - (void)close;
 @end
 #endif
@@ -72,15 +76,25 @@ typedef struct {
     mach_msg_body_t body;
     mach_msg_port_descriptor_t right; // One send right if complex; otherwise empty.
     uint64_t generation;
-    uint32_t slot;
-    uint32_t value; // HTTP port, geometry length, premultiplied flag, or frame result.
+    uint32_t slot;  // Layer index, binding epoch (geometry), or capabilities (welcome).
+    uint32_t value; // HTTP port, geometry length, frame flags, or frame result.
 } WCPacket;
 
 typedef struct {
     WCPacket packet;
     CGRect frame, clip;
     CGFloat radius;
+    WCCover covers[WCMaxCovers];
 } WCFramePacket;
+
+// Keep the original fixed-size prefix for peers without the layer capability.
+// Only the live covers travel on the wire. A relayout never carries a right
+// or grants permission to sample a retained IOSurface.
+enum {
+    WCFramePrefix = offsetof(WCFramePacket, covers),
+    WCFrameLayout = 2,
+    WCLayerCapability = 1,
+};
 
 typedef struct {
     WCPacket packet;

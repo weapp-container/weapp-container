@@ -116,7 +116,7 @@ macOS 模拟器默认启用 `native-webgl`：QuickJS 小游戏主画布与 WebVi
 
 macOS 上可用 `weapp-simulator dev --project <项目目录> --renderer webview --metal-window`，小游戏用 `weapp-simulator dev --pack <游戏包目录> --metal-window`。这个独立窗口让 WebKit 与模拟器在同一进程，只允许本地回环地址，不能与 `--open`、`--software` 同用。
 
-集成原生 Metal 宿主的 macOS 版 Eta 可在预览面板内自动使用共享纹理，无需 `--metal-window`。两种模式都由 WebGL 写入 IOSurface、Metal 直接采样，省去逐帧 CPU 像素读回，但仍有 GPU 合成和同步开销。网页不接收原生句柄。画布被其他元素遮挡或 CSS 效果无法用原生层表达时回退到位图；显式 `readPixels` 仍会读回。普通浏览器和未配对的宿主继续使用二进制帧。
+集成原生 Metal 宿主的 macOS 版 Eta 可在预览面板内自动使用共享纹理，无需 `--metal-window`。两种模式都由 WebGL 写入 IOSurface、Metal 直接采样，省去逐帧 CPU 像素读回，但仍有 GPU 合成和同步开销。网页不接收原生句柄。页面内绘制顺序明确的同级 WebGL 画布（最多四层）和每层最多八个纯色矩形前景可保留原生合成。不透明区域由原生层裁切，半透明区域由 GPU 混合。复杂遮挡或无法确定层级时回退到位图；显式 `readPixels` 仍会读回。普通浏览器和未配对的宿主继续使用二进制帧。
 
 ## 开源小程序示例
 
