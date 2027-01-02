@@ -114,7 +114,7 @@ The macOS simulator enables `native-webgl` by default. QuickJS games and WebView
 
 On macOS, use `weapp-simulator dev --project <project> --renderer webview --metal-window` or `weapp-simulator dev --pack <game-pack> --metal-window`. This separate native window hosts WebKit in the simulator process. It requires loopback and cannot be combined with `--open` or `--software`.
 
-Mac builds of Eta with the native Metal host automatically share textures inside the preview panel without `--metal-window`. In both modes WebGL writes into an IOSurface sampled directly by Metal, avoiding per-frame CPU pixel transfers, not GPU composition or synchronization. The web page never receives native handles. Overlapping elements and unsupported CSS effects use bitmap presentation; explicit `readPixels` still reads pixels back. Ordinary browsers and unpaired hosts continue to use binary frames.
+Mac builds of Eta with the native Metal host automatically share textures inside the preview panel without `--metal-window`. In both modes WebGL writes into an IOSurface sampled directly by Metal, avoiding per-frame CPU pixel transfers, not GPU composition or synchronization. The web page never receives native handles. Up to four sibling WebGL canvases and eight solid rectangular foregrounds per canvas can stay native when page paint order is known. Native layers clip opaque rectangles and the GPU blends translucent ones. Complex occlusion or ambiguous stacking uses bitmap presentation; explicit `readPixels` still reads pixels back. Ordinary browsers and unpaired hosts continue to use binary frames.
 
 ## Open-source mini-program examples
 

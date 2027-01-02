@@ -29,7 +29,7 @@ fn main() {
     // tsdown cleans OUT_DIR, so native archives must be produced afterwards.
     #[cfg(feature = "native-webgl")]
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        for source in ["metal_window.m", "metal_overlay.h", "metal_overlay.m", "metal_transport.h", "metal_sender.m"] {
+        for source in ["metal_window.m", "metal_overlay.h", "metal_overlay.m", "metal_layers.h", "metal_transport.h", "metal_sender.m"] {
             println!("cargo:rerun-if-changed=src/{source}");
         }
         cc::Build::new()

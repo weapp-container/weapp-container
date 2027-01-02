@@ -61,15 +61,18 @@ static bool WCHostPath(pid_t pid, char expected[PROC_PIDPATHINFO_MAXSIZE]) {
     } _incoming;
     NSData *_pending;
     uint64_t _pendingGeneration;
+    uint32_t _pendingBinding;
+    BOOL _layers;
     // Keep only the backing identities alive to prevent pointer reuse. Never
     // retain the producer's borrowed Metal texture beyond its synchronous draw.
     IOSurfaceRef _storage[WCSlots];
 }
 @property(nonatomic, readonly) NSData *geometry;
 @property(nonatomic, readonly) uint64_t generation;
+@property(nonatomic, readonly) uint32_t binding;
 - (BOOL)connect:(const char *)endpoint url:(const char *)url;
 - (BOOL)pump;
-- (int)sendFrame:(WCFramePacket *)frame texture:(id<MTLTexture>)texture;
+- (int)sendFrame:(WCFramePacket *)frame texture:(id<MTLTexture>)texture count:(uint32_t)count;
 - (void)hide:(uint32_t)slot;
 @end
 
@@ -109,6 +112,7 @@ static bool WCHostPath(pid_t pid, char expected[PROC_PIDPATHINFO_MAXSIZE]) {
     if (reply->header.msgh_id == WCWelcome && reply->header.msgh_size == sizeof(*reply) &&
         reply->right.name && reply->value == port && WCMatchesProcess(_identity, pid, expected)) {
         _host = WCTakeRight(reply);
+        _layers = reply->slot == WCLayerCapability;
     }
     mach_msg_destroy(&reply->header);
     return WCLive(_host);
@@ -128,6 +132,7 @@ static bool WCHostPath(pid_t pid, char expected[PROC_PIDPATHINFO_MAXSIZE]) {
     memcpy(data.mutableBytes, message->json, length);
     _pending = data; // The extra byte is zero-filled for Rust's CStr.
     _pendingGeneration = packet->generation;
+    _pendingBinding = packet->slot;
     return YES;
 }
 
@@ -146,6 +151,7 @@ static bool WCHostPath(pid_t pid, char expected[PROC_PIDPATHINFO_MAXSIZE]) {
     _geometry = _pending;
     _pending = nil;
     _generation = _pendingGeneration;
+    _binding = _pendingBinding;
     WCPacket ack = { .header.msgh_id = WCGeometryAck, .generation = _generation };
     return WCSend(_host, &ack, sizeof(ack), WCSendTimeout);
 }
@@ -172,31 +178,34 @@ static bool WCHostPath(pid_t pid, char expected[PROC_PIDPATHINFO_MAXSIZE]) {
     }
 }
 
-- (int)sendFrame:(WCFramePacket *)frame texture:(id<MTLTexture>)texture {
+- (int)sendFrame:(WCFramePacket *)frame texture:(id<MTLTexture>)texture count:(uint32_t)count {
     if (!_host) return WCEmbedFatal;
     if (!_generation || _pending) return WCEmbedCancelled;
     uint32_t slot = frame->packet.slot;
+    if (slot >= WCSlots || (!_layers && (count || !texture))) return WCEmbedFallback;
     IOSurfaceRef storage = texture.iosurface;
-    if (slot >= WCSlots || !storage || texture.pixelFormat != MTLPixelFormatBGRA8Unorm ||
-        texture.iosurfacePlane) return WCEmbedFallback;
+    if (texture ? (!storage || texture.pixelFormat != MTLPixelFormatBGRA8Unorm || texture.iosurfacePlane)
+                : !_storage[slot]) return WCEmbedFallback;
     mach_port_t right = MACH_PORT_NULL;
-    if (_storage[slot] != storage) {
+    if (texture && _storage[slot] != storage) {
         right = IOSurfaceCreateMachPort(storage);
         if (!MACH_PORT_VALID(right)) return WCEmbedFallback;
         frame->packet.right.name = right;
         frame->packet.right.disposition = MACH_MSG_TYPE_COPY_SEND;
     }
     frame->packet.generation = _generation;
-    bool sent = WCSend(_host, &frame->packet, sizeof(*frame), WCSendTimeout);
+    mach_msg_size_t size = WCFramePrefix + count * sizeof(WCCover);
+    bool sent = WCSend(_host, &frame->packet, size, WCSendTimeout);
     if (right) mach_port_deallocate(mach_task_self(), right);
     if (!sent) {
         [self disconnect];
-        return WCEmbedFallback;
+        // Do not turn a disconnected layout into a new texture submission.
+        return texture ? WCEmbedFallback : WCEmbedCancelled;
     }
     // After enqueue, even a host timeout cannot authorize another GL write.
     int result = [self waitForFrame:slot];
     if (result == WCEmbedFatal) [self disconnect];
-    if (result == WCEmbedFallback) [self forget:slot];
+    if (result == WCEmbedFallback && texture) [self forget:slot];
     if (result == WCEmbedPresented && right) {
         [self forget:slot];
         _storage[slot] = (IOSurfaceRef)CFRetain(storage);
@@ -229,20 +238,26 @@ const char *wc_embed_geometry(void *producer) {
     return sender.geometry.bytes;
 }
 
-uint64_t wc_embed_geometry_generation(void *producer) {
-    return [(__bridge WCMetalProducer *)producer generation];
+uint64_t wc_embed_geometry_generation(void *producer, uint32_t *binding) {
+    WCMetalProducer *sender = (__bridge WCMetalProducer *)producer;
+    *binding = sender.binding;
+    return sender.generation;
 }
 
 int wc_embed_present(void *producer, uint32_t slot, void *texture, bool premultiplied,
                      double x, double y, double width, double height,
-                     double clipX, double clipY, double clipWidth, double clipHeight, double radius) {
+                     double clipX, double clipY, double clipWidth, double clipHeight, double radius,
+                     const WCCover *covers, uint32_t count) {
     @autoreleasepool {
-        WCFramePacket frame = {
-            .packet = { .header.msgh_id = WCFrame, .slot = slot, .value = premultiplied },
-            .frame = CGRectMake(x, y, width, height),
-            .clip = CGRectMake(clipX, clipY, clipWidth, clipHeight), .radius = radius,
-        };
-        return [(__bridge WCMetalProducer *)producer sendFrame:&frame texture:(__bridge id<MTLTexture>)texture];
+        if (count > WCMaxCovers || (count && !covers)) return WCEmbedFallback;
+        WCFramePacket frame;
+        frame.packet = (WCPacket){ .header.msgh_id = WCFrame, .slot = slot,
+                                    .value = texture ? premultiplied : WCFrameLayout };
+        frame.frame = CGRectMake(x, y, width, height);
+        frame.clip = CGRectMake(clipX, clipY, clipWidth, clipHeight);
+        frame.radius = radius;
+        if (count) memcpy(frame.covers, covers, count * sizeof(WCCover));
+        return [(__bridge WCMetalProducer *)producer sendFrame:&frame texture:(__bridge id<MTLTexture>)texture count:count];
     }
 }
 

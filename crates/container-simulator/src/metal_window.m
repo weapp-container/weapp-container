@@ -292,15 +292,16 @@ const char *wc_metal_geometry(void *window) {
 
 int wc_metal_present(void *window, uint32_t slot, void *texture, bool premultiplied,
                      double x, double y, double width, double height,
-                     double clipX, double clipY, double clipWidth, double clipHeight, double radius) {
+                     double clipX, double clipY, double clipWidth, double clipHeight, double radius,
+                     const WCCover *covers, uint32_t count) {
     @autoreleasepool {
         WCMetalWindow *host = (__bridge WCMetalWindow *)window;
         if (!host || host.closed || slot >= WCSlotCount) return 0;
-        BOOL success = host.mailbox.accepting && host.published && texture &&
+        BOOL success = host.mailbox.accepting && host.published &&
             [host.overlay present:(__bridge id<MTLTexture>)texture slot:slot premultiplied:premultiplied
                             frame:CGRectMake(x, y, width, height)
-                             clip:CGRectMake(clipX, clipY, clipWidth, clipHeight) radius:radius];
-        if (!success) [host.overlay hide:slot];
+                             clip:CGRectMake(clipX, clipY, clipWidth, clipHeight) radius:radius covers:covers count:count];
+        if (!success && texture) [host.overlay hide:slot];
         return success ? 1 : 0;
     }
 }

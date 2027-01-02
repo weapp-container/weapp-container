@@ -141,7 +141,7 @@ static char WCNavigationContext;
     // Advance the transport generation before any subsequent bind, even if
     // a new document happens to produce byte-for-byte identical geometry.
     NSData *empty = [@"{\"key\":null,\"items\":[]}" dataUsingEncoding:NSUTF8StringEncoding];
-    [_host.server sendGeometry:empty forURL:_url];
+    [_host.server sendGeometry:empty forURL:_url resetBinding:YES];
 }
 
 - (void)suspend {
@@ -275,7 +275,7 @@ static char WCNavigationContext;
         [self clearGeometry];
         return;
     }
-    BOOL sent = [_host.server sendGeometry:json forURL:_url];
+    BOOL sent = [_host.server sendGeometry:json forURL:_url resetBinding:NO];
     if (!sent) WCTrace("geometry delivery failed");
     _placements = sent ? (uint32_t)[items count] : 0;
     for (uint32_t slot = _placements; slot < WCSlotCount; ++slot) [self hide:slot];
@@ -283,12 +283,14 @@ static char WCNavigationContext;
 }
 
 - (BOOL)present:(id<MTLTexture>)texture slot:(uint32_t)slot premultiplied:(BOOL)premultiplied
-          frame:(CGRect)frame clip:(CGRect)clip radius:(CGFloat)radius {
+          frame:(CGRect)frame clip:(CGRect)clip radius:(CGFloat)radius
+         covers:(const WCCover *)covers count:(uint32_t)count {
     if (!_active || slot >= _placements) return NO;
     [self updateVisibility];
     if (!_active) return NO;
-    BOOL success = [super present:texture slot:slot premultiplied:premultiplied frame:frame clip:clip radius:radius];
-    if (!success) {
+    BOOL success = [super present:texture slot:slot premultiplied:premultiplied frame:frame clip:clip
+                           radius:radius covers:covers count:count];
+    if (!success && texture) {
         [self hide:slot];
         WCTrace("drawable presentation failed");
     }
@@ -306,9 +308,9 @@ static char WCNavigationContext;
     _players = [NSMutableDictionary dictionary];
     __weak WCEtaMetalHost *owner = self;
     server.present = ^BOOL(NSURL *url, uint32_t slot, id<MTLTexture> texture, BOOL premultiplied,
-                           CGRect frame, CGRect clip, CGFloat radius) {
+                           CGRect frame, CGRect clip, CGFloat radius, const WCCover *covers, uint32_t count) {
         return [owner.players[url] present:texture slot:slot premultiplied:premultiplied
-                                    frame:frame clip:clip radius:radius];
+                                    frame:frame clip:clip radius:radius covers:covers count:count];
     };
     server.hide = ^(NSURL *url, uint32_t slot) { [owner.players[url] hideSlot:slot]; };
     return self;
